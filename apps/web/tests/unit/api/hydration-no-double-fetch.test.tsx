@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ListSavedRoutesResult } from "@animichi/contract";
 import { users } from "../../../src/api/orpc";
 import { makeQueryClient } from "../../../src/api/query-client";
-import { useContinueFrom } from "../../../src/api/hooks/use-continue-from";
+import { useMyRoutes } from "../../../src/features/my-routes/hooks";
 import { server } from "../../msw/node";
 import { draftRoute, USERS_SAVED_ROUTES_URL } from "../../msw/users";
 
@@ -44,17 +44,17 @@ function countingSavedRoutesHandler(counter: { readonly calls: () => void }): Re
   });
 }
 
-function renderContinueFrom(client: QueryClient): void {
+function renderSavedRoutes(client: QueryClient): void {
   render(
     <QueryClientProvider client={client}>
-      <ContinueFromValue />
+      <SavedRoutesValue />
     </QueryClientProvider>,
   );
 }
 
-function ContinueFromValue() {
-  const state = useContinueFrom();
-  return <p>{state.route?.title ?? "no draft"}</p>;
+function SavedRoutesValue() {
+  const state = useMyRoutes();
+  return <p>{state.routes[0]?.title ?? "no route"}</p>;
 }
 
 describe("AC3: hydration serves the dehydrated cache without a double fetch", () => {
@@ -66,7 +66,7 @@ describe("AC3: hydration serves the dehydrated cache without a double fetch", ()
     const dehydrated = dehydrate(serverClient);
     const client = makeQueryClient();
     hydrate(client, dehydrated);
-    renderContinueFrom(client);
+    renderSavedRoutes(client);
     expect(await screen.findByText("Uji × Euphonium")).toBeTruthy();
     expect(fetchCount).toBe(0);
   });
@@ -74,7 +74,7 @@ describe("AC3: hydration serves the dehydrated cache without a double fetch", ()
   it("a cold client fetches exactly once", async () => {
     let fetchCount = 0;
     server.use(countingSavedRoutesHandler({ calls: () => { fetchCount += 1; } }));
-    renderContinueFrom(makeQueryClient());
+    renderSavedRoutes(makeQueryClient());
     expect(await screen.findByText("Uji × Euphonium")).toBeTruthy();
     expect(fetchCount).toBe(1);
   });

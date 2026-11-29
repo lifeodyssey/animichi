@@ -1,8 +1,12 @@
 # apps/web — AGENTS.md
 
 TanStack Start app replacing the retired Next.js frontend at cutover. `/` is a responsive doorway:
-it serves a minimal indexable summary, hands mobile visitors (`<=640px`) to `/chat` on the first
-client effect, and keeps desktop visitors on the clickable doorway. Root guide: `../../AGENTS.md`.
+it serves a minimal indexable summary and keeps desktop visitors on the clickable doorway. A mobile
+visitor is handed to `/chat` once the arrival rule (`src/features/splash/index-arrival.ts`) has its
+answer: the auth probe, and for a signed-in visitor the saved-route read too. A **signed-in**
+visitor stays on `/` when a route is saved or the read failed (that page offers the retry), and `/`
+is then the home of their routes (`src/features/my-routes/`).
+Root guide: `../../AGENTS.md`.
 
 ## Commands (from `apps/web/`)
 

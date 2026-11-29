@@ -4,9 +4,8 @@
  * ISO 8601 with every fractional digit the server sent
  * (`2026-07-13T12:34:56.123456Z`), on workerd and Node alike. Every adapter
  * maps it to the millisecond ISO string the public model and the idempotency
- * ledger carry, the one form `apps/web` can sort as text
- * (`pickContinueFrom`), so the mapping has one home rather than one copy per
- * adapter.
+ * ledger carry, one form every consumer can sort as text, so the mapping has
+ * one home rather than one copy per adapter.
  */
 
 /** Normalize a timestamptz to its ISO string. */
