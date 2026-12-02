@@ -166,3 +166,10 @@ The patterns the repository passes that tooling are committed literals, and thei
 
 Both ignores expire on 2026-12-18. Remove them when picomatch ships a fix. Extending them past that
 date is the owner's decision again (the exception rules in `docs/agents/code-standards.md`).
+
+Both ignores were removed on 2026-12-02, before that date. The osv run of that day reported each of
+them unused ("has unused ignores: GHSA-fc5q-39xc-vjpf", for the root config and the
+`infra/database-access` one alike) and listed no picomatch finding in either lockfile: the scanner no
+longer matches the advisory to the picomatch versions these lockfiles carry. Neither config held
+anything else, so both files went with them. If osv flags picomatch again, this decision is where to
+start.
