@@ -37,9 +37,9 @@ review rounds that read only the code, and the owner sent it back on its first s
 
 The screenshots stay out of the PR (owner, 2026-12-03: "截图交付：放在本地固定目录，汇报里列出路径就行，
 我自己看。PR 里不用嵌图，正文写「owner 已看截图验收」"; corrected later that day, before any
-acceptance: "PR 正文先别写「owner 已看截图验收」"). They are kept in a fixed directory on the
-coordinator's machine, named in the machine-local notes, and the report to the owner lists their
-paths. The PR body says 「owner 已看截图验收」 only once the owner has looked at them and accepted.
+acceptance: "PR 正文先别写「owner 已看截图验收」"). They are kept in a fixed local directory, named
+in the machine-local notes, and the report to the owner lists their paths. The PR body says
+「owner 已看截图验收」 only once the owner has looked at them and accepted.
 
 The same 2026-09-21 message said "不需要等机器人窗口，你看一下memory，之前给你提过机器人的事情". It
 pointed back to the rule that a bot which left nothing does not block (`docs/ops/review-gate.md`),
