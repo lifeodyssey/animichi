@@ -13,8 +13,9 @@ import { dictFor } from "../apps/web/src/i18n/dictionaries";
  * Every transport these cases read is stubbed (`page.route`): the auth session
  * probe, the saved-route list, the popularity ranking, and the two reads
  * `/chat` makes on mount — its health probe and the signed-in sidebar's
- * conversation list. Each case ends with a screenshot of the state it just
- * asserted.
+ * conversation list. Every case screenshots the state it just asserted, and
+ * only once the splash has released; the failed read also keeps the frame it
+ * showed before the retry.
  */
 test.use({
   baseURL: process.env.E2E_WEB_BASE_URL ?? "http://localhost:3000",
@@ -95,8 +96,9 @@ async function stubChatReads(page: Page): Promise<void> {
   await page.route("**/v1/conversations", (route) => route.fulfill({ json: [] }));
 }
 
-async function captureState(page: Page, testInfo: TestInfo): Promise<void> {
-  await testInfo.attach("home", { body: await page.screenshot(), contentType: "image/png" });
+async function captureState(page: Page, testInfo: TestInfo, name: string): Promise<void> {
+  await expect(page.locator('[data-splash="static"]')).toBeHidden();
+  await testInfo.attach(name, { body: await page.screenshot(), contentType: "image/png" });
 }
 
 function routeCard(page: Page, route: SavedRoute) {
@@ -109,7 +111,7 @@ test("a caller with no route still gets the new-pilgrimage entry and the ranking
   await expect(page.getByRole("link", { name: home.new_pilgrimage })).toHaveAttribute("href", "/chat");
   await expect(page.getByRole("heading", { name: home.popular_title })).toBeVisible();
   await expect(page.getByRole("listitem")).toHaveCount(0);
-  await captureState(page, testInfo);
+  await captureState(page, testInfo, "no-routes");
 });
 
 test("a draft is in the drafting stage and resumes in its own chat", async ({ page }, testInfo) => {
@@ -118,7 +120,7 @@ test("a draft is in the drafting stage and resumes in its own chat", async ({ pa
   await expect(page.getByText(home.stage_draft)).toBeVisible();
   await expect(page.getByText(`${String(DRAFT.point_ids.length)} ${home.route_points}`)).toBeVisible();
   await expect(page.getByRole("link", { name: home.next_resume })).toHaveAttribute("href", `/chat?route=${DRAFT.id}`);
-  await captureState(page, testInfo);
+  await captureState(page, testInfo, "draft");
 });
 
 test("a saved route is ready to go and opens its detail page", async ({ page }, testInfo) => {
@@ -126,7 +128,7 @@ test("a saved route is ready to go and opens its detail page", async ({ page }, 
   await expect(routeCard(page, SAVED)).toBeVisible();
   await expect(page.getByText(home.stage_saved)).toBeVisible();
   await expect(page.getByRole("link", { name: home.next_start })).toHaveAttribute("href", `/routes/${SAVED.id}`);
-  await captureState(page, testInfo);
+  await captureState(page, testInfo, "saved");
 });
 
 test("a walked route looks back from its detail page", async ({ page }, testInfo) => {
@@ -134,7 +136,7 @@ test("a walked route looks back from its detail page", async ({ page }, testInfo
   await expect(routeCard(page, COMPLETED)).toBeVisible();
   await expect(page.getByText(home.stage_completed)).toBeVisible();
   await expect(page.getByRole("link", { name: home.next_revisit })).toHaveAttribute("href", `/routes/${COMPLETED.id}`);
-  await captureState(page, testInfo);
+  await captureState(page, testInfo, "walked");
 });
 
 test("the list puts the most recently edited route first", async ({ page }, testInfo) => {
@@ -142,7 +144,7 @@ test("the list puts the most recently edited route first", async ({ page }, test
   await expect(routeCard(page, SAVED)).toBeVisible();
   const titles = await page.getByRole("heading", { level: 3 }).allInnerTexts();
   expect(titles).toEqual([SAVED.title, COMPLETED.title, DRAFT.title]);
-  await captureState(page, testInfo);
+  await captureState(page, testInfo, "newest-first");
 });
 
 test("a failed read says so and the retry reads the list again", async ({ page }, testInfo) => {
@@ -155,26 +157,27 @@ test("a failed read says so and the retry reads the list again", async ({ page }
   });
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText(home.my_routes_error);
+  await captureState(page, testInfo, "failed");
   // The service recovers underneath the page; only the retry can reach it.
   await page.unroute("**/v1/users/saved-routes");
   await stubSavedRoutes(page, [SAVED]);
   await page.getByRole("button", { name: home.my_routes_retry }).click();
   await expect(routeCard(page, SAVED)).toBeVisible();
   expect(reads).toBe(1);
-  await captureState(page, testInfo);
+  await captureState(page, testInfo, "retried");
 });
 
 test.describe("mobile arrival", () => {
   test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
 
   test("stays on the route list when the caller owns a route", async ({ page }, testInfo) => {
-    await openHome(page, [SAVED]);
+    await openHome(page, [DRAFT, COMPLETED, SAVED]);
     await expect(routeCard(page, SAVED)).toBeVisible();
     // The released splash is the proof `/` is the destination: without the
     // release the mobile hold keeps it covering the page for 30s.
     await expect(page.locator('[data-splash="static"]')).toBeHidden();
     expect(new URL(page.url()).pathname).toBe("/");
-    await captureState(page, testInfo);
+    await captureState(page, testInfo, "mobile-routes");
   });
 
   test("hands a caller with no route to a chat page both its reads answered", async ({ page }, testInfo) => {
@@ -190,6 +193,6 @@ test.describe("mobile arrival", () => {
     await expect(page.getByRole("textbox")).toBeEnabled();
     expect(await (await health).json()).toEqual({ status: "ok" });
     expect(await (await conversations).json()).toEqual([]);
-    await captureState(page, testInfo);
+    await captureState(page, testInfo, "mobile-chat");
   });
 });

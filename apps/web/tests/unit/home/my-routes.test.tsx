@@ -5,7 +5,7 @@
  * in flight, for each lifecycle stage, when the read fails, and when the caller
  * has no routes yet.
  */
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MyRoutes } from "../../../src/features/my-routes/components/MyRoutes";
 import { server } from "../../msw/node";
@@ -15,6 +15,7 @@ import {
   savedRoute,
   usersSavedRoutesAllStagesHandler,
   usersSavedRoutesEmptyHandler,
+  usersSavedRoutesHeldHandler,
   usersSavedRoutesOutageHandler,
 } from "../../msw/users";
 import { setLanguages } from "../_i18n";
@@ -72,6 +73,47 @@ describe("MyRoutes read states", () => {
     renderHome(<MyRoutes />);
     expect(await screen.findByText("まだルートがありません。新しい巡礼から始めましょう。")).toBeTruthy();
     expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
+  });
+});
+
+/** The frame that outlives every read state: one labelled region, its own
+ * level-2 heading, and the always-present entry into a fresh chat. */
+function expectMyRoutesFrame(): void {
+  const region = screen.getByRole("region", { name: "マイ巡礼" });
+  expect(within(region).getByRole("heading", { level: 2, name: "マイ巡礼" })).toBeTruthy();
+  expect(within(region).getByRole("link", { name: "新しい巡礼" }).getAttribute("href")).toBe("/chat");
+}
+
+describe("MyRoutes frame in every read state", () => {
+  it("holds while the read is in flight", async () => {
+    const read = usersSavedRoutesHeldHandler();
+    server.use(read.handler);
+    renderHome(<MyRoutes />);
+    expect(await screen.findByRole("status")).toBeTruthy();
+    expectMyRoutesFrame();
+    read.answer();
+    await screen.findByText(/まだルートがありません/u);
+  });
+
+  it("holds when the read failed", async () => {
+    server.use(usersSavedRoutesOutageHandler(() => undefined));
+    renderHome(<MyRoutes />);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expectMyRoutesFrame();
+  });
+
+  it("holds when the caller has no route yet", async () => {
+    server.use(usersSavedRoutesEmptyHandler);
+    renderHome(<MyRoutes />);
+    expect(await screen.findByText(/まだルートがありません/u)).toBeTruthy();
+    expectMyRoutesFrame();
+  });
+
+  it("holds when the list has routes", async () => {
+    server.use(usersSavedRoutesAllStagesHandler);
+    renderHome(<MyRoutes />);
+    expect(await screen.findByText(savedRoute.title)).toBeTruthy();
+    expectMyRoutesFrame();
   });
 });
 
