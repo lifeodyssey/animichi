@@ -29,7 +29,10 @@ comment carries before/after comparison screenshots and screenshots of the flow;
 coordinator does not merge it — the owner accepts it. A change inside `apps/web` with no
 user-visible surface (a test helper, a build config) is not a visible-UI card. Its review looks at
 whether the component looks right as well as at the code ("不光要看代码，还要看组件是否好看",
-2026-09-13). Before it is submitted, its author starts it locally and shows it to the owner
+2026-09-13). The review brief carries that check as an instruction of its own (the
+visible-UI reviewer instruction in `docs/ops/orca-card-delivery.md`): #2144 passed three
+review rounds that read only the code, and the owner sent it back on its first screenshots
+("当前版本第一眼不好看", 2026-12-02). Before it is submitted, its author starts it locally and shows it to the owner
 ("在你提交之前本地启动给我看看", 2026-09-05).
 
 The same 2026-09-21 message said "不需要等机器人窗口，你看一下memory，之前给你提过机器人的事情". It
