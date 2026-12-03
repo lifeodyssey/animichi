@@ -24,13 +24,22 @@ restart ("在做刚刚的那些事情的时候你用了对应的 skill 了吗").
 
 ## Visible-UI cards (owner, 2026-09-21)
 
-A card with a user-visible surface in `apps/web` differs in three ways: kimi writes it; its PR
-comment carries before/after comparison screenshots and screenshots of the flow; and the
+A card with a user-visible surface in `apps/web` differs in three ways: kimi writes it; its
+before/after comparison screenshots and screenshots of the flow go to the owner as files; and the
 coordinator does not merge it — the owner accepts it. A change inside `apps/web` with no
 user-visible surface (a test helper, a build config) is not a visible-UI card. Its review looks at
 whether the component looks right as well as at the code ("不光要看代码，还要看组件是否好看",
-2026-09-13). Before it is submitted, its author starts it locally and shows it to the owner
+2026-09-13). The review brief carries that check as an instruction of its own (the
+visible-UI reviewer instruction in `docs/ops/orca-card-delivery.md`): #2144 passed three
+review rounds that read only the code, and the owner sent it back on its first screenshots
+("当前版本第一眼不好看", 2026-12-02). Before it is submitted, its author starts it locally and shows it to the owner
 ("在你提交之前本地启动给我看看", 2026-09-05).
+
+The screenshots stay out of the PR (替身 2026-12-03 凌晨代定，owner 2026-12-03 认可: "截图交付：放在本地固定目录，汇报里列出路径就行，
+我自己看。PR 里不用嵌图，正文写「owner 已看截图验收」"; the owner corrected it later that day, before any
+acceptance: "PR 正文先别写「owner 已看截图验收」"). They are kept in a fixed local directory, named
+in the machine-local notes, and the report to the owner lists their paths. The PR body says
+「owner 已看截图验收」 only once the owner has looked at them and accepted.
 
 The same 2026-09-21 message said "不需要等机器人窗口，你看一下memory，之前给你提过机器人的事情". It
 pointed back to the rule that a bot which left nothing does not block (`docs/ops/review-gate.md`),

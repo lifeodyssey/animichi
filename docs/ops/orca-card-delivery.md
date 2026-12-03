@@ -310,3 +310,22 @@ Your effective model must differ from every model that wrote this candidate.
 Report actual findings and evidence without editing the candidate. Report a model
 identity mismatch or unavailable required skill as blocked, never as approval.
 ```
+
+A review of a visible-UI card (`docs/agents/frontend.md`) appends one more instruction
+after the Reviewer one. The Reviewer instruction itself stays as it is: the zdev
+review-brief generator copies it verbatim.
+
+```text
+Visible-UI reviewer: Open every before/after and flow screenshot the brief lists, and
+judge how the surface looks as well as the code. The brief must list desktop and
+mobile screenshots of every state the change touches; if one is missing or will not
+open, name the gap and do not approve. Check that:
+- emphasis follows the intended order: the primary action stands out from what
+  surrounds it without competing with the page's other main controls, such as search;
+- every button is clearly distinct from the card or surface it sits on;
+- headings, body text and labels read in a clear order of size and weight;
+- every state (loading, empty, failed, filled) keeps the same section frame;
+- each layout holds at both widths without needless height or empty bands.
+Name each screenshot you opened. Correct code whose screenshots look wrong is
+CHANGES REQUIRED.
+```
