@@ -127,7 +127,7 @@ catalog:
 
 overrides:
   postcss: ">=8.5.23"
-  ws: ">=8.21.0"
+  ws: ">=8.23.0"
   qs: ">=6.16.1"
   fast-uri: ">=4.2.3"
   hono: ">=4.13.16"
@@ -139,7 +139,7 @@ overrides:
   valibot: ">=1.4.2"
   brace-expansion: ">=5.0.12"
   "@hono/node-server": ">=2.1.6"
-  minimatch: ">=11.0.1"
+  minimatch: ">=11.0.8"
   nanoid: "3.3.18"
   "testcontainers>undici": "8.12.3"
   "miniflare>undici": "7.30.1"
@@ -148,11 +148,30 @@ overrides:
   "@ai-sdk/provider-utils>undici": "7.30.1"
   "alchemy>undici": "7.30.1"
   "node-gyp>undici": "6.29.1"
+  # osv: transitive floors, all inside the ranges their parents declare.
+  # `<8` keeps cross-spawn on the 7.x line every parent declares; 8.0.0 is
+  # outside those ranges.
+  cross-spawn: ">=7.1.0 <8"
+  node-forge: ">=1.4.4"
+  terser: ">=5.51.3"
   # neon (neonctl's CLI) pins diff 5.2.0 exactly, which GHSA-73rr-hh4g-fpgx covers; 5.2.2 fixes
   # it. Scoped to neon's 5.2.0 spec, so the 8.x and 9.x consumers stay put, and it stops applying
   # by itself once neon's diff range no longer admits 5.2.0.
   "neon>diff@5.2.0": "5.2.2"
-  glob: ">=14.0.2"
+  # @mapbox/node-pre-gyp 2.0.3 (the latest stable; 2.0.4-pre.0 still declares
+  # tar ^7.4.0) loads tar only when its own CLI commands run — install unpacks
+  # a prebuilt binary through a stream, package/testpackage write or read one —
+  # and none of them ever runs here: every allowBuilds entry is false, CI
+  # installs with --ignore-scripts, and @vercel/nft, the only consumer,
+  # requires node-pre-gyp's `find` path (pre-binding, versioning, napi), never
+  # those commands. tar 8.0.2 fixes the advisories but no longer supports the
+  # stream and callback APIs 2.0.3's install and package use, so scope the
+  # override to this parent's own tar spec: it stops applying once
+  # node-pre-gyp's tar range no longer overlaps ^7.4.0.
+  "@mapbox/node-pre-gyp>tar@^7.4.0": "8.0.2"
+  # 14.0.6 is the fixed release; `<15` keeps this advisory-only change on the
+  # glob 14 the lockfile already carries.
+  glob: ">=14.0.6 <15"
   tmp: ">=0.2.6"
   ip-address: ">=10.7.4"
   browserslist: ">=4.28.7"
