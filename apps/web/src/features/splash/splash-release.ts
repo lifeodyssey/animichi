@@ -32,11 +32,17 @@ export const MOBILE_CHAT_QUERY = `(max-width: ${String(MOBILE_CHAT_BREAKPOINT_PX
 export const SPLASH_SCRIPTING_MARK_SCRIPT =
   `document.documentElement.setAttribute("${SPLASH_SCRIPTING_ATTRIBUTE}","");if(window.matchMedia&&window.matchMedia(${JSON.stringify(MOBILE_CHAT_QUERY)}).matches)document.documentElement.setAttribute("${SPLASH_MOBILE_HANDOFF_ATTRIBUTE}","");`;
 
-/** Called by the route the splash is covering for; releasing it is its job. */
-export function useSplashRelease(): void {
+/**
+ * Called by the route the splash is covering for; releasing it is its job.
+ * `when` is for a route that is only the destination on some arrivals: the
+ * index route stays covered while it is still deciding to hand off to chat, and
+ * releases the moment it decides the home list is where the visitor lands.
+ */
+export function useSplashRelease(when = true): void {
   useEffect(() => {
+    if (!when) return;
     const root = document.documentElement;
     root.setAttribute(SPLASH_RELEASE_ATTRIBUTE, "");
     return () => { root.removeAttribute(SPLASH_RELEASE_ATTRIBUTE); };
-  }, []);
+  }, [when]);
 }

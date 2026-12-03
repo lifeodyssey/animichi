@@ -9,17 +9,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ListSavedRoutesResult } from "@animichi/contract";
 import { users } from "../../../src/api/orpc";
 import { makeQueryClient } from "../../../src/api/query-client";
-import { useContinueFrom } from "../../../src/api/hooks/use-continue-from";
+import { useMyRoutes } from "../../../src/features/my-routes/hooks";
 import { server } from "../../msw/node";
 import { draftRoute, USERS_SAVED_ROUTES_URL } from "../../msw/users";
 
 /**
- * AC3 unit leg: the SSR request cache is isolated per request
- * (`makeQueryClient`), and the dehydrated cache hydrates the client instead of
- * refetching — `routerWithQueryClient` wires `dehydrate`/`hydrate`, so this is
- * the exact handoff the emitted Worker performs between its server render and
- * the browser's first render. The counting handler proves the fetch count:
- * zero after hydration, one for a cold client.
+ * Unit leg for the hydration handoff: the SSR request cache is isolated per
+ * request (`makeQueryClient`), and a dehydrated cache hydrates the client
+ * instead of refetching. The test replays React Query's `dehydrate`/`hydrate`
+ * by hand, the calls `routerWithQueryClient` makes between the server render
+ * and the browser's first render; it does not run the router itself. The
+ * counting handler proves the fetch count: zero after hydration, one for a cold
+ * client.
  *
  * The suite pins a deterministic fixed clock (issue #1009 review) so the
  * hydration handoff never depends on wall-clock time.
@@ -44,21 +45,21 @@ function countingSavedRoutesHandler(counter: { readonly calls: () => void }): Re
   });
 }
 
-function renderContinueFrom(client: QueryClient): void {
+function renderSavedRoutes(client: QueryClient): void {
   render(
     <QueryClientProvider client={client}>
-      <ContinueFromValue />
+      <SavedRoutesValue />
     </QueryClientProvider>,
   );
 }
 
-function ContinueFromValue() {
-  const state = useContinueFrom();
-  return <p>{state.route?.title ?? "no draft"}</p>;
+function SavedRoutesValue() {
+  const state = useMyRoutes();
+  return <p>{state.routes[0]?.title ?? "no route"}</p>;
 }
 
-describe("AC3: hydration serves the dehydrated cache without a double fetch", () => {
-  it("renders from the hydrated cache with zero network calls", async () => {
+describe("useMyRoutes over a hand-dehydrated cache", () => {
+  it("reads the hydrated saved-route entry without a network call", async () => {
     let fetchCount = 0;
     server.use(countingSavedRoutesHandler({ calls: () => { fetchCount += 1; } }));
     const serverClient = makeQueryClient();
@@ -66,15 +67,15 @@ describe("AC3: hydration serves the dehydrated cache without a double fetch", ()
     const dehydrated = dehydrate(serverClient);
     const client = makeQueryClient();
     hydrate(client, dehydrated);
-    renderContinueFrom(client);
+    renderSavedRoutes(client);
     expect(await screen.findByText("Uji × Euphonium")).toBeTruthy();
     expect(fetchCount).toBe(0);
   });
 
-  it("a cold client fetches exactly once", async () => {
+  it("reads the saved-route list once from the network on a cold client", async () => {
     let fetchCount = 0;
     server.use(countingSavedRoutesHandler({ calls: () => { fetchCount += 1; } }));
-    renderContinueFrom(makeQueryClient());
+    renderSavedRoutes(makeQueryClient());
     expect(await screen.findByText("Uji × Euphonium")).toBeTruthy();
     expect(fetchCount).toBe(1);
   });
