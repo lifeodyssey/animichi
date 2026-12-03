@@ -35,8 +35,8 @@ review rounds that read only the code, and the owner sent it back on its first s
 ("当前版本第一眼不好看", 2026-12-02). Before it is submitted, its author starts it locally and shows it to the owner
 ("在你提交之前本地启动给我看看", 2026-09-05).
 
-The screenshots stay out of the PR (owner, 2026-12-03: "截图交付：放在本地固定目录，汇报里列出路径就行，
-我自己看。PR 里不用嵌图，正文写「owner 已看截图验收」"; corrected later that day, before any
+The screenshots stay out of the PR (替身 2026-12-03 凌晨代定，owner 2026-12-03 认可: "截图交付：放在本地固定目录，汇报里列出路径就行，
+我自己看。PR 里不用嵌图，正文写「owner 已看截图验收」"; the owner corrected it later that day, before any
 acceptance: "PR 正文先别写「owner 已看截图验收」"). They are kept in a fixed local directory, named
 in the machine-local notes, and the report to the owner lists their paths. The PR body says
 「owner 已看截图验收」 only once the owner has looked at them and accepted.
