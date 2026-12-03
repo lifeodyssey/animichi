@@ -1,6 +1,7 @@
 import type { SavedRoute, SavedRouteStatus } from "@animichi/contract";
 import { Link } from "@tanstack/react-router";
 import type { Dict } from "../../../i18n/dictionaries";
+import { useLocale } from "../../../i18n/LocaleProvider";
 import { nextDestination, nextStepCopyKey, stageCopyKey } from "../lib/route-stage";
 
 /** The library's own pill, so the stage's step presses like every other
@@ -53,11 +54,15 @@ function RouteSummary({ route, home }: { readonly route: SavedRoute; readonly ho
   );
 }
 
+/** The detail loader reads its language from `search.hl` alone, so the step
+ * carries the page's own language across; a draft's chat keeps its own.
+ */
 function NextStepLink({ route, label }: { readonly route: SavedRoute; readonly label: string }) {
+  const locale = useLocale();
   if (nextDestination(route.status) === "chat") {
     return <Link className={CTA} to="/chat" search={{ route: route.id }}>{label}</Link>;
   }
-  return <Link className={CTA} to="/routes/$routeId" params={{ routeId: route.id }}>{label}</Link>;
+  return <Link className={CTA} search={{ hl: locale }} to="/routes/$routeId" params={{ routeId: route.id }}>{label}</Link>;
 }
 
 /** One saved route: what it is, how big it is, the stage it reached, and the

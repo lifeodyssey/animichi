@@ -127,7 +127,7 @@ test("a saved route is ready to go and opens its detail page", async ({ page }, 
   await openHome(page, [SAVED]);
   await expect(routeCard(page, SAVED)).toBeVisible();
   await expect(page.getByText(home.stage_saved)).toBeVisible();
-  await expect(page.getByRole("link", { name: home.next_start })).toHaveAttribute("href", `/routes/${SAVED.id}`);
+  await expect(page.getByRole("link", { name: home.next_start })).toHaveAttribute("href", `/routes/${SAVED.id}?hl=ja`);
   await captureState(page, testInfo, "saved");
 });
 
@@ -135,7 +135,7 @@ test("a walked route looks back from its detail page", async ({ page }, testInfo
   await openHome(page, [COMPLETED]);
   await expect(routeCard(page, COMPLETED)).toBeVisible();
   await expect(page.getByText(home.stage_completed)).toBeVisible();
-  await expect(page.getByRole("link", { name: home.next_revisit })).toHaveAttribute("href", `/routes/${COMPLETED.id}`);
+  await expect(page.getByRole("link", { name: home.next_revisit })).toHaveAttribute("href", `/routes/${COMPLETED.id}?hl=ja`);
   await captureState(page, testInfo, "walked");
 });
 

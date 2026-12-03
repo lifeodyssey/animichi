@@ -47,8 +47,8 @@ describe("MyRoutes read states", () => {
     renderHome(<MyRoutes />);
     expect(await screen.findByRole("link", { name: "編集を続ける" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "編集を続ける" }).getAttribute("href")).toBe(`/chat?route=${draftRoute.id}`);
-    expect(screen.getByRole("link", { name: "出発する" }).getAttribute("href")).toBe(`/routes/${savedRoute.id}`);
-    expect(screen.getByRole("link", { name: "ふり返る" }).getAttribute("href")).toBe(`/routes/${completedRoute.id}`);
+    expect(screen.getByRole("link", { name: "出発する" }).getAttribute("href")).toBe(`/routes/${savedRoute.id}?hl=ja`);
+    expect(screen.getByRole("link", { name: "ふり返る" }).getAttribute("href")).toBe(`/routes/${completedRoute.id}?hl=ja`);
     expect(screen.getByText("出発の準備")).toBeTruthy();
     expect(screen.getByText("歩いた道")).toBeTruthy();
     expect(screen.getByText("草稿")).toBeTruthy();
@@ -130,5 +130,21 @@ describe("MyRoutes i18n", () => {
     renderHome(<MyRoutes />);
     expect(await screen.findByText(stage)).toBeTruthy();
     expect(screen.getByRole("link", { name: step })).toBeTruthy();
+  });
+});
+
+const DETAIL_STEP = [
+  { tag: "ja-JP", hl: "ja", start: "出発する", revisit: "ふり返る" },
+  { tag: "zh-CN", hl: "zh", start: "出发", revisit: "回顾" },
+  { tag: "en-US", hl: "en", start: "Set off", revisit: "Look back" },
+] as const;
+
+describe("MyRoutes detail step", () => {
+  it.each(DETAIL_STEP)("carries the $tag language into both detail links", async ({ tag, hl, start, revisit }) => {
+    setLanguages([tag]);
+    server.use(usersSavedRoutesAllStagesHandler);
+    renderHome(<MyRoutes />);
+    expect((await screen.findByRole("link", { name: start })).getAttribute("href")).toBe(`/routes/${savedRoute.id}?hl=${hl}`);
+    expect(screen.getByRole("link", { name: revisit }).getAttribute("href")).toBe(`/routes/${completedRoute.id}?hl=${hl}`);
   });
 });
