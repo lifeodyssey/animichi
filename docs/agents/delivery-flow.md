@@ -100,8 +100,10 @@ in first.
 
 "就这么几类卡需要我来 review：一个是 UI 的卡，一个是涉及到改数据库的卡，一个是有一些异步或者时间序列操作的卡，然后还有一个是涉及到 secret 和 environment variable 的卡."
 Other PRs merge without the owner's approval. The review seat recognises the four kinds and posts
-an owner review packet on the PR: one Markdown comment with mermaid diagrams, tables, how to verify,
-and before/after screenshots for UI ("能不能不要 HTML，就 Markdown 嘛"). This is a merge-time
+an owner review packet on the PR: one Markdown comment with mermaid diagrams, tables and how to
+verify ("能不能不要 HTML，就 Markdown 嘛"). A UI card's screenshots are not in it: they reach the owner
+as files, and the PR body records the owner's acceptance (`docs/agents/frontend.md`, 2026-12-03).
+This is a merge-time
 acceptance requirement, separate from the escalation categories in `docs/agents/harness.md`: the
 five "must wait" categories govern who decides while work is in flight, while these four kinds
 gate the merge itself. A UI, database, async/time-series or secrets card does not merge until the
