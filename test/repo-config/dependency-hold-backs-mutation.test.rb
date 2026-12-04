@@ -1,9 +1,11 @@
 # SUT: test/repo-config/dependency-hold-backs.test.rb — the hold-back register (#1736).
-# Every probe copies the contract, its reader, the workspace manifest, the fixture and the
-# package manifests into a throwaway tree, mutates the copy, and runs the copied contract;
+# Every probe copies the contract, its readers, the fixture and every manifest the covered
+# workspaces read into a throwaway tree, mutates the copy, and runs the copied contract;
 # the committed files are never written to. Each probe has to go red AND name its subject:
 # a register that is green with a line deleted, a line misplaced, or a pin moved is a
-# register that lies about the tree it lives in.
+# register that lies about the tree it lives in. The converse holds for a pin infra's
+# manifest or infra/database-access's declares: registering it has to stay green, or the
+# register cannot record the pins of those manifests at all.
 require "minitest/autorun"
 require_relative "dependency_hold_backs"
 require "fileutils"
@@ -17,6 +19,7 @@ class DependencyHoldBacksMutationTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   CONTRACT = "test/repo-config/dependency-hold-backs.test.rb"
   READER = "test/repo-config/dependency_hold_backs.rb"
+  RANGE_READER = "test/repo-config/npm_range.rb"
   MANIFEST = "pnpm-workspace.yaml"
   NO_LINE = "no `# hold-back:` line for it"
   MISPLACED = "not immediately above its catalog entry"
@@ -33,14 +36,20 @@ class DependencyHoldBacksMutationTest < Minitest::Test
   # the zod line, until #1745 released that pin.) Found by everything but its expiry, which an
   # owner's extension moves without making the line another line.
   ISTANBUL_LINE = /^  # hold-back: @vitest\/coverage-istanbul@\^4\.1\.12 -> 5\.0\.1 fails workers\/users test:worker .* \u2014 #1742, expires \S+\n/
+  # A pin outside the catalog, as [package, the manifest declaring it, its dependency field].
+  INFRA_PIN = ["@pulumi/pulumi", "infra/package.json", "dependencies"].freeze
+  # The root catalog declares @types/node too, at another range, so this pin is accepted only when
+  # it is read against infra/database-access's own manifest.
+  DATABASE_ACCESS_PIN = ["@types/node", "infra/database-access/package.json", "devDependencies"].freeze
 
+  # Every manifest a covered workspace reads, its own workspace manifest included.
   def manifests
-    Dir.glob(MANIFEST_GLOBS, base: ROOT).sort
+    HoldBacks.workspaces(ROOT).flat_map { |workspace| [workspace.workspace_manifest] + workspace.manifest_paths }
   end
 
   def with_tree
     Dir.mktmpdir("hold-back-mutation-") do |root|
-      ([CONTRACT, READER, MANIFEST, FIXTURE] + manifests).each do |relative|
+      ([CONTRACT, READER, RANGE_READER, FIXTURE] + manifests).each do |relative|
         FileUtils.mkdir_p(File.join(root, File.dirname(relative)))
         FileUtils.cp(File.join(ROOT, relative), File.join(root, relative))
       end
@@ -77,6 +86,20 @@ class DependencyHoldBacksMutationTest < Minitest::Test
 
   def test_accepts_an_unmutated_copy
     with_tree { |root| accept_tree(root, "the committed register") }
+  end
+
+  def test_accepts_a_hold_back_registered_for_an_infra_pin
+    with_tree do |root|
+      register_manifest_pin(root, *INFRA_PIN)
+      accept_tree(root, "a hold-back for a pin infra's manifest declares")
+    end
+  end
+
+  def test_accepts_a_hold_back_registered_for_a_database_access_pin
+    with_tree do |root|
+      register_manifest_pin(root, *DATABASE_ACCESS_PIN)
+      accept_tree(root, "a hold-back for a pin infra/database-access's manifest declares")
+    end
   end
 
   def test_rejects_a_catalog_pin_with_no_register_line
@@ -138,5 +161,18 @@ class DependencyHoldBacksMutationTest < Minitest::Test
   def register_hono_as_held(root)
     rewrite_fixture(root) { |fixture| fixture["holdbacks"].push(HONO_ENTRY) }
     rewrite(root, MANIFEST, HONO_PIN, "#{HONO_LINE}\n#{HONO_PIN}", "a hold-back that is not held")
+  end
+
+  # A held manifest pin, registered whole: its snapshot entry at the range the manifest declares,
+  # and its line appended to the `# Manifest pins:` block that closes the workspace manifest. No
+  # range in the tree admits 99.0.0.
+  def register_manifest_pin(root, package, declared_in, field)
+    declared = JSON.parse(File.read(File.join(root, declared_in))).fetch(field).fetch(package)
+    rewrite_fixture(root) do |fixture|
+      fixture["holdbacks"].push("package" => package, "declared" => declared, "latest" => "99.0.0",
+                                "declaredIn" => declared_in, "issue" => 9999)
+    end
+    line = "# hold-back: #{package}@#{declared} -> 99.0.0 fails nothing at all \u2014 #9999, expires 2099-12-31"
+    File.write(File.join(root, MANIFEST), "#{line}\n", mode: "a")
   end
 end

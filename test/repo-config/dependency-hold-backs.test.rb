@@ -9,7 +9,8 @@ class DependencyHoldBacksTest < Minitest::Test
   include HoldBacks
 
   def setup
-    @declarations = HoldBacks::Declarations.new
+    @workspaces = HoldBacks.workspaces
+    @declarations = @workspaces.first
     @snapshot = HoldBacks::Snapshot.new
     @source = @declarations.register_source
     @lines = @source.lines.map(&:chomp)
@@ -48,7 +49,7 @@ class DependencyHoldBacksTest < Minitest::Test
   # The declaration the fixture claims, still declared where it claims.
   def declaration_findings
     @snapshot.entries.map do |entry|
-      found = @declarations.specifier_for(entry.fetch("package"))
+      found = HoldBacks.declaration_of(entry, @workspaces)
       next if found == [entry.fetch("declared"), entry.fetch("declaredIn")]
 
       "#{entry.fetch('package')}: declared #{found.inspect}, the register says " \

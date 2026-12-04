@@ -11,193 +11,106 @@
 # registry; the committed snapshot `fixtures/dependency-hold-backs.json` is what the
 # contract reads, so no test needs the network.
 #
+# The register covers two workspaces, each read against its own declarations. The
+# repository's own reads its root manifest and the manifest of every member its `packages:`
+# names, infra's included. infra/database-access is a workspace of its own, with its own
+# lockfile and outside those members, but Dependabot updates it as it updates the root
+# (`.github/dependabot.yml`), so its pins fall behind the same way.
+#
 # The human half is one line per entry, in one shape, beside the pin:
 #
 #   # hold-back: <package>@<declared> -> <latest> fails <gate> — #<issue>, expires <YYYY-MM-DD>
 #
 # A `package.json` cannot carry a comment, so an entry whose specifier lives in a
-# manifest registers in the `# Manifest pins:` block of `pnpm-workspace.yaml`, the
-# workspace manifest that owns every package in it; a catalog entry registers
-# immediately above its catalog line. `<issue>` is the follow-up card that retires the pin,
-# never the card that recorded the register, and the committed snapshot records that number
-# per entry, so a line citing any other issue fails the contract. The expiry is read, against the
-# calendar, by `dependency_hold_back_expiry.rb`.
+# manifest registers in the `# Manifest pins:` block of the repository's
+# `pnpm-workspace.yaml`, infra/database-access's manifest included, so the register stays one
+# file; a catalog entry registers immediately above its catalog line. `<issue>` is the
+# follow-up card that retires the pin, never the card that recorded the register, and the
+# committed snapshot records that number per entry, so a line citing any other issue fails the
+# contract. The expiry is read, against the calendar, by `dependency_hold_back_expiry.rb`, and
+# whether a declared range admits a release by `npm_range.rb`.
 require "json"
+require "pathname"
 require "psych"
+require_relative "npm_range"
 
 module HoldBacks
   ROOT = ENV.fetch("TEST_REPOSITORY_ROOT", File.expand_path("../..", __dir__))
   WORKSPACE_MANIFEST = "pnpm-workspace.yaml"
   FIXTURE = "test/repo-config/fixtures/dependency-hold-backs.json"
   DEPENDENCY_FIELDS = %w[dependencies devDependencies optionalDependencies peerDependencies].freeze
-  MANIFEST_GLOBS = ["package.json", "apps/*/package.json", "workers/*/package.json",
-                    "packages/*/package.json", "e2e/package.json"].freeze
+  # The workspaces the register covers, by directory. The repository's own comes first: its
+  # workspace manifest is the register.
+  WORKSPACES = [".", "infra/database-access"].freeze
+  # A `packages:` member this reader mirrors: a directory, or each directory directly under one.
+  WORKSPACE_MEMBER = %r{\A[\w.-]+(?:/[\w.-]+)*(?:/\*)?\z}
   # The register line, in its one shape. The gate is free text up to the issue ref and the expiry.
   REGISTER_LINE = /\A# hold-back: (?<package>\S+)@(?<declared>\S+) -> (?<latest>\S+) fails (?<gate>.+?) — #(?<issue>\d+), expires (?<expires>\d{4}-\d{2}-\d{2})\z/
   # The comment block manifest-declared entries register in, and the sentinel that opens it.
   MANIFEST_PINS_MARKER = "# Manifest pins:"
   MINIMUM_RELEASE_AGE_KEY = "minimumReleaseAge"
 
-  # A release a registry hands over. Range bounds may be partial (`<5`), so only a
-  # DECLARED specifier is required to be a full triple — a partial one is reported, not guessed.
-  VERSION = /\A(?<major>\d+)(?:\.(?<minor>\d+))?(?:\.(?<patch>\d+))?(?:-(?<pre>.+))?\z/
-  FULL_VERSION = /\A\d+\.\d+\.\d+(?:-.+)?\z/
-  CARET = /\A\^(?<rest>\S+)\z/
-  TILDE = /\A~(?<rest>\S+)\z/
-  FLOOR = /\A>=(?<floor>\S+)(?:\s+<(?<ceiling>\S+))?\z/
-  DECLARED_PROTOCOL = /\A[a-z]+:\z/
-
-  Version = Struct.new(:major, :minor, :patch, :pre) do
-    include Comparable
-
-    # A release outranks its own prereleases; the prerelease part carries that ordering. The
-    # range readers below start with `version < base`, so this ordering decides ranges, not
-    # just the "latest" a registry hands over.
-    def <=>(other)
-      core = [major, minor, patch] <=> [other.major, other.minor, other.patch]
-      return core unless core.zero?
-
-      Prerelease.of(pre) <=> Prerelease.of(other.pre)
-    end
-
-    def to_s
-      "#{major}.#{minor}.#{patch}#{pre.nil? ? '' : "-#{pre}"}"
-    end
-  end
-
-  # The prerelease part of a version, ordered per SemVer §11: split into identifiers, numeric
-  # ones compared as numbers and ranked below alphanumeric ones. A version with no prerelease
-  # is modelled as no identifiers, which outranks every prerelease of the same core and equals
-  # another such release — the answer `Comparable` reads for `==`.
-  class Prerelease
-    include Comparable
-
-    def self.of(text)
-      new(text.nil? ? [] : text.split("."))
-    end
-
-    def initialize(identifiers)
-      @identifiers = identifiers
-    end
-
-    def <=>(other)
-      return 0 if plain? && other.plain?
-      return plain? ? 1 : -1 if plain? || other.plain?
-
-      compare_identifiers(other)
-    end
-
-    def plain?
-      @identifiers.empty?
-    end
-
-    protected
-
-    attr_reader :identifiers
-
-    def compare_identifiers(other)
-      identifiers.zip(other.identifiers).each do |one, them|
-        next if them.nil?
-
-        found = compare_identifier(one, them)
-        return found unless found.zero?
+  # One workspace's package.json manifests, by path from the repository root: the workspace
+  # root's, and the manifest of each member its `packages:` names.
+  class Manifests
+    def initialize(root, dir, members)
+      @parsed = Dir.glob(globs(members), base: File.join(root, dir)).sort.to_h do |relative|
+        path = Pathname.new(dir).join(relative).to_s
+        [path, JSON.parse(File.read(File.join(root, path)))]
       end
-      identifiers.length <=> other.identifiers.length
     end
 
-    # Numeric identifiers compare numerically, a numeric identifier ranks below an
-    # alphanumeric one, and alphanumeric identifiers compare in ASCII order.
-    def compare_identifier(one, other)
-      return one.to_i <=> other.to_i if numeric_identifier?(one) && numeric_identifier?(other)
-      return -1 if numeric_identifier?(one)
-      return 1 if numeric_identifier?(other)
-
-      one <=> other
+    def paths
+      @parsed.keys
     end
 
-    def numeric_identifier?(identifier)
-      /\A\d+\z/.match?(identifier)
+    # The versions the manifests name themselves, as [specifier, manifest, package]. A
+    # `catalog:` specifier is a pointer rather than a version, so it is not one of these.
+    def declarations
+      @declarations ||= @parsed.flat_map do |path, manifest|
+        DEPENDENCY_FIELDS.flat_map { |field| manifest.fetch(field, {}).to_a }
+                         .reject { |(_, specifier)| specifier.match?(DECLARED_PROTOCOL) }
+                         .map { |(package, specifier)| [specifier, path, package] }
+      end
     end
-  end
 
-  def self.parse(text)
-    match = VERSION.match(text)
-    raise "#{text.inspect} is not a version this register can compare" if match.nil?
+    private
 
-    Version.new(match[:major].to_i, match[:minor].to_i, match[:patch].to_i, match[:pre])
-  end
+    # A member is a directory or each directory directly under one (`e2e`, `workers/*`). A form
+    # this reader cannot mirror, a negation or a `**`, is refused rather than half-read.
+    def globs(members)
+      ["package.json"] + members.map do |member|
+        raise "#{member.inspect} is a workspace member this register cannot read" unless WORKSPACE_MEMBER.match?(member)
 
-  def self.parse_declared(text, name)
-    raise "#{name}: #{text.inspect} is not a version this register can compare" unless FULL_VERSION.match?(text)
-
-    parse(text)
-  end
-
-  def self.plain?(version)
-    version.pre.nil?
-  end
-
-  # Whether a declared specifier admits a release. Every form is answered or raised, so a
-  # specifier this reader does not know cannot be mistaken for "blocked".
-  def self.admits?(specifier, text, name: "")
-    version = parse(text)
-    case specifier
-    when CARET then admits_caret?(parse(Regexp.last_match[:rest]), version)
-    when TILDE then admits_tilde?(parse(Regexp.last_match[:rest]), version)
-    when FLOOR then admits_floor?(Regexp.last_match, version)
-    else admits_exact?(specifier, version, name)
+        "#{member}/package.json"
+      end
     end
   end
 
-  # npm's rule: a prerelease is admitted only by a range that names a prerelease of the
-  # same [major, minor, patch], never by a plain caret.
-  def self.admits_caret?(base, version)
-    return false if version < base
-    return false if stray_prerelease?(base, version)
-    return version.patch == base.patch if base.major.zero? && base.minor.zero?
-    return version.minor == base.minor if base.major.zero?
-
-    version.major == base.major
-  end
-
-  def self.admits_tilde?(base, version)
-    return false if version < base
-    return false if stray_prerelease?(base, version)
-
-    version.major == base.major && version.minor == base.minor
-  end
-
-  def self.stray_prerelease?(base, version)
-    return false if version.pre.nil?
-    return true if base.pre.nil?
-
-    [version.major, version.minor, version.patch] != [base.major, base.minor, base.patch]
-  end
-
-  def self.admits_floor?(match, version)
-    return false if version < parse(match[:floor])
-    return true if match[:ceiling].nil?
-
-    version < parse(match[:ceiling])
-  end
-
-  def self.admits_exact?(specifier, version, name)
-    raise "#{name}: #{specifier.inspect} is not a version this register can compare" if specifier.match?(DECLARED_PROTOCOL)
-
-    parse_declared(specifier, name) == version
-  end
-
-  # Every declaration in the workspace that can hold a version: the catalog, and each
-  # manifest's own dependency blocks. `catalog:` is a pointer, not a version.
+  # Every declaration in one workspace that can hold a version: its catalog, and each
+  # manifest's own dependency blocks, by path from the repository root.
   class Declarations
-    attr_reader :workspace
+    attr_reader :workspace, :dir
 
-    def initialize(root = ROOT)
+    def initialize(root = ROOT, dir = ".")
       @root = root
-      @workspace = Psych.safe_load(File.read(File.join(root, WORKSPACE_MANIFEST))) || {}
-      @manifests = Dir.glob(MANIFEST_GLOBS, base: root).sort.to_h do |relative|
-        [relative, JSON.parse(File.read(File.join(root, relative)))]
-      end
+      @dir = dir
+      @workspace = Psych.safe_load(File.read(File.join(root, workspace_manifest))) || {}
+      @manifests = Manifests.new(root, dir, @workspace.fetch("packages", []))
+    end
+
+    # The workspace manifest, from the repository root: where the catalog lives.
+    def workspace_manifest
+      Pathname.new(@dir).join(WORKSPACE_MANIFEST).to_s
+    end
+
+    def manifest_paths
+      @manifests.paths
+    end
+
+    # Whether this workspace declares versions in the file at `path`.
+    def declares_in?(path)
+      path == workspace_manifest || manifest_paths.include?(path)
     end
 
     def catalog
@@ -213,55 +126,67 @@ module HoldBacks
     end
 
     def register_source
-      File.read(File.join(@root, WORKSPACE_MANIFEST))
+      File.read(File.join(@root, workspace_manifest))
     end
 
     # Where a dependency's version is declared: the catalog when it is catalogued, else the
     # one manifest that names a version itself.
     def specifier_for(package)
-      return [catalog[package], WORKSPACE_MANIFEST] if catalog.key?(package)
+      return [catalog[package], workspace_manifest] if catalog.key?(package)
 
-      found = manifest_declarations.find { |(_, _, name)| name == package }
+      found = @manifests.declarations.find { |(_, _, name)| name == package }
       found.nil? ? nil : found.first(2)
     end
+  end
 
-    # The versions the manifests name themselves, as [specifier, manifest, package]. A
-    # `catalog:` specifier is a pointer rather than a version, so it is not one of these.
-    def manifest_declarations
-      @manifest_declarations ||= @manifests.flat_map do |relative, manifest|
-        DEPENDENCY_FIELDS.flat_map { |field| manifest.fetch(field, {}).to_a }
-                         .reject { |(_, specifier)| specifier.match?(DECLARED_PROTOCOL) }
-                         .map { |(package, specifier)| [specifier, relative, package] }
-      end
-    end
+  # Each workspace the register covers, the repository's own first.
+  def self.workspaces(root = ROOT)
+    WORKSPACES.map { |dir| Declarations.new(root, dir) }
+  end
+
+  # What an entry's declaring file says of its package today, read in the workspace that owns
+  # that file, so a pin of infra/database-access is never answered by the root catalog.
+  def self.declaration_of(entry, workspaces)
+    owner = workspaces.find { |workspace| workspace.declares_in?(entry.fetch("declaredIn")) }
+    owner&.specifier_for(entry.fetch("package"))
   end
 
   # The drift between the committed register and a derivation of the tree, as instructions
   # for the hand that refreshes it. `before` is the register (the committed snapshot) and
-  # `after` is the tree (what the derivation found), so a package only the register has is a
+  # `after` is the tree (what the derivation found), so a pin only the register has is a
   # line to delete and one only the tree has is a line to write. A shared entry is compared on
   # the derived keys alone: `issue` is a follow-up card the registry cannot know, so it is the
   # register line's business, not drift. Round 1, must-fix 1: the two labels were swapped,
   # which told the reader the opposite of the fix.
   def self.drift_between(before, after)
-    registered = before.to_h { |entry| [entry.fetch("package"), entry] }
-    derived = after.to_h { |entry| [entry.fetch("package"), entry] }
-    (derived.keys - registered.keys).map { |package| "add #{package}" } +
-      (registered.keys - derived.keys).map { |package| "drop #{package}" } +
+    registered = before.to_h { |entry| [place_of(entry), entry] }
+    derived = after.to_h { |entry| [place_of(entry), entry] }
+    (derived.keys - registered.keys).map { |place| "add #{label(place)}" } +
+      (registered.keys - derived.keys).map { |place| "drop #{label(place)}" } +
       moved_between(registered, derived)
   end
 
   def self.moved_between(registered, derived)
-    (registered.keys & derived.keys).reject { |package| registered[package].slice(*derived[package].keys) == derived[package] }
-                                   .map { |package| "move #{package}: #{registered[package].inspect} -> #{derived[package].inspect}" }
+    (registered.keys & derived.keys).reject { |place| registered[place].slice(*derived[place].keys) == derived[place] }
+                                   .map { |place| "move #{label(place)}: #{registered[place].inspect} -> #{derived[place].inspect}" }
+  end
+
+  # Which pin an entry is: its package where it is declared, since two workspaces can hold one
+  # package and each pin is an entry of its own.
+  def self.place_of(entry)
+    entry.values_at("package", "declaredIn")
+  end
+
+  def self.label(place)
+    "#{place.first} (#{place.last})"
   end
 
   # `--write` rewrites the machine half from the registry, which cannot know which follow-up
   # card a human opened: an entry the snapshot already carries keeps the issue it recorded,
   # and a new entry is written without one — the contract reports it until a card exists.
   def self.with_carried_issues(derived, registered)
-    known = registered.to_h { |entry| [entry.fetch("package"), entry["issue"]] }
-    derived.map { |entry| entry.merge("issue" => known[entry.fetch("package")]).compact }
+    known = registered.to_h { |entry| [place_of(entry), entry["issue"]] }
+    derived.map { |entry| entry.merge("issue" => known[place_of(entry)]).compact }
   end
 
   # The committed snapshot: what the derivation produced, plus the follow-up issue a `--write`
