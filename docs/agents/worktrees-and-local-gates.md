@@ -115,13 +115,14 @@ linked worktree, a fresh `PRE_COMMIT_HOME` and an empty commit:
 - npm's git module passes git its whole environment, so the clone of that URL checked its files
   out into the index `GIT_INDEX_FILE` names: the worktree's own.
 
-So the commit-msg hook is a local node hook. It has no clone, npm fetches its two packages from
-the registry, and no git runs; a remote node hook repository added to `.pre-commit-config.yaml`
-would bring the overwrite back. It also runs on the system node (`language_version: system`).
-pre-commit picks the system node by itself only when the first `node` and `npm` on PATH sit
-outside `$HOME`; with nvm first it had nodeenv 1.10.0 look up the newest node on nodejs.org, and
-that day the index's `27.0.0-alpha.0.1.1` entry crashed it (`ValueError: invalid literal for int()
-with base 10: '0-alpha'`). Given the system node, nodeenv requests nothing.
+So the commit-msg hook is a local node hook (替身 2026-12-05 代定). It has no clone, npm fetches its
+two packages from the registry, and no git runs; a remote node hook repository added to
+`.pre-commit-config.yaml` would bring the overwrite back. It also runs on the system node
+(`language_version: system`). pre-commit picks the system node by itself only when the first
+`node` and `npm` on PATH sit outside `$HOME`; with nvm first it had nodeenv 1.10.0 look up the
+newest node on nodejs.org, and that day the index's `27.0.0-alpha.0.1.1` entry crashed it
+(`ValueError: invalid literal for int() with base 10: '0-alpha'`). Given the system node, nodeenv
+requests nothing.
 
 ## Remove the worktree when the PR is merged (owner, 2026-09-17)
 
