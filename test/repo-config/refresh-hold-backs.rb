@@ -11,7 +11,9 @@
 # and no register line belongs beside it. A specifier that does NOT admit it is a pin: some
 # gate stopped the bump, and the register owes that pin a `# hold-back:` line recording the
 # gate. This command derives the second set and compares it with the committed snapshot
-# `fixtures/dependency-hold-backs.json`.
+# `fixtures/dependency-hold-backs.json`. It runs in each workspace the register covers, since
+# infra/database-access keeps a lockfile of its own that the root's run never reaches, and it
+# reads each run's rows against that workspace's own declarations.
 #
 # What it does not do. It cannot know WHY a bump failed — only a hand that ran the bump
 # does — so it never invents a gate, and it only writes the machine half of the register
@@ -61,7 +63,7 @@ module HoldBacks
 
     def initialize(root = ROOT)
       @root = root
-      @declarations = Declarations.new(root)
+      @workspaces = HoldBacks.workspaces(root)
       @snapshot = Snapshot.new(File.join(root, FIXTURE))
     end
 
@@ -69,16 +71,17 @@ module HoldBacks
       "pnpm outdated -r --format json"
     end
 
-    def outdated_json
-      output = IO.popen(["pnpm", "outdated", "-r", "--format", "json"], chdir: @root, &:read)
+    # One workspace's registry view, run where that workspace's lockfile is.
+    def outdated_json(workspace)
+      output = IO.popen(["pnpm", "outdated", "-r", "--format", "json"], chdir: File.join(@root, workspace.dir), &:read)
       # `pnpm outdated` exits 1 whenever it has rows; unparseable output is the real failure.
-      raise "pnpm outdated produced no JSON:\n#{output}" unless output.strip.start_with?("{")
+      raise "pnpm outdated produced no JSON in #{workspace.dir}:\n#{output}" unless output.strip.start_with?("{")
 
       output
     end
 
     def derived
-      Derivation.new(@declarations, outdated_json).entries
+      @workspaces.flat_map { |workspace| Derivation.new(workspace, outdated_json(workspace)).entries }
     end
 
     def drift
