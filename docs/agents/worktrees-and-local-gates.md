@@ -75,6 +75,20 @@ a flake; retry only after that. Never route around the gate with `--no-verify`
 vitest run blew its 5 s budgets (#1503); that is why the gate runs one package at a time
 (`docs/ops/local-gates.md`).
 
+Measured on 2026-12-04 (#2155): the chat cases that ran out of time are CPU-bound the whole time and
+wait on nothing; the time goes to React's development build rendering the whole page, to queries
+by role, and to each file's first case paying the JIT warm-up. Testing Library also pretty-printed
+the whole document into every failed retry of a `findBy*`; `apps/web/tests/setup/query-error-text.ts`
+now builds that text only when it is read. The eleven chat files whose cases ran out in the gate
+runs of 2026-12-02 and 2026-12-03 take a wider budget from
+`apps/web/tests/unit/chat/cpu-contention-budget.ts`, about twice their old margin; with a load
+average above about 100 they can still run out. To reproduce such a timeout without loading the
+machine further, run vitest under a SIGSTOP/SIGCONT duty cycle on its process group (10 percent of
+every 50 ms is about tenfold) and keep only runs whose load, sampled throughout, stayed low. Under
+contention CPU time is not a measure here, since the scheduler moves processes between performance
+and efficiency cores, and a probe that empties jsdom's style cache before each query overstates
+what a stylesheet costs.
+
 ## Hooks: check they are on
 
 On 2026-09-03 the repository's `.git/config` carried `core.hooksPath=/dev/null` from an unknown

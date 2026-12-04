@@ -6,6 +6,9 @@ import { setLanguages } from "../_i18n";
 import { server } from "../../msw/node";
 import { chatRecomputeHandler, chatStreamPatchedHandler, searchResultsPatch } from "../../msw/chat-handlers";
 import { chatSearch, renderChatPage } from "./_chat-page";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 type SentBody = Readonly<{ selected_point_ids?: readonly string[]; messages?: readonly Readonly<{ role: string; parts: readonly Readonly<{ type: string; text?: string }>[] }>[] }>;
 const dict = chatDictFor("ja");
