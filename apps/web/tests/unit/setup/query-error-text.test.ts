@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 /**
  * SUT: `tests/setup/query-error-text.ts`, which every unit file loads. A failed
@@ -9,40 +9,32 @@ import { describe, expect, it } from "vitest";
  * away while the page it waits on is still rendering.
  */
 
-const elementOuterHtml = Object.getOwnPropertyDescriptor(Element.prototype, "outerHTML");
-
-/** A container that counts the document snapshots taken of it: every snapshot
+/** A container whose document snapshots are counted: Testing Library's snapshot
  * of a failed query ends by reading the container's `outerHTML`. */
-function snapshotCountingContainer() {
+function snapshotCountedContainer() {
   const container = document.createElement("section");
   container.innerHTML = "<p>stream still rendering</p>";
-  const snapshots = { taken: 0 };
-  Object.defineProperty(container, "outerHTML", {
-    get: () => {
-      snapshots.taken += 1;
-      return String(elementOuterHtml?.get?.call(container));
-    },
-  });
-  return { container, snapshots };
+  return { container, snapshots: vi.spyOn(container, "outerHTML", "get") };
 }
 
 describe("the error text of a failed query", () => {
   it("still shows the searched document when a synchronous query fails", () => {
-    const { container } = snapshotCountingContainer();
+    const { container, snapshots } = snapshotCountedContainer();
     expect(() => within(container).getByText("宇治橋")).toThrow(/stream still rendering/);
+    expect(snapshots).toHaveBeenCalled();
   });
 
   it("still shows the searched document when a findBy gives up", async () => {
-    const { container } = snapshotCountingContainer();
+    const { container } = snapshotCountedContainer();
     const gaveUp = within(container).findByText("宇治橋", undefined, { timeout: 0 });
     await expect(gaveUp).rejects.toThrow(/stream still rendering/);
   });
 
   it("is never built for the retries a findBy discards before it succeeds", async () => {
-    const { container, snapshots } = snapshotCountingContainer();
+    const { container, snapshots } = snapshotCountedContainer();
     const found = within(container).findByText("宇治橋");
     container.append(Object.assign(document.createElement("p"), { textContent: "宇治橋" }));
     await found;
-    expect(snapshots.taken).toBe(0);
+    expect(snapshots).not.toHaveBeenCalled();
   });
 });
