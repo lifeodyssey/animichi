@@ -1,4 +1,4 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { AppHome } from "../components/home/AppHome";
 import { makeSearchHandler } from "../components/home/search-target";
@@ -60,13 +60,31 @@ function DoorwayHome({ status }: { readonly status: AuthStatus }) {
   return <DoorwaySummary />;
 }
 
+/** `isAtHome` once it has been true, for as long as this component stays
+ * mounted: that is the arrival decision `/` keeps, so a later read cannot take
+ * it back. A remount is a new arrival and starts the hold over. */
+function useStaysOnHome(isAtHome: boolean): boolean {
+  const [hasStayedOnHome, setHasStayedOnHome] = useState(isAtHome);
+  if (isAtHome && !hasStayedOnHome) setHasStayedOnHome(true);
+  return hasStayedOnHome;
+}
+
 /** The home of the routes a signed-in visitor owns. Mounted only for them, so
- * the read exists only where it can answer and its states can decide. */
+ * the read exists only where it can answer and its states can decide.
+ *
+ * The first answer that lands the visitor on the list fixes that for as long as
+ * this component is mounted (owner 2026-12-04): every read after it is a retry
+ * of a list they are already looking at, so a retry in flight no longer covers
+ * the page with the splash, and a retry that comes back empty stays on `/` with
+ * the empty state instead of handing off to chat. The first arrival is decided
+ * by `index-arrival.ts` exactly as before — the splash waits for the read, and
+ * a phone with no route yet still enters chat. */
 function OwnedRoutesHome() {
   const savedRoutes = useMyRoutes();
   const reading = savedRoutesReading(savedRoutes.isPending, savedRoutes.failed, savedRoutes.routes.length);
-  useChatHandoff(useChatEntry(), shouldEnterChatOnArrival("authenticated", reading));
-  useSplashRelease(shouldReleaseSplash("authenticated", reading));
+  const hasLandedOnHome = useStaysOnHome(shouldReleaseSplash("authenticated", reading));
+  useChatHandoff(useChatEntry(), !hasLandedOnHome && shouldEnterChatOnArrival("authenticated", reading));
+  useSplashRelease(hasLandedOnHome);
   return <AuthedHome />;
 }
 

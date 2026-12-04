@@ -26,8 +26,11 @@ const TAG = "rounded-full px-2 py-0.5 text-xs font-bold";
 /** A phone stacks the summary over its step; a desktop reads them left to
  * right. Both directions are arbitrary properties: the library's own
  * `.flex-col`/`.flex-row` land in our utilities layer and beat a variant, so a
- * plain utility may never be paired with a breakpoint of the same property. */
-const CARD = "flex gap-3 rounded-2xl bg-card px-4 py-3 [flex-direction:column] [align-items:flex-start] sm:[flex-direction:row] sm:[align-items:center]";
+ * plain utility may never be paired with a breakpoint of the same property.
+ *
+ * Exported because the read-in-flight placeholder is this card's silhouette:
+ * both draw the same frame, so the list does not reflow when the read lands. */
+export const ROUTE_CARD_FRAME = "flex gap-3 rounded-2xl bg-card px-4 py-3 [flex-direction:column] [align-items:flex-start] sm:[flex-direction:row] sm:[align-items:center]";
 
 function StageTag({ status, home }: { readonly status: SavedRouteStatus; readonly home: Dict["home"] }) {
   return <span className={`${TAG} ${STAGE_TINT[status]}`}>{home[stageCopyKey(status)]}</span>;
@@ -69,7 +72,7 @@ function NextStepLink({ route, label }: { readonly route: SavedRoute; readonly l
  * single next step that stage offers. */
 export function RouteStageCard({ route, home }: { readonly route: SavedRoute; readonly home: Dict["home"] }) {
   return (
-    <li className={CARD}>
+    <li className={ROUTE_CARD_FRAME}>
       <RouteSummary home={home} route={route} />
       <span className={CTA_GROUND}><NextStepLink route={route} label={home[nextStepCopyKey(route.status)]} /></span>
     </li>

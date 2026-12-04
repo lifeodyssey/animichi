@@ -4,6 +4,7 @@ import type { Dict } from "../../../i18n/dictionaries";
 import { useDict } from "../../../i18n/LocaleProvider";
 import { useMyRoutes, type MyRoutesState } from "../hooks";
 import { NewPilgrimageEntry } from "./NewPilgrimageEntry";
+import { RoutesLoading } from "./RoutesLoading";
 import { RouteStageCard } from "./RouteStageCard";
 
 /** The library's own pill, so the retry presses like the stage step it repeats. */
@@ -60,7 +61,7 @@ function RouteList({ routes, home }: { readonly routes: readonly SavedRoute[]; r
 }
 
 function RoutesBody({ home, state }: { readonly home: Dict["home"]; readonly state: MyRoutesState }) {
-  if (state.isPending) return <p className="m-0 text-muted-fg" role="status">{home.my_routes_loading}</p>;
+  if (state.isPending) return <RoutesLoading home={home} />;
   if (state.failed) return <RoutesUnavailable home={home} retry={state.retry} />;
   if (state.routes.length === 0) return <RoutesEmpty home={home} />;
   return <RouteList home={home} routes={state.routes} />;
