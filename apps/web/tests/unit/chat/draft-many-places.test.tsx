@@ -4,6 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { AdjustmentFixture } from "./draft-adjustment-fixture";
 import { draftFixture } from "./itinerary-draft-fixture";
 import { nativeDialogFixture } from "./dialog-fixture";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 afterEach(cleanup);
 nativeDialogFixture();
