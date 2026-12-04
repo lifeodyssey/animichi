@@ -47,8 +47,10 @@ acceptance no longer counts: the screenshots are taken again and go back to the 
 acceptance (owner, 2026-12-03, asked whether an earlier acceptance still counts once the UI
 changes: 「不算，一改就重发截图重新验收」). Until the owner accepts again, the PR body does not say
 「owner 已看截图验收」. Read together with the merge rule above, this means the coordinator merges
-only the head the owner accepted, pinned with `gh pr merge --match-head-commit`; the pinning is how
-a merge is made here, not the owner's words.
+only the head the owner accepted, pinned with `gh pr merge --match-head-commit`. So that the pin
+names the head the owner saw, the report that sends the screenshots names the head they were taken
+from, and any other head has not been accepted. Naming the head and pinning it are how a merge is
+made here, not the owner's words.
 
 The same 2026-09-21 message said "不需要等机器人窗口，你看一下memory，之前给你提过机器人的事情". It
 pointed back to the rule that a bot which left nothing does not block (`docs/ops/review-gate.md`),
