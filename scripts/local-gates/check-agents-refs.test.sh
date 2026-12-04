@@ -12,14 +12,10 @@ source "$(dirname "${BASH_SOURCE[0]}")/check-agents-refs-fixture.sh"
 # ── Case 10: '..'-escape that resolves OUTSIDE the repo (parent dir) must not
 #    count as resolved — the canonicalized path must stay under the repo root ──
 test_parent_escape_not_resolved() {
-  local repo out="${TMPROOT}/agents-ref-case10.out" rc esc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  esc="agents-ref-escape-$$.md"
+  local repo out="${TMPROOT}/agents-ref-case10.out" rc esc="agents-ref-escape-$$.md"
+  repo="$(make_fixture_repo AGENTS.md "AGENTS.md\n\`../${esc}\`\n")"
   printf 'escape doc\n' > "${repo}/../${esc}"
-  printf 'AGENTS.md\n`../%s`\n' "${esc}" > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
   rc="$(run_check "${repo}" "${out}")"
-  rm -rf "${repo}" "${repo}/../${esc}"
   [ "${rc}" -ne 0 ] || fail_test "parent-directory escape must not resolve, got exit 0"
   grep -q "AGENTS.md:2: broken reference \`../${esc}\`" "${out}" || fail_test "escape reference must be reported as broken: $(cat "${out}")"
   echo "PASS: parent-directory escape reference is not resolved"
@@ -28,11 +24,8 @@ test_parent_escape_not_resolved() {
 # ── Case 1: root-relative reference to an existing file -> passes ──────────
 test_root_relative_existing_passes() {
   local repo out="${TMPROOT}/agents-ref-case1.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  mkdir -p "${repo}/docs"; printf 'root doc\n' > "${repo}/docs/root.md"
-  printf 'AGENTS.md\n`docs/root.md`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo docs/root.md 'root doc\n' AGENTS.md 'AGENTS.md\n`docs/root.md`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "existing root-relative reference should pass, got exit ${rc}: $(cat "${out}")"
   grep -q "all resolve" "${out}" || fail_test "missing one-line summary in output"
   echo "PASS: root-relative existing reference passes"
@@ -41,11 +34,8 @@ test_root_relative_existing_passes() {
 # ── Case 2: reference to a missing path -> fails, naming file + candidate ───
 test_missing_reference_fails() {
   local repo out="${TMPROOT}/agents-ref-case2.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  mkdir -p "${repo}/docs"; printf 'root doc\n' > "${repo}/docs/root.md"
-  printf 'AGENTS.md\n`docs/missing.md`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo docs/root.md 'root doc\n' AGENTS.md 'AGENTS.md\n`docs/missing.md`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -ne 0 ] || fail_test "missing reference should fail the gate, got exit 0"
   grep -q 'AGENTS.md:2: broken reference `docs/missing.md`' "${out}" || fail_test "output must name the file and candidate: $(cat "${out}")"
   echo "PASS: missing reference fails and names file + candidate"
@@ -55,10 +45,8 @@ test_missing_reference_fails() {
 #    ignored (no false positives, like agnix's 63%) ─────────────────────────
 test_ignored_candidates_skipped() {
   local repo out="${TMPROOT}/agents-ref-case3.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  printf 'AGENTS.md\n`https://example.com/x` `*.yml` `<placeholder>` `git status` `git`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo AGENTS.md 'AGENTS.md\n`https://example.com/x` `*.yml` `<placeholder>` `git status` `git`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "URL/glob/placeholder/command references must be ignored, got exit ${rc}: $(cat "${out}")"
   grep -q "0 references" "${out}" || fail_test "every candidate should have been ignored: $(cat "${out}")"
   echo "PASS: URL, glob, placeholder, and bare command references are ignored"
@@ -68,11 +56,8 @@ test_ignored_candidates_skipped() {
 #    (sibling file) -> passes ────────────────────────────────────────────────
 test_file_relative_sibling_passes() {
   local repo out="${TMPROOT}/agents-ref-case4.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  mkdir -p "${repo}/nested"; printf 'sibling doc\n' > "${repo}/nested/sibling.md"
-  printf 'AGENTS.md\n`sibling.md`\n' > "${repo}/nested/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo nested/sibling.md 'sibling doc\n' nested/AGENTS.md 'AGENTS.md\n`sibling.md`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "sibling reference should pass, got exit ${rc}: $(cat "${out}")"
   grep -q "all resolve" "${out}" || fail_test "missing one-line summary in output"
   echo "PASS: file-relative sibling reference passes"
@@ -81,10 +66,8 @@ test_file_relative_sibling_passes() {
 # ── Case 5: '@'-prefixed scoped npm package -> ignored ──────────────────────
 test_scoped_npm_package_skipped() {
   local repo out="${TMPROOT}/agents-ref-case5.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  printf 'AGENTS.md\n`@animichi/contract`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo AGENTS.md 'AGENTS.md\n`@animichi/contract`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "scoped npm package must be ignored, got exit ${rc}: $(cat "${out}")"
   grep -q "0 references" "${out}" || fail_test "scoped npm package should not be reported: $(cat "${out}")"
   echo "PASS: '@'-prefixed scoped npm package is ignored"
@@ -93,10 +76,8 @@ test_scoped_npm_package_skipped() {
 # ── Case 6: '/'-prefixed URL path -> ignored ────────────────────────────────
 test_absolute_url_path_skipped() {
   local repo out="${TMPROOT}/agents-ref-case6.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  printf 'AGENTS.md\n`/.well-known/jwks.json`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo AGENTS.md 'AGENTS.md\n`/.well-known/jwks.json`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "absolute URL path must be ignored, got exit ${rc}: $(cat "${out}")"
   grep -q "0 references" "${out}" || fail_test "absolute URL path should not be reported: $(cat "${out}")"
   echo "PASS: '/'-prefixed URL path is ignored"
@@ -105,10 +86,8 @@ test_absolute_url_path_skipped() {
 # ── Case 7: bare filename without a '/' -> ignored (too ambiguous) ──────────
 test_bare_filename_skipped() {
   local repo out="${TMPROOT}/agents-ref-case7.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  printf 'AGENTS.md\n`ci.yml`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo AGENTS.md 'AGENTS.md\n`ci.yml`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "bare filename must be ignored, got exit ${rc}: $(cat "${out}")"
   grep -q "0 references" "${out}" || fail_test "bare filename should not be reported: $(cat "${out}")"
   echo "PASS: bare filename without '/' is ignored"
@@ -117,10 +96,8 @@ test_bare_filename_skipped() {
 # ── Case 8: extensionless last segment that is not a directory -> ignored ───
 test_extensionless_nondirectory_skipped() {
   local repo out="${TMPROOT}/agents-ref-case8.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  printf 'AGENTS.md\n`drizzle-orm/pg-core` `rollback-backups/`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo AGENTS.md 'AGENTS.md\n`drizzle-orm/pg-core` `rollback-backups/`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "extensionless non-directory must be ignored, got exit ${rc}: $(cat "${out}")"
   grep -q "0 references" "${out}" || fail_test "extensionless non-directory should not be reported: $(cat "${out}")"
   echo "PASS: extensionless non-directory reference is ignored"
@@ -130,10 +107,8 @@ test_extensionless_nondirectory_skipped() {
 #    path: a '=' is a value, and so is a ':' that is not a line suffix ───────
 test_assignment_and_image_tag_skipped() {
   local repo out="${TMPROOT}/agents-ref-values.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  printf 'AGENTS.md\n`DOCKER_SOCKET=/var/run/docker.sock` `mcr.microsoft.com/playwright:v1.62.0-noble`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo AGENTS.md 'AGENTS.md\n`DOCKER_SOCKET=/var/run/docker.sock` `mcr.microsoft.com/playwright:v1.62.0-noble`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "assignment and image tag must be ignored, got exit ${rc}: $(cat "${out}")"
   grep -q "0 references" "${out}" || fail_test "assignment and image tag should not be reported: $(cat "${out}")"
   echo "PASS: an environment assignment and an image tag are ignored"
@@ -142,11 +117,8 @@ test_assignment_and_image_tag_skipped() {
 # ── A ':line' suffix points into a file; the file is what must resolve ──────
 test_line_suffix_judged_by_its_file() {
   local repo out="${TMPROOT}/agents-ref-line.out" rc
-  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  mkdir -p "${repo}/docs"; printf 'root doc\n' > "${repo}/docs/root.md"
-  printf 'AGENTS.md\n`docs/root.md:3-4`\n' > "${repo}/AGENTS.md"
-  commit_fixture "${repo}"
-  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  repo="$(make_fixture_repo docs/root.md 'root doc\n' AGENTS.md 'AGENTS.md\n`docs/root.md:3-4`\n')"
+  rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "a line suffix on an existing file should pass, got exit ${rc}: $(cat "${out}")"
   grep -q "1 references, all resolve" "${out}" || fail_test "the file behind the line suffix must be judged: $(cat "${out}")"
   echo "PASS: a line suffix is judged by the file it points into"
