@@ -14,6 +14,9 @@ import {
 } from "../../msw/chat-handlers";
 import { server } from "../../msw/node";
 import { chatSearch, renderChatPage } from "./_chat-page";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 // jsdom reports en-US, so UI copy renders from the en dict; candidate labels stay data-driven.
 const en = chatDictFor("en");

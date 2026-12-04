@@ -12,6 +12,9 @@ import type { DeferredReplayOutcome } from "../../../src/features/chat/save/comp
 import { DEFERRED_SAVE_KEY, writeDeferredSave } from "../../../src/features/chat/save/deferred-save";
 import { dictFor } from "../../../src/i18n/dictionaries";
 import { renderWithLocale, setLanguages } from "../_i18n";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 beforeEach(() => { setLanguages(["ja-JP"]); });
 afterEach(() => {
