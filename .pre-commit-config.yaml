@@ -67,7 +67,7 @@ repos:
   #
   # A local hook on the system node, both on purpose (decided by the owner's
   # stand-in on 2026-12-05); the incident and how it was reproduced are in
-  # docs/agents/worktrees-and-local-gates.md. pre-commit installs a remote node
+  # docs/ops/local-gates.md. pre-commit installs a remote node
   # hook repository with `npm install -g git+file://<its clone>`, and npm's git
   # clone writes its checkout into the GIT_INDEX_FILE the hook inherits, which
   # in a linked worktree is that worktree's own index. A local hook has no
