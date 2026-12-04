@@ -9,6 +9,9 @@ import { chatStreamHandler, chatStreamPatchedHandler } from "../../msw/chat-hand
 import type { FinalFramePatch } from "../../msw/chat-handlers";
 import { server } from "../../msw/node";
 import { renderChatPage } from "./_chat-page";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 const ja = chatDictFor("ja");
 const states = ja.errorStates;
