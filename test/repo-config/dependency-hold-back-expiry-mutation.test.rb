@@ -15,7 +15,7 @@ class DependencyHoldBackExpiryMutationTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   CONTRACT = "test/repo-config/dependency-hold-back-expiry.test.rb"
   FILES = [CONTRACT, "test/repo-config/dependency_hold_back_expiry.rb", "test/repo-config/dependency_hold_backs.rb",
-           "pnpm-workspace.yaml"].freeze
+           "test/repo-config/npm_range.rb", "pnpm-workspace.yaml"].freeze
   MANIFEST = "pnpm-workspace.yaml"
   # The first register line's expiry, found by shape so a review that moves the date keeps the needle.
   EXPIRY = /^(\s*# hold-back: .* — #\d+), expires \d{4}-\d{2}-\d{2}$/

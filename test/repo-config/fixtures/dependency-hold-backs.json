@@ -23,6 +23,13 @@
       "latest": "5.0.1",
       "declaredIn": "pnpm-workspace.yaml",
       "issue": 1742
+    },
+    {
+      "package": "typescript",
+      "declared": "^5.0.0",
+      "latest": "7.0.2",
+      "declaredIn": "infra/database-access/package.json",
+      "issue": 2154
     }
   ]
 }
