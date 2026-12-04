@@ -213,14 +213,15 @@ jobs:
           if [ "$WORKFLOWS_CHANGED" = true ]; then
             packages="$(jq -c '. + ["api"] | unique' <<< "$packages")"
           fi
-          # The `api` suite added above boots the API Worker's sealed bundle,
-          # which declares no `[alias]`. The migrator's is the one bundle
-          # `build-worker.mjs` builds with one, and only the migrator's suite
-          # boots it (workers/migrator/test/sealed-bundle.workerd.test.ts).
-          # Add it, or a build that drops the alias merges green and fails
-          # only in staging.
+          # `build-worker.mjs` builds four Workers (the ENTRIES of
+          # `.github/lib/release/config.mjs`), and each one's sealed bundle is
+          # booted by its own package's suite alone: the `api` suite added above
+          # boots the API Worker's; catalog, migrator and users boot theirs
+          # (`test/sealed-bundle.*.test.ts`), and the migrator's is the one
+          # bundle built with an `[alias]`. Add the three, or a build that
+          # breaks one of their bundles merges green and fails only in staging.
           if [ "$RELEASE_CHANGED" = true ]; then
-            packages="$(jq -c '. + ["migrator"] | unique' <<< "$packages")"
+            packages="$(jq -c '. + ["catalog", "migrator", "users"] | unique' <<< "$packages")"
           fi
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
           echo "Affected packages: $packages" >> "$GITHUB_STEP_SUMMARY"
