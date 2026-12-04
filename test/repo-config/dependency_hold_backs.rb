@@ -24,7 +24,10 @@
 # A `package.json` cannot carry a comment, so an entry whose specifier lives in a
 # manifest registers in the `# Manifest pins:` block of the repository's
 # `pnpm-workspace.yaml`, infra/database-access's manifest included, so the register stays one
-# file; a catalog entry registers immediately above its catalog line. `<issue>` is the
+# file; a catalog entry registers immediately above its catalog line. A line in that block names
+# its manifest in parentheses after the declared range, `<package>@<declared> (<manifest>)`,
+# because two manifests can hold one package at one range and each pin needs its own line;
+# a line with no manifest named registers a catalog pin. `<issue>` is the
 # follow-up card that retires the pin, never the card that recorded the register, and the
 # committed snapshot records that number per entry, so a line citing any other issue fails the
 # contract. The expiry is read, against the calendar, by `dependency_hold_back_expiry.rb`, and
@@ -44,8 +47,9 @@ module HoldBacks
   WORKSPACES = [".", "infra/database-access"].freeze
   # A `packages:` member this reader mirrors: a directory, or each directory directly under one.
   WORKSPACE_MEMBER = %r{\A[\w.-]+(?:/[\w.-]+)*(?:/\*)?\z}
-  # The register line, in its one shape. The gate is free text up to the issue ref and the expiry.
-  REGISTER_LINE = /\A# hold-back: (?<package>\S+)@(?<declared>\S+) -> (?<latest>\S+) fails (?<gate>.+?) — #(?<issue>\d+), expires (?<expires>\d{4}-\d{2}-\d{2})\z/
+  # The register line, in its one shape. The manifest is named only on a manifest pin's line; the
+  # gate is free text up to the issue ref and the expiry.
+  REGISTER_LINE = /\A# hold-back: (?<package>\S+)@(?<declared>\S+)(?: \((?<manifest>[^()\s]+)\))? -> (?<latest>\S+) fails (?<gate>.+?) — #(?<issue>\d+), expires (?<expires>\d{4}-\d{2}-\d{2})\z/
   # The comment block manifest-declared entries register in, and the sentinel that opens it.
   MANIFEST_PINS_MARKER = "# Manifest pins:"
   MINIMUM_RELEASE_AGE_KEY = "minimumReleaseAge"
@@ -142,6 +146,19 @@ module HoldBacks
   # Each workspace the register covers, the repository's own first.
   def self.workspaces(root = ROOT)
     WORKSPACES.map { |dir| Declarations.new(root, dir) }
+  end
+
+  # The register lines of a workspace manifest's source, each with its 0-based line and the file
+  # declaring the pin it registers: the manifest it names, else the catalog. A pin is an entry by
+  # package and declaring file, so a line answers only the entry declared where the line says.
+  def self.register_lines(source)
+    source.lines.each_with_index.map do |text, index|
+      match = REGISTER_LINE.match(text.strip)
+      next if match.nil?
+
+      { index: index, package: match[:package], declared: match[:declared], latest: match[:latest],
+        declaredIn: match[:manifest] || WORKSPACE_MANIFEST, issue: match[:issue] }
+    end.compact
   end
 
   # What an entry's declaring file says of its package today, read in the workspace that owns
