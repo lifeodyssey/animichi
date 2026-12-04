@@ -16,6 +16,9 @@ import {
   searchResultsPatch,
 } from "../../msw/chat-handlers";
 import { chatSearch, renderChatPage } from "./_chat-page";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 const ja = chatDictFor("ja");
 

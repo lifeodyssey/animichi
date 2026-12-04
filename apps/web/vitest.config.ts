@@ -12,6 +12,7 @@ export default defineConfig({
     globalSetup: ["tests/setup/generate-route-tree.ts"],
     setupFiles: [
       "tests/setup/dom-cleanup.ts",
+      "tests/setup/query-error-text.ts",
       "tests/setup/viewport-hermetic.ts",
       "tests/setup/runtime-config.ts",
       "tests/setup/auth-hermetic.ts",

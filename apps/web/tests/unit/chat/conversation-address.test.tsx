@@ -10,6 +10,9 @@ import { chatStreamHandler } from "../../msw/chat-handlers";
 import { server } from "../../msw/node";
 import { setLanguages } from "../_i18n";
 import { chatSearch, renderChatPage } from "./_chat-page";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 const ja = chatDictFor("ja");
 const ASSIGNED = "sess-1337";

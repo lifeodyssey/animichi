@@ -8,6 +8,9 @@ import { CHAT_URL, chatStreamHandler, streamText } from "../../msw/chat-handlers
 import { sseResponse } from "../../msw/chat-sse";
 import { setLanguages } from "../_i18n";
 import { chatNavigation, chatSearch } from "./_chat-page";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 const ja = chatDictFor("ja");
 const ROUTE_CARD_TEXT = "宇治の聖地を2件、徒歩ルートにまとめました。";
