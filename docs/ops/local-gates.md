@@ -118,13 +118,19 @@ the merge commit's conflict resolution wrote is part of that change, so its pack
 One push can carry `HEAD` to several refs (`git push origin feature feature:backup`), one record
 each, and a commit any of those refs lacks is new to the remote. So each record stands for what the
 remote already has of its ref — its remote sha, or the merge base for one that is not an ancestor of
-`HEAD`, a new ref's zero sha included — and the diff and the message walk below both start from the
-oldest of them, whatever order git lists the records in. `git merge-base` gives that oldest: of two
-commits on one line the older, of two lines the commit they forked from. The diff still falls back
-to the merge base when that sha does not hold it, and with one record the oldest is that record's
-own. On 2026-12-04, in #2153's review, the same `HEAD` pushed to two refs whose remote tips differed
-selected only what the newer tip lacked, in either record order, and the walk started after
-whichever record git listed last.
+`HEAD`, a new ref's zero sha included — and the push is gated from what all of them hold: their best
+common ancestors, which on one line is the oldest tip. `git merge-base --octopus --all` finds them
+over the whole set at once. The answer belongs to the set, not to the order git lists the records
+in, and nothing after it picks one of several, so that order cannot change what is gated. Taking the
+tips two at a time would not do: refs that crossed merges with each other can hold two best common
+ancestors, git's plain answer names one, and the next step can fall past a commit every ref holds.
+With one common ancestor, the message walk below starts after it and the diff starts from it,
+falling back to the merge base when it does not hold the merge base; with one record it is that
+record's own sha. With several, the walk excludes them all — a commit every pushed ref holds is
+reachable from one of them — and the diff, which takes one base, takes the merge base, the widest
+the gate uses, gating more rather than missing a package. On 2026-12-04, in #2153's review, the same
+`HEAD` pushed to two refs whose remote tips differed selected only what the newer tip lacked, in
+either record order, and the walk started after whichever record git listed last.
 
 **The commit-message check runs over the commits this push adds** — `HEAD ^<remote sha> ^origin/main`
 when the remote sha is an ancestor of `HEAD`, not the diff's `$base..HEAD` — and it runs before any
@@ -156,7 +162,7 @@ as `PRE_COMMIT_TO_REF` / `PRE_COMMIT_FROM_REF` (`pre_commit/commands/hook_impl.p
 `_pre_push_ns`), so the script reads stdin when it is given any and falls back to those variables —
 which is what keeps the refusal working under the wrapper too. For an ordinary push both name
 `HEAD` and nothing is refused. Under the wrapper a push to several refs reaches the script as that
-one record; the oldest-record rule above applies where the records reach it as git wrote them.
+one record; the rule above for several records applies where the records reach it as git wrote them.
 
 `pnpm ls -r --depth -1 --json` lists the workspace project directories; the script's routing table
 (`ROUTES`) names, one row per workspace package, the buckets that package belongs to:
@@ -396,8 +402,9 @@ Ruby with the Gemfile's gems installed (`bundle install`) — a push that runs t
 - `scripts/local-gates/pre-push-fixture.sh` — the throwaway repository, the fake `pnpm` / `make`
   and the assertions `pre-push-affected.test.sh` (which packages a diff selects),
   `pre-push-affected-commitlint.test.sh` (which messages a push carries),
-  `pre-push-affected-contracts.test.sh` (which diffs fire the contracts bucket) and
-  `pre-push-affected-base.test.sh` (which base a push's diff is taken against) share
+  `pre-push-affected-contracts.test.sh` (which diffs fire the contracts bucket),
+  `pre-push-affected-base.test.sh` (which base a push's diff is taken against) and
+  `pre-push-affected-records.test.sh` (how the records of one push combine) share
 - `scripts/local-gates/*.test.sh` + `stub-env.sh` + `test-stub.sh` — those scripts' behavioral tests
   and the stub harness they share; CI's `delivery-toolchain` job runs every
   `scripts/local-gates/*.test.sh`, the four `check-*.test.sh` included, when the plan's `delivery`
