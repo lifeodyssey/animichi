@@ -80,11 +80,11 @@ class PackageTestSegmentsTest < Minitest::Test
   QUOTED_LIST = /\A\s*(?:(?:"[^"]*"|'[^']*')\s*(?:,\s*|\z))*\z/
   QUOTED = /"([^"]*)"|'([^']*)'/
   # Each glob is `/`-separated segments of lowercase letters, digits, `._-` and single `*`s, or a
-  # lone `**`; no empty, `.` or `..` segment; at most one leading `!`, which tinyglobby reads as an
-  # exclusion wherever the glob stands. Uppercase is left out: on a case-insensitive disk tinyglobby
+  # lone `**`; no empty, `.` or `..` segment; no `!`, since tinyglobby reads a `!`-led glob as an
+  # exclusion and this test reads none. Uppercase is left out: on a case-insensitive disk tinyglobby
   # opens a literal directory in any case, and Ruby's glob answers in the disk's case.
   SEGMENT = %r{(?!\.\.?(?:/|\z))(?:\*\*(?=/|\z)|(?:[a-z0-9._-]|\*(?!\*))+)}
-  READABLE_GLOB = %r{\A!?#{SEGMENT}(?:/#{SEGMENT})*\z}
+  READABLE_GLOB = %r{\A#{SEGMENT}(?:/#{SEGMENT})*\z}
   TRAILING_GLOBSTAR = %r{(?:\A|/)\*\*\z}
   DOT_ENTRY = /\A\.\.?\z/
 
@@ -156,7 +156,7 @@ class PackageTestSegmentsTest < Minitest::Test
 
   # tinyglobby follows a symlinked directory that a `**` walks into; Ruby's glob does not.
   def linked_directories(base, glob)
-    segments = glob.delete_prefix("!").split("/")
+    segments = glob.split("/")
     return [] unless segments.include?("**")
     walk = [*segments.take_while { |segment| !segment.include?("*") }, "**", "*"].join("/")
     Dir.glob(walk, File::FNM_DOTMATCH, base: base).select do |path|
@@ -164,18 +164,12 @@ class PackageTestSegmentsTest < Minitest::Test
     end
   end
 
-  # tinyglobby skips a directory an exclusion matches, but only below where its walk starts; that, and
-  # a walk into a symlinked directory, is a selection this test cannot read.
   def selected_suites(directory, script)
     base = File.join(ROOT, directory)
     globs = vitest_include(directory, script)
     assert_empty globs.flat_map { |glob| linked_directories(base, glob) },
                  "#{directory}: #{script} walks a ** into a symlinked directory, which this test cannot read"
-    excluded, included = globs.partition { |glob| glob.start_with?("!") }
-    gone = excluded.flat_map { |glob| expand(base, glob.delete_prefix("!")) }
-    assert_empty gone.select { |path| File.directory?(File.join(base, path)) },
-                 "#{directory}: #{script} excludes a directory, which this test cannot read"
-    files(base, included) - gone
+    files(base, globs)
   end
 
   def test_delegated_lanes_select_their_required_suites
