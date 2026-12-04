@@ -1,6 +1,7 @@
 # Orca card delivery: Ready for Dev to merged PR
 
-Owner decisions: 2026-09-12 and 2026-09-13. Scope: backend, Infra, and CI/CD cards that are already
+Owner decisions: 2026-09-12 and 2026-09-13; visible-UI cards joined the scope on 2026-12-03 (owner:
+「写上，界面卡也归这份文档管」). Scope: backend, Infra, CI/CD and visible-UI cards that are already
 Ready for Dev. This is the operating contract for an Orca coordinator; it is not
 an implemented background scheduler or evidence that a card has run.
 

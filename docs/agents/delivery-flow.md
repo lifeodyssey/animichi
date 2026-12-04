@@ -103,6 +103,8 @@ Other PRs merge without the owner's approval. The review seat recognises the fou
 an owner review packet on the PR: one Markdown comment with mermaid diagrams, tables and how to
 verify ("能不能不要 HTML，就 Markdown 嘛"). A UI card's screenshots are not in it: they reach the owner
 as files, and the PR body records the owner's acceptance (`docs/agents/frontend.md`, 2026-12-03).
+That acceptance covers the version the owner looked at: a later change to the visible UI voids
+it, and the screenshots go back to the owner (owner, 2026-12-03, in `docs/agents/frontend.md`).
 This is a merge-time
 acceptance requirement, separate from the escalation categories in `docs/agents/harness.md`: the
 five "must wait" categories govern who decides while work is in flight, while these four kinds
