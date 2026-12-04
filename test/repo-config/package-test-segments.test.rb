@@ -1,7 +1,8 @@
-# SUT: package.json test scripts and pnpm-workspace.yaml.
+# SUT: package.json test scripts, the vitest configs they delegate to, and pnpm-workspace.yaml.
 require "minitest/autorun"
 require "json"
 require "psych"
+require_relative "vitest_lane_selection"
 
 class PackageTestSegmentsTest < Minitest::Test
   ROOT = ENV.fetch("TEST_REPOSITORY_ROOT", File.expand_path("../..", __dir__))
@@ -59,6 +60,16 @@ class PackageTestSegmentsTest < Minitest::Test
     ["infra", "test:program-load"] => "infra-check.sh"
   }.freeze
 
+  # The suite a delegated vitest lane must select, read from the `include:` of the config its command
+  # names. `test/sealed-bundle.node.test.ts` is each Worker's only start of the bundle CD uploads, and
+  # CI's affected lane reaches it only through `test`, `test:node` and that config's `include:` — so
+  # deleting the file, or renaming it out of the globs, stops the check while every lane stays green.
+  # `VitestLaneSelection` reads the selection, in the forms it can read; `exclude:` is not read.
+  REQUIRED_SUITES = {
+    ["workers/catalog", "test:node"] => "test/sealed-bundle.node.test.ts",
+    ["workers/users", "test:node"] => "test/sealed-bundle.node.test.ts"
+  }.freeze
+
   def manifest_of(directory)
     JSON.parse(File.read(File.join(ROOT, directory, "package.json")))
   end
@@ -99,6 +110,14 @@ class PackageTestSegmentsTest < Minitest::Test
   def test_delegated_scripts_keep_their_commands
     DELEGATED_COMMANDS.each do |(directory, script), command|
       assert_includes scripts_of(directory).fetch(script, ""), command, "#{directory}: #{script} must run #{command}"
+    end
+  end
+
+  def test_delegated_lanes_select_their_required_suites
+    REQUIRED_SUITES.each do |(directory, script), suite|
+      selection = VitestLaneSelection.new(File.join(ROOT, directory), scripts_of(directory).fetch(script))
+      assert_nil selection.unreadable, "#{directory}: #{script} #{selection.unreadable}"
+      assert_includes selection.files, suite, "#{directory}: #{script} must select #{suite}"
     end
   end
 
