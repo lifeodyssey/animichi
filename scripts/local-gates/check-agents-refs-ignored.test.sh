@@ -5,9 +5,10 @@
 # `src/lib/` directories, so skipping whatever it matched hid every `src/lib/…`
 # reference. Now a missing one fails, a present one resolves, and a file that is
 # ignored but force-tracked, as the path-scoped rules are, resolves too. What a
-# clean checkout never holds — build output, the install tree, coverage — is
-# skipped by name instead. The throwaway repos come from
-# check-agents-refs-fixture.sh.
+# clean checkout never holds is skipped instead, and only at its real location
+# on the normalized path: a package's install tree and coverage report, the web
+# build and its route tree, the visual pipeline's report. The throwaway repos
+# come from check-agents-refs-fixture.sh.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/check-agents-refs-fixture.sh"
@@ -68,10 +69,83 @@ test_generated_output_lookalike_fails() {
   echo "PASS: a missing path that only resembles generated output fails"
 }
 
+# ── A source directory that is merely named coverage holds no generated
+#    output: only the coverage/ directly under a package root does ──────────
+test_coverage_named_source_dir_fails() {
+  local repo out="${TMPROOT}/agents-ref-coverage-dir.out" rc
+  repo="$(make_fixture_repo package.json '{}\n' README.md 'README.md\n`src/lib/coverage/missing.ts`\n' AGENTS.md 'AGENTS.md\n`src/coverage/check.ts`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "a missing file under a source coverage directory must fail, got exit 0"
+  grep -q '^README.md:2: broken reference `src/lib/coverage/missing.ts`' "${out}" || fail_test "the README's path must be judged: $(cat "${out}")"
+  grep -q '^AGENTS.md:2: broken reference `src/coverage/check.ts`' "${out}" || fail_test "the AGENTS.md path must be judged: $(cat "${out}")"
+  echo "PASS: a source directory named coverage is judged like any other"
+}
+
+# ── Generated output is judged on the normalized path, with the repository's
+#    own e2e/.gitignore entry in place: a './' before the report changes
+#    nothing ────────────────────────────────────────────────────────────────
+test_dot_prefixed_report_skipped() {
+  local repo out="${TMPROOT}/agents-ref-dot-report.out" rc
+  repo="$(make_fixture_repo e2e/.gitignore 'visual/report/\n' AGENTS.md 'AGENTS.md\n`./e2e/visual/report/summary.json`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -eq 0 ] || fail_test "the visual report behind ./ must be skipped, got exit ${rc}: $(cat "${out}")"
+  grep -q "checked 1 files, 0 references" "${out}" || fail_test "the report should not be counted: $(cat "${out}")"
+  echo "PASS: the visual report behind ./ is skipped"
+}
+
+# ── ... nor does reaching the report from a sibling directory through '..' ──
+test_parent_relative_report_skipped() {
+  local repo out="${TMPROOT}/agents-ref-parent-report.out" rc
+  repo="$(make_fixture_repo e2e/.gitignore 'visual/report/\n' e2e/generated/AGENTS.md 'AGENTS.md\n`../visual/report/summary.json`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -eq 0 ] || fail_test "the visual report reached through .. must be skipped, got exit ${rc}: $(cat "${out}")"
+  grep -q "checked 1 files, 0 references" "${out}" || fail_test "the report should not be counted: $(cat "${out}")"
+  echo "PASS: the visual report reached through .. is skipped"
+}
+
+# ── A path that climbs back out of the report is judged as what it names ────
+test_report_escape_missing_fails() {
+  local repo out="${TMPROOT}/agents-ref-report-escape.out" rc
+  repo="$(make_fixture_repo e2e/.gitignore 'visual/report/\n' AGENTS.md 'AGENTS.md\n`e2e/visual/report/../../missing.ts`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "a missing file reached out of the report must fail, got exit 0"
+  grep -q 'AGENTS.md:2: broken reference `e2e/visual/report/../../missing.ts`' "${out}" || fail_test "the escaped path must be judged: $(cat "${out}")"
+  echo "PASS: a missing file reached out of the report fails"
+}
+
+# ── Resolution reads the normalized path too: a path through the report that
+#    comes back out resolves although a clean checkout has no report ────────
+test_path_through_report_resolves() {
+  local repo out="${TMPROOT}/agents-ref-through-report.out" rc
+  repo="$(make_fixture_repo e2e/visual/README.md 'README.md\n`e2e/visual/report/../README.md`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -eq 0 ] || fail_test "a path through the report back to an existing file should pass, got exit ${rc}: $(cat "${out}")"
+  grep -q "1 references, all resolve" "${out}" || fail_test "the path must be judged and resolve: $(cat "${out}")"
+  echo "PASS: a path through the report back to an existing file resolves"
+}
+
+# ── An install tree above the repository is not its generated output, even
+#    when the directory above holds a package.json ──────────────────────────
+test_install_tree_outside_repo_fails() {
+  local repo out="${TMPROOT}/agents-ref-outside-install.out" rc
+  repo="$(make_fixture_repo AGENTS.md 'AGENTS.md\n`../node_modules/pkg/index.js`\n')"
+  printf '{}\n' > "${repo}/../package.json"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "an install tree outside the repository must fail, got exit 0"
+  grep -q 'AGENTS.md:2: broken reference `../node_modules/pkg/index.js`' "${out}" || fail_test "the outside path must be judged: $(cat "${out}")"
+  echo "PASS: an install tree outside the repository fails"
+}
+
 test_ignored_lib_missing_reference_fails
 test_ignored_lib_present_reference_resolves
 test_ignored_tracked_reference_resolves
 test_generated_output_skipped
 test_generated_output_lookalike_fails
+test_coverage_named_source_dir_fails
+test_dot_prefixed_report_skipped
+test_parent_relative_report_skipped
+test_report_escape_missing_fails
+test_path_through_report_resolves
+test_install_tree_outside_repo_fails
 
 echo "All check-agents-refs.sh ignored-path tests passed."

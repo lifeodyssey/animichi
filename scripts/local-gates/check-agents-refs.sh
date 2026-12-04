@@ -65,10 +65,38 @@ is_candidate() {
   esac
 }
 
+# The path so far ($1, each segment led by '/') with its last segment
+# cancelled, or with '/..' added when nothing is left to cancel: it then climbs
+# above its start, which from either base lies outside the repository.
+parent_of() {
+  case "$1" in
+    ''|*/..) printf '%s\n' "$1/.." ;;
+    *) printf '%s\n' "${1%/*}" ;;
+  esac
+}
+
+# The lexical form of path $1, relative to the repository root as $1 is: empty
+# and '.' segments dropped, each '..' cancelling the segment before it, so
+# './x', 'a/../x' and 'x' are one path.
+normalized() {
+  local out="" seg parts
+  IFS=/ read -r -a parts <<< "$1"
+  for seg in "${parts[@]}"; do
+    case "${seg}" in
+      ''|.) ;;
+      ..) out="$(parent_of "${out}")" ;;
+      *) out="${out}/${seg}" ;;
+    esac
+  done
+  printf '%s\n' "${out#/}"
+}
+
+# Whether the normalized path $1 resolves inside the repository root; the
+# realpath keeps a symlink or a climbing '..' from resolving outside it.
 resolves() {
-  local base="$1" cand="${2%/}" real
-  [ -e "${base}/${cand}" ] || return 1
-  real="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${base}/${cand}")"
+  local real
+  [ -e "${ROOT}/$1" ] || return 1
+  real="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${ROOT}/$1")"
   case "${real}" in
     "${ROOT}"|"${ROOT}"/*) return 0 ;;
   esac
@@ -77,31 +105,46 @@ resolves() {
 
 # What a tool writes into a working tree and a clean checkout never holds. CI's
 # docs job runs on a bare checkout, so a reference to one cannot resolve there
-# and is skipped by name. .gitignore is not asked: its Python-era `lib/` also
-# matches TypeScript src/lib/ directories, and skipping whatever it matched hid
-# every src/lib/… reference, one to a deleted file among them. Each entry is
-# one a context document names:
-#   node_modules/       pnpm's install tree
-#   .output/            the web app's production build
-#   coverage/           a package's coverage report
-#   routeTree.gen.ts    TanStack Router's generated route tree
-#   e2e/visual/report/  the visual pipeline's verdicts
+# and is skipped. Each is a real location, matched on the normalized path from
+# the repository root and never as a segment name found anywhere; .gitignore is
+# not asked either, since its Python-era `lib/` also matches TypeScript src/lib/
+# directories and skipping whatever it matched hid every src/lib/… reference:
+#   <package>/node_modules/        pnpm's install tree
+#   <package>/coverage/            the package's coverage report
+#   apps/web/.output/              the web app's production build
+#   apps/web/src/routeTree.gen.ts  TanStack Router's generated route tree
+#   e2e/visual/report/             the visual pipeline's verdicts
+# where <package> is a directory holding a package.json, the root among them.
 is_generated_output() {
-  case "/$1/" in
-    */node_modules/*|*/.output/*|*/coverage/*|*/routeTree.gen.ts/|/e2e/visual/report/*) return 0 ;;
+  case "$1" in
+    ..|../*) return 1 ;;
+    apps/web/.output|apps/web/.output/*|apps/web/src/routeTree.gen.ts) return 0 ;;
+    e2e/visual/report|e2e/visual/report/*) return 0 ;;
   esac
-  return 1
+  in_package_dir "$1" node_modules || in_package_dir "$1" coverage
+}
+
+# Whether path $1 lies in a directory named $2 directly under a package root.
+in_package_dir() {
+  local wrapped="/$1/"
+  case "${wrapped}" in
+    */"$2"/*) [ -f "${ROOT}${wrapped%%/"$2"/*}/package.json" ] ;;
+    *) return 1 ;;
+  esac
 }
 
 # Judges one backtick span ($4) on line $3 of the context doc $1, which lives
 # in directory $2. A `:line` suffix points into a file, so the file is what must
-# resolve (infra/topology-staging.test.ts:41-44).
+# resolve (infra/topology-staging.test.ts:41-44). The span is normalized from
+# both bases before anything is decided about it.
 judge_candidate() {
-  local file="$1" dir="$2" line="$3" cand="${4%%:[0-9]*}"
+  local file="$1" dir="$2" line="$3" cand="${4%%:[0-9]*}" from_root from_dir
   is_candidate "${cand}" "${dir}" || return 0
-  if is_generated_output "${cand}" || is_generated_output "${dir}/${cand}"; then return 0; fi
+  from_root="$(normalized "${cand}")"
+  from_dir="$(normalized "${dir}/${cand}")"
+  if is_generated_output "${from_root}" || is_generated_output "${from_dir}"; then return 0; fi
   TOTAL_REFS=$((TOTAL_REFS + 1))
-  if resolves "${ROOT}" "${cand}" || resolves "${dir}" "${cand}"; then return 0; fi
+  if resolves "${from_root}" || resolves "${from_dir}"; then return 0; fi
   TOTAL_BROKEN=$((TOTAL_BROKEN + 1))
   echo "${file}:${line}: broken reference \`${cand}\`"
 }
