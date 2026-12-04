@@ -120,10 +120,15 @@ each, and a commit any of those refs lacks is new to the remote. So each record 
 remote already has of its ref — its remote sha, or the merge base for one that is not an ancestor of
 `HEAD`, a new ref's zero sha included — and the push is gated from what all of them hold: their best
 common ancestors, which on one line is the oldest tip. `git merge-base --octopus --all` finds them
-over the whole set at once. The answer belongs to the set, not to the order git lists the records
-in, and nothing after it picks one of several, so that order cannot change what is gated. Taking the
-tips two at a time would not do: refs that crossed merges with each other can hold two best common
-ancestors, git's plain answer names one, and the next step can fall past a commit every ref holds.
+in one call that is given every tip as an argument, and the message walk below reads its revisions
+from standard input, so neither is split into batches. Split, as `xargs` splits a long list (5000
+arguments on macOS, 128 KiB on Linux), each batch would answer for itself, and a floor one batch
+found could be a commit another batch's refs lack. One call answers for the set, not for the order
+git lists the records in, and nothing after it picks one of several, so that order cannot change
+what is gated. Tips that share no commit, or more tips than one command line holds, stop the push
+with a message saying so. Taking the tips two at a time would not do either: refs that crossed
+merges with each other can hold two best common ancestors, git's plain answer names one, and the
+next step can fall past a commit every ref holds.
 With one common ancestor, the message walk below starts after it and the diff starts from it,
 falling back to the merge base when it does not hold the merge base; with one record it is that
 record's own sha. With several, the walk excludes them all — a commit every pushed ref holds is

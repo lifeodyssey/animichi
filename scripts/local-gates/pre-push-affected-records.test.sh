@@ -15,18 +15,21 @@
 #   4. folded two at a time, the tips of refs that crossed merges lose the commit all of them hold,
 #      in one record order and not another, and a message every ref has is read again and refused;
 #   5. where the tips hold two best common ancestors, one is taken as all they hold — the walk reads
-#      the other again, or the diff narrows past it — or both go to git where it takes one commit.
+#      the other again, or the diff narrows past it — or both go to git where it takes one commit;
+#   6. more records than one batch of arguments takes go to git in batches, each answering for
+#      itself, and a floor one batch found is a commit another batch's refs lack;
+#   7. tips that share no commit leave no floor, and the push fails without saying why.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pre-push-fixture.sh"
 
 [ -x "$REAL_COMMITLINT" ] ||
   { printf 'FAIL: %s is not installed — run pnpm install first\n' "$REAL_COMMITLINT" >&2; exit 1; }
 
-new_two_tip_repo() { # a branch whose older tip has a catalog commit, its newer a users one, HEAD a document
+new_two_tip_repo() { # [<newer subject>] — the older tip a catalog commit, the newer a users one, HEAD a document
   new_repo
   commit_change feature workers/catalog/src/x.ts
   older="$(git -C "$REPO" rev-parse HEAD)"
-  commit_message 'fix(users): probe the newer tip' workers/users/src/u.ts
+  commit_message "${1:-fix(users): probe the newer tip}" workers/users/src/u.ts
   newer="$(git -C "$REPO" rev-parse HEAD)"
   commit_message 'docs(repo): probe the push to two refs' docs/a.md
   head_sha="$(git -C "$REPO" rev-parse HEAD)"
@@ -75,6 +78,18 @@ expect_gated_from_c() { # <order> — B, which C lacks, is selected and read; C,
   expect "$1" "pnpm exec commitlint --to $b^!" "$RECORDED"
   refute "$1" "--to $c^!" "$RECORDED"
   ok "refs that crossed merges, records $1, are gated from the commit all of them hold"
+}
+
+records_to() { # <remote tip> <count> — that many records pushing HEAD to refs at one remote tip
+  local n
+  for ((n = 0; n < $2; n++)); do printf 'refs/heads/feature %s refs/heads/%s-%s %s\n' "$head_sha" "${1:0:7}" "$n" "$1"; done
+}
+
+expect_refused_newer() { # <order> — the newer tip's commit, which the older tips' refs lack, is read and refused
+  expect_status "$1" 1 "$STATUS"
+  expect "$1" "pre-push: commitlint rejected $(git -C "$REPO" rev-parse --short "$newer") fix: wip" "$OUT"
+  refute "$1" "--filter" "$RECORDED"
+  ok "one HEAD pushed to 5002 refs, $1, reads the commit only the older tips lack"
 }
 
 # 1. One HEAD pushed to two refs whose remote tips differ: `git push origin feature feature:backup`
@@ -149,5 +164,36 @@ refute "two best common ancestors" "--to $b^!" "$RECORDED"
 refute "two best common ancestors" "--to $c^!" "$RECORDED"
 refute "two best common ancestors" "fatal:" "$OUT"
 ok "tips with two best common ancestors exclude both from the walk and diff from the merge base"
+
+# 6. One HEAD pushed to 5000 refs at the newer tip and 2 at the older, whose refs lack the newer
+#    commit and its rejected message. The tips go to git in one call: split into batches as xargs
+#    splits them (5000 arguments on macOS, 128 KiB on Linux), the newer tip came back as a floor
+#    beside the older one, and with the older tips last its commit went unread. In either order
+#    the commit is read and the push refused.
+new_two_tip_repo 'fix: wip'
+run_gate < <(records_to "$newer" 5000; records_to "$older" 2)
+expect_refused_newer "older tips last"
+
+new_two_tip_repo 'fix: wip'
+run_gate < <(records_to "$older" 1; records_to "$newer" 5000; records_to "$older" 1)
+expect_refused_newer "older tips spread"
+
+# 7. Remote tips that share no commit: HEAD merged a history with a root of its own, and one ref is
+#    on each root's line. There is no floor to gate from, so the push stops and says why.
+new_repo
+commit_change feature workers/catalog/src/x.ts
+ours="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" checkout -q --orphan unrelated
+commit_message 'docs(repo): probe a second root' docs/b.md
+theirs="$(git -C "$REPO" rev-parse HEAD)"
+git -C "$REPO" checkout -q feature
+git -C "$REPO" merge -q --allow-unrelated-histories "$theirs" -m "Merge $theirs into feature"
+head_sha="$(git -C "$REPO" rev-parse HEAD)"
+run_gate < <(printf '%s\n' "refs/heads/feature $head_sha refs/heads/feature $ours" \
+                           "refs/heads/feature $head_sha refs/heads/unrelated $theirs")
+expect_status "no common floor" 1 "$STATUS"
+expect "no common floor" "pre-push: no common floor for the 2 remote tips" "$OUT"
+refute "no common floor" "exec commitlint" "$RECORDED"
+ok "remote tips that share no commit stop the push and say why"
 
 finish

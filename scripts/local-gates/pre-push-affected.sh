@@ -80,7 +80,7 @@ has_bucket() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 # green. This repository is one worktree per card, so the rule costs nothing.
 head_sha="$(git rev-parse HEAD)"
 base="$(git merge-base origin/main HEAD)"
-tips=""
+tips=()
 records=""
 [ -t 0 ] || records="$(cat)"
 [ -n "$records" ] || records="PRE_COMMIT_TO_REF ${PRE_COMMIT_TO_REF:-$head_sha} _ ${PRE_COMMIT_FROM_REF:-$ZERO}"
@@ -92,18 +92,24 @@ while read -r local_ref local_sha _ remote_sha; do
   # stands in for it.
   seen="$base"
   ! git merge-base --is-ancestor "${remote_sha:-$ZERO}" HEAD 2>/dev/null || seen="$remote_sha"
-  tips="$tips $seen"
+  tips+=("$seen")
 done <<<"$records"
 # A push that carries HEAD to several refs is new to the remote wherever any one
 # of them lacks a commit, so it is gated from what all of them hold: the best
 # common ancestors of their tips, which on one line is the oldest tip.
-# `git merge-base --octopus --all` finds them over the whole set at once, and the
-# answer is the set's, so the order of the records cannot change it. Two at a
-# time would lose one where refs crossed merges: two tips can hold two best
-# common ancestors, git's plain answer names one, and the next step can fall past
-# a commit every ref holds. A push of deletions alone has no tip, and the merge
-# base stands in.
-floors="$(xargs git merge-base --octopus --all <<<"${tips:-$base}")"
+# `git merge-base --octopus --all` finds them over the whole set, so the order of
+# the records cannot change them — given the whole set in one call. Split into
+# batches, as xargs splits a long list (5000 arguments on macOS, 128 KiB on
+# Linux), each batch answers for itself, and a floor one batch finds can be a
+# commit another batch's refs lack. So every tip is an argument of the one call,
+# and tips that share no commit, or more than one command line holds, stop the
+# push. Two at a time would lose a floor where refs crossed merges: two tips can
+# hold two best common ancestors, git's plain answer names one, and the next step
+# can fall past a commit every ref holds. A push of deletions alone has no tip,
+# and the merge base stands in.
+[ "${#tips[@]}" -gt 0 ] || tips=("$base")
+floors="$(git merge-base --octopus --all "${tips[@]}")" ||
+  { printf 'pre-push: no common floor for the %s remote tips (they share no commit, or exceed one command line)\n' "${#tips[@]}" >&2; exit 1; }
 # One floor narrows the diff only when it already holds the merge base. One that
 # does not is from before the main this branch merged: pre-commit's starting
 # point for the first push of a branch that forked from an older main (the parent
@@ -131,8 +137,10 @@ fi
 # every floor, since a commit all the pushed refs hold is reachable from one of
 # them, and starts after the floors, not `$base`: the diff's base falls back to
 # the merge base when a floor does not hold it, or when there are several, and
-# would read again what the remote has.
-walk="$(xargs git rev-list --reverse HEAD --not origin/main <<<"$floors")"
+# would read again what the remote has. rev-list reads those revisions from its
+# standard input, one per line as git gave the floors, so no command line limits
+# them.
+walk="$({ printf 'HEAD\n^origin/main\n'; awk '{ print "^" $0 }' <<<"$floors"; } | git rev-list --reverse --stdin)"
 
 # One commit against the repository's own rules, read on its own: `^!` is that
 # commit and not its parents, where `<sha>^..<sha>` would read the line a merge
