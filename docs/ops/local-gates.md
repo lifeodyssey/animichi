@@ -62,7 +62,8 @@ held to 72. Body and footer lines over 100 characters are rejected too — that 
 
 The hook is a local node hook on the system node that installs the workspace's own pair,
 `commitlint` and `@commitlint/config-conventional`, pinned to the version `pnpm-lock.yaml`
-resolves; a bump moves `package.json`, the lockfile and the two pins together. Why it is neither
+resolves. A bump moves `package.json`, the lockfile and the two pins together, the pins by hand:
+Dependabot's npm updates move only the first two, and no check compares them. Why it is neither
 the upstream hook repository nor a downloaded node: `docs/agents/worktrees-and-local-gates.md`.
 
 Two ways to check a message without committing:
