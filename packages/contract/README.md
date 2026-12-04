@@ -169,8 +169,8 @@ by `workers/catalog/test/contract-parity.worker.test.ts`.
 2. **Catalog worker** — mirror the entry in `workers/catalog/src/adapters/inbound/errors.ts`
    (interface + `CATALOG_ERRORS` entry + a typed constructor that sets
    `defined: true`). Throw it at the site. Extend the parity assertions in
-   `test/contract-parity.worker.test.ts` and add a wire-shape test in
-   `test/errors-wire.worker.test.ts`.
+   `workers/catalog/test/contract-parity.worker.test.ts` and add a wire-shape
+   test in `workers/catalog/test/errors-wire.worker.test.ts`.
 3. **Pick the category deliberately**: can the user change something to make
    the call succeed? → `user_actionable`. Would an identical retry plausibly
    succeed? → `retryable`. Otherwise → `system`.
