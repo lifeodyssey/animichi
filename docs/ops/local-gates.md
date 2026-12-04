@@ -97,13 +97,34 @@ worktree that owns the branch — which is the only way anyone works here — ne
 Push `other` by checking `other` out.
 
 `HEAD`'s diff is taken against its merge base with `origin/main`, or against the remote sha when
-that is already an ancestor of `HEAD`, which narrows it to what the remote has not seen.
+that sha is an ancestor of `HEAD` and already holds the merge base, which narrows it to what the
+remote has not seen. A remote sha that is not an ancestor of `HEAD` — a first push's zero sha, one
+this clone has not fetched, or the old tip of a branch that was rewritten and force-pushed —
+narrows nothing, and the merge base stays. A remote sha in `HEAD`'s history that does not hold the
+merge base would put `main`'s own changes in the diff, so the merge base stays there too. Two
+pushes hand the gate such a sha. One is the first push of a branch that forked from an older
+`main` and merged the new one: for a branch the remote has never seen, pre-commit's starting point
+is the parent of the branch's oldest commit that no remote ref has, which is that older `main`.
+The other is the next push of a branch that was pushed before it merged `main`. On 2026-12-03 the
+first kind selected all 14 packages, for about eight minutes, on a push of three documents,
+because `main` had changed `pnpm-lock.yaml` and `pnpm-workspace.yaml` in between.
 
-**The commit-message check runs over the commits this push adds** — `HEAD ^base ^origin/main`, not
-the diff's `$base..HEAD` — and it runs before any package does, so a message CI's `commits` job would
-reject stops the push in about a second rather than after the suites. Excluding `origin/main` is what
-keeps a branch that merged `main` from being judged on main's own squash commits: the merge button
-wrote those, and every one of them carries the ` (#N)` the commit-msg rules above exempt (#1804).
+Those changes of `main`'s are not gated again (替身 2026-12-04 代定). `main`'s CI gated them before
+they merged, and what the branch and the new `main` do together is the pull request's CI to check,
+since a branch has to be up to date with `main` to merge. What is gated is the branch's net change
+against the `main` it now contains, the set CI's `plan` job selects from the same merge base. A file
+the merge commit's conflict resolution wrote is part of that change, so its package is selected.
+
+**The commit-message check runs over the commits this push adds** — `HEAD ^<remote sha> ^origin/main`
+when the remote sha is an ancestor of `HEAD`, not the diff's `$base..HEAD` — and it runs before any
+package does, so a message CI's `commits` job would reject stops the push in about a second rather
+than after the suites. When the remote sha is not an ancestor of `HEAD` (the three cases above), the
+merge base stands in for it; that excludes nothing `origin/main` does not, so the walk is every
+commit `HEAD` has and `origin/main` has not. Excluding `origin/main` is what keeps a branch that
+merged `main` from being judged on main's own squash commits: the merge button wrote those, and
+every one of them carries the ` (#N)` the commit-msg rules above exempt (#1804). The walk starts
+after the remote sha even where the diff's base fell back to the merge base: read from there, it
+would take up again the commits the remote already has.
 
 ```text
 pnpm exec commitlint --to <sha>^!
@@ -362,8 +383,9 @@ Ruby with the Gemfile's gems installed (`bundle install`) — a push that runs t
   `pnpm-workspace.yaml` package has a row, every row names a workspace package and a known bucket
 - `scripts/local-gates/pre-push-fixture.sh` — the throwaway repository, the fake `pnpm` / `make`
   and the assertions `pre-push-affected.test.sh` (which packages a diff selects),
-  `pre-push-affected-commitlint.test.sh` (which messages a push carries) and
-  `pre-push-affected-contracts.test.sh` (which diffs fire the contracts bucket) share
+  `pre-push-affected-commitlint.test.sh` (which messages a push carries),
+  `pre-push-affected-contracts.test.sh` (which diffs fire the contracts bucket) and
+  `pre-push-affected-base.test.sh` (which base a push's diff is taken against) share
 - `scripts/local-gates/*.test.sh` + `stub-env.sh` + `test-stub.sh` — those scripts' behavioral tests
   and the stub harness they share; CI's `delivery-toolchain` job runs every
   `scripts/local-gates/*.test.sh`, the four `check-*.test.sh` included, when the plan's `delivery`
