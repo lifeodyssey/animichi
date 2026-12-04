@@ -23,10 +23,11 @@ measured rather than grepped — and `fixtures/chat-stream.test.ts` — the reco
 serves, held to the session id `responseChunks` always writes (#1903)),
 then builds `apps/web`, serves
 the emitted Worker with `wrangler dev` on **this checkout's own port** itself (`playwright.config.ts`
-`webServer`, opt-in through `E2E_SERVE_EMITTED_WORKER=1`) and runs the seventeen specs the lane
+`webServer`, opt-in through `E2E_SERVE_EMITTED_WORKER=1`) and runs the nineteen specs the lane
 owns — `web-404`, `web-maplibre-canary`, `web-chat-anonymous`, `web-chat-clarify-pick`,
 `web-chat-error-states`, `web-chat-save-login-wall`, `web-chat-selection`,
-`web-chat-settings-return`, `web-hero-query`, `web-my-routes`, `web-state-ownership`, `web-a11y-axe`,
+`web-chat-settings-return`, `web-hero-query`, `web-my-routes`, `web-my-routes-deadline`,
+`web-my-routes-retry-after-deadline`, `web-state-ownership`, `web-a11y-axe`,
 `web-a11y-keyboard`, `web-a11y-states`, `web-cwv`, `web-runtime-config`, `web-splash` — with
 `--grep-invert @perf-mobile-cold`, so the timed cold-start cases stay in `test:perf-mobile-cold`; the promotion
 gate forbids timing asserts, and a runner's CPU is not a budget.
@@ -190,6 +191,15 @@ fails, and with the exemption inverted seven of its cases fail.
 - `web-my-routes.spec.ts` — the signed-in home (`/`) as the home of saved routes: each stage's
   label and next step, the always-present 「新しい巡礼」 entry, the failed-read retry, and the
   mobile arrival rule (a caller with a route stays, one without is handed to chat).
+- `web-my-routes-deadline.spec.ts` — the saved-route read's deadline (owner 2026-12-03: 「加超时，
+  超时也算一种事件」): a read the users service never answers shows the placeholder animation, then
+  becomes the retryable failure once the deadline passes, and the retry re-reads the list; on a
+  mobile viewport that failure is what releases the splash, so `/` stays rather than handing off.
+- `web-my-routes-retry-after-deadline.spec.ts` — the retry on a phone that already reached the
+  home list (owner 2026-12-04: once the first answer has shown the list, the decision to stay is
+  kept). The re-read refreshes in place under the released splash instead of covering the page
+  again, and a re-read that comes back empty lands the empty state on `/` rather than handing the
+  visitor to chat — only the first arrival with no route does that.
 - `web-neon-login.spec.ts` — **live** Neon Auth login round-trip (AUTH-2 #950): password sign-in
   against the real Neon Auth origin via `context.request`, then the app's `/auth/callback`
   exchange. **Fails by name** without `NEON_AUTH_BASE_URL` + `QA_NEON_USER_EMAIL` +
