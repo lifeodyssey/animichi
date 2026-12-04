@@ -74,11 +74,19 @@ class PackageTestSegmentsTest < Minitest::Test
 
   # vitest selects with tinyglobby, which reads a `!`-led glob as an exclusion wherever it stands
   # (`processPatterns` in tinyglobby 0.2.17): the lane selects what the other globs match, less what
-  # those match. A trailing `**` reaches any depth there and one level in Ruby, so it is read as `**/*`.
-  # Some picomatch syntax has no Ruby reading that agrees with it — a parenthesis (extglob such as
-  # `!(…)`, or an `(a|b)` group), a POSIX class (`[[:alpha:]]`), a brace range (`{a..z}`) — and
-  # tinyglobby drops `!!x`, so a glob using any of them fails the test instead of being misread.
-  UNREPRODUCED_GLOB = /\(|\[\[:|\{[^{}]*\.\.[^{}]*\}|\A!!/
+  # those match. Before it matches, tinyglobby drops one trailing `/` and collapses `./` and `//`
+  # (`normalizePattern`), and it reads a trailing `**` at any depth where Ruby reads one level; the
+  # same is done here. A glob in a form with no Ruby reading that agrees with tinyglobby's fails the
+  # test instead of being misread:
+  UNREPRODUCED_GLOB = Regexp.union(
+    /\(/,                             # extglob such as `!(…)`, or an `(a|b)` group
+    /\[\[:/,                          # a POSIX class
+    /\{[^{}]*\.\.[^{}]*\}/,           # a brace range
+    /\{[^}]*\*\*/,                    # a `**` inside braces, which Ruby expands to a `*`
+    /\A!!/,                           # a doubled `!`: tinyglobby drops `!!x`
+    /\\/,                             # an escape, which the config's string literal holds doubled
+    %r{\A!?/|(?:\A!?|/)\.\.(?:/|\z)}  # an absolute glob or a `..` segment, which moves the root
+  )
   TRAILING_GLOBSTAR = %r{(?:\A|/)\*\*\z}
 
   def manifest_of(directory)
@@ -130,7 +138,8 @@ class PackageTestSegmentsTest < Minitest::Test
   end
 
   def as_ruby_glob(glob)
-    glob.sub(TRAILING_GLOBSTAR) { |globstar| "#{globstar}/*" }
+    normalized = glob.delete_suffix("/").gsub(%r{(?<![^/])\./}, "").squeeze("/")
+    normalized.sub(TRAILING_GLOBSTAR) { |globstar| "#{globstar}/*" }
   end
 
   def expand(directory, globs)
