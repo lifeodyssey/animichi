@@ -109,26 +109,42 @@ resolves() {
 # the repository root and never as a segment name found anywhere; .gitignore is
 # not asked either, since its Python-era `lib/` also matches TypeScript src/lib/
 # directories and skipping whatever it matched hid every src/lib/… reference:
-#   <package>/node_modules/        pnpm's install tree
-#   <package>/coverage/            the package's coverage report
+#   <package>/node_modules/        pnpm's install tree, in every directory that
+#                                  holds a package.json, the root among them
+#   <package>/coverage/            a coverage report, in the seven packages
+#                                  whose tests write one (in_coverage_report)
 #   apps/web/.output/              the web app's production build
 #   apps/web/src/routeTree.gen.ts  TanStack Router's generated route tree
 #   e2e/visual/report/             the visual pipeline's verdicts
-# where <package> is a directory holding a package.json, the root among them.
 is_generated_output() {
   case "$1" in
     ..|../*) return 1 ;;
     apps/web/.output|apps/web/.output/*|apps/web/src/routeTree.gen.ts) return 0 ;;
     e2e/visual/report|e2e/visual/report/*) return 0 ;;
   esac
-  in_package_dir "$1" node_modules || in_package_dir "$1" coverage
+  in_coverage_report "$1" || in_install_tree "$1"
 }
 
-# Whether path $1 lies in a directory named $2 directly under a package root.
-in_package_dir() {
+# Whether path $1 lies in a package's coverage report: these seven packages run
+# their tests with coverage on, and each lists coverage/ in its own .gitignore.
+in_coverage_report() {
+  case "$1" in
+    apps/web/coverage|apps/web/coverage/*) return 0 ;;
+    packages/agent/coverage|packages/agent/coverage/*) return 0 ;;
+    packages/pi-session-neon/coverage|packages/pi-session-neon/coverage/*) return 0 ;;
+    packages/prisma-geography/coverage|packages/prisma-geography/coverage/*) return 0 ;;
+    workers/catalog/coverage|workers/catalog/coverage/*) return 0 ;;
+    workers/migrator/coverage|workers/migrator/coverage/*) return 0 ;;
+    workers/users/coverage|workers/users/coverage/*) return 0 ;;
+  esac
+  return 1
+}
+
+# Whether path $1 lies in the node_modules/ directly under a package root.
+in_install_tree() {
   local wrapped="/$1/"
   case "${wrapped}" in
-    */"$2"/*) [ -f "${ROOT}${wrapped%%/"$2"/*}/package.json" ] ;;
+    */node_modules/*) [ -f "${ROOT}${wrapped%%/node_modules/*}/package.json" ] ;;
     *) return 1 ;;
   esac
 }

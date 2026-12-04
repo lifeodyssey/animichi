@@ -6,9 +6,9 @@
 # reference. Now a missing one fails, a present one resolves, and a file that is
 # ignored but force-tracked, as the path-scoped rules are, resolves too. What a
 # clean checkout never holds is skipped instead, and only at its real location
-# on the normalized path: a package's install tree and coverage report, the web
-# build and its route tree, the visual pipeline's report. The throwaway repos
-# come from check-agents-refs-fixture.sh.
+# on the normalized path: a package's install tree, the coverage report of a
+# package whose tests write one, the web build and its route tree, the visual
+# pipeline's report. The throwaway repos come from check-agents-refs-fixture.sh.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/check-agents-refs-fixture.sh"
@@ -58,27 +58,31 @@ test_generated_output_skipped() {
 }
 
 # ── A missing path that only resembles generated output still fails: a name
-#    matches whole path segments, and the report only under e2e/visual/ ──────
+#    matches whole path segments, the report only under e2e/visual/, and an
+#    install tree only directly under a package root ──────────────────────────
 test_generated_output_lookalike_fails() {
   local repo out="${TMPROOT}/agents-ref-lookalike.out" rc
-  repo="$(make_fixture_repo pkg/AGENTS.md 'AGENTS.md\n`src/report/summary.json` `src/coverage-map.ts`\n')"
+  repo="$(make_fixture_repo pkg/AGENTS.md 'AGENTS.md\n`src/report/summary.json` `src/coverage-map.ts` `src/node_modules/dep/index.js`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -ne 0 ] || fail_test "a missing lookalike of generated output must fail, got exit 0"
   grep -q 'pkg/AGENTS.md:2: broken reference `src/report/summary.json`' "${out}" || fail_test "a report outside e2e/visual must be judged: $(cat "${out}")"
   grep -q 'pkg/AGENTS.md:2: broken reference `src/coverage-map.ts`' "${out}" || fail_test "a name that only contains coverage must be judged: $(cat "${out}")"
+  grep -q 'pkg/AGENTS.md:2: broken reference `src/node_modules/dep/index.js`' "${out}" || fail_test "a node_modules outside a package root must be judged: $(cat "${out}")"
   echo "PASS: a missing path that only resembles generated output fails"
 }
 
-# ── A source directory that is merely named coverage holds no generated
-#    output: only the coverage/ directly under a package root does ──────────
+# ── A directory merely named coverage holds no generated output, under a
+#    package root whose tests write no report as much as under a source tree:
+#    only the coverage/ of a package whose tests write one does ──────────────
 test_coverage_named_source_dir_fails() {
   local repo out="${TMPROOT}/agents-ref-coverage-dir.out" rc
-  repo="$(make_fixture_repo package.json '{}\n' README.md 'README.md\n`src/lib/coverage/missing.ts`\n' AGENTS.md 'AGENTS.md\n`src/coverage/check.ts`\n')"
+  repo="$(make_fixture_repo package.json '{}\n' README.md 'README.md\n`src/lib/coverage/missing.ts`\n' AGENTS.md 'AGENTS.md\n`src/coverage/check.ts` `coverage/check.ts`\n')"
   rc="$(run_check "${repo}" "${out}")"
-  [ "${rc}" -ne 0 ] || fail_test "a missing file under a source coverage directory must fail, got exit 0"
+  [ "${rc}" -ne 0 ] || fail_test "a missing file under a coverage directory no test writes must fail, got exit 0"
   grep -q '^README.md:2: broken reference `src/lib/coverage/missing.ts`' "${out}" || fail_test "the README's path must be judged: $(cat "${out}")"
-  grep -q '^AGENTS.md:2: broken reference `src/coverage/check.ts`' "${out}" || fail_test "the AGENTS.md path must be judged: $(cat "${out}")"
-  echo "PASS: a source directory named coverage is judged like any other"
+  grep -q '^AGENTS.md:2: broken reference `src/coverage/check.ts`' "${out}" || fail_test "the source coverage path must be judged: $(cat "${out}")"
+  grep -q '^AGENTS.md:2: broken reference `coverage/check.ts`' "${out}" || fail_test "the root coverage path must be judged: $(cat "${out}")"
+  echo "PASS: a directory named coverage that no test writes is judged like any other"
 }
 
 # ── Generated output is judged on the normalized path, with the repository's
