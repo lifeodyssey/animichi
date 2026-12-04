@@ -372,8 +372,10 @@ than repeat it.
 - `workflows` (`.github/workflows/**`, `.github/actions/**`, `.github/scripts/**`, `.github/lib/**`,
   `.github/test/**`): the `api` package, whose suite reads deployment workflow text. Otherwise
   `.github/**` lands in the subtracted root project and selects no package.
-- `release` (`.github/scripts/release/**`, `.github/lib/release/**`): the `migrator` package, whose
-  suite boots the sealed bundle `build-worker.mjs` builds with an `[alias]`.
+- `release` (`.github/scripts/release/**`, `.github/lib/release/**`): the `catalog`, `migrator` and
+  `users` packages. With the `api` package `workflows` adds, they are the four Workers
+  `build-worker.mjs` builds, and each one's own suite is the only one that boots its sealed bundle;
+  the migrator's is the one built with an `[alias]`.
 - `foundation` (`pnpm-lock.yaml`, `package.json`, `pnpm-workspace.yaml`, `.pulumi.version`,
   `infra/database-access/**`, `.github/scripts/release/**`): the foundation install job.
 - `delivery` (`.github/lib/**`, `.github/scripts/**`, `.github/test/delivery/**`, `scripts/*`,
