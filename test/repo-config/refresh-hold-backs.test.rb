@@ -6,9 +6,9 @@
 # The refresh reaches every workspace the register covers: infra is a member of the repository's
 # workspace, and infra/database-access is a workspace of its own, read against its own manifest.
 require "minitest/autorun"
-require "minitest/mock"
 require "fileutils"
 require "json"
+require "open3"
 require "psych"
 require "tmpdir"
 require_relative "dependency_hold_backs"
@@ -17,7 +17,16 @@ require_relative "refresh-hold-backs"
 class RefreshHoldBacksTest < Minitest::Test
   include HoldBacks
 
+  REFRESH = File.expand_path("refresh-hold-backs.rb", __dir__)
   DATABASE_ACCESS_MANIFEST = "infra/database-access/package.json"
+  # The stand-in for pnpm, at the edge of the process: it logs the directory it runs in with its
+  # arguments and answers with the `outdated.json` in that directory, so a run in the wrong place
+  # both reads the wrong answer and says where it ran.
+  FAKE_PNPM = <<~'SH'
+    #!/bin/sh
+    printf '%s %s\n' "$(pwd -P)" "$*" >> "$FAKE_PNPM_LOG"
+    cat outdated.json
+  SH
   # One manifest for each glob the register read before infra joined it, each holding its own package.
   READ_BEFORE_INFRA = { "package.json" => "root-pin", "apps/web/package.json" => "apps-pin",
                         "workers/api/package.json" => "workers-pin", "packages/contract/package.json" => "packages-pin",
@@ -47,6 +56,25 @@ class RefreshHoldBacksTest < Minitest::Test
   def write(root, relative, text)
     FileUtils.mkdir_p(File.dirname(File.join(root, relative)))
     File.write(File.join(root, relative), text)
+  end
+
+  # Two workspaces, each with the answer pnpm gives in its directory. The repository's catalog holds
+  # root-pin; infra/database-access's manifest holds shared, which the root catalog declares at a
+  # range that admits the release database-access's answer names.
+  def write_two_workspaces(root)
+    write_workspace(root, ".", { "packages" => ["infra"], "catalog" => { "root-pin" => "^1.0.0", "shared" => "^2.0.0" } }, {})
+    write_workspace(root, "infra/database-access", { "packages" => [] }, DATABASE_ACCESS_MANIFEST => "shared")
+    write(root, "outdated.json", outdated(["root-pin"], "2.0.0"))
+    write(root, "infra/database-access/outdated.json", outdated(["shared"], "2.1.0"))
+    write(root, FIXTURE, JSON.generate("holdbacks" => []))
+  end
+
+  # The documented refresh, run as the command it is, with the stand-in pnpm first on PATH.
+  def run_refresh(root)
+    write(root, ".bin/pnpm", FAKE_PNPM)
+    File.chmod(0o755, File.join(root, ".bin/pnpm"))
+    env = { "PATH" => "#{root}/.bin:#{ENV.fetch('PATH')}", "TEST_REPOSITORY_ROOT" => root, "FAKE_PNPM_LOG" => "#{root}/.bin/log" }
+    Open3.capture2e(env, RbConfig.ruby, REFRESH).first
   end
 
   # The register is `before` and the derivation is `after`: a pin only the tree has is one to
@@ -109,17 +137,16 @@ class RefreshHoldBacksTest < Minitest::Test
     end
   end
 
-  # infra/database-access is a workspace of its own: the refresh asks the registry there too and
-  # reads the answer against that workspace's manifest, so the root catalog admitting the same
-  # package's latest does not hide the pin database-access holds below it.
-  def test_the_refresh_reads_database_access_against_its_own_manifest
+  # infra/database-access is a workspace of its own: the refresh asks pnpm in each workspace's own
+  # directory and reads each answer against that workspace's declarations, so the root catalog
+  # admitting the same package's latest does not hide the pin database-access holds below it.
+  def test_the_refresh_asks_pnpm_in_each_workspace_and_reads_each_answer_there
     Dir.mktmpdir("hold-back-refresh-") do |root|
-      write_workspace(root, ".", { "packages" => ["infra"], "catalog" => { "shared" => "^2.0.0" } }, {})
-      write_workspace(root, "infra/database-access", { "packages" => [] }, DATABASE_ACCESS_MANIFEST => "shared")
-      write(root, FIXTURE, JSON.generate("holdbacks" => []))
-      refresh = Refresh.new(root)
-      derived = refresh.stub(:outdated_json, proc { outdated(["shared"], "2.1.0") }) { refresh.derived }
-      assert_equal [["shared", DATABASE_ACCESS_MANIFEST]], places(derived)
+      write_two_workspaces(root)
+      report = run_refresh(root)
+      assert_equal ["  add root-pin (pnpm-workspace.yaml)", "  add shared (#{DATABASE_ACCESS_MANIFEST})"], report.lines(chomp: true)
+      asked = [root, File.join(root, "infra/database-access")].map { |dir| "#{File.realpath(dir)} outdated -r --format json" }
+      assert_equal asked, File.readlines(File.join(root, ".bin/log"), chomp: true)
     end
   end
 end
