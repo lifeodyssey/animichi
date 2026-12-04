@@ -43,16 +43,20 @@ extract_candidates() {
 #      (TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock), or a ':'
 #      still there once a line suffix is gone — an image tag or a scheme
 #      (mcr.microsoft.com/playwright:v1.62.0-noble).
+# names_no_path holds the character rules and rules 1, 2, 3 and 5;
+# is_candidate adds rule 4.
+names_no_path() {
+  case "$1" in
+    *' '*|*'*'*|*'{'*|*'<'*|*'$'*|*'('*|[Hh][Tt][Tt][Pp]*) return 0 ;;
+    '@'*|'/'*|*'='*|*':'*) return 0 ;;
+    */*) return 1 ;;
+  esac
+  return 0
+}
+
 is_candidate() {
   local c="$1" dir="$2" last
-  case "$c" in
-    *' '*|*'*'*|*'{'*|*'<'*|*'$'*|*'('*|[Hh][Tt][Tt][Pp]*) return 1 ;;
-    '@'*|'/'*|*'='*|*':'*) return 1 ;;
-  esac
-  case "$c" in
-    */*) ;;
-    *) return 1 ;;
-  esac
+  names_no_path "$c" && return 1
   last="${c%/}"
   last="${last##*/}"
   case "$last" in
