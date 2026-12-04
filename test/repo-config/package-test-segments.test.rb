@@ -2,6 +2,7 @@
 require "minitest/autorun"
 require "json"
 require "psych"
+require_relative "vitest_lane_selection"
 
 class PackageTestSegmentsTest < Minitest::Test
   ROOT = ENV.fetch("TEST_REPOSITORY_ROOT", File.expand_path("../..", __dir__))
@@ -63,30 +64,11 @@ class PackageTestSegmentsTest < Minitest::Test
   # names. `test/sealed-bundle.node.test.ts` is each Worker's only start of the bundle CD uploads, and
   # CI's affected lane reaches it only through `test`, `test:node` and that config's `include:` — so
   # deleting the file, or renaming it out of the globs, stops the check while every lane stays green.
-  # The globs resolve from the package directory, as vitest resolves them; `exclude:` is not read.
+  # `VitestLaneSelection` reads the selection, in the forms it can read; `exclude:` is not read.
   REQUIRED_SUITES = {
     ["workers/catalog", "test:node"] => "test/sealed-bundle.node.test.ts",
     ["workers/users", "test:node"] => "test/sealed-bundle.node.test.ts"
   }.freeze
-  VITEST_CONFIG = /--config\s+(\S+)/
-
-  # The include is read only in a form whose meaning to vitest's tinyglobby 0.2.17 this test can match
-  # exactly; anything else fails as "cannot read". The word `include` appears once in the config (a
-  # later key, quoted or computed, would win), as a key whose value is an array literal that ends it
-  # (`,` or `}` follows) and holds only quoted strings, commas and whitespace: no template, name,
-  # spread, call or comment.
-  INCLUDE_WORD = /\binclude\b/
-  VITEST_INCLUDE = /\binclude\s*:\s*\[([^\]]*)\]\s*[,}]/
-  QUOTED_LIST = /\A\s*(?:(?:"[^"]*"|'[^']*')\s*(?:,\s*|\z))*\z/
-  QUOTED = /"([^"]*)"|'([^']*)'/
-  # Each glob is `/`-separated segments of lowercase letters, digits, `._-` and single `*`s, or a
-  # lone `**`; no empty, `.` or `..` segment; no `!`, since tinyglobby reads a `!`-led glob as an
-  # exclusion and this test reads none. Uppercase is left out: on a case-insensitive disk tinyglobby
-  # opens a literal directory in any case, and Ruby's glob answers in the disk's case.
-  SEGMENT = %r{(?!\.\.?(?:/|\z))(?:\*\*(?=/|\z)|(?:[a-z0-9._-]|\*(?!\*))+)}
-  READABLE_GLOB = %r{\A#{SEGMENT}(?:/#{SEGMENT})*\z}
-  TRAILING_GLOBSTAR = %r{(?:\A|/)\*\*\z}
-  DOT_ENTRY = /\A\.\.?\z/
 
   def manifest_of(directory)
     JSON.parse(File.read(File.join(ROOT, directory, "package.json")))
@@ -131,50 +113,11 @@ class PackageTestSegmentsTest < Minitest::Test
     end
   end
 
-  def vitest_include(directory, script)
-    source = File.read(File.join(ROOT, directory, scripts_of(directory).fetch(script)[VITEST_CONFIG, 1].to_s))
-    body = (source[VITEST_INCLUDE, 1] if source.scan(INCLUDE_WORD).one?)
-    assert body&.match?(QUOTED_LIST), "#{directory}: #{script} has an include array this test cannot read"
-    globs = body.scan(QUOTED).map { |double, single| double || single }
-    assert_empty globs.grep_v(READABLE_GLOB), "#{directory}: #{script} has an include glob this test cannot read"
-    globs
-  end
-
-  # tinyglobby matches dotfiles (`dot: true`) case-sensitively and answers files. Ruby's glob is
-  # brought into line: `FNM_DOTMATCH` with its `.` entries dropped, and each hit re-matched by a
-  # case-sensitive `File.fnmatch`. A trailing `**` reaches any depth there and one level in Ruby.
-  def expand(base, glob)
-    pattern = glob.sub(TRAILING_GLOBSTAR) { |globstar| "#{globstar}/*" }
-    Dir.glob(pattern, File::FNM_DOTMATCH, base: base).select do |path|
-      path.split("/").none?(DOT_ENTRY) && File.fnmatch(pattern, path, File::FNM_PATHNAME | File::FNM_DOTMATCH)
-    end
-  end
-
-  def files(base, globs)
-    globs.flat_map { |glob| expand(base, glob) }.select { |path| File.file?(File.join(base, path)) }
-  end
-
-  # tinyglobby follows a symlinked directory that a `**` walks into; Ruby's glob does not.
-  def linked_directories(base, glob)
-    segments = glob.split("/")
-    return [] unless segments.include?("**")
-    walk = [*segments.take_while { |segment| !segment.include?("*") }, "**", "*"].join("/")
-    Dir.glob(walk, File::FNM_DOTMATCH, base: base).select do |path|
-      File.symlink?(File.join(base, path)) && File.directory?(File.join(base, path))
-    end
-  end
-
-  def selected_suites(directory, script)
-    base = File.join(ROOT, directory)
-    globs = vitest_include(directory, script)
-    assert_empty globs.flat_map { |glob| linked_directories(base, glob) },
-                 "#{directory}: #{script} walks a ** into a symlinked directory, which this test cannot read"
-    files(base, globs)
-  end
-
   def test_delegated_lanes_select_their_required_suites
     REQUIRED_SUITES.each do |(directory, script), suite|
-      assert_includes selected_suites(directory, script), suite, "#{directory}: #{script} must select #{suite}"
+      selection = VitestLaneSelection.new(File.join(ROOT, directory), scripts_of(directory).fetch(script))
+      assert_nil selection.unreadable, "#{directory}: #{script} #{selection.unreadable}"
+      assert_includes selection.files, suite, "#{directory}: #{script} must select #{suite}"
     end
   end
 
