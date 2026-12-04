@@ -16,19 +16,19 @@ selectedRouteMessage("en", 2); // Created a route with 2 selected stops.
 
 ## Current public modules
 
-These retain-domain files from #1536 moved without changing their behavior. The old paths
-below are relative to `workers/api/src/agent/`; no forwarding modules remain there.
+These retain-domain files moved here from `workers/api/src/agent/` in #1536 without changing
+their behavior; no forwarding modules remain there.
 
-| Old path | Current source | Responsibility |
-|---|---|---|
-| `memory/trusted-text.ts` | `src/trusted-text.ts` | Control characters and UTF-8 byte bounds |
-| `session/status-value.ts` | `src/status-value.ts` | Status structure injection bounds |
-| `egress/host-address.ts` | `src/host-address.ts` | Literal host/address classification |
-| `tools/anitabi-image-proxy.ts` | `src/anitabi-image-proxy.ts` | Public screenshot URL projection |
-| `tools/localized-city-name.ts` + `tools/city-names.json` | Same basenames under `src/` | Localized display names and unchanged corpus |
-| `tools/title-variant-conflict.ts` | `src/title-variant-conflict.ts` | Wrong-season/title variant checks |
-| `tools/web-source-tier.ts` | `src/web-source-tier.ts` | Domain-based web-source trust |
-| `selection/selection-copy.ts` | `src/selection-copy.ts` | Localized deterministic outcomes |
+| Source | Responsibility |
+|---|---|
+| `src/trusted-text.ts` | Control characters and UTF-8 byte bounds |
+| `src/status-value.ts` | Status structure injection bounds |
+| `src/host-address.ts` | Literal host/address classification |
+| `src/anitabi-image-proxy.ts` | Public screenshot URL projection |
+| `src/localized-city-name.ts` + `src/city-names.json` | Localized display names and unchanged corpus |
+| `src/title-variant-conflict.ts` | Wrong-season/title variant checks |
+| `src/web-source-tier.ts` | Domain-based web-source trust |
+| `src/selection-copy.ts` | Localized deterministic outcomes |
 
 ## Native tools and credentials
 
@@ -107,15 +107,15 @@ The remaining retain-domain rules stay where they are under `workers/api`. The t
 current consumer boundary and its owning card. Several leaves already run without platform
 dependencies; their owners can relocate the plain rules when replacing those consumers.
 
-| Path under `workers/api/src/agent/` | Current boundary / owner |
+| Path | Current boundary / owner |
 |---|---|
-| `byok/byok-family.ts` | Browser/provider vocabulary still coupled to old credential construction; #1547 |
-| `egress/egress-decision.ts` | Current guard's error class; native transport policy in #1547 |
-| `egress/egress-policy.ts` | Current class-based guarded transport; #1547 |
-| `egress/provider-allowlist.ts` | Current guard's policy object; #1547 |
-| `egress/secret-scrub.ts` | Current credential scrubbing object; #1547 |
-| `intake/anonymous-message-allowance.ts` | Edge identity and quota admission; #1546 |
-| `intake/quota-reservation.ts` | Edge payer and business accounting; #1546 |
+| `workers/api/src/agent/byok/byok-family.ts` | Browser/provider vocabulary still coupled to old credential construction; #1547 |
+| `workers/api/src/agent/egress/egress-decision.ts` | Current guard's error class; native transport policy in #1547 |
+| `workers/api/src/agent/egress/egress-policy.ts` | Current class-based guarded transport; #1547 |
+| `workers/api/src/agent/egress/provider-allowlist.ts` | Current guard's policy object; #1547 |
+| `workers/api/src/agent/egress/secret-scrub.ts` | Current credential scrubbing object; #1547 |
+| `workers/api/src/agent/intake/anonymous-message-allowance.ts` | Edge identity and quota admission; #1546 |
+| `workers/api/src/agent/intake/quota-reservation.ts` | Edge payer and business accounting; #1546 |
 
 Node eval consumers import this public package: `packages/eval` depends on `@animichi/agent`
 and does not depend on the `api` package. Node eval, conformance and test infrastructure must never

@@ -93,7 +93,7 @@ tests (`e2e/visual/units.spec.ts`) do run in the plain suite.
 Invariants enforced on every canonical page:
 
 1. **No network fonts** — Google Fonts links and the mockup's CDN
-   `assets/fonts.css` are dropped; the app's self-hosted `@font-face` CSS
+   `docs/archive/design-sync/assets/fonts.css` are dropped; the app's self-hosted `@font-face` CSS
    (`apps/web/src/styles/fonts.css`) is inlined verbatim. The local test
    server serves `/fonts/…` from `apps/web/public/fonts`, so both sides of a
    comparison render the same font files. Fonts the app does not self-host

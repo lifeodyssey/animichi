@@ -1,7 +1,7 @@
 # agent-discovered/ — planner staging area (human-reviewed)
 
 The first stage of the three-stage E2E promotion gate. The `playwright-test-planner`
-agent (`.opencode/prompts/playwright-test-planner.md`) discovers flows against a
+agent (`e2e/.opencode/prompts/playwright-test-planner.md`) discovers flows against a
 **staging** deployment and writes its test plans here as `*.md`.
 
 This directory is a **working directory, not part of the test suite**:
@@ -66,6 +66,6 @@ planner ──> agent-discovered/*.md ──> human review ──> generator ─
   `agent-discovered/**`, `visual/**`, `seed.spec.ts`; the `visual` project collects
   `visual/` itself) because a project-level `testIgnore`
   replaces the top-level one rather than merging with it
-  (`playwright.config.ts` + `generated/README.md` explain the mechanism). If one of
+  (`playwright.config.ts` + `e2e/generated/README.md` explain the mechanism). If one of
   them appears in that list, it reached the suite without going through the
   promotion gate — stop and review.

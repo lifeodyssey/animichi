@@ -5,7 +5,7 @@ queries through the production Prisma client against disposable PostgreSQL. The
 three fixtures share ONE database for the whole lane (`lane-contract-database.ts`,
 #1771): `@animichi/test-postgres` gives the container and its service roles, and that
 one database is cloned from the container's migrated template, which builds every
-object these queries touch (`test/contract-database.ts`). Each fixture keeps its own
+object these queries touch (`workers/api/test/contract-database.ts`). Each fixture keeps its own
 client and its own `beforeEach`; the tables they clean are disjoint.
 The photo-offer namespace test left with the surface #1604 removes.
 
