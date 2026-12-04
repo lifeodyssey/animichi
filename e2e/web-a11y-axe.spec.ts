@@ -120,6 +120,8 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     await expect(page.getByRole("heading", { level: 2, name: "APIキー" })).toBeVisible();
     const language = page.getByRole("combobox", { name: "言語" });
     await expect(language).toBeVisible();
+    // The teaser mounts after auth resolves; pin it so its `card-pop` entry precedes the settle snapshot.
+    await expect(page.getByRole("button", { name: "ログインして設定する" })).toBeVisible();
     await expectNoSeriousOrCritical(page, "settings page");
     await language.click();
     await expect(page.getByRole("listbox")).toBeVisible();
