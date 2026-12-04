@@ -117,15 +117,15 @@ test_report_escape_missing_fails() {
   echo "PASS: a missing file reached out of the report fails"
 }
 
-# ── Resolution reads the normalized path too: a path through the report that
-#    comes back out resolves although a clean checkout has no report ────────
-test_path_through_report_resolves() {
-  local repo out="${TMPROOT}/agents-ref-through-report.out" rc
-  repo="$(make_fixture_repo e2e/visual/README.md 'README.md\n`e2e/visual/report/../README.md`\n')"
+# ── Normalizing decides generated output only: resolution follows the path as
+#    written, so one through a directory that does not exist fails ──────────
+test_path_through_missing_dir_fails() {
+  local repo out="${TMPROOT}/agents-ref-through-missing.out" rc
+  repo="$(make_fixture_repo AGENTS.md 'AGENTS.md\n`gone/../AGENTS.md`\n')"
   rc="$(run_check "${repo}" "${out}")"
-  [ "${rc}" -eq 0 ] || fail_test "a path through the report back to an existing file should pass, got exit ${rc}: $(cat "${out}")"
-  grep -q "1 references, all resolve" "${out}" || fail_test "the path must be judged and resolve: $(cat "${out}")"
-  echo "PASS: a path through the report back to an existing file resolves"
+  [ "${rc}" -ne 0 ] || fail_test "a path through a missing directory must fail, got exit 0"
+  grep -q 'AGENTS.md:2: broken reference `gone/../AGENTS.md`' "${out}" || fail_test "the path must be judged as written: $(cat "${out}")"
+  echo "PASS: a path through a missing directory fails"
 }
 
 # ── An install tree above the repository is not its generated output, even
@@ -149,7 +149,7 @@ test_coverage_named_source_dir_fails
 test_dot_prefixed_report_skipped
 test_parent_relative_report_skipped
 test_report_escape_missing_fails
-test_path_through_report_resolves
+test_path_through_missing_dir_fails
 test_install_tree_outside_repo_fails
 
 echo "All check-agents-refs.sh ignored-path tests passed."

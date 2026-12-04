@@ -91,12 +91,10 @@ normalized() {
   printf '%s\n' "${out#/}"
 }
 
-# Whether the normalized path $1 resolves inside the repository root; the
-# realpath keeps a symlink or a climbing '..' from resolving outside it.
 resolves() {
-  local real
-  [ -e "${ROOT}/$1" ] || return 1
-  real="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${ROOT}/$1")"
+  local base="$1" cand="${2%/}" real
+  [ -e "${base}/${cand}" ] || return 1
+  real="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${base}/${cand}")"
   case "${real}" in
     "${ROOT}"|"${ROOT}"/*) return 0 ;;
   esac
@@ -151,8 +149,9 @@ in_install_tree() {
 
 # Judges one backtick span ($4) on line $3 of the context doc $1, which lives
 # in directory $2. A `:line` suffix points into a file, so the file is what must
-# resolve (infra/topology-staging.test.ts:41-44). The span is normalized from
-# both bases before anything is decided about it.
+# resolve (infra/topology-staging.test.ts:41-44). Whether it is generated output
+# is decided on its normalized form from both bases; resolution reads the path
+# as written, on the file system.
 judge_candidate() {
   local file="$1" dir="$2" line="$3" cand="${4%%:[0-9]*}" from_root from_dir
   is_candidate "${cand}" "${dir}" || return 0
@@ -160,7 +159,7 @@ judge_candidate() {
   from_dir="$(normalized "${dir}/${cand}")"
   if is_generated_output "${from_root}" || is_generated_output "${from_dir}"; then return 0; fi
   TOTAL_REFS=$((TOTAL_REFS + 1))
-  if resolves "${from_root}" || resolves "${from_dir}"; then return 0; fi
+  if resolves "${ROOT}" "${cand}" || resolves "${dir}" "${cand}"; then return 0; fi
   TOTAL_BROKEN=$((TOTAL_BROKEN + 1))
   echo "${file}:${line}: broken reference \`${cand}\`"
 }
