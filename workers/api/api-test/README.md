@@ -9,8 +9,8 @@ non-loopback origin before a credential is sent, and makes every request itself
 one call site. `http://localhost` and `http://127.0.0.1` are the one exception —
 plaintext is fine on the loopback, there is no wire to intercept, and a local
 `wrangler dev` is sent NO Access credential because it is behind no door. No
-lane reads those variables or calls `fetch` for itself; `test/web-search-lane.test.ts`
-fails if one starts to.
+lane reads those variables or calls `fetch` for itself;
+`workers/api/test/web-search-lane.test.ts` fails if one starts to.
 
 - `catalog-api.test.ts` — the catalog has no public door (spec Appendix D).
 - `agent-turn.test.ts` — one real turn through the deployed edge actually calls a
@@ -97,7 +97,7 @@ for that same unrelated reason — which is why the lane refuses to start on hal
 token rather than let you read a login page as a bug.
 
 The `x-staging-key` WAF gate this section used to describe was deleted with D3
-(#1369), along with `STAGING_GATE_TOKEN` and `scripts/setup-staging-gate.sh`. A WAF
+(#1369), along with `STAGING_GATE_TOKEN` and the gate's setup script. A WAF
 rule could only ever see hostnames on the zone, so the `*.workers.dev` origins CD
 smoke-tests were never behind it (#539).
 

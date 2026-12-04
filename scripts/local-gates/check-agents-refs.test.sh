@@ -1,36 +1,13 @@
 #!/usr/bin/env bash
 # SUT: scripts/local-gates/check-agents-refs.sh
-# Behavioral tests for check-agents-refs.sh, driven against throwaway fixture
-# git repos in mktemp -d (the script resolves its root via
-# `git rev-parse --show-toplevel`, so each case cd's into its own repo).
+# Behavioral tests for check-agents-refs.sh: which backtick spans count as
+# references, and whether a reference resolves. Which documents it reads is
+# check-agents-refs-scope.test.sh; how it judges a path .gitignore matches is
+# check-agents-refs-ignored.test.sh. The throwaway repos come from
+# check-agents-refs-fixture.sh.
 set -euo pipefail
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CHECK_SH="${SCRIPT_DIR}/check-agents-refs.sh"
-# This run's own directory: every fixture repo and output file lives under it,
-# so two copies running at once never share a path, and nothing outlives the run.
-TMPROOT="$(mktemp -d)"
-trap 'rm -rf "${TMPROOT}"' EXIT
-
-fail_test() {
-  echo "FAIL: $1" >&2
-  exit 1
-}
-
-# Commits whatever the caller has staged in the fixture repo ($1).
-commit_fixture() {
-  git -C "$1" init -q
-  git -C "$1" add .
-  git -C "$1" -c user.name=test -c user.email=test@example.com commit -q -m init
-}
-
-# Runs the real script from inside the fixture repo ($1), writing combined
-# output to $2, and prints the exit code for the caller to capture.
-run_check() {
-  local repo="$1" out="$2" rc=0
-  (cd "${repo}" && bash "${CHECK_SH}") >"${out}" 2>&1 || rc=$?
-  echo "${rc}"
-}
+source "$(dirname "${BASH_SOURCE[0]}")/check-agents-refs-fixture.sh"
 
 # ── Case 10: '..'-escape that resolves OUTSIDE the repo (parent dir) must not
 #    count as resolved — the canonicalized path must stay under the repo root ──
@@ -149,34 +126,30 @@ test_extensionless_nondirectory_skipped() {
   echo "PASS: extensionless non-directory reference is ignored"
 }
 
-# ── Case 9: gitignored candidate (nested .gitignore) -> skipped under both
-#    resolution bases (root base for apps/web/.output/x.md, dir base for
-#    .output/ with trailing slash) ───────────────────────────────────────────
-test_gitignored_candidate_skipped() {
-  local repo out="${TMPROOT}/agents-ref-case9.out" rc
+# ── An environment assignment and a container image tag name no repository
+#    path: a '=' is a value, and so is a ':' that is not a line suffix ───────
+test_assignment_and_image_tag_skipped() {
+  local repo out="${TMPROOT}/agents-ref-values.out" rc
   repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  mkdir -p "${repo}/apps/web"
-  printf 'docs\n' > "${repo}/apps/web/docs.md"
-  printf '.output\n' > "${repo}/apps/web/.gitignore"
-  printf 'AGENTS.md\n`apps/web/docs.md` `.output/` `apps/web/.output/x.md`\n' > "${repo}/apps/web/AGENTS.md"
+  printf 'AGENTS.md\n`DOCKER_SOCKET=/var/run/docker.sock` `mcr.microsoft.com/playwright:v1.62.0-noble`\n' > "${repo}/AGENTS.md"
   commit_fixture "${repo}"
   rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
-  [ "${rc}" -eq 0 ] || fail_test "gitignored candidate must be skipped, got exit ${rc}: $(cat "${out}")"
-  grep -q "all resolve" "${out}" || fail_test "gitignored candidate should not break resolution: $(cat "${out}")"
-  echo "PASS: gitignored candidate is skipped under both resolution bases"
+  [ "${rc}" -eq 0 ] || fail_test "assignment and image tag must be ignored, got exit ${rc}: $(cat "${out}")"
+  grep -q "0 references" "${out}" || fail_test "assignment and image tag should not be reported: $(cat "${out}")"
+  echo "PASS: an environment assignment and an image tag are ignored"
 }
 
-test_deleted_context_doc_skipped() {
-  local repo out="${TMPROOT}/agents-ref-deleted.out" rc
+# ── A ':line' suffix points into a file; the file is what must resolve ──────
+test_line_suffix_judged_by_its_file() {
+  local repo out="${TMPROOT}/agents-ref-line.out" rc
   repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
-  mkdir -p "${repo}/retired"
-  printf 'AGENTS.md\n`missing/path.md`\n' > "${repo}/retired/AGENTS.md"
+  mkdir -p "${repo}/docs"; printf 'root doc\n' > "${repo}/docs/root.md"
+  printf 'AGENTS.md\n`docs/root.md:3-4`\n' > "${repo}/AGENTS.md"
   commit_fixture "${repo}"
-  rm "${repo}/retired/AGENTS.md"
   rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
-  [ "${rc}" -eq 0 ] || fail_test "deleted context docs must be ignored, got exit ${rc}: $(cat "${out}")"
-  grep -q "0 files, 0 references" "${out}" || fail_test "deleted context doc must not be counted: $(cat "${out}")"
-  echo "PASS: deleted tracked context doc is ignored"
+  [ "${rc}" -eq 0 ] || fail_test "a line suffix on an existing file should pass, got exit ${rc}: $(cat "${out}")"
+  grep -q "1 references, all resolve" "${out}" || fail_test "the file behind the line suffix must be judged: $(cat "${out}")"
+  echo "PASS: a line suffix is judged by the file it points into"
 }
 
 test_root_relative_existing_passes
@@ -187,8 +160,8 @@ test_scoped_npm_package_skipped
 test_absolute_url_path_skipped
 test_bare_filename_skipped
 test_extensionless_nondirectory_skipped
-test_gitignored_candidate_skipped
-test_deleted_context_doc_skipped
+test_assignment_and_image_tag_skipped
+test_line_suffix_judged_by_its_file
 test_parent_escape_not_resolved
 
 echo "All check-agents-refs.sh behavioral tests passed."

@@ -1,7 +1,7 @@
 # generated/ — generator output staging area
 
 The second stage of the three-stage E2E promotion gate. The `playwright-test-generator`
-agent (`.opencode/prompts/playwright-test-generator.md`) turns human-approved plans from
+agent (`e2e/.opencode/prompts/playwright-test-generator.md`) turns human-approved plans from
 `../agent-discovered/` into executable specs here as `*.spec.ts`.
 
 This directory is a **working directory, not part of the test suite**:

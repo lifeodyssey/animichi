@@ -350,7 +350,10 @@ Ruby with the Gemfile's gems installed (`bundle install`) — a push that runs t
   `pr-verification.yml` and run before a push that would break it (#1883)
 - `scripts/local-gates/oxlint-changed.sh` — pre-commit oxlint dispatch (staged)
 - `scripts/local-gates/check-agents-refs.sh` / `check-docs-paths.sh` / `check-root-allowlist.sh` /
-  `check-spec-references.sh` — the documentation hygiene checks, shared with CI's `docs` job
+  `check-spec-references.sh` — the documentation hygiene checks, shared with CI's `docs` job.
+  `check-agents-refs.sh` resolves the backtick paths in every tracked `AGENTS.md`, `CLAUDE.md`,
+  `README.md` and `.claude/rules/*.md`, except dated history: `docs/archive/` and the
+  per-iteration directories under `docs/iterations/`
 - `scripts/local-gates/spec-reference-exceptions.txt` — the docs/specs files allowed to stay
   unreferenced, each with its canonical owner
 - `scripts/local-gates/db-fresh-schema.sh` — disposable fresh-schema apply (CI's `db` job,

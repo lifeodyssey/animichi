@@ -24,8 +24,10 @@ Reservations remain on their admission row. The conversation ledger (`sessions`,
 `turn_reservations`) and the two usage meters (`anon_daily_message_count`, `daily_usage`) are
 built by this chain as raw-SQL objects rather than contract tables: the database-layer spec §4.12
 keeps the agent domain out of the contract, and `daily_usage.cost_usd` is `NUMERIC(14,6)`, which
-Prisma 8's PSL cannot spell at all. `migrations/app/.../conversation-ledger.ts` and
-`.../usage-meters.ts` install them and prove each object in `pg_catalog`. Native Pi tables receive only `agent_svc` grants; the 17 data-plane
+Prisma 8's PSL cannot spell at all.
+`migrations/app/20260913T1711_data_plane_baseline/conversation-ledger.ts` and
+`migrations/app/20260913T1711_data_plane_baseline/usage-meters.ts` install them and prove each
+object in `pg_catalog`. Native Pi tables receive only `agent_svc` grants; the 17 data-plane
 tables follow the Atlas grant matrix in `access.ts`, and no role is created here — a disposable
 test plane creates them for the cluster it owns (`@animichi/test-postgres`, #1625). Pi entries
 and usage are append-only for that role; deleting a session removes its native rows by cascade.

@@ -48,9 +48,8 @@ scans clean.
   write, neither of which the builder's surface can state).
 - `workers/users/src/db/` — the same for the users worker.
 
-The previous ruleset excluded single files
-(`workers/catalog/src/db/expressions.ts`), which stops holding the moment a file
-is renamed. A directory exclusion survives a rename inside it and does not
+The previous ruleset excluded single files, which stops holding the moment a
+file is renamed. A directory exclusion survives a rename inside it and does not
 extend to a new file outside it — `scripts/semgrep-raw-sql-test.sh` proves the
 second half by scanning the real seam modules from the seam path.
 

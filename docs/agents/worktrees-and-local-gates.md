@@ -127,7 +127,7 @@ merges, 2026-09-18), each candidate is judged on its own, by a sub-agent if ther
 also looks for commits that were never pushed and worktrees whose PR has merged ("还有更多做了没推的嘛？还有做完了worktree没删的吗",
 2026-09-18).
 
-## When a brief touches `AGENTS.md` or `docs/`
+## When a brief touches `AGENTS.md`, a `README.md` or `docs/`
 
 Run `bash scripts/local-gates/check-agents-refs.sh` and
 `bash scripts/local-gates/check-docs-paths.sh` before reporting; a writer once added a path that
