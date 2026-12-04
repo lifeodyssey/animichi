@@ -13,6 +13,7 @@ overrides:
   ip-address: '>=10.7.4'
   minimatch: '>=11.0.1'
   node-gyp>undici: 6.29.1
+  cross-spawn: '>=7.1.0 <8'
 
 importers:
 
