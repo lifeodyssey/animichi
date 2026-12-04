@@ -69,25 +69,24 @@ class PackageTestSegmentsTest < Minitest::Test
     ["workers/users", "test:node"] => "test/sealed-bundle.node.test.ts"
   }.freeze
   VITEST_CONFIG = /--config\s+(\S+)/
-  # An array of quoted globs, read string by string so a `]` inside one (`[!x]`, `[a-z]`) does not end it.
-  VITEST_INCLUDE = /include:\s*\[((?:\s*(?:"[^"]*"|'[^']*')\s*,?)*)\s*\]/m
 
-  # vitest selects with tinyglobby, which reads a `!`-led glob as an exclusion wherever it stands
-  # (`processPatterns` in tinyglobby 0.2.17): the lane selects what the other globs match, less what
-  # those match. Before it matches, tinyglobby drops one trailing `/` and collapses `./` and `//`
-  # (`normalizePattern`), and it reads a trailing `**` at any depth where Ruby reads one level; the
-  # same is done here. A glob in a form with no Ruby reading that agrees with tinyglobby's fails the
-  # test instead of being misread:
-  UNREPRODUCED_GLOB = Regexp.union(
-    /\(/,                             # extglob such as `!(…)`, or an `(a|b)` group
-    /\[\[:/,                          # a POSIX class
-    /\{[^{}]*\.\.[^{}]*\}/,           # a brace range
-    /\{[^}]*\*\*/,                    # a `**` inside braces, which Ruby expands to a `*`
-    /\A!!/,                           # a doubled `!`: tinyglobby drops `!!x`
-    /\\/,                             # an escape, which the config's string literal holds doubled
-    %r{\A!?/|(?:\A!?|/)\.\.(?:/|\z)}  # an absolute glob or a `..` segment, which moves the root
-  )
+  # The include is read only in a form whose meaning to vitest's tinyglobby 0.2.17 this test can match
+  # exactly; anything else fails as "cannot read". The word `include` appears once in the config (a
+  # later key, quoted or computed, would win), as a key whose value is an array literal that ends it
+  # (`,` or `}` follows) and holds only quoted strings, commas and whitespace: no template, name,
+  # spread, call or comment.
+  INCLUDE_WORD = /\binclude\b/
+  VITEST_INCLUDE = /\binclude\s*:\s*\[([^\]]*)\]\s*[,}]/
+  QUOTED_LIST = /\A\s*(?:(?:"[^"]*"|'[^']*')\s*(?:,\s*|\z))*\z/
+  QUOTED = /"([^"]*)"|'([^']*)'/
+  # Each glob is `/`-separated segments of lowercase letters, digits, `._-` and single `*`s, or a
+  # lone `**`; no empty, `.` or `..` segment; at most one leading `!`, which tinyglobby reads as an
+  # exclusion wherever the glob stands. Uppercase is left out: on a case-insensitive disk tinyglobby
+  # opens a literal directory in any case, and Ruby's glob answers in the disk's case.
+  SEGMENT = %r{(?!\.\.?(?:/|\z))(?:\*\*(?=/|\z)|(?:[a-z0-9._-]|\*(?!\*))+)}
+  READABLE_GLOB = %r{\A!?#{SEGMENT}(?:/#{SEGMENT})*\z}
   TRAILING_GLOBSTAR = %r{(?:\A|/)\*\*\z}
+  DOT_ENTRY = /\A\.\.?\z/
 
   def manifest_of(directory)
     JSON.parse(File.read(File.join(ROOT, directory, "package.json")))
@@ -133,24 +132,50 @@ class PackageTestSegmentsTest < Minitest::Test
   end
 
   def vitest_include(directory, script)
-    config = scripts_of(directory).fetch(script)[VITEST_CONFIG, 1]
-    File.read(File.join(ROOT, directory, config))[VITEST_INCLUDE, 1].to_s.scan(/["']([^"']+)["']/).flatten
+    source = File.read(File.join(ROOT, directory, scripts_of(directory).fetch(script)[VITEST_CONFIG, 1].to_s))
+    body = (source[VITEST_INCLUDE, 1] if source.scan(INCLUDE_WORD).one?)
+    assert body&.match?(QUOTED_LIST), "#{directory}: #{script} has an include array this test cannot read"
+    globs = body.scan(QUOTED).map { |double, single| double || single }
+    assert_empty globs.grep_v(READABLE_GLOB), "#{directory}: #{script} has an include glob this test cannot read"
+    globs
   end
 
-  def as_ruby_glob(glob)
-    normalized = glob.delete_suffix("/").gsub(%r{(?<![^/])\./}, "").squeeze("/")
-    normalized.sub(TRAILING_GLOBSTAR) { |globstar| "#{globstar}/*" }
+  # tinyglobby matches dotfiles (`dot: true`) case-sensitively and answers files. Ruby's glob is
+  # brought into line: `FNM_DOTMATCH` with its `.` entries dropped, and each hit re-matched by a
+  # case-sensitive `File.fnmatch`. A trailing `**` reaches any depth there and one level in Ruby.
+  def expand(base, glob)
+    pattern = glob.sub(TRAILING_GLOBSTAR) { |globstar| "#{globstar}/*" }
+    Dir.glob(pattern, File::FNM_DOTMATCH, base: base).select do |path|
+      path.split("/").none?(DOT_ENTRY) && File.fnmatch(pattern, path, File::FNM_PATHNAME | File::FNM_DOTMATCH)
+    end
   end
 
-  def expand(directory, globs)
-    globs.flat_map { |glob| Dir.glob(as_ruby_glob(glob), base: File.join(ROOT, directory)) }
+  def files(base, globs)
+    globs.flat_map { |glob| expand(base, glob) }.select { |path| File.file?(File.join(base, path)) }
   end
 
+  # tinyglobby follows a symlinked directory that a `**` walks into; Ruby's glob does not.
+  def linked_directories(base, glob)
+    segments = glob.delete_prefix("!").split("/")
+    return [] unless segments.include?("**")
+    walk = [*segments.take_while { |segment| !segment.include?("*") }, "**", "*"].join("/")
+    Dir.glob(walk, File::FNM_DOTMATCH, base: base).select do |path|
+      File.symlink?(File.join(base, path)) && File.directory?(File.join(base, path))
+    end
+  end
+
+  # tinyglobby skips a directory an exclusion matches, but only below where its walk starts; that, and
+  # a walk into a symlinked directory, is a selection this test cannot read.
   def selected_suites(directory, script)
+    base = File.join(ROOT, directory)
     globs = vitest_include(directory, script)
-    assert_empty globs.grep(UNREPRODUCED_GLOB), "#{directory}: #{script} has an include glob this test cannot read"
+    assert_empty globs.flat_map { |glob| linked_directories(base, glob) },
+                 "#{directory}: #{script} walks a ** into a symlinked directory, which this test cannot read"
     excluded, included = globs.partition { |glob| glob.start_with?("!") }
-    expand(directory, included) - expand(directory, excluded.map { |glob| glob.delete_prefix("!") })
+    gone = excluded.flat_map { |glob| expand(base, glob.delete_prefix("!")) }
+    assert_empty gone.select { |path| File.directory?(File.join(base, path)) },
+                 "#{directory}: #{script} excludes a directory, which this test cannot read"
+    files(base, included) - gone
   end
 
   def test_delegated_lanes_select_their_required_suites
