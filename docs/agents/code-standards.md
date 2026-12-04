@@ -50,9 +50,14 @@ A dependency held below its latest release is such an exception, and its configu
 register line in `pnpm-workspace.yaml`:
 `# hold-back: <package>@<declared> -> <latest> fails <gate> — #<issue>, expires <YYYY-MM-DD>`.
 The line of a pin a `package.json` declares names that manifest after the range,
-`<package>@<declared> (<manifest>)`. The gate is the reason, the issue is the follow-up that retires the pin, and from the expiry date
-`test/repo-config/dependency-hold-back-expiry.test.rb` is red until the pin goes or the owner
-extends the date; a line without a date is refused (`docs/agents/package-managers.md`).
+`<package>@<declared> (<manifest>)`. Once the register read `infra/database-access` beside the
+root, one package could be held at one range in two manifests, and the review of that change
+found a line without its manifest answering both pins: a pin with no line of its own went
+unreported, and each line was held to the other pin's issue and place (替身 2026-12-04 代定，owner
+2026-12-04 同意). The gate is the reason, the issue is the follow-up that retires the pin, and
+from the expiry date `test/repo-config/dependency-hold-back-expiry.test.rb` is red until the pin
+goes or the owner extends the date; a line without a date is refused
+(`docs/agents/package-managers.md`).
 
 ## No backward-compatibility shims (owner)
 
