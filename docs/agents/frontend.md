@@ -25,8 +25,9 @@ restart ("在做刚刚的那些事情的时候你用了对应的 skill 了吗").
 ## Visible-UI cards (owner, 2026-09-21)
 
 A card with a user-visible surface in `apps/web` differs in three ways: kimi writes it; its
-before/after comparison screenshots and screenshots of the flow go to the owner as files; and the
-coordinator does not merge it — the owner accepts it. A change inside `apps/web` with no
+before/after comparison screenshots and screenshots of the flow go to the owner as files; and it
+merges only once the owner has accepted it. After that acceptance the coordinator may merge it
+(owner, 2026-12-03: 「我本人验收之后编排可以点」). A change inside `apps/web` with no
 user-visible surface (a test helper, a build config) is not a visible-UI card. Its review looks at
 whether the component looks right as well as at the code ("不光要看代码，还要看组件是否好看",
 2026-09-13). The review brief carries that check as an instruction of its own (the
@@ -41,12 +42,22 @@ acceptance: "PR 正文先别写「owner 已看截图验收」"). They are kept i
 in the machine-local notes, and the report to the owner lists their paths. The PR body says
 「owner 已看截图验收」 only once the owner has looked at them and accepted.
 
+An acceptance covers the version the owner looked at. If the visible UI changes after it, the
+acceptance no longer counts: the screenshots are taken again and go back to the owner for a new
+acceptance (owner, 2026-12-03, asked whether an earlier acceptance still counts once the UI
+changes: 「不算，一改就重发截图重新验收」). Until the owner accepts again, the PR body does not say
+「owner 已看截图验收」. Read together with the merge rule above, this means the coordinator merges
+only the head the owner accepted, pinned with `gh pr merge --match-head-commit`. So that the pin
+names the head the owner saw, the report that sends the screenshots names the head they were taken
+from, and any other head has not been accepted. Naming the head and pinning it are how a merge is
+made here, not the owner's words.
+
 The same 2026-09-21 message said "不需要等机器人窗口，你看一下memory，之前给你提过机器人的事情". It
 pointed back to the rule that a bot which left nothing does not block (`docs/ops/review-gate.md`),
-and it is not an exception for visible-UI cards. Because the coordinator does not merge a
-visible-UI card, no bot window stands between the card and the owner's look; the merge itself
-still passes the merge hook in `docs/ops/review-gate.md`, including its refusal in the first
-minutes before the bots have spoken.
+and it is not an exception for visible-UI cards. No bot window stands between the card and the
+owner's look: the screenshots can go to the owner as soon as the candidate is ready. The merge,
+whoever makes it, still passes the merge hook in `docs/ops/review-gate.md`, including its
+refusal in the first minutes before the bots have spoken.
 
 ## Cite the installed API, never a remembered major version
 
