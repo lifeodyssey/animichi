@@ -110,7 +110,7 @@ class DependencyHoldBacksMutationTest < Minitest::Test
     with_tree do |root|
       ProbePin.hold_in_manifest(root, INFRA_MANIFEST, 9999)
       ProbePin.hold_in_manifest(root, DATABASE_ACCESS_MANIFEST, 9999)
-      rewrite(root, MANIFEST, ProbePin.line(INFRA_MANIFEST, 9999), "# deleted: the infra pin's line", "the infra pin's line")
+      rewrite(root, MANIFEST, ProbePin.manifest_line(INFRA_MANIFEST, 9999), "# deleted: the infra pin's line", "the infra pin's line")
       reject_tree(root, "a held pin whose line is gone", "probe-pin@3.0.0: #{NO_LINE} in #{INFRA_MANIFEST}")
     end
   end

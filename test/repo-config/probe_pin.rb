@@ -11,10 +11,19 @@ module ProbePin
   PACKAGE = "probe-pin"
   DECLARED = "3.0.0"
 
-  # The register line for the pin declared in `declared_in`, citing `issue`.
-  def self.line(declared_in, issue)
-    place = declared_in == HoldBacks::WORKSPACE_MANIFEST ? "" : " (#{declared_in})"
-    "# hold-back: #{PACKAGE}@#{DECLARED}#{place} -> 99.0.0 fails nothing at all — ##{issue}, expires 2099-12-31"
+  # The register line for the pin the root catalog declares, citing `issue`.
+  def self.catalog_line(issue)
+    "# hold-back: #{PACKAGE}@#{DECLARED} #{held_below(issue)}"
+  end
+
+  # The register line for the pin `manifest` declares, naming that manifest, citing `issue`.
+  def self.manifest_line(manifest, issue)
+    "# hold-back: #{PACKAGE}@#{DECLARED} (#{manifest}) #{held_below(issue)}"
+  end
+
+  # What follows the pin's place on its line: held below 99.0.0, citing `issue`, lapsing long after any run.
+  def self.held_below(issue)
+    "-> 99.0.0 fails nothing at all — ##{issue}, expires 2099-12-31"
   end
 
   # The snapshot entry for the pin declared in `declared_in`, citing `issue`.
@@ -32,16 +41,16 @@ module ProbePin
     path = File.join(root, manifest)
     File.write(path, JSON.generate(JSON.parse(File.read(path)).tap { |parsed| parsed.fetch("dependencies")[PACKAGE] = DECLARED }))
     enter(root, manifest, issue)
-    File.write(File.join(root, HoldBacks::WORKSPACE_MANIFEST), "#{line(manifest, issue)}\n", mode: "a")
+    File.write(File.join(root, HoldBacks::WORKSPACE_MANIFEST), "#{manifest_line(manifest, issue)}\n", mode: "a")
   end
 
   # Declared in the root catalog and held there, its line immediately above its catalog entry.
+  # `String#[]=` raises when the workspace manifest has no catalog, so a missing one is loud.
   def self.hold_in_catalog(root, issue)
     path = File.join(root, HoldBacks::WORKSPACE_MANIFEST)
     source = File.read(path)
-    raise "#{path} has no catalog to hold #{PACKAGE} in" unless source.match?(/^catalog:\n/)
-
-    File.write(path, source.sub(/^catalog:\n/, "catalog:\n  #{line(HoldBacks::WORKSPACE_MANIFEST, issue)}\n  \"#{PACKAGE}\": \"#{DECLARED}\"\n"))
+    source[/^catalog:\n/] = "catalog:\n  #{catalog_line(issue)}\n  \"#{PACKAGE}\": \"#{DECLARED}\"\n"
+    File.write(path, source)
     enter(root, HoldBacks::WORKSPACE_MANIFEST, issue)
   end
 end
