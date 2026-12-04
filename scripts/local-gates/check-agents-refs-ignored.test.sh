@@ -76,9 +76,25 @@ test_generated_output_skipped() {
   echo "PASS: generated output is skipped by name under both bases"
 }
 
+# ── A missing path that only resembles generated output still fails: a name
+#    matches whole path segments, and the report only under e2e/visual/ ──────
+test_generated_output_lookalike_fails() {
+  local repo out="${TMPROOT}/agents-ref-lookalike.out" rc
+  repo="$(mktemp -d "${TMPROOT}/repo.XXXXXX")"
+  mkdir -p "${repo}/pkg"
+  printf 'AGENTS.md\n`src/report/summary.json` `src/coverage-map.ts`\n' > "${repo}/pkg/AGENTS.md"
+  commit_fixture "${repo}"
+  rc="$(run_check "${repo}" "${out}")"; rm -rf "${repo}"
+  [ "${rc}" -ne 0 ] || fail_test "a missing lookalike of generated output must fail, got exit 0"
+  grep -q 'pkg/AGENTS.md:2: broken reference `src/report/summary.json`' "${out}" || fail_test "a report outside e2e/visual must be judged: $(cat "${out}")"
+  grep -q 'pkg/AGENTS.md:2: broken reference `src/coverage-map.ts`' "${out}" || fail_test "a name that only contains coverage must be judged: $(cat "${out}")"
+  echo "PASS: a missing path that only resembles generated output fails"
+}
+
 test_ignored_lib_missing_reference_fails
 test_ignored_lib_present_reference_resolves
 test_ignored_tracked_reference_resolves
 test_generated_output_skipped
+test_generated_output_lookalike_fails
 
 echo "All check-agents-refs.sh ignored-path tests passed."
