@@ -115,6 +115,17 @@ since a branch has to be up to date with `main` to merge. What is gated is the b
 against the `main` it now contains, the set CI's `plan` job selects from the same merge base. A file
 the merge commit's conflict resolution wrote is part of that change, so its package is selected.
 
+One push can carry `HEAD` to several refs (`git push origin feature feature:backup`), one record
+each, and a commit any of those refs lacks is new to the remote. So each record stands for what the
+remote already has of its ref — its remote sha, or the merge base for one that is not an ancestor of
+`HEAD`, a new ref's zero sha included — and the diff and the message walk below both start from the
+oldest of them, whatever order git lists the records in. `git merge-base` gives that oldest: of two
+commits on one line the older, of two lines the commit they forked from. The diff still falls back
+to the merge base when that sha does not hold it, and with one record the oldest is that record's
+own. On 2026-12-04, in #2153's review, the same `HEAD` pushed to two refs whose remote tips differed
+selected only what the newer tip lacked, in either record order, and the walk started after
+whichever record git listed last.
+
 **The commit-message check runs over the commits this push adds** — `HEAD ^<remote sha> ^origin/main`
 when the remote sha is an ancestor of `HEAD`, not the diff's `$base..HEAD` — and it runs before any
 package does, so a message CI's `commits` job would reject stops the push in about a second rather
@@ -144,7 +155,8 @@ pre-commit's pre-push wrapper consumes that stdin itself and re-exports the firs
 as `PRE_COMMIT_TO_REF` / `PRE_COMMIT_FROM_REF` (`pre_commit/commands/hook_impl.py`,
 `_pre_push_ns`), so the script reads stdin when it is given any and falls back to those variables —
 which is what keeps the refusal working under the wrapper too. For an ordinary push both name
-`HEAD` and nothing is refused.
+`HEAD` and nothing is refused. Under the wrapper a push to several refs reaches the script as that
+one record; the oldest-record rule above applies where the records reach it as git wrote them.
 
 `pnpm ls -r --depth -1 --json` lists the workspace project directories; the script's routing table
 (`ROUTES`) names, one row per workspace package, the buckets that package belongs to:

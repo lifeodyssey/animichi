@@ -80,29 +80,36 @@ has_bucket() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 # green. This repository is one worktree per card, so the rule costs nothing.
 head_sha="$(git rev-parse HEAD)"
 base="$(git merge-base origin/main HEAD)"
-pushed="$base"
+pushed=""
 records=""
 [ -t 0 ] || records="$(cat)"
 [ -n "$records" ] || records="PRE_COMMIT_TO_REF ${PRE_COMMIT_TO_REF:-$head_sha} _ ${PRE_COMMIT_FROM_REF:-$ZERO}"
 while read -r local_ref local_sha _ remote_sha; do
   { [ -n "$local_sha" ] && [ "$local_sha" != "$ZERO" ]; } || continue  # a deletion pushes no content
   [ "$local_sha" = "$head_sha" ] || { printf 'pre-push: refs must be pushed from their own worktree (HEAD is %s, pushing %s@%s)\n' "$head_sha" "$local_ref" "$local_sha" >&2; exit 1; }
-  # A remote sha in this history is what the remote already has, and the walk
-  # below starts after it; one outside it (a first push's zero) changes nothing.
-  git merge-base --is-ancestor "${remote_sha:-$ZERO}" HEAD 2>/dev/null || continue
-  pushed="$remote_sha"
-  # It narrows the diff only when it already holds the merge base. One that does
-  # not is from before the main this branch merged: pre-commit's starting point
-  # for the first push of a branch that forked from an older main (the parent of
-  # its oldest commit no remote ref has), or the sha of a branch pushed before the
-  # merge. As the base it put main's own changes in the diff, and a lockfile main
-  # had changed selected every package. Those changes are not gated again: main's
-  # CI gated them, and the branch with the new main is the pull request's CI to
-  # check, which needs the branch up to date. What is gated is the branch's net
-  # change against the main it now contains, a file the merge's conflict
-  # resolution wrote included (替身 2026-12-04 代定).
-  ! git merge-base --is-ancestor "$base" "$remote_sha" || base="$remote_sha"
+  # A remote sha in this history is what the remote already has of the ref, and
+  # the walk below starts after it; one outside it (a first push's zero) holds
+  # nothing of HEAD's, and the merge base stands in for it.
+  seen="$base"
+  ! git merge-base --is-ancestor "${remote_sha:-$ZERO}" HEAD 2>/dev/null || seen="$remote_sha"
+  # A push that carries HEAD to several refs is new to the remote wherever any
+  # one of them lacks a commit, so it is gated from the oldest of them, in
+  # whatever order git lists the records. `git merge-base` is that oldest: of two
+  # commits on one line, the older; of two lines, the commit they forked from.
+  pushed="$(git merge-base "${pushed:-$seen}" "$seen")"
 done <<<"$records"
+pushed="${pushed:-$base}"  # no record pushed content: the merge base, for the walk and the diff
+# The oldest remote sha narrows the diff only when it already holds the merge
+# base. One that does not is from before the main this branch merged:
+# pre-commit's starting point for the first push of a branch that forked from an
+# older main (the parent of its oldest commit no remote ref has), or the sha of a
+# branch pushed before the merge. As the base it put main's own changes in the
+# diff, and a lockfile main had changed selected every package. Those changes are
+# not gated again: main's CI gated them, and the branch with the new main is the
+# pull request's CI to check, which needs the branch up to date. What is gated is
+# the branch's net change against the main it now contains, a file the merge's
+# conflict resolution wrote included (替身 2026-12-04 代定).
+! git merge-base --is-ancestor "$base" "$pushed" || base="$pushed"
 
 # A message CI's `commits` job rejects must not leave the laptop, so the message
 # check runs here — before any package gate — over exactly the commits this push
@@ -112,7 +119,7 @@ done <<<"$records"
 # the walk is `HEAD ^pushed ^origin/main`, with the merge base standing in for a
 # first push's zero remote sha (there is no such object to exclude). It starts
 # after `$pushed`, not `$base`: the diff's base falls back to the merge base when
-# the remote sha does not hold it, and would read again what the remote has.
+# `$pushed` does not hold it, and would read again what the remote has.
 walk="$(git rev-list --reverse "$pushed"..HEAD --not origin/main)"
 
 # One commit against the repository's own rules, read on its own: `^!` is that
