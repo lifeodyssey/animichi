@@ -1,11 +1,14 @@
 # SUT: test/repo-config/dependency-hold-backs.test.rb — the hold-back register (#1736).
-# Every probe copies the contract, its reader, the workspace manifest, the fixture and the
-# package manifests into a throwaway tree, mutates the copy, and runs the copied contract;
+# Every probe copies the contract, its readers, the fixture and every manifest the covered
+# workspaces read into a throwaway tree, mutates the copy, and runs the copied contract;
 # the committed files are never written to. Each probe has to go red AND name its subject:
 # a register that is green with a line deleted, a line misplaced, or a pin moved is a
-# register that lies about the tree it lives in.
+# register that lies about the tree it lives in. The converse holds for registrations the register
+# has to accept: a pin infra's manifest declares, and one package held at one range in two places,
+# each pin answered by its own line, or the register cannot record those pins at all.
 require "minitest/autorun"
 require_relative "dependency_hold_backs"
+require_relative "probe_pin"
 require "fileutils"
 require "json"
 require "open3"
@@ -17,6 +20,7 @@ class DependencyHoldBacksMutationTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   CONTRACT = "test/repo-config/dependency-hold-backs.test.rb"
   READER = "test/repo-config/dependency_hold_backs.rb"
+  RANGE_READER = "test/repo-config/npm_range.rb"
   MANIFEST = "pnpm-workspace.yaml"
   NO_LINE = "no `# hold-back:` line for it"
   MISPLACED = "not immediately above its catalog entry"
@@ -33,14 +37,18 @@ class DependencyHoldBacksMutationTest < Minitest::Test
   # the zod line, until #1745 released that pin.) Found by everything but its expiry, which an
   # owner's extension moves without making the line another line.
   ISTANBUL_LINE = /^  # hold-back: @vitest\/coverage-istanbul@\^4\.1\.12 -> 5\.0\.1 fails workers\/users test:worker .* \u2014 #1742, expires \S+\n/
+  # The manifests outside the five places the register read before infra joined it.
+  INFRA_MANIFEST = "infra/package.json"
+  DATABASE_ACCESS_MANIFEST = "infra/database-access/package.json"
 
+  # Every manifest a covered workspace reads, its own workspace manifest included.
   def manifests
-    Dir.glob(MANIFEST_GLOBS, base: ROOT).sort
+    HoldBacks.workspaces(ROOT).flat_map { |workspace| [workspace.workspace_manifest] + workspace.manifest_paths }
   end
 
   def with_tree
     Dir.mktmpdir("hold-back-mutation-") do |root|
-      ([CONTRACT, READER, MANIFEST, FIXTURE] + manifests).each do |relative|
+      ([CONTRACT, READER, RANGE_READER, FIXTURE] + manifests).each do |relative|
         FileUtils.mkdir_p(File.join(root, File.dirname(relative)))
         FileUtils.cp(File.join(ROOT, relative), File.join(root, relative))
       end
@@ -77,6 +85,45 @@ class DependencyHoldBacksMutationTest < Minitest::Test
 
   def test_accepts_an_unmutated_copy
     with_tree { |root| accept_tree(root, "the committed register") }
+  end
+
+  def test_accepts_a_hold_back_registered_for_an_infra_pin
+    with_tree do |root|
+      ProbePin.hold_in_manifest(root, INFRA_MANIFEST, 9999)
+      accept_tree(root, "a hold-back for a pin infra's manifest declares")
+    end
+  end
+
+  # One package held at one range in two manifests is two pins: each line names its manifest and
+  # cites its own follow-up issue, so neither line is read as the other pin's.
+  def test_accepts_one_package_held_in_two_manifests_with_their_own_issues
+    with_tree do |root|
+      ProbePin.hold_in_manifest(root, INFRA_MANIFEST, 9998)
+      ProbePin.hold_in_manifest(root, DATABASE_ACCESS_MANIFEST, 9999)
+      accept_tree(root, "one package held in infra and in infra/database-access, each with its own issue")
+    end
+  end
+
+  # The same two pins, citing one issue, with the infra pin's line gone: the line left names
+  # infra/database-access, so it does not stand in for the infra pin it otherwise matches.
+  def test_rejects_one_of_two_held_pins_that_lost_its_line
+    with_tree do |root|
+      ProbePin.hold_in_manifest(root, INFRA_MANIFEST, 9999)
+      ProbePin.hold_in_manifest(root, DATABASE_ACCESS_MANIFEST, 9999)
+      rewrite(root, MANIFEST, ProbePin.manifest_line(INFRA_MANIFEST, 9999), "# deleted: the infra pin's line", "the infra pin's line")
+      reject_tree(root, "a held pin whose line is gone", "probe-pin@3.0.0: #{NO_LINE} in #{INFRA_MANIFEST}")
+    end
+  end
+
+  # One package held at one range in the root catalog and in infra/database-access's manifest: the
+  # catalog pin's line sits above its entry and the manifest pin's names its manifest, so neither
+  # line is held to the other pin's place.
+  def test_accepts_one_package_held_in_the_catalog_and_in_database_access
+    with_tree do |root|
+      ProbePin.hold_in_catalog(root, 9997)
+      ProbePin.hold_in_manifest(root, DATABASE_ACCESS_MANIFEST, 9999)
+      accept_tree(root, "one package held in the catalog and in infra/database-access")
+    end
   end
 
   def test_rejects_a_catalog_pin_with_no_register_line
