@@ -242,3 +242,4 @@ allowBuilds:
 # declared range: two manifests can hold one package at one range, and each pin has its own line.
 # Each line's gate is the gate that fails when the bump is attempted.
 # hold-back: h3@^1.15.11 (apps/web/package.json) -> 2.0.1-rc.32 fails apps/web test:integration (h3 2 splits nitro 2.13.4's build: the nitro virtual modules resolve the app's h3 2 while nitropack's runtime keeps 1.15, and the built Worker answers 500 to every SSR request) — #1744, expires 2027-01-15
+# hold-back: typescript@^5.0.0 (infra/database-access/package.json) -> 7.0.2 fails @pulumi/pulumi's TypeScript support (its optional peer is typescript ">= 3.8.3 < 7" through 3.279.0, and its function serialization, runtime/closure/parseFunction.js through typescript-shim.js, calls createSourceFile, which TypeScript 7.0.2 does not export; tracked upstream in https://github.com/pulumi/pulumi/issues/21518) — #2154, expires 2027-03-04
