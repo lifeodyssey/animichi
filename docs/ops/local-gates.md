@@ -60,6 +60,11 @@ judges it, and a PR title has no footer, so the title a squash merge uses as the
 held to 72. Body and footer lines over 100 characters are rejected too — that pair comes from
 `@commitlint/config-conventional`, which the config extends, not from a rule written here.
 
+The hook is a local node hook on the system node that installs the workspace's own pair,
+`commitlint` and `@commitlint/config-conventional`, pinned to the version `pnpm-lock.yaml`
+resolves; a bump moves `package.json`, the lockfile and the two pins together. Why it is neither
+the upstream hook repository nor a downloaded node: `docs/agents/worktrees-and-local-gates.md`.
+
 Two ways to check a message without committing:
 
 ```bash
@@ -68,7 +73,7 @@ pnpm exec commitlint --edit path/to/draft # one drafted message
 pnpm exec commitlint --from origin/main   # every commit on the branch
 ```
 
-**Not** `pre-commit run commitlint --hook-stage commit-msg`. The upstream hook is
+**Not** `pre-commit run commitlint --hook-stage commit-msg`. The hook keeps the upstream hook's
 `entry: commitlint --edit` with `pass_filenames: false`, so pre-commit discards the value of the
 `--commit-msg-filename` it nonetheless demands, and commitlint always lints whatever sits in
 `$(git rev-parse --git-dir)/COMMIT_EDITMSG`. Aimed at a file holding `wip` while `COMMIT_EDITMSG`

@@ -100,6 +100,29 @@ When a hook is red from a linked worktree and green from the main checkout, chec
 repositories inherited it; the gate now unsets `GIT_*` at its entry) and
 `git config --local user.email` (a fixture once rewrote the shared config's identity).
 
+## A hook environment built inside a commit overwrote the index (2026-11-21)
+
+A commit in a linked worktree built a new environment for the commit-msg hook, and afterwards the
+worktree's index held the hook repository's 14 files (`.github/FUNDING.yml` first) instead of its
+own. `git read-tree HEAD` put it back; the commit itself was intact, because git writes the
+commit's tree before it runs `commit-msg`. Reproduced on 2026-12-05 in a throwaway repository with a
+linked worktree, a fresh `PRE_COMMIT_HOME` and an empty commit:
+
+- git exports `GIT_DIR` and `GIT_INDEX_FILE` to `commit-msg`, both absolute in a linked worktree;
+- pre-commit 4.6.1 installs a remote node hook repository with `npm install -g git+file://<its
+  clone>` and leaves `GIT_*` in that command's environment, although it drops them for its own
+  clone and for golang builds;
+- npm's git module passes git its whole environment, so the clone of that URL checked its files
+  out into the index `GIT_INDEX_FILE` names: the worktree's own.
+
+So the commit-msg hook is a local node hook. It has no clone, npm fetches its two packages from
+the registry, and no git runs; a remote node hook repository added to `.pre-commit-config.yaml`
+would bring the overwrite back. It also runs on the system node (`language_version: system`).
+pre-commit picks the system node by itself only when the first `node` and `npm` on PATH sit
+outside `$HOME`; with nvm first it had nodeenv 1.10.0 look up the newest node on nodejs.org, and
+that day the index's `27.0.0-alpha.0.1.1` entry crashed it (`ValueError: invalid literal for int()
+with base 10: '0-alpha'`). Given the system node, nodeenv requests nothing.
+
 ## Remove the worktree when the PR is merged (owner, 2026-09-17)
 
 "任务完成了记得要删掉 worktree." The instruction stands for the stale-directory reason, not the one
