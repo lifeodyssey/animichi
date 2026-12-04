@@ -5,12 +5,12 @@
 #
 # The context documents are every tracked AGENTS.md, CLAUDE.md and
 # .claude/rules/*.md, wherever it lives, and every tracked README.md except
-# dated history (替身 2026-12-05 代定): a README under docs/archive/, which
-# DOCS_POLICY keeps as read-only history, or under a directory of
-# docs/iterations/ whose name carries a date, a point-in-time record whose code
-# paths name the tree as it stood then; correcting them would rewrite the
-# record. A README in an undated iteration directory, and the pointer
-# docs/iterations/README.md, are read.
+# dated history (decided by the owner's stand-in on 2026-12-05): a README under
+# docs/archive/, which DOCS_POLICY keeps as read-only history, or under a
+# directory directly below docs/iterations/ whose name carries a YYYY-MM-shaped
+# date, a point-in-time record whose code paths name the tree as it stood then;
+# correcting them would rewrite the record. A README in an undated iteration
+# directory, and the pointer docs/iterations/README.md, are read.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -22,8 +22,13 @@ TOTAL_REFS=0
 TOTAL_BROKEN=0
 
 # The README exclusions, as git pathspecs. A dated iteration directory is one
-# directly under docs/iterations/ whose name contains a YYYY-MM date, as
+# directly under docs/iterations/ whose name contains digits shaped YYYY-MM, as
 # orca-2026-09-19 and refactor-skeleton-2026-08 do; iter6 and s0v2 carry none.
+# The match is by shape alone: the month is not checked to lie in 01-12, and the
+# digits need no boundary, so a longer run of digits around them matches as
+# well. Only that directory's own name counts: a date anywhere else in a
+# README's path, a dated subdirectory of an undated iteration among them, does
+# not leave the README out.
 readonly README_ARCHIVE_EXCLUDED=':(exclude)docs/archive/'
 readonly README_DATED_ITERATION_EXCLUDED=':(exclude,glob)docs/iterations/*[0-9][0-9][0-9][0-9]-[0-9][0-9]*/**'
 
