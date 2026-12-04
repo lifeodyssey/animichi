@@ -69,7 +69,17 @@ class PackageTestSegmentsTest < Minitest::Test
     ["workers/users", "test:node"] => "test/sealed-bundle.node.test.ts"
   }.freeze
   VITEST_CONFIG = /--config\s+(\S+)/
-  VITEST_INCLUDE = /include:\s*\[([^\]]*)\]/m
+  # An array of quoted globs, read string by string so a `]` inside one (`[!x]`, `[a-z]`) does not end it.
+  VITEST_INCLUDE = /include:\s*\[((?:\s*(?:"[^"]*"|'[^']*')\s*,?)*)\s*\]/m
+
+  # vitest selects with tinyglobby, which reads a `!`-led glob as an exclusion wherever it stands
+  # (`processPatterns` in tinyglobby 0.2.17): the lane selects what the other globs match, less what
+  # those match. A trailing `**` reaches any depth there and one level in Ruby, so it is read as `**/*`.
+  # Some picomatch syntax has no Ruby reading that agrees with it — a parenthesis (extglob such as
+  # `!(…)`, or an `(a|b)` group), a POSIX class (`[[:alpha:]]`), a brace range (`{a..z}`) — and
+  # tinyglobby drops `!!x`, so a glob using any of them fails the test instead of being misread.
+  UNREPRODUCED_GLOB = /\(|\[\[:|\{[^{}]*\.\.[^{}]*\}|\A!!/
+  TRAILING_GLOBSTAR = %r{(?:\A|/)\*\*\z}
 
   def manifest_of(directory)
     JSON.parse(File.read(File.join(ROOT, directory, "package.json")))
@@ -119,8 +129,19 @@ class PackageTestSegmentsTest < Minitest::Test
     File.read(File.join(ROOT, directory, config))[VITEST_INCLUDE, 1].to_s.scan(/["']([^"']+)["']/).flatten
   end
 
+  def as_ruby_glob(glob)
+    glob.sub(TRAILING_GLOBSTAR) { |globstar| "#{globstar}/*" }
+  end
+
+  def expand(directory, globs)
+    globs.flat_map { |glob| Dir.glob(as_ruby_glob(glob), base: File.join(ROOT, directory)) }
+  end
+
   def selected_suites(directory, script)
-    vitest_include(directory, script).flat_map { |glob| Dir.glob(glob, base: File.join(ROOT, directory)) }
+    globs = vitest_include(directory, script)
+    assert_empty globs.grep(UNREPRODUCED_GLOB), "#{directory}: #{script} has an include glob this test cannot read"
+    excluded, included = globs.partition { |glob| glob.start_with?("!") }
+    expand(directory, included) - expand(directory, excluded.map { |glob| glob.delete_prefix("!") })
   end
 
   def test_delegated_lanes_select_their_required_suites
