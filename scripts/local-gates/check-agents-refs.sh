@@ -5,10 +5,11 @@
 #
 # The context documents are every tracked AGENTS.md, CLAUDE.md and README.md,
 # and the path-scoped rules under .claude/rules/. Dated history is out of
-# scope: docs/archive/ is read-only (DOCS_POLICY), and each directory under
-# docs/iterations/ is one iteration's record, whose code paths name the tree as
-# it stood then — correcting them would rewrite the record. The live pointer,
-# docs/iterations/README.md, stays in scope.
+# scope: docs/archive/ is read-only (DOCS_POLICY), and a directory under
+# docs/iterations/ whose name carries its date (orca-2026-09-19,
+# refactor-skeleton-2026-08) is a dated record, whose code paths name the tree
+# as it stood then — correcting them would rewrite the record. An iteration
+# directory without a date, and the pointer docs/iterations/README.md, are read.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -21,7 +22,7 @@ TOTAL_BROKEN=0
 
 list_context_docs() {
   git ls-files -- '*AGENTS.md' '*CLAUDE.md' '*README.md' '.claude/rules/*.md' \
-    ':!docs/archive/' ':!docs/iterations/*/*'
+    ':!docs/archive/' ':(exclude,glob)docs/iterations/*[0-9][0-9][0-9][0-9]-[0-9][0-9]*/**'
 }
 
 extract_candidates() {

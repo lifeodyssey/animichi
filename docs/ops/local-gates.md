@@ -373,8 +373,8 @@ Ruby with the Gemfile's gems installed (`bundle install`) — a push that runs t
 - `scripts/local-gates/check-agents-refs.sh` / `check-docs-paths.sh` / `check-root-allowlist.sh` /
   `check-spec-references.sh` — the documentation hygiene checks, shared with CI's `docs` job.
   `check-agents-refs.sh` resolves the backtick paths in every tracked `AGENTS.md`, `CLAUDE.md`,
-  `README.md` and `.claude/rules/*.md`, except dated history: `docs/archive/` and the
-  per-iteration directories under `docs/iterations/`
+  `README.md` and `.claude/rules/*.md`, except dated history: `docs/archive/` and each
+  directory under `docs/iterations/` whose name carries its date
 - `scripts/local-gates/spec-reference-exceptions.txt` — the docs/specs files allowed to stay
   unreferenced, each with its canonical owner
 - `scripts/local-gates/db-fresh-schema.sh` — disposable fresh-schema apply (CI's `db` job,
