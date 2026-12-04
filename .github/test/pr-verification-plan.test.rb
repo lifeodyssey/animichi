@@ -120,12 +120,14 @@ class PrVerificationPlanTest < Minitest::Test
     end
   end
 
-  # A release path sits inside `workflows` too. The api suite boots the API Worker's sealed bundle,
-  # which declares no `[alias]`; only the migrator's suite boots the one `build-worker.mjs` builds
-  # with one (workers/migrator/test/sealed-bundle.workerd.test.ts), so without the migrator a build
-  # that drops the alias merges green and fails only in staging.
-  def test_a_release_tooling_change_selects_the_api_and_migrator_suites
-    assert_equal %w[api migrator], selected([ROOT_PROJECT], %w[workflows release])
+  # A release path sits inside `workflows` too. `build-worker.mjs` builds four Workers — api,
+  # catalog, migrator and users, the ENTRIES of `.github/lib/release/config.mjs` — and each one's
+  # sealed bundle is booted by its own package's suite alone: api's by the suite `workflows` adds,
+  # the other three by theirs (`test/sealed-bundle.*.test.ts`); the migrator's is also the one
+  # bundle built with an `[alias]`. Without all four, a build that breaks one bundle merges green
+  # and fails only in staging.
+  def test_a_release_tooling_change_selects_the_api_catalog_migrator_and_users_suites
+    assert_equal %w[api catalog migrator users], selected([ROOT_PROJECT], %w[workflows release])
   end
 
   def test_a_workflow_change_outside_the_release_tooling_selects_the_api_suite_alone
@@ -133,7 +135,7 @@ class PrVerificationPlanTest < Minitest::Test
   end
 
   def test_a_migrator_that_pnpm_and_the_release_route_both_select_runs_once
-    assert_equal %w[api migrator], selected([ROOT_PROJECT, "migrator"], %w[workflows release])
+    assert_equal %w[api catalog migrator users], selected([ROOT_PROJECT, "migrator"], %w[workflows release])
   end
 
   def test_a_change_no_route_matches_selects_no_suite

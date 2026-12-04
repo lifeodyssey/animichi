@@ -13,9 +13,11 @@ Root guide: `../../AGENTS.md`.
   (Docker; deliberately not chained into `test`, see Test pools) · `pnpm run typecheck`
   (TypeScript 7) · `pnpm run lint:oxlint` (type-aware, strict, warnings denied).
   ESLint is gone.
-- `test/sealed-bundle.node.test.ts` in `test:node` is the bundled-boot check. The worker pool
-  evaluates unbundled modules, so a startup failure that exists only in the bundle (the StringChunk
-  TDZ, 2026-08-05) is visible there alone. It builds the sealed release bundle with
+- `test/sealed-bundle.node.test.ts` in `test:node` is the bundled-boot check. CI runs it in
+  `CI / affected (catalog)`, which `plan` selects when catalog, a workspace package it depends on,
+  the root dependency files or the release tooling change. The worker pool evaluates unbundled
+  modules, so a startup failure that exists only in the bundle (the StringChunk TDZ, 2026-08-05) is
+  visible there alone. It builds the sealed release bundle with
   `.github/scripts/release/build-worker.mjs catalog`, the bytes CD uploads, once, then starts it
   in workerd and asserts `/healthz` 200, profiles its startup with `wrangler check startup` for
   Prisma or ArkType schema work (`test/sealed-startup.ts`), and sends its first database request

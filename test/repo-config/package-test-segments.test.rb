@@ -1,4 +1,4 @@
-# SUT: package.json test scripts and pnpm-workspace.yaml.
+# SUT: package.json test scripts, the vitest configs they delegate to, and pnpm-workspace.yaml.
 require "minitest/autorun"
 require "json"
 require "psych"
@@ -59,6 +59,18 @@ class PackageTestSegmentsTest < Minitest::Test
     ["infra", "test:program-load"] => "infra-check.sh"
   }.freeze
 
+  # The suite a delegated vitest lane must select, read from the `include:` of the config its command
+  # names. `test/sealed-bundle.node.test.ts` is each Worker's only start of the bundle CD uploads, and
+  # CI's affected lane reaches it only through `test`, `test:node` and that config's `include:` — so
+  # deleting the file, or renaming it out of the globs, stops the check while every lane stays green.
+  # The globs resolve from the package directory, as vitest resolves them; `exclude:` is not read.
+  REQUIRED_SUITES = {
+    ["workers/catalog", "test:node"] => "test/sealed-bundle.node.test.ts",
+    ["workers/users", "test:node"] => "test/sealed-bundle.node.test.ts"
+  }.freeze
+  VITEST_CONFIG = /--config\s+(\S+)/
+  VITEST_INCLUDE = /include:\s*\[([^\]]*)\]/m
+
   def manifest_of(directory)
     JSON.parse(File.read(File.join(ROOT, directory, "package.json")))
   end
@@ -99,6 +111,21 @@ class PackageTestSegmentsTest < Minitest::Test
   def test_delegated_scripts_keep_their_commands
     DELEGATED_COMMANDS.each do |(directory, script), command|
       assert_includes scripts_of(directory).fetch(script, ""), command, "#{directory}: #{script} must run #{command}"
+    end
+  end
+
+  def vitest_include(directory, script)
+    config = scripts_of(directory).fetch(script)[VITEST_CONFIG, 1]
+    File.read(File.join(ROOT, directory, config))[VITEST_INCLUDE, 1].to_s.scan(/["']([^"']+)["']/).flatten
+  end
+
+  def selected_suites(directory, script)
+    vitest_include(directory, script).flat_map { |glob| Dir.glob(glob, base: File.join(ROOT, directory)) }
+  end
+
+  def test_delegated_lanes_select_their_required_suites
+    REQUIRED_SUITES.each do |(directory, script), suite|
+      assert_includes selected_suites(directory, script), suite, "#{directory}: #{script} must select #{suite}"
     end
   end
 
