@@ -1,6 +1,7 @@
 # Orca card delivery: Ready for Dev to merged PR
 
-Owner decisions: 2026-09-12 and 2026-09-13. Scope: backend, Infra, and CI/CD cards that are already
+Owner decisions: 2026-09-12 and 2026-09-13; visible-UI cards joined the scope on 2026-12-03 (owner:
+「写上，界面卡也归这份文档管」). Scope: backend, Infra, CI/CD and visible-UI cards that are already
 Ready for Dev. This is the operating contract for an Orca coordinator; it is not
 an implemented background scheduler or evidence that a card has run.
 
@@ -24,6 +25,11 @@ Ready for Dev -> In Dev: /implement and local gates -> Dev Done
   -> squash merge -> verify GitHub merge record
   -> Ready for QA -> [later] API/E2E/Computer Use acceptance testing -> PO review
 ```
+
+A card of the four kinds the owner reviews before merge (UI, database, async or time-series,
+secrets; `docs/agents/delivery-flow.md`, owner 2026-10-09) does not reach the squash merge until
+the owner has accepted it. For a visible-UI card that acceptance follows the screenshot handoff in
+`docs/agents/frontend.md` and covers only the head the owner looked at.
 
 API/E2E/Computer Use acceptance testing is phase 2 and is deferred. Existing tests
 and required CI still run in phase 1; deferral does not permit disabling checks.
