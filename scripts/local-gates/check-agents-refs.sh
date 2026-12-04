@@ -3,13 +3,14 @@
 # candidate in a context document must resolve against the repo root or the
 # referencing file's directory. Replaces the agnix lint.
 #
-# The context documents are every tracked AGENTS.md, CLAUDE.md and README.md,
-# and the path-scoped rules under .claude/rules/. Dated history is out of
-# scope: docs/archive/ is read-only (DOCS_POLICY), and a directory under
-# docs/iterations/ whose name carries its date (orca-2026-09-19,
-# refactor-skeleton-2026-08) is a dated record, whose code paths name the tree
-# as it stood then — correcting them would rewrite the record. An iteration
-# directory without a date, and the pointer docs/iterations/README.md, are read.
+# The context documents are every tracked AGENTS.md, CLAUDE.md and
+# .claude/rules/*.md, wherever it lives, and every tracked README.md except
+# dated history (替身 2026-12-05 代定): a README under docs/archive/, which
+# DOCS_POLICY keeps as read-only history, or under a directory of
+# docs/iterations/ whose name carries a date, a point-in-time record whose code
+# paths name the tree as it stood then; correcting them would rewrite the
+# record. A README in an undated iteration directory, and the pointer
+# docs/iterations/README.md, are read.
 set -euo pipefail
 
 ROOT="$(git rev-parse --show-toplevel)"
@@ -20,9 +21,15 @@ TOTAL_FILES=0
 TOTAL_REFS=0
 TOTAL_BROKEN=0
 
+# The README exclusions, as git pathspecs. A dated iteration directory is one
+# directly under docs/iterations/ whose name contains a YYYY-MM date, as
+# orca-2026-09-19 and refactor-skeleton-2026-08 do; iter6 and s0v2 carry none.
+readonly README_ARCHIVE_EXCLUDED=':(exclude)docs/archive/'
+readonly README_DATED_ITERATION_EXCLUDED=':(exclude,glob)docs/iterations/*[0-9][0-9][0-9][0-9]-[0-9][0-9]*/**'
+
 list_context_docs() {
-  git ls-files -- '*AGENTS.md' '*CLAUDE.md' '*README.md' '.claude/rules/*.md' \
-    ':!docs/archive/' ':(exclude,glob)docs/iterations/*[0-9][0-9][0-9][0-9]-[0-9][0-9]*/**'
+  git ls-files -- '*AGENTS.md' '*CLAUDE.md' '.claude/rules/*.md'
+  git ls-files -- '*README.md' "${README_ARCHIVE_EXCLUDED}" "${README_DATED_ITERATION_EXCLUDED}"
 }
 
 extract_candidates() {

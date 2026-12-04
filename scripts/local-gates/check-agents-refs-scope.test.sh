@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SUT: scripts/local-gates/check-agents-refs.sh
 # Which documents check-agents-refs.sh reads: every tracked AGENTS.md, CLAUDE.md
-# and README.md and the path-scoped rules, except dated history — the read-only
-# archive and each iteration directory whose name carries its date, whose code
-# paths record the tree as it stood then. An iteration directory without a date
-# is read. The throwaway repos come from check-agents-refs-fixture.sh.
+# and path-scoped rule wherever it lives, and every tracked README.md except
+# dated history — one in the read-only archive or in an iteration directory
+# whose name carries its date, whose code paths record the tree as it stood
+# then. A README in an undated iteration directory is read. The throwaway repos
+# come from check-agents-refs-fixture.sh.
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/check-agents-refs-fixture.sh"
@@ -19,9 +20,9 @@ test_readme_missing_reference_fails() {
   echo "PASS: a missing code path in a README fails"
 }
 
-# ── Dated history is not read: the archive and an iteration directory named
-#    with its date record the tree as it stood, so their paths are never
-#    rewritten ─────────────────────────────────────────────────────────────
+# ── A README of dated history is not read: the archive and an iteration
+#    directory named with its date record the tree as it stood, so their
+#    paths are never rewritten ─────────────────────────────────────────────
 test_dated_history_not_read() {
   local repo out="${TMPROOT}/agents-ref-history.out" rc
   repo="$(make_fixture_repo docs/archive/plans/README.md 'README.md\n`src/gone.ts`\n' docs/iterations/spike-2026-10/README.md 'README.md\n`src/gone.ts`\n')"
@@ -29,6 +30,18 @@ test_dated_history_not_read() {
   [ "${rc}" -eq 0 ] || fail_test "dated history must not be read, got exit ${rc}: $(cat "${out}")"
   grep -q "checked 0 files" "${out}" || fail_test "no dated document should be counted: $(cat "${out}")"
   echo "PASS: the archive and a dated iteration directory are not read"
+}
+
+# ── An AGENTS.md is read wherever it lives, a dated iteration directory
+#    included, although the README beside it is not ─────────────────────────
+test_dated_iteration_agents_md_read() {
+  local repo out="${TMPROOT}/agents-ref-dated-agents.out" rc
+  repo="$(make_fixture_repo docs/iterations/spike-2026-10/README.md 'README.md\n`src/gone.ts`\n' docs/iterations/spike-2026-10/AGENTS.md 'AGENTS.md\n`src/gone.ts`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "an AGENTS.md in a dated iteration directory must be read, got exit 0"
+  grep -q 'docs/iterations/spike-2026-10/AGENTS.md:2: broken reference `src/gone.ts`' "${out}" || fail_test "the AGENTS.md must be judged: $(cat "${out}")"
+  ! grep -q 'spike-2026-10/README.md' "${out}" || fail_test "the README beside it must not be read: $(cat "${out}")"
+  echo "PASS: an AGENTS.md in a dated iteration directory is read, the README beside it is not"
 }
 
 # ── An iteration directory without a date is read: a README and an AGENTS.md
@@ -66,6 +79,7 @@ test_deleted_context_doc_skipped() {
 
 test_readme_missing_reference_fails
 test_dated_history_not_read
+test_dated_iteration_agents_md_read
 test_undated_iteration_missing_references_fail
 test_iteration_pointer_missing_reference_fails
 test_deleted_context_doc_skipped
