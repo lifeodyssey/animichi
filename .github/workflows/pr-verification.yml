@@ -257,7 +257,7 @@ jobs:
       #                             the real language host, infra-check.sh:87-92)
       - name: Install the pinned Pulumi CLI for the infra program load
         if: ${{ matrix.package == 'infra' }}
-        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           pulumi-version-file: .pulumi.version
       # The tag has one declaration (packages/test-postgres/postgres-image.env),
@@ -338,7 +338,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           bundler-cache: true
       - name: Verify workflow and action responsibilities
@@ -476,7 +476,7 @@ jobs:
       - uses: $/.github/actions/setup-workspace
       # `.ruby-version`'s interpreter and `Gemfile.lock`'s gems — the pair
       # `bundle exec` resolves on a developer's machine too (#1774).
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
         with:
           bundler-cache: true
       - name: Run the delivery toolchain's tests
@@ -638,7 +638,7 @@ jobs:
       # The seal's install runs scripts, so it needs the real toolchain installed.
       - uses: $/.github/actions/setup-workspace
       - name: Install the pinned Pulumi CLI the release build seals under
-        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           pulumi-version-file: .pulumi.version
       # Lines 3–6 of the script are the unit under test; running the script also
@@ -694,7 +694,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: trufflesecurity/trufflehog@3bd2b5887eb0efb8fa18bfd1d296032924e4ffdc # v3.99.9
+      - uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           extra_args: --results=verified --only-verified --exclude-detectors=Lob
 
@@ -722,7 +722,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.11.14"
           enable-cache: false
@@ -775,7 +775,7 @@ jobs:
       # 34001151283). 1.30.0 accepts it, so a finding lands on the diff instead
       # of only in the job log. `advanced-security: false` above is the
       # precondition the action requires before it will honour the input.
-      - uses: zizmorcore/zizmor-action@45d7276c9ca790aabd705e31ca99c6185c3e76dd # v0.8.1
+      - uses: zizmorcore/zizmor-action@1b4550e929643b8b26a62303c6bd64814271a4f1 # v0.9.2
         with:
           version: "1.30.0"
           persona: pedantic
@@ -867,7 +867,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@145243922b4465b78e04dd66294782c7de45901f # v1.345.0
       - name: Publish the failure alert
         env:
           GH_TOKEN: ${{ github.token }}
