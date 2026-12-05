@@ -13,7 +13,9 @@
 # gate. This command derives the second set and compares it with the committed snapshot
 # `fixtures/dependency-hold-backs.json`. It runs in each workspace the register covers, since
 # infra/database-access keeps a lockfile of its own that the root's run never reaches, and it
-# reads each run's rows against that workspace's own declarations.
+# reads each run's rows against that workspace's own declarations. Those workspaces are found in
+# the tree, and the snapshot records them, so a workspace the tree holds that the snapshot was not
+# derived over is drift: the report names it and the contract fails until `--write` derives it.
 #
 # What it does not do. It cannot know WHY a bump failed — only a hand that ran the bump
 # does — so it never invents a gate, and it only writes the machine half of the register
@@ -58,7 +60,8 @@ module HoldBacks
   class Refresh
     # What `--write` records in the fixture's `note`, so a rewritten snapshot says what it holds.
     NOTE = "Derived by `ruby test/repo-config/refresh-hold-backs.rb --write`; read by " \
-           "dependency-hold-backs.test.rb. `issue` is the follow-up card the register line beside the pin cites; " \
+           "dependency-hold-backs.test.rb. `workspaces` are the workspaces the derivation ran in, as found in the tree. " \
+           "`issue` is the follow-up card the register line beside the pin cites; " \
            "`--write` carries it over from the entry it replaces."
 
     def initialize(root = ROOT)
@@ -85,11 +88,13 @@ module HoldBacks
     end
 
     def drift
-      HoldBacks.drift_between(@snapshot.entries, derived.map(&:to_h))
+      HoldBacks.coverage_drift(@snapshot.workspaces, @workspaces.map(&:dir)) +
+        HoldBacks.drift_between(@snapshot.entries, derived.map(&:to_h))
     end
 
     def write
       body = { "refreshed" => Date.today.to_s, "command" => command, "note" => NOTE,
+               "workspaces" => @workspaces.map(&:dir),
                "holdbacks" => HoldBacks.with_carried_issues(derived.map(&:to_h), @snapshot.entries) }
       File.write(File.join(@root, FIXTURE), "#{JSON.pretty_generate(body)}\n")
     end

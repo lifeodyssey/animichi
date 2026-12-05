@@ -5,6 +5,7 @@
 # both directions of the report and the issue carry-over are pinned here (must-fixes 1 and 5).
 # The refresh reaches every workspace the register covers: infra is a member of the repository's
 # workspace, and infra/database-access is a workspace of its own, read against its own manifest.
+# The snapshot records the workspaces the refresh ran in, so the report names one it never did.
 require "minitest/autorun"
 require "fileutils"
 require "json"
@@ -19,6 +20,8 @@ class RefreshHoldBacksTest < Minitest::Test
 
   REFRESH = File.expand_path("refresh-hold-backs.rb", __dir__)
   DATABASE_ACCESS_MANIFEST = "infra/database-access/package.json"
+  # A linked worktree's hooks export GIT_DIR, which would point `git init` at another repository.
+  GIT_ENV = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil }.freeze
   # The stand-in for pnpm, at the edge of the process: it logs the directory it runs in with its
   # arguments and answers with the `outdated.json` in that directory, so a run in the wrong place
   # both reads the wrong answer and says where it ran.
@@ -58,23 +61,26 @@ class RefreshHoldBacksTest < Minitest::Test
     File.write(File.join(root, relative), text)
   end
 
-  # Two workspaces, each with the answer pnpm gives in its directory. The repository's catalog holds
-  # root-pin; infra/database-access's manifest holds shared, which the root catalog declares at a
-  # range that admits the release database-access's answer names.
-  def write_two_workspaces(root)
+  # Two workspaces in a git repository, since the refresh finds workspaces among the files git sees,
+  # each with the answer pnpm gives in its directory, and a snapshot derived over the `recorded`
+  # workspaces with no entry yet. The repository's catalog holds root-pin;
+  # infra/database-access's manifest holds shared, which the root catalog declares at a range that
+  # admits the release database-access's answer names.
+  def write_two_workspaces(root, recorded = [".", "infra/database-access"])
+    system(GIT_ENV, "git", "init", "--quiet", root, exception: true)
     write_workspace(root, ".", { "packages" => ["infra"], "catalog" => { "root-pin" => "^1.0.0", "shared" => "^2.0.0" } }, {})
     write_workspace(root, "infra/database-access", { "packages" => [] }, DATABASE_ACCESS_MANIFEST => "shared")
     write(root, "outdated.json", outdated(["root-pin"], "2.0.0"))
     write(root, "infra/database-access/outdated.json", outdated(["shared"], "2.1.0"))
-    write(root, FIXTURE, JSON.generate("holdbacks" => []))
+    write(root, FIXTURE, JSON.generate("workspaces" => recorded, "holdbacks" => []))
   end
 
   # The documented refresh, run as the command it is, with the stand-in pnpm first on PATH.
-  def run_refresh(root)
+  def run_refresh(root, *arguments)
     write(root, ".bin/pnpm", FAKE_PNPM)
     File.chmod(0o755, File.join(root, ".bin/pnpm"))
     env = { "PATH" => "#{root}/.bin:#{ENV.fetch('PATH')}", "TEST_REPOSITORY_ROOT" => root, "FAKE_PNPM_LOG" => "#{root}/.bin/log" }
-    Open3.capture2e(env, RbConfig.ruby, REFRESH).first
+    Open3.capture2e(env, RbConfig.ruby, REFRESH, *arguments).first
   end
 
   # The register is `before` and the derivation is `after`: a pin only the tree has is one to
@@ -147,6 +153,28 @@ class RefreshHoldBacksTest < Minitest::Test
       assert_equal ["  add root-pin (pnpm-workspace.yaml)", "  add shared (#{DATABASE_ACCESS_MANIFEST})"], report.lines(chomp: true)
       asked = [root, File.join(root, "infra/database-access")].map { |dir| "#{File.realpath(dir)} outdated -r --format json" }
       assert_equal asked, File.readlines(File.join(root, ".bin/log"), chomp: true)
+    end
+  end
+
+  # The tree holds infra/database-access and the snapshot was derived over the repository's workspace
+  # alone, so the report leads with the workspace to add, before the pins the refresh found there.
+  def test_the_refresh_reports_a_workspace_the_snapshot_was_not_derived_over
+    Dir.mktmpdir("hold-back-refresh-") do |root|
+      write_two_workspaces(root, ["."])
+      assert_equal "  add workspace infra/database-access", run_refresh(root).lines(chomp: true).first
+    end
+  end
+
+  # `--write` records the workspaces it derived over, found in the tree, so the snapshot says where it
+  # looked and the contract can name a workspace it never did. The tree holds a third workspace no
+  # snapshot has recorded, so only a list found in the tree matches.
+  def test_write_records_the_workspaces_the_derivation_ran_in
+    Dir.mktmpdir("hold-back-refresh-") do |root|
+      write_two_workspaces(root, ["."])
+      write_workspace(root, "tools/standalone", { "packages" => [] }, {})
+      write(root, "tools/standalone/outdated.json", outdated([], "1.0.0"))
+      run_refresh(root, "--write")
+      assert_equal [".", "infra/database-access", "tools/standalone"], JSON.parse(File.read(File.join(root, FIXTURE))).fetch("workspaces")
     end
   end
 end
