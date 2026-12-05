@@ -190,11 +190,13 @@ not reset the counter. These post-PR changes do not consume a round and are not
 re-reviewed (owner, 2026-09-18): fixes for bot findings (fix, reply inline,
 resolve), CI-environment fixes (a Ruby version), commit or PR body wording, and
 restack conflict resolution reported hunk by hunk. (The stack step retired 2026-10-09 —
-ADR 0009; restack conflicts no longer arise.) The list waives a review-seat
-round only; it does not waive the coordinator's own verification of a code change
-before merge. Any other post-PR code change needs a fresh review within that
-budget. If the third round fails, or later changes would need a fourth, preserve
-all evidence and return the card to HUMAN. Do not create
+ADR 0009; restack conflicts no longer arise.) A branch update by merging `main`
+is not on this list: the review seat re-approves the merge head
+(`docs/agents/delivery-flow.md`, "Review before the PR opens"). The list waives
+a review-seat round only; it does not waive the coordinator's own verification of
+a code change before merge. Any other post-PR code change needs a fresh review
+within that budget. If the third round fails, or later changes would need a
+fourth, preserve all evidence and return the card to HUMAN. Do not create
 another Run/card to evade the limit. Infrastructure/dispatch failures are recorded
 as attempt failures, not fabricated review verdicts; Orca's own retry limit also
 applies independently.
