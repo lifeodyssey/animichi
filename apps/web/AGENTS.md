@@ -39,7 +39,7 @@ Root guide: `../../AGENTS.md`.
   (`Input`), `/checkbox` (`Checkbox`), `/cursor` (`Cursor`), `/radio` (`Radio`), `/select` (`Select`), `/switch` (`Switch`);
   their type shims live in `src/env.d.ts`. A new component needs both an alias and a shim.
   Do NOT import the package's main JS entry: it vendors its own `react-dom` under
-  `dist/es/node_modules`, built for a different React than the one `package.json` installs,
+  `node_modules/animal-island-ui-tailwind/dist/es/node_modules`, built for a different React than the one `package.json` installs,
   and loading it crashes ("Incompatible React versions"). Where no aliased
   component exists, mirror the class structure its components render; retheme
   via `--animal-*` custom properties on a wrapper.

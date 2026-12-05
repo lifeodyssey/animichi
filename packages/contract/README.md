@@ -54,7 +54,7 @@ import { Point } from "@animichi/contract/models";
 
 The catalog depends on `@animichi/contract` (`workspace:*`) and imports its published entries
 (`@animichi/contract`, `@animichi/contract/public-catalog`, …). The parity test is the exception:
-it reaches the sources by relative path (`../../../packages/contract/src/…`).
+it reaches the sources by relative path (`../../../packages/contract/src/*`).
 
 ## OpenAPI compatibility gate (`/v1`)
 

@@ -14,15 +14,17 @@ set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/check-agents-refs-fixture.sh"
 
-# ── A directory written relative to the package root, from a README below that
-#    root, resolves against it — the gap a document's own directory leaves ─────
+# ── Directories written relative to the package root, from a README below that
+#    root, resolve against it — the gap a document's own directory leaves. The
+#    single-segment src/ pins the full-path grounding: only that grounding reads
+#    a one-segment directory, so without it src/ would be skipped, not judged ───
 test_package_root_relative_dir_resolves() {
   local repo out="${TMPROOT}/agents-ref-pkg-dir.out" rc
-  repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/src/adapters/outbound/kernel.ts 'export {}\n' pkg/docs/README.md 'README.md\n`src/adapters/outbound/`\n')"
+  repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/src/adapters/outbound/kernel.ts 'export {}\n' pkg/docs/README.md 'README.md\n`src/adapters/outbound/` `src/`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "a present package-root-relative directory should pass, got exit ${rc}: $(cat "${out}")"
-  grep -q "1 references, all resolve" "${out}" || fail_test "the package-root-relative directory must be judged, not skipped: $(cat "${out}")"
-  echo "PASS: a present package-root-relative directory resolves against the package root"
+  grep -q "2 references, all resolve" "${out}" || fail_test "both the nested directory and the single-segment src/ must be judged, not skipped: $(cat "${out}")"
+  echo "PASS: present package-root-relative directories (nested and single-segment) resolve against the package root"
 }
 
 # ── A directory missing under the package root, with its parent present, is a
@@ -107,13 +109,69 @@ test_package_root_relative_generated_output_skipped() {
   echo "PASS: a package-root-relative generated-output path is skipped"
 }
 
+# ── A directory whose first segment exists under the package root but whose
+#    intermediate level is gone is broken, not skipped: the first segment anchors
+#    the reference to our tree, so the missing tail reads as a moved-away subtree
+#    — the card's own src/adapters/outbound/ example, with src/adapters removed ──
+test_package_root_relative_missing_intermediate_dir_fails() {
+  local repo out="${TMPROOT}/agents-ref-pkg-intermediate.out" rc
+  repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/src/present.ts 'export {}\n' pkg/docs/README.md 'README.md\n`src/adapters/outbound/`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "a directory anchored by a present first segment but missing its middle level must fail, got exit 0: $(cat "${out}")"
+  grep -q 'pkg/docs/README.md:2: broken reference `src/adapters/outbound/`' "${out}" || fail_test "output must name the README and candidate: $(cat "${out}")"
+  echo "PASS: a package-root-relative directory with a present first segment but a missing intermediate level is broken"
+}
+
+# ── A trailing-slash reference asserts a directory: when the path resolves to a
+#    plain file, it is broken, not reported resolved ────────────────────────────
+test_package_root_relative_dir_reference_to_file_fails() {
+  local repo out="${TMPROOT}/agents-ref-pkg-file-as-dir.out" rc
+  repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/src/adapters/outbound 'not a directory\n' pkg/docs/README.md 'README.md\n`src/adapters/outbound/`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "a trailing-slash reference to a plain file must fail the gate, got exit 0: $(cat "${out}")"
+  grep -q 'pkg/docs/README.md:2: broken reference `src/adapters/outbound/`' "${out}" || fail_test "a directory reference resolving to a file must be reported broken, not resolved: $(cat "${out}")"
+  echo "PASS: a trailing-slash directory reference that resolves to a plain file is broken"
+}
+
+# ── A plain file never anchors a trailing-slash directory reference: neither a
+#    single-segment file (full-path grounding) nor a first segment that is a file
+#    (first-segment grounding) makes the path provable, so both stay skipped —
+#    grounding tests a directory, not any node ─────────────────────────────────
+test_file_does_not_anchor_a_directory_reference() {
+  local repo out="${TMPROOT}/agents-ref-pkg-file-anchor.out" rc
+  repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/single 'file\n' pkg/nested 'file\n' pkg/docs/README.md 'README.md\n`single/` `nested/leaf/`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -eq 0 ] || fail_test "a directory reference anchored only on a file must stay skipped, got exit ${rc}: $(cat "${out}")"
+  grep -q "0 references" "${out}" || fail_test "neither a single-segment file nor a file first segment may ground a reference: $(cat "${out}")"
+  echo "PASS: a plain file does not anchor a trailing-slash directory reference"
+}
+
+# ── A document in no package gets no third base even when a candidate, read as
+#    an absolute path, would reach a real file inside the repository: the empty
+#    package root must never let a reference escape to the filesystem root ──────
+test_root_relative_candidate_is_not_an_absolute_path() {
+  local repo out="${TMPROOT}/agents-ref-abs-escape.out" rc real cand
+  repo="$(make_fixture_repo docs/target.md 'target\n')"
+  real="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${repo}")"
+  cand="${real#/}/docs/target.md"
+  add_fixture_file "${repo}" AGENTS.md "AGENTS.md\n\`${cand}\`\n"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "a repo-absolute candidate from a doc in no package must not resolve, got exit 0: $(cat "${out}")"
+  grep -q "AGENTS.md:2: broken reference \`${cand}\`" "${out}" || fail_test "the absolute-path escape must be reported broken, naming the candidate: $(cat "${out}")"
+  echo "PASS: a document in no package does not resolve a candidate that is really a repo-absolute path"
+}
+
 test_package_root_relative_dir_resolves
 test_package_root_relative_missing_dir_fails
+test_package_root_relative_missing_intermediate_dir_fails
 test_npm_subpath_and_r2_prefix_in_package_skipped
 test_package_export_subpath_skipped
 test_nested_package_inner_root_wins
 test_missing_dir_outside_any_package_skipped
 test_package_root_relative_file_resolves
+test_package_root_relative_dir_reference_to_file_fails
+test_file_does_not_anchor_a_directory_reference
 test_package_root_relative_generated_output_skipped
+test_root_relative_candidate_is_not_an_absolute_path
 
 echo "All check-agents-refs.sh package-root tests passed."
