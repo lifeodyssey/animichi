@@ -2,6 +2,8 @@
 require "minitest/autorun"
 require "json"
 require "psych"
+require "tmpdir"
+require "fileutils"
 require_relative "vitest_lane_selection"
 
 class PackageTestSegmentsTest < Minitest::Test
@@ -64,10 +66,50 @@ class PackageTestSegmentsTest < Minitest::Test
   # names. `test/sealed-bundle.node.test.ts` is each Worker's only start of the bundle CD uploads, and
   # CI's affected lane reaches it only through `test`, `test:node` and that config's `include:` — so
   # deleting the file, or renaming it out of the globs, stops the check while every lane stays green.
-  # `VitestLaneSelection` reads the selection, in the forms it can read; `exclude:` is not read.
+  # `VitestLaneSelection` reads the selection only from a config in the one shape it recognizes and
+  # refuses the rest, so deleting the suite, renaming it out of the globs, or narrowing the include
+  # turns this lane red rather than leaving the sealed check silently unselected.
   REQUIRED_SUITES = {
     ["workers/catalog", "test:node"] => "test/sealed-bundle.node.test.ts",
     ["workers/users", "test:node"] => "test/sealed-bundle.node.test.ts"
+  }.freeze
+
+  SEALED_SUITE = "test/sealed-bundle.node.test.ts"
+
+  # Config forms VitestLaneSelection must refuse rather than read: a read would keep the sealed suite
+  # selected (or silently drop it) while the lane stays green. The guard reads the include only from a
+  # config in the one shape it recognizes — an optional `import { defineConfig } from "vitest/config"`
+  # then `export default defineConfig({ test: { <identifier>: <literal>, ... } })`, no exclude, one
+  # literal include of quoted globs — and refuses every shape below, which this test holds red.
+  UNREADABLE_NODE_CONFIGS = {
+    "an exclude array" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], exclude: ["test/sealed-bundle.node.test.ts"] } });\n),
+    "a quoted exclude key" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], "exclude": ["test/sealed-bundle.node.test.ts"] } });\n),
+    "a configDefaults.exclude reference" => %(import { defineConfig, configDefaults } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], exclude: configDefaults.exclude } });\n),
+    "a computed exclude key" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], ["ex" + "clude"]: ["test/sealed-bundle.node.test.ts"] } });\n),
+    "an escaped exclude key" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], \\u0065xclude: ["test/sealed-bundle.node.test.ts"] } });\n),
+    "a spread beside the include" => %(import { defineConfig } from "vitest/config";\nconst base = { environment: "node" };\nexport default defineConfig({ test: { ...base, include: ["test/**/*.node.test.ts"] } });\n),
+    "a spread inside the include" => %(import { defineConfig } from "vitest/config";\nconst shared = ["test/**/*.node.test.ts"];\nexport default defineConfig({ test: { include: [...shared] } });\n),
+    "a computed include key overriding the literal" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], ["inc" + "lude"]: ["test/other.node.test.ts"] } });\n),
+    "a mergeConfig wrapper" => %(import { defineConfig, mergeConfig } from "vitest/config";\nconst base = defineConfig({ test: {} });\nexport default mergeConfig(base, defineConfig({ test: { include: ["test/**/*.node.test.ts"] } }));\n),
+    "an import of another module (no semicolons)" => %(import { shared } from "./shared"\nimport { defineConfig } from "vitest/config"\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"] } });\n),
+    "a bang exclusion glob" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["!test/sealed-bundle.node.test.ts"] } });\n),
+    "an include only in a line comment" => %(import { defineConfig } from "vitest/config";\n// include: ["test/**/*.node.test.ts"],\nexport default defineConfig({ test: { environment: "node" } });\n),
+    "an include only in a block comment" => %(import { defineConfig } from "vitest/config";\n/* leftover config:\n   include: ["test/sealed-bundle.node.test.ts"], */\nexport default defineConfig({ test: { environment: "node" } });\n),
+    "an exclude after a CR-terminated line comment" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], // note\rexclude: ["test/sealed-bundle.node.test.ts"],\n} });\n),
+    "an exclude after a U+2028-terminated line comment" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], // note\u2028exclude: ["test/sealed-bundle.node.test.ts"],\n} });\n),
+    "an exclude after a U+2029-terminated line comment" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], // note\u2029exclude: ["test/sealed-bundle.node.test.ts"],\n} });\n),
+    "a template literal hiding an exclude" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { name: `a//b`, exclude: ["x"],\n  include: ["test/**/*.node.test.ts"] } });\n),
+    "a regexp option hiding an exclude" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { testNamePattern: /\\//, exclude: ["x"],\n  include: ["test/**/*.node.test.ts"] } });\n),
+    "a getter computed key" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], get ["ex" + "clude"]() { return ["test/sealed-bundle.node.test.ts"]; } } });\n),
+    "a statement before the default export" => %(import { defineConfig } from "vitest/config";\nconst config = defineConfig({ test: { include: ["test/**/*.node.test.ts"] } });\nconfig.test["ex" + "clude"] = ["test/sealed-bundle.node.test.ts"];\nexport default config;\n),
+    "a statement after the default export" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"] } });\nexport const unused = 1;\n),
+    "an import of defineConfig from another module" => %(import { defineConfig } from "./define";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"] } });\n),
+    "a quoted escaped exclude key" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], "\\u0065xclude": ["test/sealed-bundle.node.test.ts"] } });\n),
+    "a second include key overriding the first" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], include: ["test/other.node.test.ts"] } });\n),
+    "a string holding an include before the key" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { name: 'include: ["test/**/*.node.test.ts"],', include: ["test/other.node.test.ts"] } });\n),
+    "an include only inside a string value" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { name: 'include: ["test/**/*.node.test.ts"],' } });\n),
+    "an include only inside a nested object" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { typecheck: { include: ["test/**/*.node.test.ts"] } } });\n),
+    "an imported test block beside a stale comment" => %(import { defineConfig } from "vitest/config";\nimport { nodeTestOptions } from "./options";\n// include: ["test/**/*.node.test.ts"],\nexport default defineConfig({ test: nodeTestOptions });\n),
   }.freeze
 
   def manifest_of(directory)
@@ -118,6 +160,24 @@ class PackageTestSegmentsTest < Minitest::Test
       selection = VitestLaneSelection.new(File.join(ROOT, directory), scripts_of(directory).fetch(script))
       assert_nil selection.unreadable, "#{directory}: #{script} #{selection.unreadable}"
       assert_includes selection.files, suite, "#{directory}: #{script} must select #{suite}"
+    end
+  end
+
+  def selection_for(source)
+    Dir.mktmpdir do |package|
+      FileUtils.mkdir_p(File.join(package, "test"))
+      File.write(File.join(package, SEALED_SUITE), "")
+      File.write(File.join(package, "vitest.node.config.ts"), source)
+      yield VitestLaneSelection.new(package, "vitest run --config vitest.node.config.ts")
+    end
+  end
+
+  def test_unreadable_configs_refuse_rather_than_guess
+    UNREADABLE_NODE_CONFIGS.each do |form, source|
+      selection_for(source) do |selection|
+        assert_match(/cannot read/, selection.unreadable.to_s, "#{form}: must refuse as cannot read, not guess or raise another error")
+        refute_includes selection.files, SEALED_SUITE, "#{form}: a refused config selects nothing"
+      end
     end
   end
 
