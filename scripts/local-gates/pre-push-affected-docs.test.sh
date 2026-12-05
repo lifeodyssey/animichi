@@ -23,11 +23,11 @@ expect "nested readme" "check-agents-refs" "$RECORDED"
 refute "nested readme" "no gate covers" "$OUT"
 ok "a README nested inside a package fires the docs bucket"
 
-# 2. Only an exact `README.md` does: an ordinary .md beside source and a
-#    localized `README.ja.md` are not READMEs check-agents-refs.sh reads, so
-#    they leave the docs bucket where it was (docs=0, no docs checks), gated by
-#    their package alone. A match wide enough to catch every source .md, or every
-#    `README*.md`, would run the docs checks on pushes that should not.
+# 2. Only a path ending in `README.md` does: an ordinary .md beside source and a
+#    localized `README.ja.md` do not, so they leave the docs bucket where it was
+#    (docs=0, no docs checks), gated by their package alone. A match wide enough
+#    to catch every source .md, or every `README*.md` (`README.ja.md` among
+#    them), would run the docs checks on pushes that should not.
 new_repo
 commit_change feature workers/catalog/src/x.ts workers/catalog/src/notes.md workers/catalog/README.ja.md
 run_gate < /dev/null
@@ -35,5 +35,19 @@ expect_status "ordinary and localized md" 0 "$STATUS"
 expect "ordinary and localized md" "docs=0" "$OUT"
 refute "ordinary and localized md" "check-agents-refs" "$RECORDED"
 ok "an ordinary .md and a localized README variant do not fire the docs bucket"
+
+# 3. The match is check-agents-refs.sh's `*README.md` pathspec, not a bare
+#    basename: a nested path ending in `README.md` without being exactly it
+#    (`API-README.md`) also fires the bucket, so the files that CI check reads
+#    are reference-checked locally too. Root-level names already reach the tally
+#    through the `[^/]+\.md$` arm, so this probes a nested one.
+new_repo
+commit_change feature workers/catalog/src/API-README.md
+run_gate < /dev/null
+expect_status "suffix readme" 0 "$STATUS"
+expect "suffix readme" "docs=1" "$OUT"
+expect "suffix readme" "check-agents-refs" "$RECORDED"
+refute "suffix readme" "no gate covers" "$OUT"
+ok "a nested path ending in README.md fires the docs bucket, matching the checker"
 
 finish
