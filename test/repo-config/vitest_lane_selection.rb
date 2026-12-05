@@ -3,8 +3,8 @@
 #
 # VitestLaneSelection turns a package's `--config <file>` into the files the lane runs: it reads the
 # include through IncludeDeclaration, then expands those globs against the package tree with vitest's
-# tinyglobby 0.2.17 semantics. The selection turns red where a config cannot be read but never green
-# on one it would misread.
+# tinyglobby 0.2.17 semantics. When it cannot read a config form it reports `unreadable` rather than
+# guessing a selection from it.
 class VitestLaneSelection
   CONFIG = /--config\s+(\S+)/
   TRAILING_GLOBSTAR = %r{(?:\A|/)\*\*\z}
@@ -55,20 +55,26 @@ class VitestLaneSelection
 end
 
 # The include a vitest config declares, read from its text — `globs`, or `unreadable` with the reason
-# it could not be read. The config is read as text, not evaluated, so every form is held to the one
-# this reader matches exactly. Comments are dropped first (a `//` or `/* */`, never one inside a
-# string), then the text is refused when: anything it cannot tokenize is left (a template literal, a
-# regexp, a stray quote or slash); it imports a module other than `vitest/config`; it excludes files;
-# it merges or spreads a config; or its one `include` is not a literal array of quoted globs. Each
-# glob is `/`-separated segments of lowercase letters, digits, `._-` and single `*`s, or a lone `**`,
-# with no empty, `.` or `..` segment; a `!` exclusion is a glob it will not read. Uppercase is left
-# out: on a case-insensitive disk tinyglobby opens a literal directory in any case.
+# it could not be read. The config is not evaluated; it is read only in one shape and refused in any
+# other. Comments are dropped first (a line comment to its CR / LF / U+2028 / U+2029 terminator, or a
+# `/* */`, never one inside a string) and every string is blanked, then the remaining skeleton must be
+# an optional leading `import { defineConfig } from "vitest/config"` and one
+# `export default defineConfig({ test: { <identifier>: <string | number | boolean | string array>,
+# ... } })` — a computed or escaped key, a spread, a `mergeConfig` or other call, a different import,
+# or a statement outside that export leaves a skeleton this reader refuses. Within the shape it still
+# refuses an `exclude` key and an `include` that is not one literal array of quoted globs (`include`
+# must appear once outside strings). Each glob is `/`-separated segments of lowercase letters, digits,
+# `._-` and single `*`s, or a lone `**`, with no empty, `.` or `..` segment; a `!` exclusion is a glob
+# it will not read. Other keys (a `root` or `dir`, say) are in shape but not interpreted, so a config
+# that leans on them is read literally. Uppercase is left out: on a case-insensitive disk tinyglobby
+# opens a literal directory in any case.
 class IncludeDeclaration
   STRING = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/m
-  COMMENT = %r{#{STRING}|//[^\n]*|/\*.*?\*/}m
-  DELIMITER = %r{['"`/]}
-  VITEST_IMPORT = %r{\bimport\b[^;'"]*?\bfrom\s*["']vitest/config["']\s*;?}m
-  OTHER_IMPORT = %r{\b(?:import|require)\b|\bfrom\s*["']}
+  COMMENT = %r{#{STRING}|//[^\n\r\u2028\u2029]*|/\*.*?\*/}m
+  IMPORT = %r{\A\s*import\s*\{\s*defineConfig\s*\}\s*from\s*["']vitest/config["']\s*;?}
+  VALUE = %r{""|\[\s*(?:""\s*,\s*)*(?:"")?\s*\]|-?\d[\d_]*(?:\.\d+)?|true|false}
+  ENTRY = %r{[A-Za-z_$][A-Za-z0-9_$]*\s*:\s*#{VALUE}}
+  SHAPE = %r{\A\s*export\s+default\s+defineConfig\(\s*\{\s*test\s*:\s*\{\s*(?:#{ENTRY}\s*,?\s*)*\}\s*,?\s*\}\s*\)\s*;?\s*\z}
   EXCLUDE = /\bexclude\b/
   INCLUDE_WORD = /\binclude\b/
   INCLUDE = /\binclude\s*:\s*\[([^\]]*)\]\s*[,}]/
@@ -88,13 +94,14 @@ class IncludeDeclaration
   private
 
   def unreadable_reason(code)
-    return "has a construct this test cannot read" if code.gsub(STRING, " ").match?(DELIMITER)
-    return "imports a module this test cannot read" if code.gsub(VITEST_IMPORT, " ").match?(OTHER_IMPORT)
+    return "has a shape this test cannot read" unless SHAPE.match?(skeleton(code))
     return "excludes files in a way this test cannot read" if code.match?(EXCLUDE)
-    return "merges a config this test cannot read" if code.include?("mergeConfig")
-    return "spreads into a config this test cannot read" if code.include?("...")
-    body = (code[INCLUDE, 1] if code.scan(INCLUDE_WORD).one?)
+    body = (code[INCLUDE, 1] if skeleton(code).scan(INCLUDE_WORD).one?)
     "has an include array this test cannot read" unless body&.match?(QUOTED_LIST)
+  end
+
+  def skeleton(code)
+    code.sub(IMPORT, " ").gsub(STRING, '""')
   end
 
   def globs_of(code)
