@@ -1,74 +1,137 @@
 # SUT: commitlint-hook-pin.test.rb — that every drift between the commit-msg hook's pinned commitlint
 # versions and the lockfile is rejected and names the package, so the contract cannot pass vacuously.
-# Each probe copies the contract and its inputs into a throwaway tree, mutates the copy, and runs the
-# copied contract; the committed files are never written.
+#
+# The fixtures are mutated by YAML STRUCTURE, not by a text pattern: each probe parses the real config
+# (or lockfile), edits the commitlint hook's additional_dependencies by package name — or the root
+# importer's resolved version — and re-serializes. A regex over the raw file would couple this test to
+# one layout (a flow list, double quotes, a leading comma), so re-indenting the real config to a block
+# list or reordering its pins would break the probe although no version changed. The two reformatting
+# regressions at the end pin that down.
 require "minitest/autorun"
 require "fileutils"
 require "open3"
+require "psych"
 require "tmpdir"
 
 class CommitlintHookPinMutationTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   CONTRACT = "test/repo-config/commitlint-hook-pin.test.rb"
-  COPIES = [CONTRACT, ".pre-commit-config.yaml", "pnpm-lock.yaml"].freeze
-  # The contract names the package in one of two shapes: a drift says "pins <name> at", a missing pin
-  # says "no longer pins <name>". "commitlint" is a substring of "@commitlint/config-conventional", so
-  # each probe asserts its own package's full phrase and refutes the other's — a bare "commitlint"
-  # match would hold for either package and for the class name.
+  CONFIG = ".pre-commit-config.yaml"
+  LOCKFILE = "pnpm-lock.yaml"
+  HOOK_ID = "commitlint"
+  COMMITLINT = "commitlint"
+  CONFIG_CONVENTIONAL = "@commitlint/config-conventional"
+  # The contract names a package one of two ways: a drift says "pins <name> at", a dropped pin says
+  # "no longer pins <name>". "commitlint" is a substring of the scoped name and of the class name, so
+  # each probe asserts its own package's full phrase and refutes the other's.
   COMMITLINT_DRIFT = "pins commitlint at"
   CONFIG_DRIFT = "pins @commitlint/config-conventional at"
   CONFIG_DROPPED = "no longer pins @commitlint/config-conventional"
 
-  def copy_into(root, relative)
-    path = File.join(root, relative)
-    FileUtils.mkdir_p(File.dirname(path))
-    File.write(path, File.read(File.join(ROOT, relative)))
+  def real(relative)
+    File.read(File.join(ROOT, relative))
   end
 
-  def rewrite(root, relative, needle, replacement, label)
-    path = File.join(root, relative)
-    source = File.read(path)
-    changed = source.sub(needle, replacement)
-    refute_equal source, changed, "mutation needle missing: #{label}"
-    File.write(path, changed)
+  def commitlint_hook(doc)
+    hook = doc.fetch("repos").flat_map { |repo| repo.fetch("hooks", []) }.find { |h| h["id"] == HOOK_ID }
+    hook || raise("the fixture has no #{HOOK_ID} hook")
   end
 
-  def reject_tree(root, label, named, unnamed)
-    out, err, status = Open3.capture3({ "TEST_REPOSITORY_ROOT" => root }, RbConfig.ruby,
-                                      File.join(root, CONTRACT))
-    output = out + err
-    refute status.success?, "mutation survived: #{label}\n#{output}"
-    assert_includes output, named, "mutation must name the drifted package: #{label}"
-    refute_includes output, unnamed, "mutation named the wrong package: #{label}"
+  def pin_index(deps, name)
+    deps.index { |spec| spec.rpartition("@").first == name } || raise("#{name} is not pinned")
   end
 
-  def mutate_tree(relative, needle, replacement, label, named, unnamed)
+  def drift_pin(deps, name)
+    deps[pin_index(deps, name)] += "-drifted"
+  end
+
+  def drop_pin(deps, name)
+    deps.delete_at(pin_index(deps, name))
+  end
+
+  # Re-serialize the config after an optional structural edit of the hook's additional_dependencies.
+  # With no block it re-serializes unchanged — Psych emits a block list, the reformatting a regression uses.
+  def edited_config(source = real(CONFIG))
+    doc = Psych.safe_load(source, aliases: true)
+    yield commitlint_hook(doc).fetch("additional_dependencies") if block_given?
+    Psych.dump(doc)
+  end
+
+  # Append -drifted to the version pnpm-lock.yaml resolves for `name` in the root importer, by parsing
+  # both documents and re-serializing — the lockfile's own two-document shape, not a text pattern.
+  def drifted_lockfile(name)
+    docs = real(LOCKFILE).split(/^---\n/).reject { |part| part.strip.empty? }
+                         .map { |part| Psych.safe_load(part, aliases: true) }
+    dep = docs.find { |d| d.fetch("importers", {}).length > 1 }
+              .fetch("importers").fetch(".").fetch("devDependencies").fetch(name)
+    dep["version"] += "-drifted"
+    docs.map { |d| Psych.dump(d) }.join
+  end
+
+  def run_against(config_text, lockfile_text)
     Dir.mktmpdir("commitlint-hook-pin-mutation-") do |root|
-      COPIES.each { |file| copy_into(root, file) }
-      rewrite(root, relative, needle, replacement, label)
-      reject_tree(root, label, named, unnamed)
+      FileUtils.mkdir_p(File.dirname(File.join(root, CONTRACT)))
+      File.write(File.join(root, CONTRACT), real(CONTRACT))
+      File.write(File.join(root, CONFIG), config_text)
+      File.write(File.join(root, LOCKFILE), lockfile_text)
+      out, err, status = Open3.capture3({ "TEST_REPOSITORY_ROOT" => root }, RbConfig.ruby, File.join(root, CONTRACT))
+      yield(out + err, status)
+    end
+  end
+
+  def assert_rejected(config_text, lockfile_text, label, named, unnamed)
+    run_against(config_text, lockfile_text) do |output, status|
+      refute status.success?, "mutation survived: #{label}\n#{output}"
+      assert_includes output, named, "must name the drifted package: #{label}"
+      refute_includes output, unnamed, "named the wrong package: #{label}"
+    end
+  end
+
+  def assert_accepted(config_text, lockfile_text, label)
+    run_against(config_text, lockfile_text) do |output, status|
+      assert status.success?, "an equivalent reformatting was rejected: #{label}\n#{output}"
     end
   end
 
   def test_rejects_a_hook_commitlint_pin_that_drifted_from_the_lockfile
-    mutate_tree(".pre-commit-config.yaml", /"commitlint@[^"]+/, '\0-drifted',
-                "hook commitlint pin bumped without the lockfile", COMMITLINT_DRIFT, CONFIG_DRIFT)
+    assert_rejected(edited_config { |deps| drift_pin(deps, COMMITLINT) }, real(LOCKFILE),
+                    "hook commitlint pin drifted", COMMITLINT_DRIFT, CONFIG_DRIFT)
   end
 
   def test_rejects_a_hook_config_conventional_pin_that_drifted_from_the_lockfile
-    mutate_tree(".pre-commit-config.yaml", %r{"@commitlint/config-conventional@[^"]+}, '\0-drifted',
-                "hook config-conventional pin bumped without the lockfile", CONFIG_DRIFT, COMMITLINT_DRIFT)
+    assert_rejected(edited_config { |deps| drift_pin(deps, CONFIG_CONVENTIONAL) }, real(LOCKFILE),
+                    "hook config-conventional pin drifted", CONFIG_DRIFT, COMMITLINT_DRIFT)
   end
 
   def test_rejects_a_lockfile_resolution_the_hook_pin_no_longer_matches
-    mutate_tree("pnpm-lock.yaml",
-                %r{('@commitlint/config-conventional':\n\s+specifier: \S+\n\s+version: )(\S+)},
-                '\1\2-drifted',
-                "lockfile resolved config-conventional moved without the hook", CONFIG_DRIFT, COMMITLINT_DRIFT)
+    assert_rejected(real(CONFIG), drifted_lockfile(CONFIG_CONVENTIONAL),
+                    "lockfile config-conventional moved without the hook", CONFIG_DRIFT, COMMITLINT_DRIFT)
   end
 
   def test_rejects_a_hook_that_dropped_a_pinned_package
-    mutate_tree(".pre-commit-config.yaml", %r{,\s*"@commitlint/config-conventional@[^"]+"}, "",
-                "hook dropped the config-conventional pin", CONFIG_DROPPED, COMMITLINT_DRIFT)
+    assert_rejected(edited_config { |deps| drop_pin(deps, CONFIG_CONVENTIONAL) }, real(LOCKFILE),
+                    "hook dropped config-conventional", CONFIG_DROPPED, COMMITLINT_DRIFT)
+  end
+
+  # Regressions: the two equivalent reformattings the review reproduced. Each must leave the contract
+  # green (the data is unchanged), and must not break the drop probe — the pin is still caught by name.
+  def test_accepts_a_block_list_reformatting_of_the_pins
+    assert_accepted(edited_config, real(LOCKFILE), "block-list additional_dependencies")
+  end
+
+  def test_accepts_a_reordered_pin_list
+    assert_accepted(edited_config { |deps| deps.reverse! }, real(LOCKFILE), "reordered additional_dependencies")
+  end
+
+  def test_rejects_a_dropped_pin_under_a_block_list_reformatting
+    block_list = edited_config
+    assert_rejected(edited_config(block_list) { |deps| drop_pin(deps, CONFIG_CONVENTIONAL) },
+                    real(LOCKFILE), "dropped pin under a block-list reformatting", CONFIG_DROPPED, COMMITLINT_DRIFT)
+  end
+
+  def test_rejects_a_dropped_pin_under_a_reordered_list
+    reordered = edited_config { |deps| deps.reverse! }
+    assert_rejected(edited_config(reordered) { |deps| drop_pin(deps, CONFIG_CONVENTIONAL) },
+                    real(LOCKFILE), "dropped pin under a reordered list", CONFIG_DROPPED, COMMITLINT_DRIFT)
   end
 end
