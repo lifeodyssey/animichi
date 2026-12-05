@@ -192,7 +192,12 @@ resolve), CI-environment fixes (a Ruby version), commit or PR body wording, and
 restack conflict resolution reported hunk by hunk. (The stack step retired 2026-10-09 —
 ADR 0009; restack conflicts no longer arise.) The list waives a review-seat
 round only; it does not waive the coordinator's own verification of a code change
-before merge. Any other post-PR code change needs a fresh review within that
+before merge. Merging `main` into an approved head is not on this list: confirm
+the diff against `main` has the same patch-id as the reviewed one, then the
+review seat re-approves the merge head, and nobody but the seat writes the SHA
+in `Review: APPROVE at <sha>`
+([Review before the PR opens](../agents/delivery-flow.md#review-before-the-pr-opens-owner-2026-09-24),
+2026-11-23). Any other post-PR code change needs a fresh review within that
 budget. If the third round fails, or later changes would need a fourth, preserve
 all evidence and return the card to HUMAN. Do not create
 another Run/card to evade the limit. Infrastructure/dispatch failures are recorded
