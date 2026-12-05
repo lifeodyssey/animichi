@@ -57,6 +57,16 @@ class ReleaseBuildTest < Minitest::Test
     assert_includes step.fetch("run"), "ruby .github/scripts/release/seal.rb"
   end
 
+  # Each command must be a whole line of the step: a deleted, commented-out or changed
+  # command fails, while reordering the two or adding a line beside them does not.
+  def test_catalog_and_users_are_bundled
+    step = @steps.find { |item| item["name"] == "Bundle catalog and users" }
+    refute_nil step
+    commands = step.fetch("run").lines.map(&:strip)
+    assert_includes commands, "node .github/scripts/release/build-worker.mjs catalog"
+    assert_includes commands, "node .github/scripts/release/build-worker.mjs users"
+  end
+
   def test_one_complete_snapshot_is_uploaded_after_sealing
     uploads = @steps.select { |step| step["uses"].to_s.start_with?("actions/upload-artifact@") }
     assert_equal 1, uploads.length
