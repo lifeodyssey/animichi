@@ -63,11 +63,11 @@ end
 # ... } })` — a computed or escaped key, a spread, a `mergeConfig` or other call, a different import,
 # or a statement outside that export leaves a skeleton this reader refuses. Within the shape it still
 # refuses an `exclude` key and an `include` that is not one literal array of quoted globs (`include`
-# must appear once outside strings). Each glob is `/`-separated segments of lowercase letters, digits,
-# `._-` and single `*`s, or a lone `**`, with no empty, `.` or `..` segment; a `!` exclusion is a glob
-# it will not read. Other keys (a `root` or `dir`, say) are in shape but not interpreted, so a config
-# that leans on them is read literally. Uppercase is left out: on a case-insensitive disk tinyglobby
-# opens a literal directory in any case.
+# must appear exactly once and not inside a string). Each glob is `/`-separated segments of lowercase
+# letters, digits, `._-` and single `*`s, or a lone `**`, with no empty, `.` or `..` segment; a `!`
+# exclusion is a glob it will not read. Other keys (a `root` or `dir`, say) are in shape but not
+# interpreted, so a config that leans on them is read literally. Uppercase is left out: on a
+# case-insensitive disk tinyglobby opens a literal directory in any case.
 class IncludeDeclaration
   STRING = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/m
   COMMENT = %r{#{STRING}|//[^\n\r\u2028\u2029]*|/\*.*?\*/}m
@@ -96,7 +96,7 @@ class IncludeDeclaration
   def unreadable_reason(code)
     return "has a shape this test cannot read" unless SHAPE.match?(skeleton(code))
     return "excludes files in a way this test cannot read" if code.match?(EXCLUDE)
-    body = (code[INCLUDE, 1] if skeleton(code).scan(INCLUDE_WORD).one?)
+    body = (code[INCLUDE, 1] if code.scan(INCLUDE_WORD).one? && skeleton(code).scan(INCLUDE_WORD).one?)
     "has an include array this test cannot read" unless body&.match?(QUOTED_LIST)
   end
 
