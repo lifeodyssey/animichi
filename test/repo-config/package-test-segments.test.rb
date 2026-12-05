@@ -108,6 +108,7 @@ class PackageTestSegmentsTest < Minitest::Test
     "a second include key overriding the first" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { include: ["test/**/*.node.test.ts"], include: ["test/other.node.test.ts"] } });\n),
     "a string holding an include before the key" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { name: 'include: ["test/**/*.node.test.ts"],', include: ["test/other.node.test.ts"] } });\n),
     "an include only inside a string value" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { name: 'include: ["test/**/*.node.test.ts"],' } });\n),
+    "an include only inside a nested object" => %(import { defineConfig } from "vitest/config";\nexport default defineConfig({ test: { typecheck: { include: ["test/**/*.node.test.ts"] } } });\n),
     "an imported test block beside a stale comment" => %(import { defineConfig } from "vitest/config";\nimport { nodeTestOptions } from "./options";\n// include: ["test/**/*.node.test.ts"],\nexport default defineConfig({ test: nodeTestOptions });\n),
   }.freeze
 
