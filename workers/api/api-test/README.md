@@ -117,10 +117,12 @@ catalog is our own infrastructure, so it is never named by URL). A service
 binding exists only as `env.CATALOG` inside a running Worker — there is no
 hostname a laptop can send `POST /catalog/resolve` to.
 
-The staging edge confirms it. Its bound routes are `/healthz`, `/img/*`,
-`/tiles/*` and `/v1/*` (`infra/topology-staging.test.ts:41-44`); `/catalog/*` is
-not among them, so `POST https://staging.animichi.com/catalog/resolve` is
-answered by the web Worker's SPA 404, not by the catalog. Measured 2026-09-03.
+The staging edge confirms it: its bound routes are `/catalog/public/*`,
+`/healthz`, `/img/*`, `/tiles/*` and `/v1/*`
+(`infra/topology-staging.test.ts:43-47`), and `/catalog/resolve` is not under
+the `/catalog/public/*` anonymous door, so the staging Custom Domain hands
+`POST https://staging.animichi.com/catalog/resolve` to the web Worker, not to
+the catalog. That request answered 404 when measured 2026-09-03.
 
 What changed with #1256 is not that door — it is that the tools now RUN inside a
 deployed Worker, so the hop is observable from its far side: the SD-9 frames
