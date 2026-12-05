@@ -118,8 +118,13 @@ class DependencyHoldBacksTest < Minitest::Test
                     .map { |line| "line #{line[:index] + 1}: cites ##{line[:issue]}, the snapshot registers ##{recorded}" }
   end
 
+  # A workspace the tree holds that the snapshot was never derived over holds pins nobody checked.
+  def coverage_findings
+    HoldBacks.coverage_drift(@snapshot.workspaces, @workspaces.map(&:dir)).map { |step| "#{step} — refresh the register" }
+  end
+
   def findings
-    declaration_findings + below_latest_findings + comment_findings + orphan_findings + issue_findings
+    declaration_findings + below_latest_findings + comment_findings + orphan_findings + issue_findings + coverage_findings
   end
 
   def test_every_below_latest_pin_carries_its_reason_and_nothing_else_does

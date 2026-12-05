@@ -1,7 +1,11 @@
 {
   "refreshed": "2026-09-18",
   "command": "pnpm outdated -r --format json",
-  "note": "Derived by `ruby test/repo-config/refresh-hold-backs.rb --write`; read by dependency-hold-backs.test.rb. `issue` is the follow-up card the register line beside the pin cites; `--write` carries it over from the entry it replaces.",
+  "note": "Derived by `ruby test/repo-config/refresh-hold-backs.rb --write`; read by dependency-hold-backs.test.rb. `workspaces` are the workspaces the derivation ran in, as found in the tree. `issue` is the follow-up card the register line beside the pin cites; `--write` carries it over from the entry it replaces.",
+  "workspaces": [
+    ".",
+    "infra/database-access"
+  ],
   "holdbacks": [
     {
       "package": "@vitest/coverage-istanbul",

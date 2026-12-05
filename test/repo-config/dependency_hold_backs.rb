@@ -11,11 +11,14 @@
 # registry; the committed snapshot `fixtures/dependency-hold-backs.json` is what the
 # contract reads, so no test needs the network.
 #
-# The register covers two workspaces, each read against its own declarations. The
-# repository's own reads its root manifest and the manifest of every member its `packages:`
-# names, infra's included. infra/database-access is a workspace of its own, with its own
-# lockfile and outside those members, but Dependabot updates it as it updates the root
-# (`.github/dependabot.yml`), so its pins fall behind the same way.
+# The register covers the repository's workspace and every workspace of its own the tree holds,
+# each read against its own declarations. The repository's own reads its root manifest and the
+# manifest of every member its `packages:` names, infra's included. A workspace of its own is a
+# directory with a `pnpm-workspace.yaml` of its own outside those members, such as
+# infra/database-access, which pnpm installs from its own lockfile and Dependabot updates as it
+# updates the root (`.github/dependabot.yml`), so its pins fall behind the same way. They are found
+# in the tree rather than listed, and the snapshot records the ones it was derived over, so a
+# workspace added later is named by the contract until a refresh derives it.
 #
 # The human half is one line per entry, in one shape, beside the pin:
 #
@@ -40,11 +43,9 @@ require_relative "npm_range"
 module HoldBacks
   ROOT = ENV.fetch("TEST_REPOSITORY_ROOT", File.expand_path("../..", __dir__))
   WORKSPACE_MANIFEST = "pnpm-workspace.yaml"
+  LOCKFILE = "pnpm-lock.yaml"
   FIXTURE = "test/repo-config/fixtures/dependency-hold-backs.json"
   DEPENDENCY_FIELDS = %w[dependencies devDependencies optionalDependencies peerDependencies].freeze
-  # The workspaces the register covers, by directory. The repository's own comes first: its
-  # workspace manifest is the register.
-  WORKSPACES = [".", "infra/database-access"].freeze
   # A `packages:` member this reader mirrors: a directory, or each directory directly under one.
   WORKSPACE_MEMBER = %r{\A[\w.-]+(?:/[\w.-]+)*(?:/\*)?\z}
   # The register line, in its one shape. The manifest is named only on a manifest pin's line; the
@@ -143,9 +144,50 @@ module HoldBacks
     end
   end
 
-  # Each workspace the register covers, the repository's own first.
+  # The workspace roots the tree holds besides the repository's, by directory: each directory with a
+  # `pnpm-workspace.yaml` of its own that no `packages:` member of the repository's names, since pnpm
+  # takes the nearest workspace manifest above a directory as its workspace root. A lockfile alone
+  # makes no root: pnpm installs that directory as part of the repository's workspace unless every
+  # install passes `--ignore-workspace`, an install this register cannot read, so such a lockfile is
+  # refused rather than skipped. `Dir.glob` does not descend into dot-directories.
+  class WorkspaceRoots
+    # A dependency's files and a test's fixtures can hold either file without being an install of ours.
+    FOREIGN = %w[node_modules fixtures].freeze
+
+    def initialize(root, repository)
+      @root = root
+      # The directories the repository's workspace already reads: its root and each member.
+      @repository_dirs = ["."] + repository.manifest_paths.map { |path| File.dirname(path) }
+      @manifest_dirs = holding(WORKSPACE_MANIFEST)
+      unread = holding(LOCKFILE) - @manifest_dirs - @repository_dirs
+      raise unreadable(unread) unless unread.empty?
+    end
+
+    # Each workspace of its own.
+    def standalone
+      @manifest_dirs - @repository_dirs
+    end
+
+    private
+
+    # Each directory holding a file named `name`, the foreign copies left out.
+    def holding(name)
+      Dir.glob("**/#{name}", base: @root).map { |path| File.dirname(path) }
+         .reject { |dir| (dir.split("/") & FOREIGN).any? }.sort
+    end
+
+    def unreadable(dirs)
+      "#{dirs.map { |dir| File.join(dir, LOCKFILE) }.join(', ')}: a lockfile beside no #{WORKSPACE_MANIFEST} " \
+        "of its own, an install this register cannot read — give its directory a #{WORKSPACE_MANIFEST} or delete it"
+    end
+  end
+
+  # Each workspace the register covers: the repository's own first, since its workspace manifest is
+  # the register, then each workspace of its own the tree holds, found rather than listed so that one
+  # added later is derived and checked like the rest.
   def self.workspaces(root = ROOT)
-    WORKSPACES.map { |dir| Declarations.new(root, dir) }
+    repository = Declarations.new(root)
+    [repository] + WorkspaceRoots.new(root, repository).standalone.map { |dir| Declarations.new(root, dir) }
   end
 
   # The register lines of a workspace manifest's source, each with its 0-based line and the file
@@ -181,6 +223,12 @@ module HoldBacks
     (derived.keys - registered.keys).map { |place| "add #{label(place)}" } +
       (registered.keys - derived.keys).map { |place| "drop #{label(place)}" } +
       moved_between(registered, derived)
+  end
+
+  # The workspaces the snapshot was derived over against the ones the tree holds, as instructions in
+  # `drift_between`'s words: a workspace only the tree holds has pins nobody derived or checked.
+  def self.coverage_drift(recorded, found)
+    (found - recorded).map { |dir| "add workspace #{dir}" } + (recorded - found).map { |dir| "drop workspace #{dir}" }
   end
 
   def self.moved_between(registered, derived)
@@ -219,6 +267,11 @@ module HoldBacks
 
     def command
       @raw.fetch("command")
+    end
+
+    # The workspaces the derivation ran in, by directory, as `--write` found them in the tree.
+    def workspaces
+      @raw.fetch("workspaces")
     end
 
     def entries
