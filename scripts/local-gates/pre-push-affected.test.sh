@@ -207,13 +207,13 @@ ok "a deleted file inside a surviving package still selects that package"
 #     not a live surface — whitelisted, so a later touch of any of them cannot
 #     block a push either (#1607).
 new_repo
-commit_change feature .codacy.yml .sonarcloud.properties osv-scanner.toml supabase/README.md
+commit_change feature .codacy.yml .sonarcloud.properties osv-scanner.toml supabase/migrations/0001_init.sql
 run_gate < /dev/null
 expect_status "analyzer configs" 0 "$STATUS"
 expect "analyzer configs" "packages: (none)" "$OUT"
 refute "analyzer configs" "no gate covers" "$OUT"
 refute "analyzer configs" "--filter" "$RECORDED"
-ok "root analyzer configs and the archived supabase/ doc need no gate"
+ok "root analyzer configs and the archived supabase/ migration need no gate"
 
 # 18. Waiving deletions must not waive the living: an unowned path that still
 #     exists stops the push exactly as before.
