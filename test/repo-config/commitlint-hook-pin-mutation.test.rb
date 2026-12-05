@@ -57,14 +57,15 @@ class CommitlintHookPinMutationTest < Minitest::Test
     Psych.dump(doc)
   end
 
-  # Append -drifted to the version pnpm-lock.yaml resolves for `name` in the root importer, by parsing
-  # both documents and re-serializing — the lockfile's own two-document shape, not a text pattern.
+  # Append -drifted to the version pnpm-lock.yaml resolves for `name` in the root importer, reading
+  # whichever dependency group holds it (as the contract does), then re-serialize the two documents.
   def drifted_lockfile(name)
     docs = real(LOCKFILE).split(/^---\n/).reject { |part| part.strip.empty? }
                          .map { |part| Psych.safe_load(part, aliases: true) }
-    dep = docs.find { |d| d.fetch("importers", {}).length > 1 }
-              .fetch("importers").fetch(".").fetch("devDependencies").fetch(name)
-    dep["version"] += "-drifted"
+    importer = docs.find { |d| d.fetch("importers", {}).length > 1 }.fetch("importers").fetch(".")
+    entry = importer.values_at("dependencies", "devDependencies", "optionalDependencies")
+                    .compact.map { |group| group[name] }.compact.fetch(0)
+    entry["version"] += "-drifted"
     docs.map { |d| Psych.dump(d) }.join
   end
 
