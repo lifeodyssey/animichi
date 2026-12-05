@@ -166,12 +166,15 @@ class RefreshHoldBacksTest < Minitest::Test
   end
 
   # `--write` records the workspaces it derived over, found in the tree, so the snapshot says where it
-  # looked and the contract can name a workspace it never did.
+  # looked and the contract can name a workspace it never did. The tree holds a third workspace no
+  # snapshot has recorded, so only a list found in the tree matches.
   def test_write_records_the_workspaces_the_derivation_ran_in
     Dir.mktmpdir("hold-back-refresh-") do |root|
       write_two_workspaces(root, ["."])
+      write_workspace(root, "tools/standalone", { "packages" => [] }, {})
+      write(root, "tools/standalone/outdated.json", outdated([], "1.0.0"))
       run_refresh(root, "--write")
-      assert_equal [".", "infra/database-access"], JSON.parse(File.read(File.join(root, FIXTURE))).fetch("workspaces")
+      assert_equal [".", "infra/database-access", "tools/standalone"], JSON.parse(File.read(File.join(root, FIXTURE))).fetch("workspaces")
     end
   end
 end
