@@ -49,11 +49,11 @@ class CommitlintHookPinMutationTest < Minitest::Test
     deps.delete_at(pin_index(deps, name))
   end
 
-  # Re-serialize the config after an optional structural edit of the hook's additional_dependencies.
-  # With no block it re-serializes unchanged — Psych emits a block list, the reformatting a regression uses.
+  # Re-serialize the config after the block edits the hook's additional_dependencies in place; an
+  # identity block { |deps| deps } changes only the layout — Psych re-emits the list in block style.
   def edited_config(source = real(CONFIG))
     doc = Psych.safe_load(source, aliases: true)
-    yield commitlint_hook(doc).fetch("additional_dependencies") if block_given?
+    yield commitlint_hook(doc).fetch("additional_dependencies")
     Psych.dump(doc)
   end
 
@@ -116,7 +116,7 @@ class CommitlintHookPinMutationTest < Minitest::Test
   # Regressions: the two equivalent reformattings the review reproduced. Each must leave the contract
   # green (the data is unchanged), and must not break the drop probe — the pin is still caught by name.
   def test_accepts_a_block_list_reformatting_of_the_pins
-    assert_accepted(edited_config, real(LOCKFILE), "block-list additional_dependencies")
+    assert_accepted(edited_config { |deps| deps }, real(LOCKFILE), "block-list additional_dependencies")
   end
 
   def test_accepts_a_reordered_pin_list
@@ -124,7 +124,7 @@ class CommitlintHookPinMutationTest < Minitest::Test
   end
 
   def test_rejects_a_dropped_pin_under_a_block_list_reformatting
-    block_list = edited_config
+    block_list = edited_config { |deps| deps }
     assert_rejected(edited_config(block_list) { |deps| drop_pin(deps, CONFIG_CONVENTIONAL) },
                     real(LOCKFILE), "dropped pin under a block-list reformatting", CONFIG_DROPPED, COMMITLINT_DRIFT)
   end
