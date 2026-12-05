@@ -60,6 +60,34 @@ judges it, and a PR title has no footer, so the title a squash merge uses as the
 held to 72. Body and footer lines over 100 characters are rejected too — that pair comes from
 `@commitlint/config-conventional`, which the config extends, not from a rule written here.
 
+The hook is a local node hook on the system node that installs the workspace's own pair,
+`commitlint` and `@commitlint/config-conventional`, pinned to the version `pnpm-lock.yaml`
+resolves. A bump moves `package.json`, the lockfile and the two pins together, the pins by hand:
+Dependabot's npm updates move only the first two, and no check compares them. The hook needs a
+`node` on PATH, which the prerequisites below already require.
+
+Why it is neither the upstream hook repository nor a downloaded node (替身 2026-12-05 代定): on
+2026-11-21 a commit in a linked worktree built a new environment for the then-remote hook, and
+afterwards the worktree's index held the hook repository's 14 files (`.github/FUNDING.yml` first)
+instead of its own. `git read-tree HEAD` put it back; the commit itself was intact, because git
+writes the commit's tree before it runs `commit-msg`. Reproduced on 2026-12-05 in a throwaway
+repository with a linked worktree, a fresh `PRE_COMMIT_HOME` and an empty commit:
+
+- git exports `GIT_DIR` and `GIT_INDEX_FILE` to `commit-msg`, both absolute in a linked worktree;
+- pre-commit 4.6.1 installs a remote node hook repository with `npm install -g git+file://<its
+  clone>` and leaves `GIT_*` in that command's environment, although it drops them for its own
+  clone and for golang builds;
+- npm's git module passes git its whole environment, so the clone of that URL checked its files
+  out into the index `GIT_INDEX_FILE` names: the worktree's own.
+
+A local hook has no clone: npm fetches its two packages from the registry and no git runs, so a
+remote node hook repository added to `.pre-commit-config.yaml` would bring the overwrite back.
+pre-commit picks the system node by itself only when the first `node` and `npm` on PATH sit
+outside `$HOME`; with nvm first it had nodeenv 1.10.0 look up the newest node on nodejs.org, and
+that day the index's `27.0.0-alpha.0.1.1` entry crashed it (`ValueError: invalid literal for int()
+with base 10: '0-alpha'`). Given the system node (`language_version: system`), nodeenv requests
+nothing.
+
 Two ways to check a message without committing:
 
 ```bash
@@ -68,7 +96,7 @@ pnpm exec commitlint --edit path/to/draft # one drafted message
 pnpm exec commitlint --from origin/main   # every commit on the branch
 ```
 
-**Not** `pre-commit run commitlint --hook-stage commit-msg`. The upstream hook is
+**Not** `pre-commit run commitlint --hook-stage commit-msg`. The hook keeps the upstream hook's
 `entry: commitlint --edit` with `pass_filenames: false`, so pre-commit discards the value of the
 `--commit-msg-filename` it nonetheless demands, and commitlint always lints whatever sits in
 `$(git rev-parse --git-dir)/COMMIT_EDITMSG`. Aimed at a file holding `wip` while `COMMIT_EDITMSG`

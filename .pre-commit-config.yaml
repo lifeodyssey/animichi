@@ -61,15 +61,32 @@ repos:
       - id: check-shebang-scripts-are-executable
 
   # commit-msg: the CI mirror is the `commits` job, which runs this same
-  # commitlint.config.js over the PR's commits and its title. The hook brings
-  # its own @commitlint/cli (^21.1.0 at this rev, the workspace's major), and
-  # config-conventional is pinned to the version the workspace resolves.
-  - repo: https://github.com/alessandrojcm/commitlint-pre-commit-hook
-    rev: v9.26.0
+  # commitlint.config.js over the PR's commits and its title. The hook installs
+  # the commitlint pair package.json declares, at the version pnpm-lock.yaml
+  # resolves.
+  #
+  # A local hook on the system node, both on purpose (decided by the owner's
+  # stand-in on 2026-12-05); the incident and how it was reproduced are in
+  # docs/ops/local-gates.md. pre-commit installs a remote node
+  # hook repository with `npm install -g git+file://<its clone>`, and npm's git
+  # clone writes its checkout into the GIT_INDEX_FILE the hook inherits, which
+  # in a linked worktree is that worktree's own index. A local hook has no
+  # clone: npm fetches the two packages from the registry and runs no git.
+  # `language_version: system` keeps pre-commit from downloading node from
+  # nodejs.org whenever the first node on PATH sits under $HOME, as nvm's does.
+  # The entry and pass_filenames are the upstream hook's own;
+  # docs/ops/local-gates.md says what they mean.
+  - repo: local
     hooks:
       - id: commitlint
+        name: commitlint
+        entry: commitlint --edit
+        language: node
+        language_version: system
+        additional_dependencies: ["commitlint@21.3.0", "@commitlint/config-conventional@21.3.0"]
         stages: [commit-msg]
-        additional_dependencies: ["@commitlint/config-conventional@21.2.2"]
+        pass_filenames: false
+        always_run: true
 
   # Ruff over any staged .py (scripts/git-squash-daily.py is the one Python
   # file left once the agent was retired, #1607). Like every pre-commit hook,

@@ -98,7 +98,9 @@ print nothing; report anything else. A sub-agent saying "hooks did not fire" is 
 When a hook is red from a linked worktree and green from the main checkout, check
 `env | grep ^GIT_` (a linked worktree's hook environment exports `GIT_DIR`, and fixture
 repositories inherited it; the gate now unsets `GIT_*` at its entry) and
-`git config --local user.email` (a fixture once rewrote the shared config's identity).
+`git config --local user.email` (a fixture once rewrote the shared config's identity). The same
+inheritance once let a commit-msg hook's environment build replace a linked worktree's index
+(2026-11-21); `docs/ops/local-gates.md` has the mechanism and why that hook is now a local node hook.
 
 ## Remove the worktree when the PR is merged (owner, 2026-09-17)
 
