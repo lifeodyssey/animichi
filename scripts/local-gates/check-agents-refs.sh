@@ -79,17 +79,22 @@ names_no_path() {
 # Grounding on a real first segment is what lets a missing interior segment read
 # as a broken reference rather than an unprovable npm subpath (drizzle-orm/pg-core)
 # or R2 prefix (rollback-backups/), whose first segment is no directory of ours.
-# The first segment '.' (a './export' subpath) names no directory under the
-# package root, so a './control' export, like a bare subpath, stays unprovable. A
-# single-segment candidate (first == whole) is left to the path-is-a-directory
-# check above, which alone reads a directory like src/; grounding on its lone
-# first segment would only repeat that check.
+# Leading './' and '/' are not segments: the candidate is advanced past any run
+# of them to its first real segment, so './src/adapters/gone/' and its malformed
+# './/' and '././' doubles all ground on src/ and read broken, while './control',
+# grounding on 'control' — no directory of ours — stays unprovable like a bare
+# subpath. A '..' is a real segment and still grounds on the parent. A single-
+# segment candidate (first == whole) is left to the path-is-a-directory check
+# above, which alone reads a directory like src/; grounding on its lone first
+# segment would only repeat that check.
 extensionless_dir_candidate() {
-  local c="$1" dir="$2" pkg="$3" first="${1%%/*}"
+  local c="$1" dir="$2" pkg="$3" first="$1"
   if [ -d "${ROOT}/${c}" ] || [ -d "${dir}/${c}" ]; then return 0; fi
   [ -n "${pkg}" ] || return 1
   if [ -d "${pkg}/${c}" ]; then return 0; fi
-  [ "${first}" != "${c}" ] && [ "${first}" != "." ] && [ -d "${pkg}/${first}" ]
+  while :; do case "${first}" in ./*) first="${first#./}" ;; /*) first="${first#/}" ;; *) break ;; esac; done
+  first="${first%%/*}"
+  [ "${first}" != "${c}" ] && [ -d "${pkg}/${first}" ]
 }
 
 is_candidate() {

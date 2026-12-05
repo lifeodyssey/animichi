@@ -49,15 +49,17 @@ test_npm_subpath_and_r2_prefix_in_package_skipped() {
   echo "PASS: an npm subpath and an R2 prefix in a package are ignored"
 }
 
-# ── A './' package-export subpath names no directory: its only parent is the
-#    package root itself, which does not ground it, so it stays unprovable ─────
+# ── A './'-family prefix advanced to a first real segment that is no directory
+#    of ours stays unprovable: './control', and its malformed './/control' and
+#    '././control' doubles, all reach the segment 'control' — not a directory
+#    here — so none ground, the same as a bare npm subpath ──────────────────────
 test_package_export_subpath_skipped() {
   local repo out="${TMPROOT}/agents-ref-pkg-export.out" rc
-  repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/docs/README.md 'README.md\n`./control` `./runtime`\n')"
+  repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/docs/README.md 'README.md\n`./control` `./runtime` `.//control` `././control`\n')"
   rc="$(run_check "${repo}" "${out}")"
-  [ "${rc}" -eq 0 ] || fail_test "a package-export subpath must be ignored, got exit ${rc}: $(cat "${out}")"
-  grep -q "0 references" "${out}" || fail_test "a './' export subpath should not be reported: $(cat "${out}")"
-  echo "PASS: a './' package-export subpath is ignored"
+  [ "${rc}" -eq 0 ] || fail_test "a package-export subpath and the malformed './'-family forms must be ignored, got exit ${rc}: $(cat "${out}")"
+  grep -q "0 references" "${out}" || fail_test "no './'-family prefix grounding on no directory of ours may be reported: $(cat "${out}")"
+  echo "PASS: a './' package-export subpath and the malformed './/' and '././' forms are ignored"
 }
 
 # ── The nearest package root wins: a directory present only under the outer
@@ -122,6 +124,22 @@ test_package_root_relative_missing_intermediate_dir_fails() {
   echo "PASS: a package-root-relative directory with a present first segment but a missing intermediate level is broken"
 }
 
+# ── A './'-family prefix — a single './', or a malformed './/' or '././' double
+#    — is advanced past to the first real segment that grounds the reference: with
+#    a package whose src/ exists, each of './src/adapters/gone/',
+#    './/src/adapters/gone/' and '././src/adapters/gone/' reads broken, not
+#    skipped on the leading dot — the regression this card closes ───────────────
+test_dot_slash_family_grounded_missing_dir_fails() {
+  local repo out="${TMPROOT}/agents-ref-pkg-dotslash.out" rc
+  repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/src/adapters/inbound.ts 'export {}\n' pkg/docs/README.md 'README.md\n`./src/adapters/gone/` `.//src/adapters/gone/` `././src/adapters/gone/`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "a './'-family grounded directory that is gone must fail the gate, got exit 0: $(cat "${out}")"
+  grep -q 'broken reference `./src/adapters/gone/`' "${out}" || fail_test "the single './' trigger must read broken: $(cat "${out}")"
+  grep -q 'broken reference `.//src/adapters/gone/`' "${out}" || fail_test "the malformed './/' double must read broken: $(cat "${out}")"
+  grep -q 'broken reference `././src/adapters/gone/`' "${out}" || fail_test "the malformed '././' double must read broken: $(cat "${out}")"
+  echo "PASS: a './'-family prefix grounds on its first real segment, a missing directory reads broken"
+}
+
 # ── A trailing-slash reference asserts a directory: when the path resolves to a
 #    plain file, it is broken, not reported resolved ────────────────────────────
 test_package_root_relative_dir_reference_to_file_fails() {
@@ -164,6 +182,7 @@ test_root_relative_candidate_is_not_an_absolute_path() {
 test_package_root_relative_dir_resolves
 test_package_root_relative_missing_dir_fails
 test_package_root_relative_missing_intermediate_dir_fails
+test_dot_slash_family_grounded_missing_dir_fails
 test_npm_subpath_and_r2_prefix_in_package_skipped
 test_package_export_subpath_skipped
 test_nested_package_inner_root_wins
