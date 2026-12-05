@@ -80,40 +80,67 @@ has_bucket() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 # green. This repository is one worktree per card, so the rule costs nothing.
 head_sha="$(git rev-parse HEAD)"
 base="$(git merge-base origin/main HEAD)"
-pushed="$base"
+tips=()
 records=""
 [ -t 0 ] || records="$(cat)"
 [ -n "$records" ] || records="PRE_COMMIT_TO_REF ${PRE_COMMIT_TO_REF:-$head_sha} _ ${PRE_COMMIT_FROM_REF:-$ZERO}"
 while read -r local_ref local_sha _ remote_sha; do
   { [ -n "$local_sha" ] && [ "$local_sha" != "$ZERO" ]; } || continue  # a deletion pushes no content
   [ "$local_sha" = "$head_sha" ] || { printf 'pre-push: refs must be pushed from their own worktree (HEAD is %s, pushing %s@%s)\n' "$head_sha" "$local_ref" "$local_sha" >&2; exit 1; }
-  # A remote sha in this history is what the remote already has, and the walk
-  # below starts after it; one outside it (a first push's zero) changes nothing.
-  git merge-base --is-ancestor "${remote_sha:-$ZERO}" HEAD 2>/dev/null || continue
-  pushed="$remote_sha"
-  # It narrows the diff only when it already holds the merge base. One that does
-  # not is from before the main this branch merged: pre-commit's starting point
-  # for the first push of a branch that forked from an older main (the parent of
-  # its oldest commit no remote ref has), or the sha of a branch pushed before the
-  # merge. As the base it put main's own changes in the diff, and a lockfile main
-  # had changed selected every package. Those changes are not gated again: main's
-  # CI gated them, and the branch with the new main is the pull request's CI to
-  # check, which needs the branch up to date. What is gated is the branch's net
-  # change against the main it now contains, a file the merge's conflict
-  # resolution wrote included (替身 2026-12-04 代定).
-  ! git merge-base --is-ancestor "$base" "$remote_sha" || base="$remote_sha"
+  # A remote sha in this history is what the remote already has of the ref; one
+  # outside it (a first push's zero) holds nothing of HEAD's, and the merge base
+  # stands in for it.
+  seen="$base"
+  ! git merge-base --is-ancestor "${remote_sha:-$ZERO}" HEAD 2>/dev/null || seen="$remote_sha"
+  tips+=("$seen")
 done <<<"$records"
+# A push that carries HEAD to several refs is new to the remote wherever any one
+# of them lacks a commit, so it is gated from what all of them hold: the best
+# common ancestors of their tips, which on one line is the oldest tip.
+# `git merge-base --octopus --all` finds them over the whole set, so the order of
+# the records cannot change them — given the whole set in one call. Split into
+# batches, as xargs splits a long list (5000 arguments on macOS, 128 KiB on
+# Linux), each batch answers for itself, and a floor one batch finds can be a
+# commit another batch's refs lack. So every tip is an argument of the one call,
+# and tips that share no commit, or more than one command line holds, stop the
+# push. Two at a time would lose a floor where refs crossed merges: two tips can
+# hold two best common ancestors, git's plain answer names one, and the next step
+# can fall past a commit every ref holds. A push of deletions alone has no tip,
+# and the merge base stands in.
+[ "${#tips[@]}" -gt 0 ] || tips=("$base")
+floors="$(git merge-base --octopus --all "${tips[@]}")" ||
+  { printf 'pre-push: no common floor for the %s remote tips (they share no commit, or exceed one command line)\n' "${#tips[@]}" >&2; exit 1; }
+# One floor narrows the diff only when it already holds the merge base. One that
+# does not is from before the main this branch merged: pre-commit's starting
+# point for the first push of a branch that forked from an older main (the parent
+# of its oldest commit no remote ref has), or the sha of a branch pushed before
+# the merge. As the base it put main's own changes in the diff, and a lockfile
+# main had changed selected every package. Those changes are not gated again:
+# main's CI gated them, and the branch with the new main is the pull request's CI
+# to check, which needs the branch up to date. What is gated is the branch's net
+# change against the main it now contains, a file the merge's conflict resolution
+# wrote included (替身 2026-12-04 代定). Several floors — refs that crossed merges
+# — leave no one commit that every ref holds, so the merge base stays: the diff
+# takes one base, and the widest the gate uses gates more rather than miss a
+# package.
+if [ "$(grep -c . <<<"$floors")" = 1 ] && git merge-base --is-ancestor "$base" "$floors"; then
+  base="$floors"
+fi
 
 # A message CI's `commits` job rejects must not leave the laptop, so the message
 # check runs here — before any package gate — over exactly the commits this push
 # adds (#1467). That is not `$base..HEAD`: a branch that merged main reaches
 # main's own squash commits through that range, and the merge button wrote those,
 # not the branch — linting them refuses the repository's own history (#1804). So
-# the walk is `HEAD ^pushed ^origin/main`, with the merge base standing in for a
-# first push's zero remote sha (there is no such object to exclude). It starts
-# after `$pushed`, not `$base`: the diff's base falls back to the merge base when
-# the remote sha does not hold it, and would read again what the remote has.
-walk="$(git rev-list --reverse "$pushed"..HEAD --not origin/main)"
+# the walk is `HEAD ^<floors> ^origin/main`, with the merge base standing in for a
+# first push's zero remote sha (there is no such object to exclude). It excludes
+# every floor, since a commit all the pushed refs hold is reachable from one of
+# them, and starts after the floors, not `$base`: the diff's base falls back to
+# the merge base when a floor does not hold it, or when there are several, and
+# would read again what the remote has. rev-list reads those revisions from its
+# standard input, one per line as git gave the floors, so no command line limits
+# them.
+walk="$({ printf 'HEAD\n^origin/main\n'; awk '{ print "^" $0 }' <<<"$floors"; } | git rev-list --reverse --stdin)"
 
 # One commit against the repository's own rules, read on its own: `^!` is that
 # commit and not its parents, where `<sha>^..<sha>` would read the line a merge
