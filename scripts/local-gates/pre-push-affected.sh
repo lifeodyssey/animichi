@@ -38,6 +38,16 @@ SPEC_REFERENCES='^scripts/local-gates/(check-spec-references(\.test)?\.sh|spec-r
 # An agent-context document is a documentation change wherever it lives; the
 # nested ones a workspace package owns are covered, `migrations/AGENTS.md` is not.
 AGENT_CONTEXT='^(.*/)?(AGENTS|CLAUDE|CONTEXT)\.md$'
+# A README is a documentation change at any depth — the scope #2161 gave
+# check-agents-refs.sh — so it counts toward the docs tally. Matched as exactly
+# `README.md`, like that gate's `*README.md` pathspec, so a localized
+# `README.ja.md` is not one and falls to the root `*.md` arm. Unlike
+# AGENT_CONTEXT, it is not added to `covered` below: a README under a package or
+# the whitelist is already owned, and an unowned one still fails closed rather
+# than being waved through here. The dated-history READMEs that gate skips
+# (`docs/archive/`, a dated `docs/iterations/` directory) sit under `docs/`,
+# which this bucket already selects, so their exclusion is the checker's job.
+README_DOC='^(.*/)?README\.md$'
 # The routing table: one row per workspace package, `<directory> <bucket>...`.
 # `package` runs the package's own four scripts. A
 # workspace package with no row stops the push here — a package that leaves the
@@ -200,7 +210,7 @@ while read -r dir name; do
   fi
 done <<<"$projects"
 schema=$(grep -cE '^packages/pi-session-neon/migrations/' <<<"$changed" || true)
-docs=$(grep -cE "^(docs/|\.claude/|[^/]+\.md$)|$SPEC_REFERENCES|$AGENT_CONTEXT" <<<"$changed" || true)
+docs=$(grep -cE "^(docs/|\.claude/|[^/]+\.md$)|$SPEC_REFERENCES|$AGENT_CONTEXT|$README_DOC" <<<"$changed" || true)
 contracts=$(grep -cE "$CONTRACTS" <<<"$changed" || true)
 printf 'pre-push: packages:%s | schema=%s deps=%s docs=%s contracts=%s\n' \
        "${packages:- (none)}" "$schema" "$deps" "$docs" "$contracts"
