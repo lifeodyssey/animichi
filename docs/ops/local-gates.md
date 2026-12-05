@@ -63,8 +63,10 @@ held to 72. Body and footer lines over 100 characters are rejected too — that 
 The hook is a local node hook on the system node that installs the workspace's own pair,
 `commitlint` and `@commitlint/config-conventional`, pinned to the version `pnpm-lock.yaml`
 resolves. A bump moves `package.json`, the lockfile and the two pins together, the pins by hand:
-Dependabot's npm updates move only the first two, and no check compares them. The hook needs a
-`node` on PATH, which the prerequisites below already require.
+Dependabot's npm updates move only the first two, and
+`test/repo-config/commitlint-hook-pin.test.rb` turns red when the pins and the lockfile-resolved
+versions disagree, so the hand sync is still required but a skipped one is caught. The hook needs
+a `node` on PATH, which the prerequisites below already require.
 
 Why it is neither the upstream hook repository nor a downloaded node (替身 2026-12-05 代定): on
 2026-11-21 a commit in a linked worktree built a new environment for the then-remote hook, and
