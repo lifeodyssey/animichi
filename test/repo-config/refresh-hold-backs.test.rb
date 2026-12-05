@@ -20,6 +20,8 @@ class RefreshHoldBacksTest < Minitest::Test
 
   REFRESH = File.expand_path("refresh-hold-backs.rb", __dir__)
   DATABASE_ACCESS_MANIFEST = "infra/database-access/package.json"
+  # A linked worktree's hooks export GIT_DIR, which would point `git init` at another repository.
+  GIT_ENV = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil }.freeze
   # The stand-in for pnpm, at the edge of the process: it logs the directory it runs in with its
   # arguments and answers with the `outdated.json` in that directory, so a run in the wrong place
   # both reads the wrong answer and says where it ran.
@@ -59,11 +61,13 @@ class RefreshHoldBacksTest < Minitest::Test
     File.write(File.join(root, relative), text)
   end
 
-  # Two workspaces, each with the answer pnpm gives in its directory, and a snapshot derived over the
-  # `recorded` workspaces with no entry yet. The repository's catalog holds root-pin;
+  # Two workspaces in a git repository, since the refresh finds workspaces among the files git sees,
+  # each with the answer pnpm gives in its directory, and a snapshot derived over the `recorded`
+  # workspaces with no entry yet. The repository's catalog holds root-pin;
   # infra/database-access's manifest holds shared, which the root catalog declares at a range that
   # admits the release database-access's answer names.
   def write_two_workspaces(root, recorded = [".", "infra/database-access"])
+    system(GIT_ENV, "git", "init", "--quiet", root, exception: true)
     write_workspace(root, ".", { "packages" => ["infra"], "catalog" => { "root-pin" => "^1.0.0", "shared" => "^2.0.0" } }, {})
     write_workspace(root, "infra/database-access", { "packages" => [] }, DATABASE_ACCESS_MANIFEST => "shared")
     write(root, "outdated.json", outdated(["root-pin"], "2.0.0"))

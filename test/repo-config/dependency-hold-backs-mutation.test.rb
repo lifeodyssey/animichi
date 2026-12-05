@@ -1,7 +1,8 @@
 # SUT: test/repo-config/dependency-hold-backs.test.rb — the hold-back register (#1736).
 # Every probe copies the contract, its readers, the fixture and every manifest the covered
 # workspaces read into a throwaway tree, mutates the copy, and runs the copied contract;
-# the committed files are never written to. Each probe has to go red AND name its subject:
+# the tree is a git repository, since the register finds workspaces among the files git sees,
+# and the committed files are never written to. Each probe has to go red AND name its subject:
 # a register that is green with a line deleted, a line misplaced, or a pin moved is a
 # register that lies about the tree it lives in. The converse holds for registrations the register
 # has to accept: a pin infra's manifest declares, and one package held at one range in two places,
@@ -40,6 +41,8 @@ class DependencyHoldBacksMutationTest < Minitest::Test
   # The manifests outside the five places the register read before infra joined it.
   INFRA_MANIFEST = "infra/package.json"
   DATABASE_ACCESS_MANIFEST = "infra/database-access/package.json"
+  # A linked worktree's hooks export GIT_DIR, which would point `git init` at another repository.
+  GIT_ENV = { "GIT_DIR" => nil, "GIT_WORK_TREE" => nil, "GIT_INDEX_FILE" => nil }.freeze
 
   # Every manifest a covered workspace reads, its own workspace manifest included.
   def manifests
@@ -48,6 +51,7 @@ class DependencyHoldBacksMutationTest < Minitest::Test
 
   def with_tree
     Dir.mktmpdir("hold-back-mutation-") do |root|
+      system(GIT_ENV, "git", "init", "--quiet", root, exception: true)
       ([CONTRACT, READER, RANGE_READER, FIXTURE] + manifests).each do |relative|
         FileUtils.mkdir_p(File.join(root, File.dirname(relative)))
         FileUtils.cp(File.join(ROOT, relative), File.join(root, relative))

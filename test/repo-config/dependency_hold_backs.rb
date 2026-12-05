@@ -36,6 +36,7 @@
 # contract. The expiry is read, against the calendar, by `dependency_hold_back_expiry.rb`, and
 # whether a declared range admits a release by `npm_range.rb`.
 require "json"
+require "open3"
 require "pathname"
 require "psych"
 require_relative "npm_range"
@@ -149,13 +150,17 @@ module HoldBacks
   # takes the nearest workspace manifest above a directory as its workspace root. A lockfile alone
   # makes no root: pnpm installs that directory as part of the repository's workspace unless every
   # install passes `--ignore-workspace`, an install this register cannot read, so such a lockfile is
-  # refused rather than skipped. `Dir.glob` does not descend into dot-directories.
+  # refused rather than skipped. The tree is the repository's own files as git sees them, tracked or
+  # untracked and not ignored, as they stand on disk: a hidden directory is read like any other, a copy
+  # the repository ignores (the release tree sealed under `release/`) is not, and git lists nothing
+  # under `.git` and nothing inside a nested worktree, whose own `.git` makes it another repository.
   class WorkspaceRoots
     # A dependency's files and a test's fixtures can hold either file without being an install of ours.
     FOREIGN = %w[node_modules fixtures].freeze
 
     def initialize(root, repository)
       @root = root
+      @files = repository_files
       # The directories the repository's workspace already reads: its root and each member.
       @repository_dirs = ["."] + repository.manifest_paths.map { |path| File.dirname(path) }
       @manifest_dirs = holding(WORKSPACE_MANIFEST)
@@ -170,10 +175,18 @@ module HoldBacks
 
     private
 
+    # The tree's files: the index still lists a tracked file deleted from disk, so only files on disk count.
+    def repository_files
+      listed, error, status = Open3.capture3("git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", chdir: @root)
+      raise "git ls-files failed in #{@root}: #{error}" unless status.success?
+
+      listed.split("\0").select { |path| File.file?(File.join(@root, path)) }
+    end
+
     # Each directory holding a file named `name`, the foreign copies left out.
     def holding(name)
-      Dir.glob("**/#{name}", base: @root).map { |path| File.dirname(path) }
-         .reject { |dir| (dir.split("/") & FOREIGN).any? }.sort
+      @files.select { |path| File.basename(path) == name }.map { |path| File.dirname(path) }
+            .reject { |dir| (dir.split("/") & FOREIGN).any? }.sort
     end
 
     def unreadable(dirs)
