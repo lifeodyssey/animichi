@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Narrow, provable context-doc reference check (#745): every backtick path
-# candidate in a context document must resolve against the repo root or the
-# referencing file's directory. Replaces the agnix lint.
+# candidate in a context document must resolve against the repository root, the
+# referencing file's directory, or — when the file lies in a package — that
+# package's root. Replaces the agnix lint.
 #
 # The context documents are every tracked AGENTS.md, CLAUDE.md and
 # .claude/rules/*.md, wherever it lives, and every tracked README.md except
@@ -48,15 +49,20 @@ extract_candidates() {
 #  (2) '/'-prefixed URL paths (repo refs are never written absolute);
 #  (3) bare filenames — a '/' is required to judge a reference at all
 #      (ci.yml is too ambiguous);
-#  (4) a last path segment with no dot must resolve as a directory under
-#      either base, else it is unprovable and skipped (npm subpaths like
-#      drizzle-orm/pg-core, R2 prefixes like rollback-backups/);
+#  (4) a last path segment with no dot must resolve as a directory under the
+#      repository root or the referencing file's directory, or — when the file
+#      lies in a package — under its package root, where even a missing interior
+#      segment counts once the first segment is a directory of ours; else it is
+#      unprovable and skipped (npm subpaths like drizzle-orm/pg-core, R2
+#      prefixes like rollback-backups/, whose first segment is no directory of
+#      ours);
 #  (5) a value rather than a path: an assignment's '='
 #      (TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock), or a ':'
 #      still there once a line suffix is gone — an image tag or a scheme
 #      (mcr.microsoft.com/playwright:v1.62.0-noble).
-# names_no_path holds the character rules and rules 1, 2, 3 and 5;
-# is_candidate adds rule 4.
+# names_no_path holds the character rules and rules 1, 2, 3 and 5; is_candidate
+# adds rule 4 through extensionless_dir_candidate, against the package base
+# package_root_of finds.
 names_no_path() {
   case "$1" in
     *' '*|*'*'*|*'{'*|*'<'*|*'$'*|*'('*|[Hh][Tt][Tt][Pp]*) return 0 ;;
@@ -66,14 +72,39 @@ names_no_path() {
   return 0
 }
 
+# Rule 4 for an extensionless candidate ($1, trailing slash already gone): it
+# resolves as a directory under the repository root or the document's directory
+# ($2) — the original two bases — or it lies in the document's package ($3, non-
+# empty), where either the path itself is a directory or its first segment is.
+# Grounding on a real first segment is what lets a missing interior segment read
+# as a broken reference rather than an unprovable npm subpath (drizzle-orm/pg-core)
+# or R2 prefix (rollback-backups/), whose first segment is no directory of ours.
+# Leading './' and '/' are not segments: the candidate is advanced past any run
+# of them to its first real segment, so './src/adapters/gone/' and its malformed
+# './/' and '././' doubles all ground on src/ and read broken, while './control',
+# grounding on 'control' — no directory of ours — stays unprovable like a bare
+# subpath. A '..' is a real segment and still grounds on the parent. A single-
+# segment candidate (first == whole) is left to the path-is-a-directory check
+# above, which alone reads a directory like src/; grounding on its lone first
+# segment would only repeat that check.
+extensionless_dir_candidate() {
+  local c="$1" dir="$2" pkg="$3" first="$1"
+  if [ -d "${ROOT}/${c}" ] || [ -d "${dir}/${c}" ]; then return 0; fi
+  [ -n "${pkg}" ] || return 1
+  if [ -d "${pkg}/${c}" ]; then return 0; fi
+  while :; do case "${first}" in ./*) first="${first#./}" ;; /*) first="${first#/}" ;; *) break ;; esac; done
+  first="${first%%/*}"
+  [ "${first}" != "${c}" ] && [ -d "${pkg}/${first}" ]
+}
+
 is_candidate() {
-  local c="$1" dir="$2" last
+  local c="$1" dir="$2" pkg="$3" last
   names_no_path "$c" && return 1
   last="${c%/}"
   last="${last##*/}"
   case "$last" in
     *.*) return 0 ;;
-    *) [ -d "${ROOT}/${c}" ] || [ -d "${dir}/${c}" ] ;;
+    *) extensionless_dir_candidate "${c%/}" "${dir}" "${pkg}" ;;
   esac
 }
 
@@ -103,13 +134,22 @@ normalized() {
   printf '%s\n' "${out#/}"
 }
 
+# A reference written with a trailing slash asserts a directory, not just any
+# node — a README naming src/adapters/outbound/ means the directory, so a plain
+# file at that path does not satisfy it.
+names_a_directory() {
+  case "$1" in */) return 0 ;; *) return 1 ;; esac
+}
+
 resolves() {
   local base="$1" cand="${2%/}" real
-  [ -e "${base}/${cand}" ] || return 1
+  if names_a_directory "$2"; then
+    [ -d "${base}/${cand}" ] || return 1
+  else
+    [ -e "${base}/${cand}" ] || return 1
+  fi
   real="$(python3 -c 'import os,sys; print(os.path.realpath(sys.argv[1]))' "${base}/${cand}")"
-  case "${real}" in
-    "${ROOT}"|"${ROOT}"/*) return 0 ;;
-  esac
+  case "${real}" in "${ROOT}"|"${ROOT}"/*) return 0 ;; esac
   return 1
 }
 
@@ -159,28 +199,63 @@ in_install_tree() {
   esac
 }
 
-# Judges one backtick span ($4) on line $3 of the context doc $1, which lives
-# in directory $2. A `:line` suffix points into a file, so the file is what must
-# resolve (infra/topology-staging.test.ts:41-44). Whether it is generated output
-# is decided on its normalized form from both bases; resolution reads the path
-# as written, on the file system.
-judge_candidate() {
-  local file="$1" dir="$2" line="$3" cand="${4%%:[0-9]*}" from_root from_dir
-  is_candidate "${cand}" "${dir}" || return 0
-  from_root="$(normalized "${cand}")"
-  from_dir="$(normalized "${dir}/${cand}")"
-  if is_generated_output "${from_root}" || is_generated_output "${from_dir}"; then return 0; fi
-  TOTAL_REFS=$((TOTAL_REFS + 1))
+# Whether candidate $1 names generated output, judged on its normalized path
+# from the repository root, the document's directory ($2) and — when the
+# document lies in a package — that package's root ($3).
+names_generated_output() {
+  local cand="$1" dir="$2" pkg="$3"
+  if is_generated_output "$(normalized "${cand}")"; then return 0; fi
+  if is_generated_output "$(normalized "${dir}/${cand}")"; then return 0; fi
+  [ -n "${pkg}" ] && is_generated_output "$(normalized "${pkg}/${cand}")"
+}
+
+# Whether candidate $1 resolves to a path inside the repository, against the
+# repository root, the document's directory ($2) or — when the document lies in
+# a package — that package's root ($3).
+resolves_for_doc() {
+  local cand="$1" dir="$2" pkg="$3"
   if resolves "${ROOT}" "${cand}" || resolves "${dir}" "${cand}"; then return 0; fi
+  [ -n "${pkg}" ] && resolves "${pkg}" "${cand}"
+}
+
+# Judges one backtick span ($5) on line $4 of the context doc $1, which lives in
+# directory $2 of package $3 (empty outside any package). A `:line` suffix points
+# into a file, so the file is what must resolve
+# (infra/topology-staging.test.ts:41-44). Whether it is generated output is
+# decided on its normalized form from each base; resolution reads the path as
+# written, on the file system.
+judge_candidate() {
+  local file="$1" dir="$2" pkg="$3" line="$4" cand="${5%%:[0-9]*}"
+  is_candidate "${cand}" "${dir}" "${pkg}" || return 0
+  if names_generated_output "${cand}" "${dir}" "${pkg}"; then return 0; fi
+  TOTAL_REFS=$((TOTAL_REFS + 1))
+  if resolves_for_doc "${cand}" "${dir}" "${pkg}"; then return 0; fi
   TOTAL_BROKEN=$((TOTAL_BROKEN + 1))
   echo "${file}:${line}: broken reference \`${cand}\`"
 }
 
+# The package a document in directory $1 (repository-relative) belongs to: the
+# nearest directory at or above it, below the repository root, that holds a
+# package.json, printed repository-relative; empty when there is none — the
+# repository root's own package.json does not make the root a package. A
+# reference a README writes relative to this root
+# (workers/catalog/src/application/README.md naming src/adapters/outbound/)
+# resolves against it, a third base beside the root and the file's directory.
+package_root_of() {
+  local d="$1"
+  while [ "${d}" != "." ] && [ "${d}" != "/" ]; do
+    [ -f "${ROOT}/${d}/package.json" ] && { printf '%s\n' "${d}"; return 0; }
+    d="$(dirname "${d}")"
+  done
+  return 0
+}
+
 check_file() {
-  local file="$1" dir line cand
+  local file="$1" dir pkg line cand
   dir="$(dirname "${file}")"
+  pkg="$(package_root_of "${dir}")"
   while IFS=: read -r line cand; do
-    judge_candidate "${file}" "${dir}" "${line}" "${cand}"
+    judge_candidate "${file}" "${dir}" "${pkg}" "${line}" "${cand}"
   done < <(extract_candidates "${file}")
 }
 

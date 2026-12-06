@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # Shared fixture for check-agents-refs.sh's behavioral tests —
 # `check-agents-refs.test.sh` (which backtick spans are references and whether
-# they resolve), `check-agents-refs-scope.test.sh` (which documents are read)
-# and `check-agents-refs-ignored.test.sh` (how a path .gitignore matches, or a
-# generated output, is judged).
+# they resolve), `check-agents-refs-scope.test.sh` (which documents are read),
+# `check-agents-refs-ignored.test.sh` (how a path .gitignore matches, or a
+# generated output, is judged) and `check-agents-refs-package-root.test.sh` (a
+# reference resolved against the package a document belongs to).
 #
 # Each case builds a throwaway git repository under one temp root and runs the
 # script that sits beside this file from inside it: the script resolves its

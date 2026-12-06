@@ -39,7 +39,7 @@ Root guide: `../../AGENTS.md`.
   (`Input`), `/checkbox` (`Checkbox`), `/cursor` (`Cursor`), `/radio` (`Radio`), `/select` (`Select`), `/switch` (`Switch`);
   their type shims live in `src/env.d.ts`. A new component needs both an alias and a shim.
   Do NOT import the package's main JS entry: it vendors its own `react-dom` under
-  `dist/es/node_modules`, built for a different React than the one `package.json` installs,
+  `node_modules/animal-island-ui-tailwind/dist/es/node_modules`, built for a different React than the one `package.json` installs,
   and loading it crashes ("Incompatible React versions"). Where no aliased
   component exists, mirror the class structure its components render; retheme
   via `--animal-*` custom properties on a wrapper.
@@ -89,7 +89,7 @@ Root guide: `../../AGENTS.md`.
      or `src/api/hooks/`. **Exempt edges** (`tests/unit/state-ownership/gate-policy.ts`): the
      shared map primitives — chat maps reuse the `src/features/bubble-map/` geometry/controller,
      and bubble-map and map-spike mount the shared maplibre adapter and map style — until a
-     `src/lib/map/` extract retires them (#842); and the `src/features/auth/ui` login wall, which
+     `map` extract under `src/lib/` retires them (#842); and the `src/features/auth/ui` login wall, which
      any feature may import.
   3. `src/api/` (transport + hooks) · `src/lib/` (pure utilities) · `src/platform/` — never import
      UI or features. Nothing may reverse this order.
@@ -97,9 +97,9 @@ Root guide: `../../AGENTS.md`.
   `lib/` subfolder for pure logic. `src/lib/` is reserved for cross-cutting/platform-adjacent
   utilities (auth, byok, turnstile); it must never hold a feature's code twice.
 - Chat is single-homed (consolidated in #842): its pure logic lives in
-  `src/features/chat/lib/` — do NOT recreate `src/lib/chat/`.
+  `src/features/chat/lib/` — do NOT recreate a `chat` directory under `src/lib/`.
 - `route-detail` is single-homed too: `src/features/route-detail/` holds its components, hooks and
-  `lib/` — do NOT recreate `src/lib/route-detail/` or `src/components/route-detail/`.
+  `lib/` — do NOT recreate a `route-detail` directory under `src/lib/` or `src/components/`.
 
 ## Key files + entrypoints
 
