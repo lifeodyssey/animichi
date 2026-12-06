@@ -23,7 +23,7 @@ test_package_root_relative_dir_resolves() {
   repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/src/adapters/outbound/kernel.ts 'export {}\n' pkg/docs/README.md 'README.md\n`src/adapters/outbound/` `src/`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "a present package-root-relative directory should pass, got exit ${rc}: $(cat "${out}")"
-  grep -q "2 references, all resolve" "${out}" || fail_test "both the nested directory and the single-segment src/ must be judged, not skipped: $(cat "${out}")"
+  grep -q ", 2 references, all resolve" "${out}" || fail_test "both the nested directory and the single-segment src/ must be judged, not skipped: $(cat "${out}")"
   echo "PASS: present package-root-relative directories (nested and single-segment) resolve against the package root"
 }
 
@@ -45,7 +45,7 @@ test_npm_subpath_and_r2_prefix_in_package_skipped() {
   repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/docs/README.md 'README.md\n`drizzle-orm/pg-core` `rollback-backups/`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "an npm subpath and an R2 prefix must be ignored in a package, got exit ${rc}: $(cat "${out}")"
-  grep -q "0 references" "${out}" || fail_test "neither should be reported: $(cat "${out}")"
+  grep -q ", 0 references" "${out}" || fail_test "neither should be reported: $(cat "${out}")"
   echo "PASS: an npm subpath and an R2 prefix in a package are ignored"
 }
 
@@ -58,7 +58,7 @@ test_package_export_subpath_skipped() {
   repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/docs/README.md 'README.md\n`./control` `./runtime` `.//control` `././control`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "a package-export subpath and the malformed './'-family forms must be ignored, got exit ${rc}: $(cat "${out}")"
-  grep -q "0 references" "${out}" || fail_test "no './'-family prefix grounding on no directory of ours may be reported: $(cat "${out}")"
+  grep -q ", 0 references" "${out}" || fail_test "no './'-family prefix grounding on no directory of ours may be reported: $(cat "${out}")"
   echo "PASS: a './' package-export subpath and the malformed './/' and '././' forms are ignored"
 }
 
@@ -84,7 +84,7 @@ test_missing_dir_outside_any_package_skipped() {
   repo="$(make_fixture_repo package.json '{}\n' src/present.ts 'export {}\n' AGENTS.md 'AGENTS.md\n`src/missing/` `usr/absent/`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "a missing directory outside any package must stay skipped, got exit ${rc}: $(cat "${out}")"
-  grep -q "0 references" "${out}" || fail_test "the root is not a package, so neither directory may be judged: $(cat "${out}")"
+  grep -q ", 0 references" "${out}" || fail_test "the root is not a package, so neither directory may be judged: $(cat "${out}")"
   echo "PASS: a missing directory outside any package is skipped"
 }
 
@@ -95,7 +95,7 @@ test_package_root_relative_file_resolves() {
   repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/src/app.ts 'export {}\n' pkg/docs/README.md 'README.md\n`src/app.ts`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "a present package-root-relative file should pass, got exit ${rc}: $(cat "${out}")"
-  grep -q "1 references, all resolve" "${out}" || fail_test "the package-root-relative file must resolve, not be reported broken: $(cat "${out}")"
+  grep -q ", 1 references, all resolve" "${out}" || fail_test "the package-root-relative file must resolve, not be reported broken: $(cat "${out}")"
   echo "PASS: a present package-root-relative file resolves against the package root"
 }
 
@@ -107,7 +107,7 @@ test_package_root_relative_generated_output_skipped() {
   repo="$(make_fixture_repo apps/web/package.json '{}\n' apps/web/docs/README.md 'README.md\n`coverage/lcov.info`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "a package-root-relative coverage report must be skipped, got exit ${rc}: $(cat "${out}")"
-  grep -q "0 references" "${out}" || fail_test "the report under the package's coverage/ must not be judged: $(cat "${out}")"
+  grep -q ", 0 references" "${out}" || fail_test "the report under the package's coverage/ must not be judged: $(cat "${out}")"
   echo "PASS: a package-root-relative generated-output path is skipped"
 }
 
@@ -160,7 +160,7 @@ test_file_does_not_anchor_a_directory_reference() {
   repo="$(make_fixture_repo pkg/package.json '{}\n' pkg/single 'file\n' pkg/nested 'file\n' pkg/docs/README.md 'README.md\n`single/` `nested/leaf/`\n')"
   rc="$(run_check "${repo}" "${out}")"
   [ "${rc}" -eq 0 ] || fail_test "a directory reference anchored only on a file must stay skipped, got exit ${rc}: $(cat "${out}")"
-  grep -q "0 references" "${out}" || fail_test "neither a single-segment file nor a file first segment may ground a reference: $(cat "${out}")"
+  grep -q ", 0 references" "${out}" || fail_test "neither a single-segment file nor a file first segment may ground a reference: $(cat "${out}")"
   echo "PASS: a plain file does not anchor a trailing-slash directory reference"
 }
 
