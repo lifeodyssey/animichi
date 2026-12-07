@@ -1,6 +1,7 @@
 import { type ParseError, parse } from "jsonc-parser";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
+import { RUNTIME_CONFIG_SCHEMA_VERSION, parseRuntimeConfig } from "../../src/lib/runtime-config/runtime-config";
 // `?raw` inlines wrangler.jsonc at transform time, so this guard asserts on the
 // file a human edits and always runs in the unit pool — a skipped guard is not
 // a guard (pattern from workers/catalog/test/wrangler-private.worker.test.ts).
@@ -82,5 +83,19 @@ describe("wrangler.jsonc APP_ENV declarations (AC5)", () => {
     const twin = Object.entries(config.env).find(([, e]) => e.name === config.name);
     expect(twin, `no env block declares name=${String(config.name)}`).toBeDefined();
     expect(config.vars?.APP_ENV).toBe(twin?.[1].vars?.APP_ENV);
+  });
+});
+
+describe("wrangler.jsonc RUNTIME_CONFIG declarations", () => {
+  // The loader is the contract: every ring's declared payload must parse
+  // through the real schema, or that deployment boots on the default config.
+  // After the demo switch's retirement (#1975) this also pins the removal —
+  // a schema that demanded the field back, or a payload that reintroduced it,
+  // fails right here.
+  it.each(declaredEnvironments)("env.%s RUNTIME_CONFIG parses through the real loader", (name) => {
+    const raw = parseWranglerConfig().env[name]?.vars?.RUNTIME_CONFIG;
+    expect(typeof raw).toBe("string");
+    const parsed = parseRuntimeConfig(JSON.parse(String(raw)));
+    expect(parsed.schemaVersion).toBe(RUNTIME_CONFIG_SCHEMA_VERSION);
   });
 });

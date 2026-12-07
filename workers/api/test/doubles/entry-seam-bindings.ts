@@ -113,9 +113,8 @@ function bucket(log: string[], name: string, objects: Readonly<Record<string, St
   };
 }
 
-/** Anonymous access on, showcase off, the fixed test keys; a case's `vars` override any of them. */
+/** Anonymous access on, the fixed test keys; a case's `vars` override any of them. */
 const VARS = {
-  EDGE_SHOWCASE_MODE: "false",
   ANON_ACCESS_ENABLED: "true",
   ANON_ID_SECRET: "fixed-test-hmac-key-0000000000000000",
   TURNSTILE_SECRET: "fixed-test-turnstile-secret-0000000",

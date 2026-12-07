@@ -41,7 +41,7 @@ async function readTranscript(worker: Miniflare, cookie: string) {
 void test("the sealed API Worker starts, and its first transcript reads load Prisma until the client tries the database", { timeout: SEALED_BOUND_MS }, async (context) => {
   const database = await startConnectionWitness();
   context.after(() => database.close());
-  const bindings = { ANON_ACCESS_ENABLED: "true", ANON_ID_SECRET, EDGE_SHOWCASE_MODE: "false", AGENT_SVC_DATABASE_URL: database.dsn };
+  const bindings = { ANON_ACCESS_ENABLED: "true", ANON_ID_SECRET, AGENT_SVC_DATABASE_URL: database.dsn };
   const { worker, outbound } = await bootSealedRelease(bindings);
   context.after(() => worker.dispose());
   const cookie = await anonymousVisitorCookie(ANON_ID_SECRET);

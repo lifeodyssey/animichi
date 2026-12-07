@@ -202,7 +202,8 @@ jobs:
       # version's first request pays for that load. Nothing above reaches catalog: the smoke reads
       # the API Worker's own `/healthz` and the web shell, whose server render fetches nothing. This
       # is catalog's first request, then: one cold and one warm, never retried, both timed in this
-      # step's log. Staging only, since production's showcase mode answers this public route 403.
+      # step's log. Staging only: the probe is the staging deploy's own cold-start
+      # evidence step, and the production job has no such step.
       - name: Measure catalog's first database request
         run: bash .github/scripts/catalog-first-request.sh "$STAGING_EDGE_URL"
       # The receipt records the migrator's answer after the smoke. That read is a

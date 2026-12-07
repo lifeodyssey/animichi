@@ -10,7 +10,7 @@
  * tier and the adoption store — and each of them writes what it was asked into
  * the case's ordered log, beside the bindings of `entry-seam-bindings.ts`. A
  * case may hand `entrySeam` its own for any of the four. Route selection, the
- * showcase gate, cookies, the limiter, the forwards, the proxies, the envelopes
+ * cookies, the limiter, the forwards, the proxies, the envelopes
  * and the request ID run as they do in production.
  *
  * Every case runs on a frozen clock (`NOW`), because the Turnstile pass below

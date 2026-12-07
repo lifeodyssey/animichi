@@ -50,7 +50,11 @@ windows are env-configurable in `wrangler.toml` `[vars]`:
 - `AUTH_RATE_LIMIT` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` — authenticated high-cost burst.
 - `ANON_ACCESS_ENABLED = "false"` — hard-global anonymous off (Turnstile + burst +
   budget all stop for anonymous callers; 401 instead of any anonymous service).
-- `EDGE_SHOWCASE_MODE = "true"` — land-only (every functional /v1 route answers 403).
+  This lever covers ANONYMOUS abuse specifically: it answers every anonymous
+  caller 401 but does not close the surface for authenticated users.
+- `EDGE_SHOWCASE_MODE` — retired (2026-10-03, #1975): no Worker reads a
+  showcase flag anymore, so this instant whole-surface lever is gone. Layer 1
+  below is the whole-surface answer now.
 
 
 ## Layer 1 — Worker platform rollback (instant, minutes)
@@ -107,8 +111,11 @@ follows `docs/ops/migrations.md` (revert chain, no automation).
    `EDGE_GUARD` binding rather than a limiter outage; operators tell the two
    apart by the `edge_guard_binding_missing` record, which only a missing
    binding writes.
-3. **Whole surface down / anonymous lockout** → Layer 0 `ANON_ACCESS_ENABLED`/
-   showcase, then Layer 1.
+3. **Whole surface down** → Layer 1 (Worker revision rollback). There is no
+   instant close-everything env lever anymore: every variable here ships only
+   with a release through CD, so a flag was never instant either.
+   **Anonymous lockout / anonymous abuse** → Layer 0 `ANON_ACCESS_ENABLED`
+   (anonymous callers only; authenticated users are unaffected).
 4. **Flood not being damped** → check the zone WAF damper (Layer WAF) before the
    application tiers.
 

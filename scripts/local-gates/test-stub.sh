@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
 # Universal tool stub for local-gate behavioral tests.
 #
-# Records every invocation to $GATE_TEST_LOG as "PWD :: argv", logs the
-# VITE_SHOWCASE_MODE environment for pnpm invocations (the web build gate
-# depends on it) and the PULUMI_SKIP_UPDATE_CHECK environment for pulumi
-# invocations (the Pulumi gate switches the CLI's update check off), fakes the
+# Records every invocation to $GATE_TEST_LOG as "PWD :: argv", logs
+# the PULUMI_SKIP_UPDATE_CHECK environment for pulumi invocations
+# (the Pulumi gate switches the CLI's update check off), fakes the
 # few commands the gates parse (docker run/port,
 # pulumi preview classification), and exits 1 for any invocation matching
 # $GATE_FAIL_ON so tests can exercise fail-fast propagation. Dedicated env
@@ -90,7 +89,6 @@ case "$tool" in
 esac
 case "$tool:$*" in
   pnpm:*)
-    printf 'env VITE_SHOWCASE_MODE=%s\n' "${VITE_SHOWCASE_MODE:-}" >> "${GATE_TEST_LOG:?}"
     case "$*" in
       "exec wrangler deploy"*--dry-run*--outdir*) emit_wrangler_bundle "$@" ;;
     esac ;;
