@@ -52,13 +52,14 @@ class ReleaseBuildTest < Minitest::Test
     step = @steps.find { |item| item["name"] == "Bundle Workers and seal the container-free snapshot" }
     refute_nil step
     refute step.fetch("env", {}).key?("AGENT_IMAGE")
-    assert_includes step.fetch("run"), "node .github/scripts/release/build-worker.mjs api"
-    assert_includes step.fetch("run"), "node .github/scripts/release/build-worker.mjs migrator"
-    assert_includes step.fetch("run"), "ruby .github/scripts/release/seal.rb"
+    commands = step.fetch("run").lines.map(&:strip)
+    assert_includes commands, "node .github/scripts/release/build-worker.mjs api"
+    assert_includes commands, "node .github/scripts/release/build-worker.mjs migrator"
+    assert_includes commands, "ruby .github/scripts/release/seal.rb"
   end
 
   # Each command must be a whole line of the step: a deleted, commented-out or changed
-  # command fails, while reordering the two or adding a line beside them does not.
+  # command fails, while reordering the commands or adding a line beside them does not.
   def test_catalog_and_users_are_bundled
     step = @steps.find { |item| item["name"] == "Bundle catalog and users" }
     refute_nil step
