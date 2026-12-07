@@ -7,8 +7,7 @@ import { ByokRequiresLogin } from "./ByokRequiresLogin";
 import { QuotaExhausted } from "./QuotaExhausted";
 import { SessionExpired } from "./SessionExpired";
 import { StreamInterruption, type InterruptionShape } from "./StreamInterruption";
-import { UserBudgetExhausted } from "./UserBudgetExhausted";
-import { UserQuotaExhausted } from "./UserQuotaExhausted";
+import { UserLimitReached } from "./UserLimitReached";
 
 export interface TurnFailureView {
   readonly state: ChatErrorState;
@@ -48,8 +47,7 @@ export function TurnFailure({ view, dict, locale }: Props) {
   if (!view) return null;
   if (view.state === "D13") return <ByokRequiresLogin dict={dict} />;
   if (view.state === "D14") return <ByokRejected dict={dict} />;
-  if (view.state === "D19") return <UserQuotaExhausted dict={dict} locale={locale} resetsAtMs={view.quotaResetsAtMs} />;
-  if (view.state === "D20") return <UserBudgetExhausted dict={dict} locale={locale} resetsAtMs={view.quotaResetsAtMs} />;
+  if (view.state === "D19" || view.state === "D20") return <UserLimitReached state={view.state} dict={dict} locale={locale} resetsAtMs={view.quotaResetsAtMs} />;
   if (LIMIT_STATES.has(view.state)) return <LimitState view={view} dict={dict} locale={locale} />;
   const shape = interruptionShape(view.state);
   return <StreamInterruption state={shape} dict={dict} onRetry={view.onRetry} recovering={view.recovering} errorCode={view.errorCode} />;

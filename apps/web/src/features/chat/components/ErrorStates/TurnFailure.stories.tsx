@@ -32,6 +32,12 @@ export const PreviousTurnFailed: Story = { args: { view: { state: "D17", ...call
 export const GenericFailure: Story = {
   args: { view: { state: "D18", errorCode: "unexpected_response", ...callbacks } },
 };
+export const UserQuotaReached: Story = {
+  args: { view: { state: "D19", quotaResetsAtMs: Date.UTC(2026, 8, 9), ...callbacks } },
+};
+export const UserBudgetReached: Story = {
+  args: { view: { state: "D20", quotaResetsAtMs: Date.UTC(2026, 8, 9), ...callbacks } },
+};
 export const Recovering: Story = {
   args: { view: { state: "D16", ...callbacks, recovering: true } },
 };

@@ -67,16 +67,14 @@ export interface ChatErrorStatesDict {
   readonly d18Hint: string;
   readonly d18Message: string;
   readonly d18Retry: string;
-  /** D19/D20: the signed-in daily limits. Same notice shape as the guest pair — `MessageAt` names the UTC
-   * midnight the meters share, `Message` is the clock-less fallback — but the
-   * way out is the visitor's OWN key, so no `Login` key here; the deep link's
-   * label comes from `ChatByokDict.openSettings`. */
+  /** D19/D20: the signed-in daily limits. The title names which allowance ran
+   * out; the rest is shared, since both return at one instant (`{time}`) and
+   * the member's own key is the way on until then. */
   readonly d19Title: string;
-  readonly d19Message: string;
-  readonly d19MessageAt: string;
   readonly d20Title: string;
-  readonly d20Message: string;
-  readonly d20MessageAt: string;
+  readonly userLimitMessage: string;
+  readonly userLimitMessageAt: string;
+  readonly userLimitAction: string;
   readonly interruptionDetails: string;
   readonly interruptionRecovering: string;
   readonly interruptionRecoveringHint: string;
@@ -144,12 +142,11 @@ export const jaErrorStates: ChatErrorStatesDict = {
   d18Hint: "もう一度試せるよ。入力し直さなくて大丈夫。",
   d18Message: "エラーコード：{code}",
   d18Retry: "もう一度試す",
-  d19Title: "今日の無料メッセージを使い切ったよ",
-  d19Message: "明日になったら、また話せるよ。",
-  d19MessageAt: "{time}から、また話せるよ。",
-  d20Title: "今日はここまで",
-  d20Message: "明日になったら、また話せるよ。",
-  d20MessageAt: "{time}から、また話せるよ。",
+  d19Title: "今日の無料枠を使い切ったよ",
+  d20Title: "みんなで使う今日の無料枠がなくなったよ",
+  userLimitMessage: "無料枠は毎日回復するよ。すぐ続けたいなら、自分のAPIキーも使えるよ。",
+  userLimitMessageAt: "{time}に回復するよ。すぐ続けたいなら、自分のAPIキーも使えるよ。",
+  userLimitAction: "APIキーを設定する",
   interruptionDetails: "エラーの詳細",
   interruptionRecovering: "最新の会話を読み込んでいるよ…",
   interruptionRecoveringHint: "上に表示されている内容は引き続き見られるよ。",
@@ -217,12 +214,11 @@ export const zhErrorStates: ChatErrorStatesDict = {
   d18Hint: "可以再试一次，不用重新输入。",
   d18Message: "错误代码：{code}",
   d18Retry: "再试一次",
-  d19Title: "今天的免费消息已用完",
-  d19Message: "明天可以继续聊。",
-  d19MessageAt: "{time} 后可以继续聊。",
-  d20Title: "今天到这里了",
-  d20Message: "明天可以继续聊。",
-  d20MessageAt: "{time} 后可以继续聊。",
+  d19Title: "你今天的免费额度用完了",
+  d20Title: "今天大家共用的免费额度用完了",
+  userLimitMessage: "免费额度每天都会恢复。想现在接着聊，可以用自己的 API 密钥。",
+  userLimitMessageAt: "{time} 恢复。想现在接着聊，可以用自己的 API 密钥。",
+  userLimitAction: "填写 API 密钥",
   interruptionDetails: "错误详情",
   interruptionRecovering: "正在读取最新对话…",
   interruptionRecoveringHint: "上方已有的内容仍可查看。",
@@ -290,12 +286,11 @@ export const enErrorStates: ChatErrorStatesDict = {
   d18Hint: "Try again without typing your message again.",
   d18Message: "Error code: {code}",
   d18Retry: "Try again",
-  d19Title: "You've used today's free messages",
-  d19Message: "You can chat again tomorrow.",
-  d19MessageAt: "You can chat again after {time}.",
-  d20Title: "That's it for today",
-  d20Message: "You can chat again tomorrow.",
-  d20MessageAt: "You can chat again after {time}.",
+  d19Title: "You've used up your free messages for today",
+  d20Title: "Today's free chat is used up for everyone",
+  userLimitMessage: "Free chat resets every day. To keep chatting now, use your own API key.",
+  userLimitMessageAt: "Free chat resets on {time}. To keep chatting now, use your own API key.",
+  userLimitAction: "Add your API key",
   interruptionDetails: "Error details",
   interruptionRecovering: "Loading the latest conversation…",
   interruptionRecoveringHint: "You can still read the content above.",
