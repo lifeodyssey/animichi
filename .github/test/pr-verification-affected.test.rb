@@ -15,6 +15,7 @@ class PrVerificationAffectedTest < Minitest::Test
     ["@animichi/pi-session-neon", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/prisma-geography", "docker build -f packages/test-postgres/Dockerfile"],
     ["users", "docker build -f packages/test-postgres/Dockerfile"],
+    ["anitabi-egress", "docker build -f apps/anitabi-egress/Dockerfile"],
     ["infra", "pulumi/actions"]
   ].freeze
   def setup
@@ -92,6 +93,17 @@ class PrVerificationAffectedTest < Minitest::Test
       assert(@ci.dig("jobs", "affected", "steps").to_a.any? { |step| provisions?(step, package, tool) },
                        "pr-verification.yml: `#{package}` needs a matrix step providing #{tool}")
     end
+  end
+
+  EGRESS_BOOT_CHECK = "| grep -i '^x-egress-refusal: no-such-operation' || { docker logs egress; exit 1; }"
+
+  # The answer is the one line whose loss is silent: without the container
+  # nothing answers, so the check fails the step by itself.
+  def test_matrix_checks_that_the_egress_image_answers
+    step = @ci.dig("jobs", "affected", "steps").find { |candidate| provisions?(candidate, "anitabi-egress", "docker build") }
+    refute_nil step, "pr-verification.yml: no matrix step builds the egress image"
+    assert_includes step["run"].lines.map(&:strip), EGRESS_BOOT_CHECK,
+                    "pr-verification.yml: the egress image must boot and answer, not only build"
   end
 end
 

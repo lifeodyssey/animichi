@@ -11,7 +11,8 @@
     "test": "node --import tsx --test test/*.unit.test.ts",
     "test:integration": "node --import tsx --test test/*.integration.test.ts",
     "build": "esbuild src/server.ts --bundle --platform=node --format=esm --outfile=dist/server.mjs",
-    "guard:egress-address": "tsx src/check-egress-address.ts"
+    "guard:egress-address": "tsx src/check-egress-address.ts",
+    "deploy:fly": "cd ../.. && fly deploy . --config apps/anitabi-egress/fly.toml --ha=false"
   },
   "devDependencies": {
     "@types/node": "catalog:",
