@@ -43,9 +43,9 @@ there. The same-name override rule this section used to explain — an environme
 same-named repository secret — still describes how GitHub would resolve a name, but nothing asks it
 to resolve one.
 
-There are exactly two ESC environments, `lifeodyssey/animichi/staging` and
-`lifeodyssey/animichi/prod`, and a job opens only its own stage's one. Where the three kinds of
-credential live now:
+There are exactly three ESC environments, `lifeodyssey/animichi/staging`, `lifeodyssey/animichi/prod`
+and `lifeodyssey/animichi/egress`. A job opens one: its own stage's, or `egress` for the egress deploy.
+Where the four kinds of credential live now:
 
 | Kind | Home | Reached by |
 |---|---|---|

@@ -7,7 +7,8 @@
  *
  * How they could fail: node cannot run the file without a loader; a finding
  * exits 0 and the deploy goes ahead; the image to return to is not recorded, or
- * is recorded for a deploy that was refused.
+ * is recorded for a deploy that was refused; what flyctl says on its way out, an
+ * address perhaps, reaches the public log.
  */
 import assert from "node:assert/strict";
 import { spawnSync, type SpawnSyncReturns } from "node:child_process";
@@ -47,14 +48,15 @@ afterEach(() => {
 
 /** A `flyctl` that answers `ips list` and `machine list` and refuses anything else. */
 function standInFlyctl(ips: unknown[], machines: unknown[]): void {
-  const script = `#!/bin/sh
-case "$*" in
+  installFlyctl(`case "$*" in
   "ips list --app animichi-anitabi-egress --json") echo '${JSON.stringify(ips)}' ;;
   "machine list --app animichi-anitabi-egress --json") echo '${JSON.stringify(machines)}' ;;
   *) exit 64 ;;
-esac
-`;
-  writeFileSync(join(directory, "flyctl"), script);
+esac`);
+}
+
+function installFlyctl(script: string): void {
+  writeFileSync(join(directory, "flyctl"), `#!/bin/sh\n${script}\n`);
   chmodSync(join(directory, "flyctl"), 0o755);
 }
 
@@ -92,6 +94,13 @@ void describe("check-before-deploy", () => {
     const check = run("check-before-deploy.ts");
     assert.equal(check.status, 1);
     assert.match(check.stderr, /flyctl ips list failed/);
+  });
+
+  void it("keeps what a failing flyctl printed out of the log", () => {
+    installFlyctl(`echo ${EXPECTED}; echo ${EXPECTED} >&2; exit 1`);
+    const check = run("check-before-deploy.ts");
+    assert.match(check.stderr, /flyctl ips list failed/);
+    assert.ok(!`${check.stdout}${check.stderr}`.includes(EXPECTED));
   });
 });
 

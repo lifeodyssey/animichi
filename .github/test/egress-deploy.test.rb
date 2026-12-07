@@ -17,6 +17,8 @@ class EgressDeployTest < Minitest::Test
   ANSWERS = "Check that the service answers"
   RETURN = "Return to the previous image"
   AFTER = "Check the app after deploying"
+  # The setup and every check, with room to spare: each answer check asks for under three minutes.
+  CHECK_MINUTES = 15
   STARTED = "${{ !cancelled() && steps.before.outcome == 'success' }}"
   STEPS = ["actions/checkout", "actions/setup-node", "superfly/flyctl-actions/setup-flyctl", "Log into Pulumi Cloud",
            "Open the egress configuration", "Require the egress configuration",
@@ -113,6 +115,13 @@ class EgressDeployTest < Minitest::Test
   def test_the_service_and_the_app_are_checked_after_every_deploy_that_started
     assert_equal %w[before answers], [BEFORE, ANSWERS].map { |name| step(name)["id"] }
     [ANSWERS, AFTER].each { |name| assert_equal STARTED, step(name).fetch("if"), name }
+  end
+
+  # A step that runs out of time fails, and the checks, the return and the alert follow. A job that does
+  # is cancelled, and none of them run, so both deploys must run out first.
+  def test_a_deploy_that_hangs_fails_its_step_before_the_job_is_cancelled
+    limits = [DEPLOY, RETURN].map { |name| step(name).fetch("timeout-minutes") }
+    assert_operator limits.sum + CHECK_MINUTES, :<=, job.fetch("timeout-minutes")
   end
 
   # The previous image repairs a service that does not answer and nothing else. The job stays failed,

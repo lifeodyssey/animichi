@@ -53,6 +53,9 @@ protection. The workflow checks the address and manages neither.
   by reverting the merge. A first deploy has no image to return to.
 - **Nothing is proven about the upstream.** The checks never reach it. Whether both sides hold the same
   signing key, and whether the Redis answers, shows at the catalog's next real fetch.
+- **IPv4 is preferred, not guaranteed.** When the upstream's name resolves to IPv6 addresses only, the
+  request leaves from the app's IPv6 address. This is known and accepted: if the upstream refuses it, the
+  catalog stops fetching that work for a day.
 - **The Fly token can manage the whole app.** Fly documents it as covering the app and its resources and
   names no exception for addresses, so a leaked one is treated as able to release the egress address.
 - **The log is public.** The expected address is a secret in ESC, which the runner masks, and no check

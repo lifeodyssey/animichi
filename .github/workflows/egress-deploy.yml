@@ -27,7 +27,7 @@ jobs:
     if: ${{ github.repository == 'lifeodyssey/animichi' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     environment: production
-    timeout-minutes: 30
+    timeout-minutes: 45
     concurrency:
       group: egress-deploy
       cancel-in-progress: false
@@ -66,7 +66,10 @@ jobs:
       - name: Check the app before deploying
         id: before
         run: node --run check:before-deploy
+      # A step that runs out of time fails, and the steps below still run. A job that does is cancelled,
+      # and none of them do, so this limit and the return's stay well inside the job's.
       - name: Deploy the service
+        timeout-minutes: 15
         run: node --run deploy:fly
       # A deploy that failed may still have replaced the machine, so both checks run after it either way.
       - name: Check that the service answers
@@ -77,6 +80,7 @@ jobs:
       # extra machine. The job stays failed after this, so the alert below still opens.
       - name: Return to the previous image
         if: ${{ failure() && steps.answers.outcome == 'failure' && steps.before.outputs.previous_image != '' }}
+        timeout-minutes: 15
         env:
           PREVIOUS_IMAGE: ${{ steps.before.outputs.previous_image }}
         run: |

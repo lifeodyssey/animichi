@@ -25,9 +25,10 @@ primary_region = "nrt"
   UPSTREAM_REQUEST_CEILING_PER_HOUR = "100"
 
   # The upstream allowlisted the app's egress IPv4 address, and Fly allocated an
-  # IPv6 one beside it. Node resolves a name to IPv4 first and never tries a
-  # second address family, so no upstream request leaves from the other. The
-  # ceiling's store names its own family (IPv6) and is unaffected.
+  # IPv6 one beside it. Node prefers IPv4: it connects to a name's first address
+  # alone, with IPv4 ones sorted first, so a request leaves from IPv6 only when
+  # the name has no IPv4 address (ADR 0011). The ceiling's store names its own
+  # family (IPv6) and is unaffected.
   NODE_OPTIONS = "--dns-result-order=ipv4first --no-network-family-autoselection"
 
 [build]

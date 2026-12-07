@@ -33,9 +33,10 @@ export function flyAppFromJson(ips: string, machines: string): FlyApp {
   return { addresses: entriesOf("ips", ips).map(addressIn), machines: entriesOf("machine", machines).map(machineIn) };
 }
 
+/** Both of flyctl's streams are taken here, so what it prints when it fails goes no further. */
 function listAsJson(noun: "ips" | "machine"): string {
   try {
-    return execFileSync("flyctl", [noun, "list", "--app", FLY_APP, "--json"], { encoding: "utf8" });
+    return execFileSync("flyctl", [noun, "list", "--app", FLY_APP, "--json"], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
   } catch {
     throw new Error(`flyctl ${noun} list failed`);
   }
