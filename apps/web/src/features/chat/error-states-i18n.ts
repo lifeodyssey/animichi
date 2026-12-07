@@ -67,8 +67,7 @@ export interface ChatErrorStatesDict {
   readonly d18Hint: string;
   readonly d18Message: string;
   readonly d18Retry: string;
-  /** D19/D20: the signed-in daily limits (decided by the owner's stand-in on
-   * 2026-12-07). Same notice shape as the guest pair — `MessageAt` names the UTC
+  /** D19/D20: the signed-in daily limits. Same notice shape as the guest pair — `MessageAt` names the UTC
    * midnight the meters share, `Message` is the clock-less fallback — but the
    * way out is the visitor's OWN key, so no `Login` key here; the deep link's
    * label comes from `ChatByokDict.openSettings`. */

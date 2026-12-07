@@ -308,6 +308,13 @@ besides the bindings above:
 - `ANON_DAILY_MESSAGE_QUOTA` (optional — the per-identity anonymous daily message quota,
   S1.10/#282, a fairness/UX mechanism rather than a defense line; `0` or unset disables it, same
   convention as the budget ceiling above)
+- `AUTH_DAILY_MESSAGE_QUOTA` (optional — the per-user signed-in daily message quota, metered
+  against `user_daily_message_count`; `0` or unset disables it, same convention as the anonymous
+  quota)
+- `AUTH_DAILY_COST_BUDGET_USD` (optional — the shared daily-dollar ceiling across every
+  platform-paid signed-in turn, read from `daily_usage` scope `'user'` at the same three
+  checkpoints the anonymous budget passes through; `0` disables it, and BYOK turns never touch
+  either signed-in ceiling)
 
 **There is a second, unrelated `APP_ENV`** — `apps/web/wrangler.jsonc`'s per-env `vars`, read by
 `apps/web/src/server/noindex-plugin.ts`. Same name, same meaning, **opposite behaviour when

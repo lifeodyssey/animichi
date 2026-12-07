@@ -6,8 +6,7 @@ import type { ChatDataPart } from "@animichi/contract";
  * plus D10 (the edge rate limiter asked us to slow down) and D11 (the
  * anonymous daily budget is spent) from issue #274 S1.8, D12 (this
  * visitor's own daily message quota is spent) from issue #282 S1.10, and the
- * signed-in twins D19/D20 (per-user quota / shared signed-in budget, decided
- * by the owner's stand-in on 2026-12-07).
+ * signed-in twins D19/D20 (per-user quota / shared signed-in budget).
  */
 export type ChatErrorState =
   | "D1" | "D2" | "D3" | "D4" | "D5" | "D6" | "D7" | "D8" | "D9" | "D10" | "D11" | "D12"
