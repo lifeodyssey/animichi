@@ -19,7 +19,7 @@ const grantSteps = HEAD_GRANT_STEPS.filter(({ sql }) => sql.includes(EXACT_SET_S
 void test("a fresh database applies the whole chain and the marker names the checkout head", async () => {
   const { dsn, client, name } = await cleanTarget("native_chain_head");
   try {
-    assert.match((await migrate(dsn)).stdout, /"migrationsApplied":3/);
+    assert.match((await migrate(dsn)).stdout, /"migrationsApplied":4/);
     assert.match((await prisma(["db", "verify", "--db", dsn])).stdout, /Database schema satisfies contract/);
     assert.deepEqual((await client.query(markerQuery)).rows, [{ core_hash: contractJson.storage.storageHash }]);
     assert.deepEqual((await client.query(`SELECT
@@ -105,7 +105,7 @@ void test("an earlier head applies only up to itself and leaves the rest pending
     assert.match((await migrate(dsn, packageRoot, baseline)).stdout, /"migrationsApplied":1/);
     assert.deepEqual((await client.query(markerQuery)).rows, [{ core_hash: baseline }]);
     assert.deepEqual((await client.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'agent_admissions' AND column_name = 'selection_request'")).rows, []);
-    assert.match((await migrate(dsn)).stdout, /"migrationsApplied":2/);
+    assert.match((await migrate(dsn)).stdout, /"migrationsApplied":3/);
     assert.deepEqual((await client.query(markerQuery)).rows, [{ core_hash: contractJson.storage.storageHash }]);
     const current = (await client.query("SELECT * FROM prisma_contract.marker ORDER BY 1")).rows;
     await assert.rejects(migrate(dsn, packageRoot, baseline), { stdout: /MIGRATION.PATH_UNREACHABLE/ });
@@ -118,7 +118,7 @@ void test("selecting artifact B while checkout is C applies only B and replay pr
   const directory = await futureContract();
   const { dsn, client, name } = await cleanTarget("native_artifact_target");
   try {
-    assert.match((await migrate(dsn, directory, contractJson.storage.storageHash)).stdout, /"migrationsApplied":3/);
+    assert.match((await migrate(dsn, directory, contractJson.storage.storageHash)).stdout, /"migrationsApplied":4/);
     assert.match((await prisma(["db", "verify", "--db", dsn])).stdout, /Database schema satisfies contract/);
     await client.query("INSERT INTO pi_sessions (id, metadata) VALUES ('preserved', '{\"id\":\"preserved\"}')");
     assert.deepEqual((await client.query("SELECT column_name FROM information_schema.columns WHERE table_name = 'pi_sessions' ORDER BY 1")).rows,

@@ -52,7 +52,7 @@ void test("a database at the previous head loses both tables, their keys and ind
     assert.match((await migrate(dsn, packageRoot, await headOf(PREVIOUS_MIGRATION))).stdout, /"migrationsApplied":2/);
     await seedPreviousHead(client);
     assert.deepEqual(await relationsIn(client, RELATIONS), RELATIONS);
-    assert.match((await migrate(dsn)).stdout, /"migrationsApplied":1/);
+    assert.match((await migrate(dsn)).stdout, /"migrationsApplied":2/);
     assert.deepEqual((await client.query(markerQuery)).rows, [{ core_hash: contractJson.storage.storageHash }]);
     assert.deepEqual(await relationsIn(client, RELATIONS), []);
     assert.deepEqual(await keptRows(client), KEPT_ROWS);
