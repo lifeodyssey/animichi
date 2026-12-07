@@ -15,10 +15,21 @@ async function readSecret(value: { get(): Promise<string> } | string | undefined
   return typeof value === "string" ? value : await value?.get();
 }
 
-export function anonymousDailyBudget(value: string | undefined) {
-  const budget = value === undefined ? 5 : Number(value);
-  if (!Number.isFinite(budget) || budget < 0) throw new Error("Anonymous daily budget is invalid");
+/** One payer's daily spend ceiling as a plain number: unset falls back to the class
+ * default, anything non-finite or negative refuses to boot rather than metering
+ * against a value nobody configured. */
+function dailyBudget(value: string | undefined, fallback: number, name: string) {
+  const budget = value === undefined ? fallback : Number(value);
+  if (!Number.isFinite(budget) || budget < 0) throw new Error(`${name} daily budget is invalid`);
   return budget;
+}
+
+export function anonymousDailyBudget(value: string | undefined) {
+  return dailyBudget(value, 5, "Anonymous");
+}
+
+export function userDailyBudget(value: string | undefined) {
+  return dailyBudget(value, 10, "User");
 }
 
 /** One DO incarnation owns these direct native resources; no module-global socket or alternate store. Every session it
@@ -35,13 +46,13 @@ export async function bootstrapNativeSession(env: Env, id: string, context: Cont
     const created = row ? undefined : await repo.create({ id }, context);
     const metadata = created?.metadata ?? row?.metadata as unknown as SessionMetadata;
     await created?.close(context);
-    const budget = anonymousDailyBudget(env.ANON_DAILY_COST_BUDGET_USD);
+    const budgets = { anon: anonymousDailyBudget(env.ANON_DAILY_COST_BUDGET_USD), user: userDailyBudget(env.AUTH_DAILY_COST_BUDGET_USD) };
     const compose = (session: Session) => ({ models: server.models, model: server.model, ...NATIVE_AGENT_OPTIONS,
       toolContext: (toolsContext: Context) => ({ session, branch: "main", ...requireOperationTools(toolsContext),
         catalog: createCatalogClient((request) => env.CATALOG.fetch(request)),
-        assertAuthorized: (operationId: string, toolsContext: Context) => requireToolAuthority(db, id, operationId, budget, toolsContext),
-        reserveToolUsage: (_invocationId: string, toolsContext: Context, operationId: string) => requireToolAuthority(db, id, operationId, budget, toolsContext) }) });
-    return { db, repo, metadata, compose, server, budget, credentials };
+        assertAuthorized: (operationId: string, toolsContext: Context) => requireToolAuthority(db, id, operationId, budgets, toolsContext),
+        reserveToolUsage: (_invocationId: string, toolsContext: Context, operationId: string) => requireToolAuthority(db, id, operationId, budgets, toolsContext) }) });
+    return { db, repo, metadata, compose, server, budgets, credentials };
   } catch (error) { await db.close(); throw error; }
 }
 export type NativeSessionResources = Awaited<ReturnType<typeof bootstrapNativeSession>>;

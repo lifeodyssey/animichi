@@ -39,6 +39,6 @@ export default {
     if (path === "/contenders") return Response.json(await host.reattachContenders());
     if (path === "/report") return Response.json(await host.observations());
     if (path === "/reopen-report") return Response.json(await host.reportReopenFailures());
-    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, now: Date.now() }));
+    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, userAllowance: 0, now: Date.now() }));
   },
 };

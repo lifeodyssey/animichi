@@ -30,7 +30,9 @@ export type UserType = "human" | "anonymous";
  *                       worker-minted identity, burst-limited, daily-quota'd,
  *                       daily-budgeted.
  *  - `"authenticated"` — a verified human JWT: burst-limited on cost-bearing
- *                        paths only; no anonymous quota/budget.
+ *                        paths, per-user daily-quota'd (user_daily_message_count),
+ *                        and metered inside the shared signed-in daily budget
+ *                        (daily_usage scope 'user').
  *
  * Which route a path is lives in gateway/route-table.ts; this module owns the
  * classes and the policy document they consume.

@@ -44,8 +44,8 @@ Animichi-owned persistent entity primary key to `uuid DEFAULT uuidv7()` (native 
   `anon_*` / Neon Auth subject), `bangumi.id`, `points.id`, `locations.id`,
   `media_assets.point_id` (Anitabi point id), `ingest_jobs.work_id`, `raw_anitabi.work_id`,
   `raw_bangumi.work_id`, memory operation/ledger ids, and composite keys
-  (`daily_usage`, `anon_daily_message_count`, `leg_cache`, `location_aliases`,
-  `saved_route_anime`, `series_edges`, `agent_memory.path`).
+  (`daily_usage`, `anon_daily_message_count`, `user_daily_message_count`, `leg_cache`,
+  `location_aliases`, `saved_route_anime`, `series_edges`, `agent_memory.path`).
 
 After this cutover, the normal append-only policy resumes for every shared environment.
 

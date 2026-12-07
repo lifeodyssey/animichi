@@ -60,6 +60,8 @@ for (const [header, label] of [
   void test(`authenticated matrix cells match the IdentityPolicy in ${label}`, () => {
     assert.equal(numericInBlock(header, "AUTH_RATE_LIMIT"), authRate.limit);
     assert.equal(numericInBlock(header, "AUTH_RATE_LIMIT_WINDOW_SECONDS"), authRate.windowSeconds);
+    assert.equal(numericInBlock(header, "AUTH_DAILY_MESSAGE_QUOTA"), AUTH.dailyMessageQuota);
+    assert.equal(numericInBlock(header, "AUTH_DAILY_COST_BUDGET_USD"), AUTH.dailyCostBudgetUsd);
   });
 }
 

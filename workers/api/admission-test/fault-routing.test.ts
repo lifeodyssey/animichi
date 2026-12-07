@@ -10,7 +10,7 @@ import { nativeHarness, reattachNative, context } from "./harness.ts";
 import { loseNextCommit } from "./lost-response.ts";
 
 const request = { sessionId: SESSION_ID, identityId: IDENTITY, payer: "anon", locale: "ja", clientMessageId: "first", text: "Find a place" } as const;
-const options = { anonymousAllowance: 1, now: NOW };
+const options = { anonymousAllowance: 1, userAllowance: 0, now: NOW };
 
 void test("a failed native result query keeps the admission and quota pending until a later successful witness", async () => {
   let native = await nativeHarness();

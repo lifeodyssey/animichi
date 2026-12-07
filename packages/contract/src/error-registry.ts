@@ -70,6 +70,68 @@ export function readQuotaResetsAt(body: unknown): string | undefined {
   return parsed.success ? parsed.data.error.data?.quota_resets_at : undefined;
 }
 
+/**
+ * Logged-in daily-limit codes and the payload they carry. The two classes the
+ * identity matrix governs each get their own pair: anonymous visitors hit the
+ * `ANON_*` pair above; a verified human hits the pair below when they spend
+ * the platform's model key instead of their own.
+ *
+ * `user_budget_exhausted` is a *global dollar* ceiling shared by every
+ * logged-in free turn of the day; `user_quota_exhausted` is *one user's* daily
+ * message allowance. Both recover at the next UTC midnight, so unlike the
+ * anonymous pair the reset instant is REQUIRED data on both codes — the client
+ * can always name the recovery time. The escape hatch is not `login` (the
+ * caller is signed in) but `action: "byok"`: a visitor who brings their own
+ * key is exempt from both limits, so the UI offers the settings deep-link
+ * instead of a sign-in prompt.
+ */
+
+/** Shared logged-in daily-dollar breaker; the admission tier's reserve path and mid-conversation authority both read it. */
+export const USER_BUDGET_EXHAUSTED_CODE = "user_budget_exhausted";
+
+/** Per-user daily message quota. */
+export const USER_QUOTA_EXHAUSTED_CODE = "user_quota_exhausted";
+
+/** Every logged-in-limit rejection code, for exhaustive handling. */
+export type UserLimitCode =
+  | typeof USER_BUDGET_EXHAUSTED_CODE
+  | typeof USER_QUOTA_EXHAUSTED_CODE;
+
+/** Payload on a logged-in limit rejection: when both limits return (next UTC midnight). */
+export const UserQuotaExhaustedData = z.object({
+  quota_resets_at: z.iso.datetime({ offset: true }),
+});
+/** Inferred TS type for the logged-in limit rejection payload. */
+export type UserQuotaExhaustedData = z.infer<typeof UserQuotaExhaustedData>;
+
+/**
+ * The full wire envelope both logged-in limit rejections share: `code` +
+ * `message` + `action: "byok"`, with the reset instant required on both codes
+ * (both limits recover at the next UTC midnight; `readUserQuotaResetsAt` is
+ * the one blessed extraction site for it, mirroring the anonymous pair).
+ */
+export const UserLimitErrorEnvelope = z.object({
+  error: z.object({
+    code: z.enum([USER_BUDGET_EXHAUSTED_CODE, USER_QUOTA_EXHAUSTED_CODE]),
+    message: z.string(),
+    action: z.literal("byok"),
+    data: UserQuotaExhaustedData,
+  }),
+});
+/** Inferred TS type for the logged-in limit 403 wire envelope. */
+export type UserLimitErrorEnvelope = z.infer<typeof UserLimitErrorEnvelope>;
+
+/**
+ * Read `quota_resets_at` out of a parsed 403 body carrying a logged-in limit
+ * code. Returns `undefined` for anything that doesn't parse as
+ * `UserLimitErrorEnvelope` — the caller should already know it is looking at a
+ * logged-in limit rejection before reaching for this.
+ */
+export function readUserQuotaResetsAt(body: unknown): string | undefined {
+  const parsed = UserLimitErrorEnvelope.safeParse(body);
+  return parsed.success ? parsed.data.error.data.quota_resets_at : undefined;
+}
+
 /** Users-service error codes are feature-namespaced: ROUTE_*, CHECKIN_*, SHARE_*. */
 export interface ErrorRegistryItem {
   readonly status: number;

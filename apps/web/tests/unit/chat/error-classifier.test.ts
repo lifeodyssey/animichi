@@ -1,6 +1,6 @@
 import type { ChatDataPart } from "@animichi/contract";
 import { describe, expect, it } from "vitest";
-import { ANON_BUDGET_EXHAUSTED_CODE, ANON_QUOTA_EXHAUSTED_CODE } from "@animichi/contract";
+import { ANON_BUDGET_EXHAUSTED_CODE, ANON_QUOTA_EXHAUSTED_CODE, USER_BUDGET_EXHAUSTED_CODE, USER_QUOTA_EXHAUSTED_CODE } from "@animichi/contract";
 import { classifyFailure } from "../../../src/features/chat/lib/error-classifier";
 
 type SearchIntent = "search_bangumi" | "search_nearby";
@@ -54,6 +54,16 @@ describe("classifyFailure: transport signals", () => {
   it("keeps the shared-budget code on D11 so the two limits never blur", () => {
     const signal = { kind: "http", status: 403, code: ANON_BUDGET_EXHAUSTED_CODE } as const;
     expect(classifyFailure(signal)).toBe("D11");
+  });
+
+  it("maps the signed-in quota's 403 onto D19, never the anonymous pair", () => {
+    const signal = { kind: "http", status: 403, code: USER_QUOTA_EXHAUSTED_CODE } as const;
+    expect(classifyFailure(signal)).toBe("D19");
+  });
+
+  it("maps the shared signed-in cost breaker's 403 onto D20", () => {
+    const signal = { kind: "http", status: 403, code: USER_BUDGET_EXHAUSTED_CODE } as const;
+    expect(classifyFailure(signal)).toBe("D20");
   });
 
   it("leaves a 401 on D8 even when it carries the quota code", () => {

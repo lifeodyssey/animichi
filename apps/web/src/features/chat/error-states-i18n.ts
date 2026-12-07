@@ -67,6 +67,17 @@ export interface ChatErrorStatesDict {
   readonly d18Hint: string;
   readonly d18Message: string;
   readonly d18Retry: string;
+  /** D19/D20: the signed-in daily limits (decided by the owner's stand-in on
+   * 2026-12-07). Same notice shape as the guest pair — `MessageAt` names the UTC
+   * midnight the meters share, `Message` is the clock-less fallback — but the
+   * way out is the visitor's OWN key, so no `Login` key here; the deep link's
+   * label comes from `ChatByokDict.openSettings`. */
+  readonly d19Title: string;
+  readonly d19Message: string;
+  readonly d19MessageAt: string;
+  readonly d20Title: string;
+  readonly d20Message: string;
+  readonly d20MessageAt: string;
   readonly interruptionDetails: string;
   readonly interruptionRecovering: string;
   readonly interruptionRecoveringHint: string;
@@ -134,6 +145,12 @@ export const jaErrorStates: ChatErrorStatesDict = {
   d18Hint: "もう一度試せるよ。入力し直さなくて大丈夫。",
   d18Message: "エラーコード：{code}",
   d18Retry: "もう一度試す",
+  d19Title: "今日の無料メッセージを使い切ったよ",
+  d19Message: "明日になったら、また話せるよ。",
+  d19MessageAt: "{time}から、また話せるよ。",
+  d20Title: "今日はここまで",
+  d20Message: "明日になったら、また話せるよ。",
+  d20MessageAt: "{time}から、また話せるよ。",
   interruptionDetails: "エラーの詳細",
   interruptionRecovering: "最新の会話を読み込んでいるよ…",
   interruptionRecoveringHint: "上に表示されている内容は引き続き見られるよ。",
@@ -201,6 +218,12 @@ export const zhErrorStates: ChatErrorStatesDict = {
   d18Hint: "可以再试一次，不用重新输入。",
   d18Message: "错误代码：{code}",
   d18Retry: "再试一次",
+  d19Title: "今天的免费消息已用完",
+  d19Message: "明天可以继续聊。",
+  d19MessageAt: "{time} 后可以继续聊。",
+  d20Title: "今天到这里了",
+  d20Message: "明天可以继续聊。",
+  d20MessageAt: "{time} 后可以继续聊。",
   interruptionDetails: "错误详情",
   interruptionRecovering: "正在读取最新对话…",
   interruptionRecoveringHint: "上方已有的内容仍可查看。",
@@ -268,6 +291,12 @@ export const enErrorStates: ChatErrorStatesDict = {
   d18Hint: "Try again without typing your message again.",
   d18Message: "Error code: {code}",
   d18Retry: "Try again",
+  d19Title: "You've used today's free messages",
+  d19Message: "You can chat again tomorrow.",
+  d19MessageAt: "You can chat again after {time}.",
+  d20Title: "That's it for today",
+  d20Message: "You can chat again tomorrow.",
+  d20MessageAt: "You can chat again after {time}.",
   interruptionDetails: "Error details",
   interruptionRecovering: "Loading the latest conversation…",
   interruptionRecoveringHint: "You can still read the content above.",

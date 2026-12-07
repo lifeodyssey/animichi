@@ -19,8 +19,10 @@ export interface ModelAdmissionRequest {
 
 export interface AdmissionOptions {
   readonly anonymousAllowance: number;
+  readonly userAllowance: number;
   readonly now: number;
   readonly anonymousDailyBudget?: number;
+  readonly userDailyBudget?: number;
 }
 
 export type ModelAdmissionOutcome =

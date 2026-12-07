@@ -26,13 +26,26 @@
  * admitted at all, which is the transaction's answer, not this module's.
  */
 
-/** How many messages one anonymous identity may reserve per UTC day; `0` = no
- * ceiling. Anything that is not a positive integer disables the check rather
- * than refusing every visitor — a typo in a var must not close the front door. */
-export function anonymousMessageAllowance(raw: string | undefined): number {
+/** How many messages one identity may reserve per UTC day; `0` = no ceiling.
+ * Anything that is not a positive integer disables the check rather than
+ * refusing every visitor — a typo in a var must not close the front door, and
+ * the daily-dollar breaker beside each ceiling stays the money backstop. */
+function messageAllowance(raw: string | undefined): number {
   const parsed = Number(raw ?? "");
   if (!Number.isSafeInteger(parsed) || parsed <= 0) return 0;
   return parsed;
+}
+
+/** The anonymous per-identity ceiling (`ANON_DAILY_MESSAGE_QUOTA`). */
+export function anonymousMessageAllowance(raw: string | undefined): number {
+  return messageAllowance(raw);
+}
+
+/** The signed-in per-user ceiling (`AUTH_DAILY_MESSAGE_QUOTA`), the twin of the
+ * anonymous one above: same parse, same "0 disables" convention, its own var —
+ * a shared var would force the two counters to move together. */
+export function userMessageAllowance(raw: string | undefined): number {
+  return messageAllowance(raw);
 }
 
 /** Whether the reservation just taken puts this identity past its allowance. */
