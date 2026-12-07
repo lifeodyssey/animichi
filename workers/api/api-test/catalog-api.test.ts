@@ -2,10 +2,11 @@
  * W1-4 (#1253) staging lane: what the catalog tools' hop looks like from
  * OUTSIDE a deployed Worker — which is to say, invisible, by design.
  *
- * Read `api-test/README.md` first: the four procedures ride the private
- * `CATALOG` service binding, so they have no public door and this lane asserts
- * that rather than pretending to call them. Opt-in and fail-closed: without
- * `CATALOG_API_ORIGIN` it refuses to run at all.
+ * Read `api-test/README.md` first: the five catalog procedures the tools
+ * call ride the private `CATALOG` service binding rather than the
+ * `/catalog/public/*` anonymous door, so they are unreachable by URL and
+ * this lane asserts that rather than pretending to call them. Opt-in and
+ * fail-closed: without `CATALOG_API_ORIGIN` it refuses to run at all.
  *
  * test-type: api (real network against a deployed origin).
  */
@@ -44,6 +45,7 @@ void test("no catalog procedure the tools call is reachable by URL (Appendix D)"
   const statuses = await Promise.all(TOOL_PROCEDURES.map(publicAttempt));
   // 404 exactly, not merely "not 200": a WAF challenge would answer 403 to
   // everything and make this assertion vacuous. 404 is the web Worker saying
-  // no route here, which is what "the catalog has no public door" looks like.
+  // no route here, which is what "no public door on these procedures" looks
+  // like.
   assert.deepEqual(statuses, TOOL_PROCEDURES.map(() => 404));
 });
