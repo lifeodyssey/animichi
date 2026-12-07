@@ -1,5 +1,5 @@
 /**
- * Run by the deploy workflow before `fly deploy`: fail on anything that must be
+ * Run by the deploy workflow before `flyctl deploy`: fail on anything that must be
  * put right first. When nothing is, record the image the app runs now, empty on
  * a first deploy, as the one to return to.
  */

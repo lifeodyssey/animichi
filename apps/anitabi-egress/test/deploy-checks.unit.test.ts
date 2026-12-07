@@ -1,7 +1,9 @@
 /**
- * The checks the deploy workflow runs around `fly deploy`, as it runs them:
- * plain `node`, no installed dependency, and a `fly` on the PATH. The PATH holds
- * nothing but a stand-in, so no test here can reach a real `fly`.
+ * The checks the deploy workflow runs around its deploy, as it runs them: plain
+ * `node`, no installed dependency, and `flyctl` on the PATH. The PATH holds
+ * nothing but a stand-in, so no test here can reach a real one. Its name is the
+ * only one the workflow's setup action installs: `fly` is an alias other
+ * installers add.
  *
  * How they could fail: node cannot run the file without a loader; a finding
  * exits 0 and the deploy goes ahead; the image to return to is not recorded, or
@@ -21,9 +23,12 @@ const EGRESS = { Address: EXPECTED, Type: "egress_v4" };
 const PUBLIC = { Address: "198.51.100.7", Type: "shared_v4" };
 const MACHINE = { id: "m", image_ref: { registry: "registry.fly.io", repository: "egress", digest: "sha256:abc" } };
 
-/** Loaded ahead of a check: the service answers as a healthy one does, and nothing is sent. */
-const HEALTHY_SERVICE = "data:text/javascript,"
-  + "globalThis.fetch = async () => new Response('', { status: 401, headers: { 'x-egress-refusal': 'auth' } });";
+/** Loaded ahead of a check: every request gets this answer, nothing is sent, and no pause is waited out. */
+function serviceAnswering(status: number, refusal: string): string {
+  return "data:text/javascript,import timers from 'node:timers/promises'; import { syncBuiltinESMExports } from 'node:module';"
+    + "timers.setTimeout = async () => {}; syncBuiltinESMExports();"
+    + `globalThis.fetch = async () => new Response('', { status: ${String(status)}, headers: { 'x-egress-refusal': '${refusal}' } });`;
+}
 
 /** Loaded ahead of a check: the clock reads an hour a deploy may run in. */
 const QUIET_CLOCK = "data:text/javascript,"
@@ -40,8 +45,8 @@ afterEach(() => {
   rmSync(directory, { recursive: true });
 });
 
-/** A `fly` that answers `ips list` and `machine list` and refuses anything else. */
-function standInFly(ips: unknown[], machines: unknown[]): void {
+/** A `flyctl` that answers `ips list` and `machine list` and refuses anything else. */
+function standInFlyctl(ips: unknown[], machines: unknown[]): void {
   const script = `#!/bin/sh
 case "$*" in
   "ips list --app animichi-anitabi-egress --json") echo '${JSON.stringify(ips)}' ;;
@@ -49,8 +54,8 @@ case "$*" in
   *) exit 64 ;;
 esac
 `;
-  writeFileSync(join(directory, "fly"), script);
-  chmodSync(join(directory, "fly"), 0o755);
+  writeFileSync(join(directory, "flyctl"), script);
+  chmodSync(join(directory, "flyctl"), 0o755);
 }
 
 function run(check: string, preload = QUIET_CLOCK): SpawnSyncReturns<string> {
@@ -64,19 +69,19 @@ function recorded(): string {
 
 void describe("check-before-deploy", () => {
   void it("passes a deployed app and records the image it runs", () => {
-    standInFly([EGRESS, PUBLIC], [MACHINE]);
+    standInFlyctl([EGRESS, PUBLIC], [MACHINE]);
     assert.equal(run("check-before-deploy.ts").status, 0);
     assert.equal(recorded(), "previous_image=registry.fly.io/egress@sha256:abc\n");
   });
 
   void it("passes a first deploy, which has no image to return to", () => {
-    standInFly([EGRESS, PUBLIC], []);
+    standInFlyctl([EGRESS, PUBLIC], []);
     assert.equal(run("check-before-deploy.ts").status, 0);
     assert.equal(recorded(), "previous_image=\n");
   });
 
   void it("refuses with the reason when the app cannot be reached, and records no image", () => {
-    standInFly([EGRESS], [MACHINE]);
+    standInFlyctl([EGRESS], [MACHINE]);
     const check = run("check-before-deploy.ts");
     assert.equal(check.status, 1);
     assert.match(check.stdout, /^::error::.*fly ips allocate-v4 --shared/m);
@@ -86,22 +91,30 @@ void describe("check-before-deploy", () => {
   void it("refuses when Fly cannot be asked", () => {
     const check = run("check-before-deploy.ts");
     assert.equal(check.status, 1);
-    assert.match(check.stderr, /fly ips list failed/);
+    assert.match(check.stderr, /flyctl ips list failed/);
   });
 });
 
-void it("check-service-answers passes a service that answers", () => {
-  assert.equal(run("check-service-answers.ts", HEALTHY_SERVICE).status, 0);
+void describe("check-service-answers", () => {
+  void it("passes a service that answers", () => {
+    assert.equal(run("check-service-answers.ts", serviceAnswering(401, "auth")).status, 0);
+  });
+
+  void it("fails a service that does not, which is what returns it to the previous image", () => {
+    const check = run("check-service-answers.ts", serviceAnswering(503, "configuration"));
+    assert.equal(check.status, 1);
+    assert.match(check.stdout, /^::error::the service did not answer/m);
+  });
 });
 
 void describe("check-after-deploy", () => {
   void it("passes a deployed app", () => {
-    standInFly([EGRESS, PUBLIC], [MACHINE]);
+    standInFlyctl([EGRESS, PUBLIC], [MACHINE]);
     assert.equal(run("check-after-deploy.ts").status, 0);
   });
 
   void it("fails an app running two machines", () => {
-    standInFly([EGRESS, PUBLIC], [MACHINE, MACHINE]);
+    standInFlyctl([EGRESS, PUBLIC], [MACHINE, MACHINE]);
     const check = run("check-after-deploy.ts");
     assert.equal(check.status, 1);
     assert.match(check.stdout, /^::error::/m);

@@ -130,7 +130,7 @@ operator's shell. The deploy workflow runs the check, and so can an operator:
 ANITABI_EGRESS_EXPECTED_IPV4=<address> pnpm run check:after-deploy
 ```
 
-Read-only (`fly ips list`, `fly machine list`); exit 1 when the address differs
+Read-only (`flyctl ips list`, `flyctl machine list`); exit 1 when the address differs
 or cannot be read, or when the app does not run one machine, naming no address
 in its output.
 
@@ -144,7 +144,7 @@ what the owner sets up once, is in
 [`docs/ops/anitabi-egress.md`](../../docs/ops/anitabi-egress.md) ("Deployment").
 
 `deploy:fly` uploads the repository root, which the Dockerfile builds from, and
-passes `--ha=false`: a plain `fly deploy` of an app with no machines creates
+passes `--ha=false`: a plain `flyctl deploy` of an app with no machines creates
 two, and this service runs on one. The flag only keeps Fly from creating the
 second; it removes none, and `fly scale count 1 --app animichi-anitabi-egress`
 removes an extra one.

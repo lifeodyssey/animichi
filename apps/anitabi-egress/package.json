@@ -14,7 +14,7 @@
     "check:before-deploy": "node deploy/check-before-deploy.ts",
     "check:service-answers": "node deploy/check-service-answers.ts",
     "check:after-deploy": "node deploy/check-after-deploy.ts",
-    "deploy:fly": "cd ../.. && fly deploy . --config apps/anitabi-egress/fly.toml --ha=false"
+    "deploy:fly": "cd ../.. && flyctl deploy . --config apps/anitabi-egress/fly.toml --ha=false"
   },
   "devDependencies": {
     "@types/node": "catalog:",

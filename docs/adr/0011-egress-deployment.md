@@ -1,10 +1,9 @@
 # Deploy the egress service from its own approved workflow
 
-Status: proposed. The owner asked on 2026-12-07 for this service's deployment to go through code
-instead of by hand, which ends the manual-deploy exemption of 2026-09-18. The design below was decided
-by the owner's stand-in on 2026-12-08. This adds a third production path beside
-[ADR 0007](0007-selected-release-artifacts.md)'s full promotion and
-[ADR 0010](0010-production-topology-without-promotion.md)'s topology run.
+Status: accepted — the owner asked on 2026-12-07 why this service is deployed by hand and not through code; the design recorded here was accepted with its pull request.
+That pull request proposes ending the manual-deploy exemption of 2026-09-18, which the owner approves by
+merging it. This adds a third production path beside [ADR 0007](0007-selected-release-artifacts.md)'s
+full promotion and [ADR 0010](0010-production-topology-without-promotion.md)'s topology run.
 
 ## Context
 

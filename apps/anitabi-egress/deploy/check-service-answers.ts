@@ -1,4 +1,4 @@
-/** Run by the deploy workflow after `fly deploy`: fail when the deployed service does not answer. */
+/** Run by the deploy workflow after `flyctl deploy`: fail when the deployed service does not answer. */
 import { setTimeout } from "node:timers/promises";
 import { reportFindings } from "./report-findings.ts";
 import { findingInAnswers, SERVICE_QUESTION } from "./service-answer.ts";

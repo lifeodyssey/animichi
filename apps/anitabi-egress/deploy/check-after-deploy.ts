@@ -1,5 +1,5 @@
 /**
- * Run by the deploy workflow after `fly deploy`, and by an operator at any time:
+ * Run by the deploy workflow after `flyctl deploy`, and by an operator at any time:
  * fail when the egress address changed or the app does not run one machine. It
  * only reads.
  */

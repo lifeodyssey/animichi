@@ -23,21 +23,21 @@ export interface FlyApp {
   readonly machines: readonly FlyMachine[];
 }
 
-/** The app as it is now, read with the `fly` on the PATH. */
+/** The app as it is now. The command is `flyctl`: the deploy workflow installs no `fly` alias. */
 export function readFlyApp(): FlyApp {
   return flyAppFromJson(listAsJson("ips"), listAsJson("machine"));
 }
 
-/** The app in the output of `fly ips list --json` and `fly machine list --json`. */
+/** The app in the output of `flyctl ips list --json` and `flyctl machine list --json`. */
 export function flyAppFromJson(ips: string, machines: string): FlyApp {
   return { addresses: entriesOf("ips", ips).map(addressIn), machines: entriesOf("machine", machines).map(machineIn) };
 }
 
 function listAsJson(noun: "ips" | "machine"): string {
   try {
-    return execFileSync("fly", [noun, "list", "--app", FLY_APP, "--json"], { encoding: "utf8" });
+    return execFileSync("flyctl", [noun, "list", "--app", FLY_APP, "--json"], { encoding: "utf8" });
   } catch {
-    throw new Error(`fly ${noun} list failed`);
+    throw new Error(`flyctl ${noun} list failed`);
   }
 }
 
@@ -72,5 +72,5 @@ function machineIn(entry: unknown): FlyMachine {
 }
 
 function unreadable(noun: string): Error {
-  return new Error(`fly ${noun} list answered something this check cannot read`);
+  return new Error(`flyctl ${noun} list answered something this check cannot read`);
 }

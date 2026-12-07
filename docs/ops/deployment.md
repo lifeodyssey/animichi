@@ -8,7 +8,7 @@ and rotation impact, see [`secrets.md`](./secrets.md).
 
 ## Delivery architecture
 
-There are four workflow responsibilities:
+There are five workflow responsibilities:
 
 - `pr-verification.yml` verifies pull requests and merge groups, and — on a `push` to `main` — the
   merged commit itself (#1715). A normal squash merge already produces the tree its pull-request run
