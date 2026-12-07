@@ -58,10 +58,10 @@ The owner retired showcase mode outright ("退役吧", #1975). No Worker, runtim
 test harness or deploy check reads a showcase flag anymore; the `showcase_denied` rejection went
 with the gate (it was edge-local, so removing it is not a contract change). Staging keeps running
 as it did — its gate was already open. Production's functional routes open at the next release
-promotion, and that promotion's approval is the only gate left: the owner knows promoting now
-means opening. Anonymous access keeps its own switch (`ANON_ACCESS_ENABLED`, production off) and
-remains the lever for anonymous abuse specifically; a whole-surface stop is covered through the
-Layer 1 Worker rollback in `docs/ops/rate-limit-rollback.md`.
+promotion, and that promotion's approval is the only gate left: once the production release is
+approved, those routes are open. Anonymous access keeps its own switch (`ANON_ACCESS_ENABLED`,
+production off) and remains the lever for anonymous abuse specifically; a whole-surface stop is
+covered through the Layer 1 Worker rollback in `docs/ops/rate-limit-rollback.md`.
 
 ## Failure-alert drill (2026-09-16)
 

@@ -293,9 +293,9 @@ besides the bindings above:
 
 - `EDGE_SHOWCASE_MODE` — retired (2026-10-03, #1975): no Worker reads a showcase
   flag anymore. Production's functional routes simply open at the next release
-  promotion — that promotion's approval is the only gate left, and the owner
-  knows promoting now means opening. The former owner-side check "production
-  answers 403 after a promotion" no longer applies: a promoted production is
+  promotion — that promotion's approval is the only gate left: once the
+  production release is approved, those routes are open. The former owner-side
+  check "production answers 403 after a promotion" no longer applies: a promoted production is
   expected to serve the functional routes it ships. Before the retirement this
   was the worker-side half of "prod is a landing-only showcase" (GOAL C):
   `"true"` (production) made every functional route (`/v1/*`, `/v1/users/*`, the

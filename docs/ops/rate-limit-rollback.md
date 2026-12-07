@@ -53,8 +53,9 @@ windows are env-configurable in `wrangler.toml` `[vars]`:
   This lever covers ANONYMOUS abuse specifically: it answers every anonymous
   caller 401 but does not close the surface for authenticated users.
 - `EDGE_SHOWCASE_MODE` — retired (2026-10-03, #1975): no Worker reads a
-  showcase flag anymore, so this instant whole-surface lever is gone. Layer 1
-  below is the whole-surface answer now.
+  showcase flag anymore, so this whole-surface lever is gone. Layer 1 below is
+  the whole-surface answer now. (The variable only ever changed with a release
+  through CD, same as every other one here — it was never an instant lever.)
 
 
 ## Layer 1 — Worker platform rollback (instant, minutes)
