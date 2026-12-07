@@ -23,3 +23,12 @@ export function scanUnsettledOperations(db: PostgresClient<Contract>, sessionId:
     .orderBy((row) => row.operationId.asc()).cursor(afterOperationId === undefined ? {} : { operationId: afterOperationId })
     .limit(PAGE_SIZE).all();
 }
+
+/** Whether a wake of this session would find anything to recover. A read that fails rejects: it is never proof that
+ * nothing is left. */
+export async function hasUnfinishedWork(db: PostgresClient<Contract>, sessionId: string) {
+  for (const scan of [scanAdmissionIntents, scanUnsettledOperations, scanSelectionIntents]) {
+    if ((await scan(db, sessionId)).length > 0) return true;
+  }
+  return false;
+}
