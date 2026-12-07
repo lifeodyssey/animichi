@@ -221,8 +221,11 @@ fly ips list --app animichi-anitabi-egress
 fly status --app animichi-anitabi-egress
 fly logs   --app animichi-anitabi-egress
 
-# Deploy (manual, per the exemption above)
-fly deploy --app animichi-anitabi-egress
+# Deploy (manual, per the exemption above), from a checkout of this repository.
+# This script is the only deploy command: it uploads the repository root and
+# has Fly create one machine, not two. See "Deploy" in
+# apps/anitabi-egress/README.md.
+pnpm --filter anitabi-egress run deploy:fly
 
 # The ceiling's window. THE LAST HOUR'S ADMISSIONS live behind this one
 # value, and the service refuses every request without a store it can dial.

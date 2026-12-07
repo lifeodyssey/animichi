@@ -15,6 +15,7 @@ class PrVerificationAffectedTest < Minitest::Test
     ["@animichi/pi-session-neon", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/prisma-geography", "docker build -f packages/test-postgres/Dockerfile"],
     ["users", "docker build -f packages/test-postgres/Dockerfile"],
+    ["anitabi-egress", "docker build -f apps/anitabi-egress/Dockerfile"],
     ["infra", "pulumi/actions"]
   ].freeze
   def setup
