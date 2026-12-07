@@ -9,6 +9,11 @@ import { operationView } from "./snapshot-view.ts";
 
 type WriteChunk = (chunk: UIMessageChunk) => void;
 
+/** Heartbeat cadence for a silent bystander view; comments keep proxies from reaping the stream. */
+const HEARTBEAT_INTERVAL_MS = 15_000;
+/** A subscriber whose unread backlog exceeds this many heartbeats is dropped: the view is best-effort and the client falls back to GET. */
+const MAX_UNREAD_HEARTBEATS = 4;
+
 /** Validate against the native snapshot; a later terminal read must never truncate its queued live events. */
 export async function watchNativeOperation(lane: AgentLane, operationId: string, context: Context) {
   const watch = await lane.watch(context);
@@ -28,17 +33,24 @@ export async function watchNativeOperation(lane: AgentLane, operationId: string,
 function observedBody(body: ReadableStream<Uint8Array>, release: () => void) {
   const reader = body.getReader();
   let timer: ReturnType<typeof setInterval> | undefined;
+  let ended = false;
   const close = () => { clearInterval(timer); release(); };
   return new ReadableStream<Uint8Array>({
-    start(controller) { timer = setInterval(() => { controller.enqueue(new TextEncoder().encode(": heartbeat\n\n")); }, 15_000); },
+    start(controller) {
+      timer = setInterval(() => {
+        if (controller.desiredSize === null || controller.desiredSize <= -MAX_UNREAD_HEARTBEATS) { ended = true; close(); controller.close(); return; }
+        controller.enqueue(new TextEncoder().encode(": heartbeat\n\n"));
+      }, HEARTBEAT_INTERVAL_MS);
+    },
     async pull(controller) {
       try {
         const next = await reader.read();
-        if (next.done) { close(); controller.close(); return; }
+        if (ended) return;
+        if (next.done) { ended = true; close(); controller.close(); return; }
         controller.enqueue(next.value);
-      } catch (error) { close(); controller.error(error); }
+      } catch (error) { if (ended) return; ended = true; close(); controller.error(error); }
     },
-    async cancel() { close(); await reader.cancel(); },
+    async cancel() { ended = true; close(); await reader.cancel(); },
   });
 }
 

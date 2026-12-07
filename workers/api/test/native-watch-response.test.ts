@@ -100,3 +100,24 @@ void test("a silent native watch emits the bounded heartbeat and cancellation le
   assert.equal((await lane.getResult("op-watch", BACKGROUND_CONTEXT))?.status, "completed");
   await harness.close(BACKGROUND_CONTEXT);
 });
+
+void test("a never-reading subscriber leaves the turn free to run, settle and stay readable", async () => {
+  const { harness, lane } = await prepared();
+  const response = nativeWatchResponse(await lane.watch(BACKGROUND_CONTEXT), "session-watch", "op-watch", new SecretScrub());
+  await lane.drive({ operationId: "op-watch" }, BACKGROUND_CONTEXT);
+  assert.equal((await lane.getResult("op-watch", BACKGROUND_CONTEXT))?.status, "completed");
+  assert.match(await response.text(), /"intent":"greet_user"/);
+  await harness.close(BACKGROUND_CONTEXT);
+});
+
+void test("a never-reading subscriber is dropped after a bounded heartbeat backlog once the turn settles", async (context) => {
+  const { harness, lane } = await prepared();
+  context.mock.timers.enable({ apis: ["setInterval"] });
+  const response = nativeWatchResponse(await lane.watch(BACKGROUND_CONTEXT), "session-watch", "op-watch", new SecretScrub());
+  await lane.drive({ operationId: "op-watch" }, BACKGROUND_CONTEXT);
+  assert.equal((await lane.getResult("op-watch", BACKGROUND_CONTEXT))?.status, "completed");
+  context.mock.timers.tick(90_000);
+  const wire = await response.text();
+  assert.ok((wire.match(/: heartbeat/g)?.length ?? 0) <= 4, `unread heartbeats must stay bounded, got: ${wire}`);
+  await harness.close(BACKGROUND_CONTEXT);
+});
