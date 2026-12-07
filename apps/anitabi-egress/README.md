@@ -118,40 +118,42 @@ handles them before any code here runs: `CONNECT` closes the socket without a
 response, and a request Node cannot parse gets Node's own 400, 417 or 431. The
 process keeps serving in both cases.
 
-## The address guard
+## The address check
 
 The asset is the allowlisted address; the quiet failure is it changing. The
 expected address is **not in this public tree** (a committed hash proves
-nothing — IPv4 brute-forces in seconds); it reaches the guard through the
-`ANITABI_EGRESS_EXPECTED_IPV4` environment variable, held in the operator's
-shell or a CI secret:
+nothing — IPv4 brute-forces in seconds); it reaches the check through the
+`ANITABI_EGRESS_EXPECTED_IPV4` environment variable, held in Pulumi ESC or the
+operator's shell. The deploy workflow runs the check, and so can an operator:
 
 ```bash
-ANITABI_EGRESS_EXPECTED_IPV4=<address> pnpm run guard:egress-address
+ANITABI_EGRESS_EXPECTED_IPV4=<address> pnpm run check:after-deploy
 ```
 
-Read-only (`fly ips list`); exit 1 on any mismatch or unavailability, naming
-no address in its output.
+Read-only (`fly ips list`, `fly machine list`); exit 1 when the address differs
+or cannot be read, or when the app does not run one machine, naming no address
+in its output.
 
-## Deploy (manual, by owner-granted exemption)
+## Deploy
 
-```bash
-pnpm --filter anitabi-egress run deploy:fly
-```
+A merge that changes what runs on Fly starts
+[`egress-deploy.yml`](../../.github/workflows/egress-deploy.yml), and the owner
+approves the run. It deploys with this package's `deploy:fly` script, the only
+deploy command; nobody deploys from their own machine. What the run checks, and
+what the owner sets up once, is in
+[`docs/ops/anitabi-egress.md`](../../docs/ops/anitabi-egress.md) ("Deployment").
 
-That script is the only deploy command. It uploads the repository root, which
-the Dockerfile builds from, and passes `--ha=false`: a plain `fly deploy` of an
-app with no machines creates two, and this service runs on one. The flag only
-keeps Fly from creating the second; it removes none, so `fly status` must show
-one machine afterwards, and `fly scale count 1 --app animichi-anitabi-egress`
+`deploy:fly` uploads the repository root, which the Dockerfile builds from, and
+passes `--ha=false`: a plain `fly deploy` of an app with no machines creates
+two, and this service runs on one. The flag only keeps Fly from creating the
+second; it removes none, and `fly scale count 1 --app animichi-anitabi-egress`
 removes an extra one.
 
 The first deploy of the rolling window over a service that ran the fixed clock
 hour honours the old hourly counters by itself, and a return to the fixed hour
 has one exposed hour: both are in
 [`docs/ops/anitabi-egress.md`](../../docs/ops/anitabi-egress.md) ("Switching
-from the fixed hour", "Going back to the fixed hour"). Deploy at a quiet time,
-with one machine running.
+from the fixed hour", "Going back to the fixed hour").
 
 The app needs three secrets, all set with `fly secrets` and none of them in this
 tree: `INGEST_SIGNING_KEY` and its rotation mate `INGEST_SIGNING_KEY_PREVIOUS`,

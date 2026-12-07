@@ -29,6 +29,9 @@ There are four workflow responsibilities:
   snapshot's topology program to the prod stack and nothing else, after its own production approval
   ([Production topology without a full promotion](#production-topology-without-a-full-promotion),
   [ADR 0010](../adr/0010-production-topology-without-promotion.md)).
+- `egress-deploy.yml` deploys the Fly egress service after a merge that changes it and its own
+  production approval ([`anitabi-egress.md`](./anitabi-egress.md),
+  [ADR 0011](../adr/0011-egress-deployment.md)).
 
 There is no tag-triggered or local deploy path. The protected branch still requires `PR Verification`
 and `Security`, resolved review threads and the repository's review discipline.
@@ -647,6 +650,7 @@ It does not read repository/environment GitHub secrets. The selected controller 
 | Staging chain | `staging` | `lifeodyssey/animichi/staging` | `lifeodyssey/staging` in both projects |
 | Production chain | `production` | `lifeodyssey/animichi/prod` | `lifeodyssey/prod` in both projects |
 | Production topology run | `production` | `lifeodyssey/animichi/prod` | `lifeodyssey/prod` in `seichijunrei-infra` only |
+| Egress service deploy | `production` | `lifeodyssey/animichi/egress` | none |
 
 `pulumi/auth-actions` retains the existing personal token type and `scope: user:lifeodyssey`.
 That account model does not prove per-role authorization. #1565 requires provider-side boundaries

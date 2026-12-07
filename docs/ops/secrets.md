@@ -51,13 +51,14 @@ credential live now:
 |---|---|---|
 | CI-plane (`CLOUDFLARE_API_TOKEN`, `NEON_API_KEY`) | Pulumi ESC, under `environmentVariables` in `lifeodyssey/animichi/staging` and `…/prod` | the job's own GitHub OIDC identity → `pulumi/auth-actions` → `pulumi/esc-action`. The job's `environment:` is what makes its OIDC subject one the Pulumi Cloud issuer policy accepts (`deployment.md`, "Pulumi state, encryption, and CI identity") |
 | Edge runtime (the active names in chain 1 below) | Target: Pulumi ESC `pulumiConfig` as `fn::secret` → Cloudflare Secrets Store; platform cutover requires the gates below | Pulumi, never CI. `pulumi/esc-action` exports `environmentVariables` and `files` only, so a value under `pulumiConfig` cannot reach a publishing job at all |
+| Egress deploy (`FLY_API_TOKEN`, a Fly token limited to the egress app, and `ANITABI_EGRESS_EXPECTED_IPV4`, the address it must hold) | Pulumi ESC, under `environmentVariables` in `lifeodyssey/animichi/egress`, owner-set ([`anitabi-egress.md`](./anitabi-egress.md), "What the owner sets up once") | `egress-deploy.yml`, the same way. The token expires; an expired one fails the next deploy and nothing that is running |
 | Staging Access (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`) | Pulumi ESC, under `environmentVariables` of the staging environment only — but nobody sets the value: the environment imports two stack outputs through its `pulumi-stacks` provider | `pulumi/esc-action` in `cd.yml`'s `smoke` job; `esc env open` locally. Full section below, because these two were never GitHub secrets and so are outside the tables' scope |
 
 One owner step outside the repository is still open: pinning the Pulumi Cloud issuer policy from
 `sub: repo:lifeodyssey/animichi:*` to exactly the two environment subjects
 `repo:lifeodyssey/animichi:environment:staging` and `…:environment:production` — the environments
 `cd.yml`'s `stage` and `promote-production` jobs bind; `production-topology.yml`'s `apply-topology`
-job binds `production` too, so it adds no subject — with both GitHub environments' deployment
+job and `egress-deploy.yml`'s `deploy` job bind `production` too, so they add no subject — with both GitHub environments' deployment
 branches restricted to `main` (`docs/adr/0006-platform-over-handwritten-ci.md`, "Identity and
 authorisation boundary"). The step is tracked as #1367, whose card takes the policy text as its
 acceptance evidence.

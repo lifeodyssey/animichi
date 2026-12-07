@@ -369,6 +369,7 @@ jobs:
           bundle exec ruby .github/test/cd-stage-smoke.test.rb
           bundle exec ruby .github/test/cd-stage.test.rb
           bundle exec ruby .github/test/delivery-test-naming.test.rb
+          bundle exec ruby .github/test/egress-deploy.test.rb
           bundle exec ruby .github/test/failure-alert-mutation.test.rb
           bundle exec ruby .github/test/failure-alert-recipient-mutation.test.rb
           bundle exec ruby .github/test/failure-alert.test.rb
