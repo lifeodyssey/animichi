@@ -12,7 +12,9 @@ plaintext is fine on the loopback, there is no wire to intercept, and a local
 lane reads those variables or calls `fetch` for itself;
 `workers/api/test/web-search-lane.test.ts` fails if one starts to.
 
-- `catalog-api.test.ts` — the catalog has no public door (spec Appendix D).
+- `catalog-api.test.ts` — every catalog procedure the tools call is
+  unreachable by URL (spec Appendix D): they ride the private `CATALOG`
+  service binding rather than the `/catalog/public/*` anonymous door.
 - `agent-turn.test.ts` — one real turn through the deployed edge actually calls a
   catalog tool, and the turn is readable back by conversation id. This is the
   **(api)** evidence #1253 had to defer.
