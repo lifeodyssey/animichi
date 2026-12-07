@@ -136,9 +136,15 @@ no address in its output.
 ## Deploy (manual, by owner-granted exemption)
 
 ```bash
-fly deploy . --config apps/anitabi-egress/fly.toml \
-  --dockerfile apps/anitabi-egress/Dockerfile --app animichi-anitabi-egress
+pnpm --filter anitabi-egress run deploy:fly
 ```
+
+That script is the only deploy command. It uploads the repository root, which
+the Dockerfile builds from, and passes `--ha=false`: a plain `fly deploy` of an
+app with no machines creates two, and this service runs on one. The flag only
+keeps Fly from creating the second; it removes none, so `fly status` must show
+one machine afterwards, and `fly scale count 1 --app animichi-anitabi-egress`
+removes an extra one.
 
 The first deploy of the rolling window over a service that ran the fixed clock
 hour honours the old hourly counters by itself, and a return to the fixed hour

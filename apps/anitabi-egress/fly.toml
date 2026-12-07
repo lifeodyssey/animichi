@@ -1,9 +1,8 @@
-# The anitabi egress service (#1792). Deployed by hand from this directory —
-# an owner-granted exemption to the repository's block-local-deploy rule
-# (2026-09-18), because the app boundary IS the allowlisted-address boundary.
-# Everything else in the repository deploys through CD.
-#
-#   cd apps/anitabi-egress && fly deploy --app animichi-anitabi-egress
+# The anitabi egress service (#1792). Deployed by hand — an owner-granted
+# exemption to the repository's block-local-deploy rule (2026-09-18), because
+# the app boundary IS the allowlisted-address boundary. Everything else in the
+# repository deploys through CD. The one deploy command is this package's
+# `deploy:fly` script; README.md ("Deploy") says how to run it.
 #
 # No address and no secret appears here. Three values come from `fly secrets`,
 # and none of their values enters this tree: the signing key and its rotation
@@ -28,10 +27,16 @@ primary_region = "nrt"
   UPSTREAM_REQUEST_CEILING_PER_HOUR = "100"
 
 [build]
-  # Built from the repository root context:
-  #   fly deploy . --config apps/anitabi-egress/fly.toml \
-  #     --dockerfile apps/anitabi-egress/Dockerfile --app animichi-anitabi-egress
-  dockerfile = "apps/anitabi-egress/Dockerfile"
+  # flyctl reads this path from fly.toml's own directory, whatever directory it
+  # uploads, and it beats `--dockerfile`. The upload is the repository root.
+  dockerfile = "Dockerfile"
+
+# The size of the one machine, which is Fly's own default written down. The
+# count has no key in this file: `deploy:fly` passes `--ha=false`, without which
+# Fly creates two.
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
 
 [http_service]
   internal_port = 8080

@@ -269,6 +269,17 @@ jobs:
           set -euo pipefail
           . packages/test-postgres/postgres-image.env
           docker build -f packages/test-postgres/Dockerfile -t "$TEST_POSTGRES_IMAGE" .
+      # Otherwise the first build of this image is the operator's deploy. The
+      # refusal shows the bundle booted; a path that names no operation sends
+      # nothing upstream.
+      - name: Build and boot the egress image
+        if: ${{ matrix.package == 'anitabi-egress' }}
+        run: |
+          set -euo pipefail
+          docker build -f apps/anitabi-egress/Dockerfile -t anitabi-egress .
+          docker run --detach --name egress --publish 127.0.0.1:8080:8080 anitabi-egress
+          curl -sS --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null -D - http://127.0.0.1:8080/ \
+            | grep -i '^x-egress-refusal: no-such-operation' || { docker logs egress; exit 1; }
       - name: Run the package's own gates
         env:
           PACKAGE: ${{ matrix.package }}
@@ -389,6 +400,7 @@ jobs:
         run: |
           set -euo pipefail
           bundle exec ruby test/repo-config/anitabi-egress-ceiling.test.rb
+          bundle exec ruby test/repo-config/anitabi-egress-deploy.test.rb
           bundle exec ruby test/repo-config/anitabi-egress-disclosure.test.rb
           bundle exec ruby test/repo-config/anitabi-egress-fetch-sites.test.rb
           bundle exec ruby test/repo-config/anitabi-egress-surface.test.rb
