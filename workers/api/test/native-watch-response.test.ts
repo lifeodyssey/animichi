@@ -110,14 +110,19 @@ void test("a never-reading subscriber leaves the turn free to run, settle and st
   await harness.close(BACKGROUND_CONTEXT);
 });
 
-void test("a never-reading subscriber is dropped after a bounded heartbeat backlog once the turn settles", async (context) => {
+void test("a never-reading subscriber gets a complete, heartbeat-free close once the turn settles", { timeout: 10_000 }, async (context) => {
   const { harness, lane } = await prepared();
   context.mock.timers.enable({ apis: ["setInterval"] });
   const response = nativeWatchResponse(await lane.watch(BACKGROUND_CONTEXT), "session-watch", "op-watch", new SecretScrub());
   await lane.drive({ operationId: "op-watch" }, BACKGROUND_CONTEXT);
   assert.equal((await lane.getResult("op-watch", BACKGROUND_CONTEXT))?.status, "completed");
+  // The view ends asynchronously after the turn settles; real clients keep the event loop running,
+  // so let the pipeline's promise chain finish before the fake clock advances.
+  await new Promise((resolve) => setTimeout(resolve, 0));
   context.mock.timers.tick(90_000);
   const wire = await response.text();
-  assert.ok((wire.match(/: heartbeat/g)?.length ?? 0) <= 4, `unread heartbeats must stay bounded, got: ${wire}`);
+  assert.doesNotMatch(wire, /: heartbeat/, "the heartbeat must stop once the turn settles");
+  assert.match(wire, /"type":"finish"/);
+  assert.match(wire, /\[DONE\]/);
   await harness.close(BACKGROUND_CONTEXT);
 });
