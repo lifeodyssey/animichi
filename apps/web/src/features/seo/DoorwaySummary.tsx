@@ -164,6 +164,7 @@ function FooterLinks({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
     <nav aria-label={landing.footer_nav} className="flex gap-5">
       <Link to="/privacy" className="text-ground-ink underline underline-offset-4">{landing.privacy}</Link>
+      <Link to="/terms" className="text-ground-ink underline underline-offset-4">{landing.terms}</Link>
       <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-ground-ink underline underline-offset-4">{landing.github}</a>
     </nav>
   );
