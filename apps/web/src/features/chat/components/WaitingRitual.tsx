@@ -12,7 +12,7 @@ export type WaitingFeedbackProps = Readonly<{ phase: WaitingPhase; dict: ChatDic
 /** Pure presentation lets stories show the long-wait state without waiting on a timer. */
 export function WaitingFeedback({ phase, dict }: WaitingFeedbackProps) {
   const detail = phase === "extended" ? waitingCopy(dict.locale).extended : undefined;
-  return <div className="mx-auto w-full min-w-0 max-w-[860px] py-1"><TypingIndicator dict={dict} detail={detail} /></div>;
+  return <div className="py-1"><TypingIndicator dict={dict} detail={detail} /></div>;
 }
 
 function TimedWaiting({ dict }: Readonly<{ dict: ChatDict }>) {
