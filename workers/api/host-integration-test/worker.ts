@@ -17,7 +17,8 @@ export async function businessWorker(context: TestContext, bindings: Record<stri
   let worker = new Miniflare(options);
   context.after(async () => { await worker.dispose(); await rm(directory, { recursive: true, force: true }); });
   await worker.ready;
-  return { worker, restart: async () => { await worker.dispose(); worker = new Miniflare(options); await worker.ready; return worker; } };
+  return { worker, restart: async (changed: Record<string, string> = {}) => {
+    await worker.dispose(); worker = new Miniflare({ ...options, bindings: { ...options.bindings, ...changed } }); await worker.ready; return worker; } };
 }
 
 export const submission = { sessionId: SESSION, identityId: IDENTITY, payer: "anon", locale: "ja", clientMessageId: "first", text: "Finish this request" };

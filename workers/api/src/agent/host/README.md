@@ -5,8 +5,12 @@ incarnation. The deployed `AgentSession` export and `/v1/chat` production tier n
 class directly. The old turn engine is not a fallback.
 
 Default startup registers the native recurring recovery schedule before opening the native
-Prisma client, `NeonSessionRepo`, published Xiaomi model and seven production tools. Explicit
-Session exclusion covers admission, reconciliation, drive and settlement across database awaits.
+Prisma client, `NeonSessionRepo`, published Xiaomi model and seven production tools. A wake that
+finds no unrun submission, unsettled operation or unresolved selection cancels that schedule, so an
+idle session stops waking; the next start or submission registers it again. The wake first waits, up
+to five seconds, for a registration whose commit is still in flight. A failed read, or a wait that
+runs out, leaves the schedule registered. Explicit Session exclusion covers admission,
+reconciliation, drive and settlement across database awaits.
 The model's published pricing is retained; the harness owns retry scheduling and provider-level
 retries are disabled. Client cancellation never becomes the operation Context's cancellation.
 

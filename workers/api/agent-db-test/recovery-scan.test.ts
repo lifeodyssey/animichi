@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { closedClient, db, model, selection, session, SESSION } from "./recovery-fixture.ts";
-import { scanAdmissionIntents, scanSelectionIntents, scanUnsettledOperations } from "../src/agent/recovery/scan.ts";
+import { hasUnfinishedWork, scanAdmissionIntents, scanSelectionIntents, scanUnsettledOperations } from "../src/agent/recovery/scan.ts";
 
 void test("recovery finds pending and accepted submissions without an open-operation index", async () => {
   await model("accept-committed-response-lost");
@@ -81,4 +81,35 @@ void test("a failed database read remains a failure instead of proof that work i
   await assert.rejects(async () => await scanAdmissionIntents(client, SESSION));
   await assert.rejects(async () => await scanSelectionIntents(client, SESSION));
   await assert.rejects(async () => await scanUnsettledOperations(client, SESSION));
+  await assert.rejects(hasUnfinishedWork(client, SESSION));
+});
+
+void test("settled, refused and foreign work leaves a session with nothing unfinished", async () => {
+  await model("complete", "settled");
+  await model("refused", "void");
+  await selection("chosen", "settled");
+  await db.orm.public.AgentSettlement.create({ operationId: "complete", settledAt: "2026-09-10T00:00:00Z" });
+  await session("other-session");
+  await model("foreign", "accepted", "other-session");
+  assert.equal(await hasUnfinishedWork(db, SESSION), false);
+});
+
+void test("a session without its own row is never proved finished", async () => {
+  await assert.rejects(hasUnfinishedWork(db, "no-such-session"), /row is missing/);
+});
+
+void test("an unrun submission alone is unfinished work", async () => {
+  await model("pending-submission");
+  assert.equal(await hasUnfinishedWork(db, SESSION), true);
+});
+
+void test("an unresolved choice alone is unfinished work", async () => {
+  await selection("pending-choice");
+  assert.equal(await hasUnfinishedWork(db, SESSION), true);
+});
+
+void test("an unsettled operation alone is unfinished work", async () => {
+  await model("terminal-unsettled", "settled");
+  await db.orm.public.AgentSettlement.create({ operationId: "terminal-unsettled" });
+  assert.equal(await hasUnfinishedWork(db, SESSION), true);
 });
