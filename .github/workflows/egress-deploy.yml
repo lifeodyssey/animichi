@@ -1,0 +1,114 @@
+# The anitabi egress service's deployment (ADR 0011). A merge that changes what runs on Fly starts it,
+# and the owner approves every run at the `production` environment prompt: staging and production
+# share this one service, and its address is the one the upstream allowlisted. This run's prompt is
+# "Egress / deploy"; a waiting "CD / production" is the full promotion, a run of its own. Only the owner
+# dispatches it by hand, which deploys `main` as it is.
+#
+# The release snapshot does not carry this service. Every step runs on node and flyctl alone, so
+# nothing from the package registry runs beside Fly's credential.
+name: Egress deploy
+on:
+  push:
+    branches: [main]
+    # The service's source, how its image is built and how it runs. The workspace lockfile is left out:
+    # the service has no runtime dependency (ADR 0011).
+    paths:
+      - apps/anitabi-egress/src/**
+      - apps/anitabi-egress/anitabi-api-surface.json
+      - apps/anitabi-egress/package.json
+      - apps/anitabi-egress/Dockerfile
+      - apps/anitabi-egress/fly.toml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  deploy:
+    name: Egress / deploy
+    if: ${{ github.repository == 'lifeodyssey/animichi' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 45
+    concurrency:
+      group: egress-deploy
+      cancel-in-progress: false
+    permissions: {contents: read, id-token: write} # environment-scoped Pulumi OIDC
+    defaults:
+      run:
+        working-directory: apps/anitabi-egress
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # 1.6
+        with:
+          version: 0.5.19
+      - name: Log into Pulumi Cloud
+        uses: pulumi/auth-actions@273044cc19e63ea565285da8edd4e059126a0bdb # v2.1.2
+        with:
+          organization: lifeodyssey
+          requested-token-type: urn:pulumi:token-type:access_token:personal
+          scope: user:lifeodyssey
+      - name: Open the egress configuration
+        uses: pulumi/esc-action@eec71a90d9989af7ff14bd700b83fc72fae36119 # v4.0.0
+        with:
+          environment: lifeodyssey/animichi/egress
+          export-environment-variables: ANITABI_EGRESS_EXPECTED_IPV4,FLY_API_TOKEN
+      - name: Require the egress configuration
+        run: |
+          for key in ANITABI_EGRESS_EXPECTED_IPV4 FLY_API_TOKEN; do
+            [ -n "${!key:-}" ] || { echo "::error::$key is missing"; exit 1; }
+          done
+      - name: Check the app before deploying
+        id: before
+        run: node --run check:before-deploy
+      # A step that runs out of time fails, and the steps below still run. A job that does is cancelled,
+      # and none of them do, so this limit and the return's stay well inside the job's.
+      - name: Deploy the service
+        timeout-minutes: 15
+        run: node --run deploy:fly
+      # A deploy that failed may still have replaced the machine, so both checks run after it either way.
+      - name: Check that the service answers
+        id: answers
+        if: ${{ !cancelled() && steps.before.outcome == 'success' }}
+        run: node --run check:service-answers
+      # The previous image repairs a service that does not answer, and neither a changed address nor an
+      # extra machine. The job stays failed after this, so the alert below still opens.
+      - name: Return to the previous image
+        if: ${{ failure() && steps.answers.outcome == 'failure' && steps.before.outputs.previous_image != '' }}
+        timeout-minutes: 15
+        env:
+          PREVIOUS_IMAGE: ${{ steps.before.outputs.previous_image }}
+        run: |
+          node --run deploy:fly -- --image "$PREVIOUS_IMAGE" --rollback
+          node --run check:service-answers
+      - name: Check the app after deploying
+        if: ${{ !cancelled() && steps.before.outcome == 'success' }}
+        run: node --run check:after-deploy
+
+  # A run after a merge is unattended (#678 AC1): one deduplicated alert issue per failing-job set,
+  # through the run's own token.
+  alert-failure:
+    name: Ops / failure alert
+    needs: [deploy]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ops-alert-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+    permissions: {contents: read, actions: read, issues: write} # read this run's jobs; publish the alert issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - name: Publish the failure alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_SELF_JOB: Ops / failure alert
+        run: ruby .github/scripts/alert/failure-alert.rb
