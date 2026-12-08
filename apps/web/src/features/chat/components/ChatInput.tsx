@@ -15,6 +15,8 @@ type Props = Readonly<{
   quotaLocked?: boolean;
   /** G5: the turn that just left failed, so its text belongs back in the field. */
   sendFailed?: boolean;
+  /** The question being answered now: a draft of the same words has been sent. */
+  asking?: string;
   onSend: (text: string) => void;
 }>;
 
@@ -66,13 +68,26 @@ function useMessageHandoff(onSend: (text: string) => void, sent: { current: stri
   }, [onSend, sent, setText]);
 }
 
-function useComposer(onSend: (text: string) => void, sendFailed: boolean) {
+/** A retry sends the words G5 put back, so they leave the field again — kept
+ * in hand, because the retry may fail as well. */
+function useRetriedDraft(asking: string | undefined, text: string, sent: { current: string }, setText: (text: string) => void) {
+  const draft = useRef(text);
+  draft.current = text;
+  useEffect(() => {
+    if (!asking || draft.current.trim() !== asking) return;
+    sent.current = asking;
+    setText("");
+  }, [asking, sent, setText]);
+}
+
+function useComposer(onSend: (text: string) => void, sendFailed: boolean, asking: string | undefined) {
   const [text, setText] = useState(readChatDraft);
   const sent = useRef("");
   const change = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => { setText(event.target.value); }, []);
   const commit = useMessageHandoff(onSend, sent, setText);
   useDraftPersistence(text);
   useFailedSendRefill(sendFailed, sent, setText);
+  useRetriedDraft(asking, text, sent, setText);
   return { text, change, submit: useMemo(() => makeSubmit(text, commit), [text, commit]) };
 }
 
@@ -154,8 +169,8 @@ function ComposerField({ dict, disabled, busy, quotaLocked, text, onChange, trai
  * send path is withheld, and the placeholder says why. Busy feedback belongs
  * to the send key so the visitor can still read and edit their next thought.
  */
-export function ChatInput({ dict, disabled, busy = false, quotaLocked = false, sendFailed = false, onSend }: Props) {
-  const composer = useComposer(onSend, sendFailed);
+export function ChatInput({ dict, disabled, busy = false, quotaLocked = false, sendFailed = false, asking, onSend }: Props) {
+  const composer = useComposer(onSend, sendFailed, asking);
   const withheld = sendWithheld(composer.text, disabled, busy, quotaLocked);
   const submit = withheld ? blockSubmit : composer.submit;
   const trailing = <SendKey dict={dict} withheld={withheld} busy={busy} />;

@@ -1,6 +1,8 @@
-import { useCallback, useState } from "react";
-import type { ChatRequestOptions } from "ai";
+import { useCallback, useRef, useState } from "react";
 import { clearAuthToken } from "../../lib/auth/auth-session";
+import { OPERATION_REFUSED_CODE } from "./lib/error-classifier";
+import { runEnding } from "./lib/run-ending";
+import type { ChatSession } from "./use-chat-session";
 
 export interface StreamRecovery {
   readonly recover: () => void;
@@ -9,11 +11,8 @@ export interface StreamRecovery {
   readonly recovering: boolean;
 }
 
-export interface RecoverableChat {
-  readonly clearError: () => void;
-  readonly regenerate: () => Promise<void>;
-  readonly resumeStream: (options?: ChatRequestOptions) => Promise<void>;
-}
+export type RecoverableChat = Pick<ChatSession,
+  "clearError" | "error" | "lastErrorCode" | "lastHttpStatus" | "postedTurn" | "resend" | "resendAnew" | "resumeStream">;
 
 /** Structured selection retries retain their own typed request key. */
 export interface FailedStepResend {
@@ -21,46 +20,67 @@ export interface FailedStepResend {
   readonly resend: () => void;
 }
 
-interface RecoveryRun {
-  readonly chat: RecoverableChat;
-  readonly sessionId: string | undefined;
-  readonly setRecovering: (value: boolean) => void;
-  readonly latest: boolean;
+/** What a retry may resend besides the page's own messages. */
+export interface RetrySources {
+  readonly failedPick?: FailedStepResend;
+  /** The question a reloaded page finds in its saved conversation. */
+  readonly saved?: string;
 }
 
-function runRecovery({ chat, sessionId, setRecovering, latest }: RecoveryRun): void {
+/**
+ * Where the newest question got to, from what the host has said of it and never
+ * from the notice on screen: the host and the browser both call a turn timed out,
+ * and only the host's is over.
+ *  - `ended`: the host is done with it, or has voided its key;
+ *  - `unsent`: the page posted it and no operation came back, so it may never
+ *    have arrived;
+ *  - `held`: an operation took it, and may still be answering.
+ */
+type TurnFate = "ended" | "unsent" | "held";
+
+function turnFate(chat: RecoverableChat): TurnFate {
+  if (runEnding(chat) !== undefined || chat.lastErrorCode() === OPERATION_REFUSED_CODE) return "ended";
+  const posted = chat.postedTurn();
+  return posted !== undefined && posted.operationId === undefined ? "unsent" : "held";
+}
+
+/** An ended question is asked anew and an unsent one under its own key, which the host runs once; a held one is read. */
+function retryTurn(chat: RecoverableChat, saved: string | undefined): Promise<void> {
+  const fate = turnFate(chat);
   chat.clearError();
-  if (!sessionId) { void chat.regenerate(); return; }
-  setRecovering(true);
-  void chat.resumeStream({ metadata: { latest } }).then(
-    () => { setRecovering(false); }, () => { setRecovering(false); },
-  );
+  if (fate === "unsent") return chat.resend();
+  const asked = fate === "ended" ? chat.resendAnew(saved) : undefined;
+  return asked ?? chat.resumeStream({ metadata: { latest: false } });
 }
 
-function useNativeRecovery(chat: RecoverableChat, sessionIdOf: () => string | undefined) {
-  const [recovering, setRecovering] = useState(false);
-  const resume = useCallback((latest: boolean) => {
-    runRecovery({ chat, sessionId: sessionIdOf(), setRecovering, latest });
-  }, [chat, sessionIdOf]);
-  const recoverOperation = useCallback(() => { resume(false); }, [resume]);
-  const recoverLatest = useCallback(() => { resume(true); }, [resume]);
-  return { recoverOperation, recoverLatest, recovering };
+/** One retry at a time: a second press before the page has rendered the first must not send again. */
+function useSingleRetry() {
+  const running = useRef(false), [recovering, setRecovering] = useState(false);
+  const mark = useCallback((value: boolean) => { running.current = value; setRecovering(value); }, []);
+  const run = useCallback((retry: () => Promise<void>) => {
+    if (running.current) return;
+    mark(true);
+    void retry().catch(() => undefined).then(() => { mark(false); });
+  }, [mark]);
+  return { run, recovering };
 }
 
-/** The SDK replaces the current assistant message from a native snapshot, then consumes live events. */
-export function useStreamRecovery(chat: RecoverableChat, sessionIdOf: () => string | undefined, failedPick?: FailedStepResend): StreamRecovery {
-  const { recoverOperation, recoverLatest, recovering } = useNativeRecovery(chat, sessionIdOf);
-  const recover = useRecoverFailedStep(recoverOperation, failedPick);
-  return { recover, recoverLatest, recoverExpired: useRecoverExpired(recoverLatest), recovering };
+export function useStreamRecovery(chat: RecoverableChat, { failedPick, saved }: RetrySources = {}): StreamRecovery {
+  const { run, recovering } = useSingleRetry();
+  const retry = useCallback(() => { run(() => retryTurn(chat, saved)); }, [run, chat, saved]);
+  const recoverLatest = useCallback(() => { run(() => readLatest(chat)); }, [run, chat]);
+  const recoverExpired = useCallback(() => { clearAuthToken(); retry(); }, [retry]);
+  return { recover: useRecoverFailedStep(retry, failedPick), recoverLatest, recoverExpired, recovering };
 }
 
-function useRecoverExpired(recoverLatest: () => void) {
-  return useCallback(() => { clearAuthToken(); recoverLatest(); }, [recoverLatest]);
+function readLatest(chat: RecoverableChat): Promise<void> {
+  chat.clearError();
+  return chat.resumeStream({ metadata: { latest: true } });
 }
 
-function useRecoverFailedStep(recoverOperation: () => void, failedPick: FailedStepResend | undefined) {
+function useRecoverFailedStep(retry: () => void, failedPick: FailedStepResend | undefined) {
   return useCallback(() => {
     if (failedPick?.failed === true) { failedPick.resend(); return; }
-    recoverOperation();
-  }, [recoverOperation, failedPick]);
+    retry();
+  }, [retry, failedPick]);
 }

@@ -1,5 +1,6 @@
 import type { UIMessage } from "ai";
 import type { HistoryEntry } from "../use-conversation-history";
+import { messageWords } from "./newest-question";
 
 /* The header follows the topic instead of a fixed "new journey" label: the
  * first thing the visitor asked, single-lined and capped so it stays one row.
@@ -11,13 +12,9 @@ export function shortenTitle(text: string): string {
   return line.length > TITLE_LIMIT ? `${line.slice(0, TITLE_LIMIT).trimEnd()}…` : line;
 }
 
-function userText(message: UIMessage): string {
-  return message.parts.map((part) => (part.type === "text" ? part.text : "")).join("");
-}
-
 function liveTopic(messages: readonly UIMessage[]): string {
   const first = messages.find((message) => message.role === "user");
-  return first === undefined ? "" : userText(first);
+  return first === undefined ? "" : messageWords(first);
 }
 
 /** The journey title, or undefined while nobody has said anything yet — the

@@ -46,7 +46,7 @@ it("the retry action reconnects to structured native state instead of replacing 
   server.use(http.get("*/v1/conversations/:sessionId/messages", () => HttpResponse.json({ messages: [], revision: 0, next_offset: null })));
   const view = renderHook(() => {
     const chat = useChatSession(CHAT_URL, "session-native");
-    return { chat, recovery: useStreamRecovery(chat, chat.sessionIdOf) };
+    return { chat, recovery: useStreamRecovery(chat) };
   });
   act(() => { view.result.current.recovery.recover(); });
   await waitFor(() => { expect(reads).toEqual(["/v1/conversations/session-native/stream"]); });

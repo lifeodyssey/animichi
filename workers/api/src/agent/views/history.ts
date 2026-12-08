@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-agent-core/
 import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import type { AdmissionDatabase } from "../admission/types.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
-import { publicFailureReason } from "./failure-reason.ts";
+import { nativeFailureReason, publicFailureReason } from "./failure-reason.ts";
 import { domainPayload, messageText } from "./public-content.ts";
 
 export interface HistoryPage { offset: number; limit: number }
@@ -55,7 +55,7 @@ async function historyRun(storage: Storage | Session, context: Context): Promise
   const result = (await storage.getValue(operationResult(id), context))?.value;
   if (!result) return { run_id: id, status: "running" };
   if (result.status === "completed") return { run_id: id, status: "succeeded" };
-  return { run_id: id, status: "failed", reason: result.status === "aborted" ? "cancelled" : "internal_error" };
+  return { run_id: id, status: "failed", reason: nativeFailureReason(result.status) };
 }
 
 function publicAnswer(details: unknown, timestamp: number): SessionHistoryMessage[] {
