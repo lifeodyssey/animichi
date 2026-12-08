@@ -27,13 +27,13 @@ void test("the pinned advertised tool order is the fixed seven-name list", () =>
 void test("the prefix guard names the line a timestamp added to the system prompt", () => {
   const mutated = prefixFor(`${NATIVE_SYSTEM_PROMPT}\nCurrent date: 2026-10-02`);
   assert.throws(() => { assertPrefixStable(prefixFor(NATIVE_SYSTEM_PROMPT), mutated); },
-    /system prompt changed at line 6: "<absent>" -> "Current date: 2026-10-02"/u);
+    /system prompt changed at line 7: "<absent>" -> "Current date: 2026-10-02"/u);
 });
 
 void test("the prefix guard names a session id injected into the system prompt", () => {
   const mutated = prefixFor(`${NATIVE_SYSTEM_PROMPT}\nSession: 01JABCDEF`);
   assert.throws(() => { assertPrefixStable(prefixFor(NATIVE_SYSTEM_PROMPT), mutated); },
-    /system prompt changed at line 6/u);
+    /system prompt changed at line 7/u);
 });
 
 void test("the prefix guard names a request id injected into the system prompt", () => {
