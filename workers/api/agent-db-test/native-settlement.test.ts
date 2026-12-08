@@ -43,7 +43,7 @@ void test("a timed-out round banks its recorded usage and keeps the count it res
   await settleModelOperation(db, session, lane, "anon-timed-out", context, SETTLED_AT);
   assert.ok((await dailyUsage()).some((row) => row.scope === "anon" && row.requests >= 1), "A timed-out round's recorded model usage must still be metered");
   const admission = await db.orm.public.AgentAdmission.where({ operationId: "anon-timed-out" }).first();
-    assert.ok(admission);
+  assert.ok(admission);
   assert.equal(admission.state, "settled");
   assert.equal(admission.quotaRefundedAt, null, "A timed-out round must not refund its reserved count");
   const count = await db.runtime().query(db.raw.sql`SELECT message_count::text AS count FROM anon_daily_message_count WHERE usage_date = '2026-09-10' AND anon_id = 'identity'`.returnsRow({ count: "pg/text@1" }).build());
@@ -60,7 +60,7 @@ void test("an errored round banks its recorded usage and refunds the signed-in c
   await settleModelOperation(db, session, lane, "user-errored", context, SETTLED_AT);
   assert.ok((await dailyUsage()).some((row) => row.scope === "user" && row.requests >= 1), "An errored round's recorded model usage must still be metered");
   const admission = await db.orm.public.AgentAdmission.where({ operationId: "user-errored" }).first();
-    assert.ok(admission);
+  assert.ok(admission);
   assert.ok(admission.quotaRefundedAt, "An errored round still refunds the count it reserved");
   const count = await db.runtime().query(db.raw.sql`SELECT message_count::text AS count FROM user_daily_message_count WHERE usage_date = '2026-09-10' AND user_id = 'identity'`.returnsRow({ count: "pg/text@1" }).build());
   assert.equal(count[0]?.count, "0");

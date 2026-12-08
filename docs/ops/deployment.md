@@ -325,9 +325,9 @@ besides the bindings above:
   such turn rather than lifting the limit, so to relax it, raise it. BYOK turns never touch either
   signed-in ceiling)
 - `AUTH_TURN_COST_RESERVE_USD` (optional — what a signed-in turn counts against that ceiling from
-  admission until it settles and its real cost is known; unset means 0.1. The budget divided by it
-  is roughly how many such turns can be in flight at once on a fresh day: 100 at 10 and 0.1. `0`
-  holds nothing back, so a burst can overspend the ceiling)
+  admission until it settles and its real cost is known, for ten minutes at most; unset means 0.1.
+  The budget divided by it is roughly how many such turns can be in flight at once on a fresh day:
+  100 at 10 and 0.1. `0` holds nothing back, so a burst can overspend the ceiling)
 
 **There is a second, unrelated `APP_ENV`** — `apps/web/wrangler.jsonc`'s per-env `vars`, read by
 `apps/web/src/server/noindex-plugin.ts`. Same name, same meaning, **opposite behaviour when

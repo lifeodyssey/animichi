@@ -16,6 +16,9 @@ const IN_FLIGHT_MINUTES = 10;
  * in flight. The asking turn's own pending row is committed before this runs
  * (`persistRequestIntent`), so it is counted, and no two turns can miss each other. One
  * statement reads both halves, so a turn that settles meanwhile counts once.
+ *
+ * The `platform` scope is left out because no turn spends it: it is the platform's share of a
+ * BYOK turn, and a BYOK turn translates with the member's own key too (`operationToolsContext`).
  */
 export async function userSpendRemains(db: AdmissionDatabase, tx: AdmissionTransaction, spend: UserSpend, now: number) {
   const rows = await tx.query(db.raw.sql`SELECT

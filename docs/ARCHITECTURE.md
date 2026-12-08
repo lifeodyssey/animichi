@@ -69,11 +69,11 @@ execution by `workers/api/src/agent/host/native-authority.ts`. The one every pla
 signed-in turn shares, `AUTH_DAILY_COST_BUDGET_USD`, is enforced once, at admission, by
 `workers/api/src/agent/admission/user-spend.ts`; a turn it lets in runs to its end. A turn's cost
 reaches `daily_usage` only when it settles, so until then each turn admitted in the last ten
-minutes counts for `AUTH_TURN_COST_RESERVE_USD`. The gateway maps `anonymous_budget_exhausted` and the `user_*_exhausted` pair to the public
-guidance responses. BYOK turns are exempt from both ceilings. Settlement meters recorded
-native costs on every ending, refunding the reserved slot unless the round ended
-timed-out (`deadline_exceeded` keeps it — a failure used to refund both meters, which a
-timeout loop could farm). Missing native evidence remains pending. Recorded zero cost
+minutes counts for `AUTH_TURN_COST_RESERVE_USD`. The gateway maps `anonymous_budget_exhausted` and
+the `user_*_exhausted` pair to the public guidance responses. BYOK turns are exempt from both
+ceilings. Settlement meters recorded native costs on every ending, refunding the reserved slot
+unless the round ended timed-out (`deadline_exceeded` keeps it — a failure used to refund both
+meters, which a timeout loop could farm). Missing native evidence remains pending. Recorded zero cost
 cannot distinguish free from unpriced usage because the published ledger does not provide
 that distinction.
 
