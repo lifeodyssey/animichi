@@ -55,6 +55,55 @@ describe("pointsByBangumiId tiered ingest", () => {
   });
 });
 
+describe("pointsByBangumiId on the first ask for a work nobody has fetched", () => {
+  it("answers the published points, not partial, once the whole work was fetched and stored", async () => {
+    const { db, previews, parked } = fakeDb({ wholeWork: "ingested", afterWholeWork: [PUBLISHED] });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result.rows.map((point) => point.id)).toEqual(["published-1"]);
+    expect(result.partial).toBeUndefined();
+    expect([previews, parked]).toEqual([[], []]);
+  });
+
+  it("answers the preview, with the work queued, when the work was ingested yet nothing is published", async () => {
+    const { db, previews, parked } = fakeDb({ wholeWork: "ingested", afterWholeWork: [] });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
+    expect([previews, parked]).toEqual([["115908"], ["115908"]]);
+  });
+
+  it("answers that the work has no points, without a preview, when the upstream has none", async () => {
+    const { db, previews, wholeWorks } = fakeDb({ wholeWork: "empty" });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [] });
+    expect(result.partial).toBeUndefined();
+    expect([previews, wholeWorks]).toEqual([[], ["115908"]]);
+  });
+
+  it("answers a sync in progress, without fetching or previewing, when another asker holds the work", async () => {
+    const { db, previews } = fakeDb({ wholeWork: "held" });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect(previews).toEqual([]);
+  });
+
+  it.each(["failed", "timed_out"] as const)("answers as it did before the whole fetch when it %s: the preview, with the work queued", async (outcome) => {
+    const { db, previews, parked } = fakeDb({ wholeWork: outcome });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
+    expect([previews, parked]).toEqual([["115908"], ["115908"]]);
+  });
+});
+
 describe("pointsByBangumiId published semantics", () => {
   it("keeps the published-points path unchanged", async () => {
     const { db, previews, parked } = fakeDb({ rows: [PUBLISHED] });

@@ -2,7 +2,8 @@ import worker from "../src/index";
 import type { Env } from "../src/index";
 import { stubEgressSigningKey } from "./egress-stub";
 
-const CTX = {} as ExecutionContext;
+/** An invocation that keeps what it is handed alive and does nothing else: the request path hands its runs to `waitUntil`. */
+const CTX = { waitUntil: () => undefined, passThroughOnException: () => undefined } as unknown as ExecutionContext;
 
 /**
  * The env a full-app request runs with. Every deployed environment carries an

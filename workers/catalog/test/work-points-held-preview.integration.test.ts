@@ -52,21 +52,31 @@ let seams: PlaneSeams;
 let errors: MockInstance;
 let requested: string[] = [];
 
-/** Records every URL the read path asks for, and answers the full-payload shape. */
-const heldFetch: FetchLike = (url) => {
-  requested.push(url);
-  return Promise.resolve({
-    ok: true, status: 200, headers: relayedHeader(), json: () => Promise.resolve(COORDLESS),
-  });
-};
+const POINTS_URL = `${ANITABI_EGRESS_BASE_URL}/anitabi/points/${WORK}`;
+const LITE_URL = `${ANITABI_EGRESS_BASE_URL}/anitabi/lite/${WORK}`;
 
-/** Records every URL the read path asks for, and answers a `/lite` preview. */
-const liteFetch: FetchLike = (url) => {
-  requested.push(url);
-  return Promise.resolve({
-    ok: true, status: 200, headers: relayedHeader(), json: () => Promise.resolve(liteBody()),
-  });
-};
+/** The upstream as the read path meets it: the subject, the full payload `points` answers, and the first-ten preview. */
+function upstreamAnswering(points: Awaited<ReturnType<FetchLike>>): FetchLike {
+  return (url) => {
+    requested.push(url);
+    if (url.includes("/v0/subjects/")) return Promise.resolve(answered(SUBJECT));
+    if (url === LITE_URL) return Promise.resolve(answered(liteBody(), relayedHeader()));
+    return Promise.resolve(points);
+  };
+}
+
+function answered(body: unknown, headers?: { get(name: string): string | null }) {
+  return { ok: true, status: 200, headers, json: () => Promise.resolve(body) };
+}
+
+/** Records every URL the read path asks for; the full payload it answers has not one coordinate. */
+const heldFetch = upstreamAnswering(answered(COORDLESS, relayedHeader()));
+
+/** Records every URL the read path asks for; the egress refuses the full payload on its ceiling. */
+const refusedFetch = upstreamAnswering({
+  ok: false, status: 429, json: () => Promise.resolve(null),
+  headers: { get: (name) => ({ "x-egress-response": "refused-here", "x-egress-refusal": "ceiling" })[name] ?? null },
+});
 
 function relayedHeader(): { get(name: string): string | null } {
   return { get: (name) => (name === "x-egress-response" ? "relayed-upstream" : null) };
@@ -118,18 +128,21 @@ afterAll(async () => {
   await seams.dispose();
 });
 
+/** The anitabi requests among everything a read asked for: the egress is where the ceiling counts them. */
+const anitabiRequests = () => requested.filter((url) => url.startsWith(ANITABI_EGRESS_BASE_URL));
+
 databaseDescribe("reading a work whose raw answer is already on record", () => {
-  it("serves the first ten points the run stored, and asks the upstream nothing", async () => {
+  it("serves the first ten points the run stored, and asks the upstream for the work once however often it is read", async () => {
     await runDay();
     requested = [];
     const port = workPointsDb(query, stubEgressSigningKey());
 
     for (let read = 0; read < 3; read++) await pointsByBangumiId(port, WORK, { fetchImpl: heldFetch });
 
-    expect(requested).toEqual([]);
+    expect(anitabiRequests()).toEqual([POINTS_URL]);
   });
 
-  it("serves those ten points, and still queues the work", async () => {
+  it("serves those ten points, and leaves the work parked for the drain", async () => {
     await runDay();
     const port = workPointsDb(query, stubEgressSigningKey());
 
@@ -137,15 +150,15 @@ databaseDescribe("reading a work whose raw answer is already on record", () => {
 
     expect(result.partial).toBe(true);
     expect(result.rows.map((row) => row.id)).toEqual(HELD);
-    expect(await jobStatus()).toBe("pending");
+    expect(await jobStatus()).toBe("failed");
   });
 
-  it("asks the upstream for a preview when no answer is on record", async () => {
+  it("asks the upstream for a preview only when the whole work could not be fetched and nothing is on record", async () => {
     const port = workPointsDb(query, stubEgressSigningKey());
 
-    const result = await pointsByBangumiId(port, WORK, { fetchImpl: liteFetch });
+    const result = await pointsByBangumiId(port, WORK, { fetchImpl: refusedFetch });
 
-    expect(requested).toEqual([`${ANITABI_EGRESS_BASE_URL}/anitabi/lite/${WORK}`]);
+    expect(anitabiRequests()).toEqual([POINTS_URL, LITE_URL]);
     expect(result.rows.map((row) => row.id)).toEqual(LITE.map((point) => point.id));
   });
 });

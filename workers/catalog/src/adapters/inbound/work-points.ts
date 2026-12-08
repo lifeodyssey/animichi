@@ -9,13 +9,17 @@ import {
 } from "../../application/list-points-for-bangumi";
 import type { CatalogPrisma } from "../../db/prisma";
 import { catalogIngestBangumi, type IngestGuard } from "../../ingest/ingest-bangumi";
+import { RequestBudget } from "../../ingest/request-budget";
 import type { FetchLike } from "../../ingest/sources";
+import { WholeWorkIngest, type RequestScope, type WholeWorkOutcome } from "../../ingest/whole-work";
 import { previewForWork, type MissPreview } from "./preview";
 import { storedPreview } from "./stored-preview";
 
 interface PendingIngest {
   guard(bangumiId: string): Promise<IngestGuard>;
   ensurePending(bangumiId: string): Promise<void>;
+  /** The first ask's whole-work ingest, run inside this request; how it ended. */
+  wholeWork(bangumiId: string, fetchImpl?: FetchLike): Promise<WholeWorkOutcome>;
 }
 
 export interface WorkPointsOptions {
@@ -60,9 +64,35 @@ async function uncoveredWork(
 ): Promise<PointsByBangumiResult> {
   const guard = await db.ingest.guard(bangumiId);
   if (guard === "empty") return emptyResult();
-  if (guard === "ready") return pendingPreview(db, bangumiId, options);
+  if (guard === "ready") return firstAsk(db, bangumiId, options);
   if (guard === "no_coordinates") return previewResult(await db.storedPreview(bangumiId));
   return syncingResult();
+}
+
+/**
+ * A work nobody has fetched, asked for the first time: fetch and store the
+ * whole of it inside this request and answer every point. When that cannot be
+ * done (the upstream is slow or refuses, the answer has no usable position, the
+ * time limit ran out) the work is left queued and the answer is the one this
+ * path always gave, the first ten. The upstream is asked for the work once on
+ * the way in: the first-ten preview is only the way out, never a second request.
+ */
+async function firstAsk(
+  db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
+): Promise<PointsByBangumiResult> {
+  const outcome = await db.ingest.wholeWork(bangumiId, options.fetchImpl);
+  if (outcome === "empty") return emptyResult();
+  if (outcome === "held") return syncingResult();
+  if (outcome === "ingested") return publishedWork(db, bangumiId, options);
+  return pendingPreview(db, bangumiId, options);
+}
+
+/** The work as the ingest just published it; the way out if nothing is there after all. */
+async function publishedWork(
+  db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
+): Promise<PointsByBangumiResult> {
+  const published = await pointsByBangumi(db, bangumiId);
+  return published.rows.length > 0 ? published : pendingPreview(db, bangumiId, options);
 }
 
 /**
@@ -105,12 +135,21 @@ export function workPointsDb(
   query: CatalogPrisma,
   egressSigningKey?: string,
   signal?: AbortSignal,
+  request: Partial<Pick<RequestScope, "budget" | "waitUntil">> = {},
 ): WorkPointsPort {
   const points = bangumiPoints(query);
+  const ingest = catalogIngestBangumi(query, egressSigningKey);
+  const budget = request.budget ?? new RequestBudget();
+  const wholeWork = new WholeWorkIngest(ingest, { budget, signal, waitUntil: request.waitUntil });
   return {
     pointsForBangumi: (bangumiId) => points.pointsForBangumi(bangumiId),
-    previewForWork: (bangumiId, fetchImpl) => previewForWork(bangumiId, { fetchImpl, egressSigningKey, signal }),
+    previewForWork: (bangumiId, fetchImpl) =>
+      previewForWork(bangumiId, { fetchImpl, egressSigningKey, signal, retry: budget.previewRetry() }),
     storedPreview: (bangumiId) => storedPreview(query, bangumiId),
-    ingest: catalogIngestBangumi(query, egressSigningKey),
+    ingest: {
+      guard: (bangumiId) => ingest.guard(bangumiId),
+      ensurePending: (bangumiId) => ingest.ensurePending(bangumiId),
+      wholeWork: (bangumiId, fetchImpl) => wholeWork.run(bangumiId, fetchImpl),
+    },
   };
 }
