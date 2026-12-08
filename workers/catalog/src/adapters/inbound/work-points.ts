@@ -65,11 +65,20 @@ async function uncoveredWork(
   return syncingResult();
 }
 
-/** Queue the work's first ingest, then answer with the upstream's fast preview. */
+/**
+ * Queue the work's first ingest, then answer from what is already on record.
+ *
+ * A work the 06:00 run fetched without a usable coordinate has its raw answer
+ * stored and no park behind it, so it reaches this branch: the first ten points
+ * of that answer serve, and the upstream is asked nothing. Only a work with no
+ * answer on record gets the upstream's fast preview.
+ */
 async function pendingPreview(
   db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
 ): Promise<PointsByBangumiResult> {
   await db.ingest.ensurePending(bangumiId);
+  const held = await db.storedPreview(bangumiId);
+  if (held.points.length > 0) return previewResult(held);
   return previewResult(await db.previewForWork(bangumiId, options.fetchImpl, options.egressSigningKey));
 }
 

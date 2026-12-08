@@ -35,6 +35,8 @@ export const PUBLISHED: PublishedPointRow = {
 
 interface RecorderState {
   rows?: PublishedPointRow[];
+  /** The points the work's stored answer holds: none until a suite says otherwise. */
+  held?: Point[];
   guard: IngestGuard;
   previews: string[];
   stored: string[];
@@ -59,7 +61,7 @@ function fakeDbMethods(state: RecorderState): WorkPointsPort {
     },
     storedPreview: (bangumiId) => {
       state.stored.push(bangumiId);
-      return Promise.resolve({ bangumiId, points: [PREVIEW] });
+      return Promise.resolve({ bangumiId, points: state.held ?? [] });
     },
     ingest: {
       guard: () => Promise.resolve(state.guard),
