@@ -1,7 +1,7 @@
 import { ExecutionWitness } from "@animichi/agent/execution-witness";
 import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import { operationView } from "./snapshot-view.ts";
-import type { HarnessEvent, LaneSnapshot } from "@earendil-works/pi-agent-core";
+import type { AgentMessage, HarnessEvent, LaneSnapshot } from "@earendil-works/pi-agent-core";
 import type { UIMessageChunk } from "ai";
 import type { SecretScrub } from "../egress/secret-scrub.ts";
 import { closurePayload, publicValue, responseChunks, SAFE_FAILURE } from "./public-content.ts";
@@ -11,22 +11,29 @@ export function toolInput(toolCallId: string, toolName: string, args: unknown, s
 }
 export function eventChunks(event: HarnessEvent, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {
   if (event.type === "tool_start") return toolInput(event.toolCallId, event.toolName, event.args, scrub);
-  if (event.type === "tool_end") return toolOutput(event.toolCallId, event.toolName, event.result.details, event.isError, sessionId, scrub);
+  if (event.type === "tool_end") return toolBadge(event.toolCallId, event.toolName, event.result.details, event.isError, scrub);
+  if (event.type === "message_end") return committedAnswer(event.message, sessionId, scrub);
   if (event.type === "run_end") return finishChunks(event.status);
   if (event.type === "fault") return [{ type: "error", errorText: SAFE_FAILURE }];
   if (event.type === "usage") return [{ type: "data-usage", transient: true, data: { input: event.totals.input, output: event.totals.output, totalTokens: event.totals.totalTokens, cost: event.totals.cost.total } }];
   return [];
 }
-/** The closing call streams both its own badge and the server answer; every answer reuses the fixed "response" id,
- * so the client merges repeats and the newest one wins. */
+/** The closing call shows both its own badge and the server answer. */
 function toolOutput(id: string, name: string, details: unknown, isError: boolean, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {
-  if (isError) return [...errorBadge(id, name), ...closureChunks(details, sessionId, scrub)];
-  if (name === "respond") return responseChunks(details, sessionId, scrub);
-  const badge: UIMessageChunk[] = [{ type: "tool-output-available", toolCallId: id, output: publicValue(details, scrub) }];
-  return [...badge, ...closureChunks(details, sessionId, scrub)];
+  return [...toolBadge(id, name, details, isError, scrub), ...toolAnswer(name, details, isError, sessionId, scrub)];
 }
-function errorBadge(id: string, name: string): UIMessageChunk[] {
-  return name === "respond" ? [] : [{ type: "tool-output-error", toolCallId: id, errorText: SAFE_FAILURE }];
+function toolBadge(id: string, name: string, details: unknown, isError: boolean, scrub: SecretScrub): UIMessageChunk[] {
+  if (name === "respond") return [];
+  return isError ? [{ type: "tool-output-error", toolCallId: id, errorText: SAFE_FAILURE }] : [{ type: "tool-output-available", toolCallId: id, output: publicValue(details, scrub) }];
+}
+/** Every answer reuses the fixed "response" id, so the client merges repeats and the newest one wins. */
+function toolAnswer(name: string, details: unknown, isError: boolean, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {
+  return name === "respond" && !isError ? responseChunks(details, sessionId, scrub) : closureChunks(details, sessionId, scrub);
+}
+/** Calls in a batch finish in any order but commit in the order the model made them. An answer waits
+ * its turn to commit, so the newest one here is the newest one a reload reads back. */
+function committedAnswer(message: AgentMessage, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {
+  return message.role === "toolResult" ? toolAnswer(message.toolName, message.details, message.isError, sessionId, scrub) : [];
 }
 function closureChunks(details: unknown, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {
   const closure = closurePayload(details);

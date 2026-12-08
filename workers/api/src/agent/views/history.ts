@@ -42,12 +42,11 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
   const tip = await storage.getValue(branchTip("main"), context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
-  const closureSeen = new Set<string>();
-  const all = entries.flatMap((entry) => {
+  const all = newestAnswers(entries.flatMap((entry) => {
     const operationId = operations.get(entry.id);
-    return historyMessage(entry, closureSeen, operationId).map((message) => ({ entry,
+    return historyMessage(entry).map((message) => ({ entry,
       message: { ...message, ...(operationId ? { operation_id: operationId } : {}) } }));
-  });
+  }));
   const next = page.offset + page.limit;
   return { messages: all.slice(page.offset, next).map((item) => item.message), revision: entries.at(-1)?.seq ?? 0,
     next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(entries, all.slice(page.offset, next).map((item) => item.entry)) };
@@ -70,27 +69,27 @@ function publicAnswer(details: unknown, timestamp: number): SessionHistoryMessag
     response_data: { intent: parsed.data.intent, success: parsed.data.success ?? true }, created_at: new Date(timestamp).toISOString() }];
 }
 
-function historyMessage(entry: Entry, closureSeen: Set<string>, operationId: string | undefined): SessionHistoryMessage[] {
+interface HistoryItem { entry: Entry; message: SessionHistoryMessage }
+/** The open page replaces a run's answer with each newer one, whoever wrote it; history keeps the same one. */
+function newestAnswers(items: HistoryItem[]): HistoryItem[] {
+  const newest = new Map(items.filter(isToolAnswer).map((item) => [item.message.operation_id, item]));
+  return items.filter((item) => !isToolAnswer(item) || item.message.operation_id === undefined || newest.get(item.message.operation_id) === item);
+}
+/** A tool result only becomes a history message when it carries an answer. */
+function isToolAnswer({ entry }: HistoryItem): boolean {
+  return entry.type === "message" && entry.message.role === "toolResult";
+}
+
+function historyMessage(entry: Entry): SessionHistoryMessage[] {
   if (entry.type === "custom") {
     try { const selected = readSelectionEntry(entry); return selected ? publicAnswer(selected.result.response, entry.timestamp) : []; }
     catch { return []; }
   }
   if (entry.type !== "message") return [];
   const message = entry.message;
-  if (message.role === "toolResult") {
-    if (message.toolName === "respond" && !message.isError) return publicAnswer(message.details, entry.timestamp);
-    return historyClosure(message, entry.timestamp, closureSeen, operationId);
-  }
+  if (message.role === "toolResult") return publicAnswer(message.toolName === "respond" && !message.isError ? message.details : closurePayload(message.details), entry.timestamp);
   if (message.role !== "user" && message.role !== "assistant") return [];
   return proseMessage(message, entry.timestamp);
-}
-
-/** A closed partial turn keeps one answer per operation; parallel repeats deduplicate here too. */
-function historyClosure(message: Extract<import("@earendil-works/pi-agent-core").AgentMessage, { role: "toolResult" }>, timestamp: number, closureSeen: Set<string>, operationId: string | undefined): SessionHistoryMessage[] {
-  const closure = closurePayload(message.details);
-  if (!closure || operationId === undefined || closureSeen.has(operationId)) return [];
-  closureSeen.add(operationId);
-  return publicAnswer(closure, timestamp);
 }
 
 function proseMessage(message: Extract<import("@earendil-works/pi-agent-core").AgentMessage, { role: "user" | "assistant" }>, timestamp: number): SessionHistoryMessage[] {
