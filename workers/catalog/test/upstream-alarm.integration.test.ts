@@ -1,7 +1,9 @@
 /**
  * The refusal alarm over the real drain and real Postgres (#1784): a source
  * refusing every request raises one alarm, however many jobs it refuses. The
- * upstream is a fetch double answering Anitabi with a 403.
+ * upstream is a fetch double answering Anitabi with a 403. The same suite holds
+ * the refusal episode and a coordinate-less one apart: they share the ledger's
+ * mechanism but not its rows.
  */
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
@@ -10,7 +12,7 @@ import { PENDING_DRAIN_BATCH_CAP, PENDING_DRAIN_CRON } from "../src/cron-config"
 import { listDoneBangumiIds, listDrainableBangumiIds, listStaleBangumiIds } from "../src/ingest/cron-queries";
 import { catalogIngestBangumi } from "../src/ingest/ingest-bangumi";
 import { JobStore } from "../src/ingest/jobs";
-import type { UpstreamRefusal } from "../src/ingest/refusal-alarm";
+import type { UpstreamReport } from "../src/ingest/upstream-alarm";
 import type { FetchLike } from "../src/ingest/sources";
 import { createScheduledHandler, type CronDependencies } from "../src/scheduled/ingest-schedule";
 import { ANITABI_EGRESS_BASE_URL } from "../src/ingest/anitabi-egress";
@@ -36,7 +38,7 @@ const RELAYED = { get: (name: string) => (name === "x-egress-response" ? "relaye
 let pool: pg.Pool;
 let query: CatalogPrisma;
 let seams: PlaneSeams;
-let raised: UpstreamRefusal[] = [];
+let raised: UpstreamReport[] = [];
 let refusedRequests = 0;
 
 /** Bangumi answers; Anitabi answers every request with a bot-protection 403. */
@@ -51,7 +53,7 @@ const fetchImpl: FetchLike = (url) => {
   });
 };
 
-const alarm = { upstreamRefused: (refusal: UpstreamRefusal) => { raised.push(refusal); } };
+const alarm = { upstreamAlarm: (report: UpstreamReport) => { raised.push(report); } };
 
 const dependencies: CronDependencies = {
     connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),

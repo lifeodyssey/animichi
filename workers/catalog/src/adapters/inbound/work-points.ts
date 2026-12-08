@@ -41,13 +41,23 @@ export async function pointsByBangumiId(
   return uncoveredWork(db, bangumiId, options);
 }
 
+/**
+ * An uncovered work's answer, by what its last ingest left on record.
+ *
+ * A work whose upstream answered with points but with no usable coordinate is
+ * resting a day with nothing published; its answer still holds points, so it
+ * serves the same L1 preview any uncovered work previews instead of a bare
+ * "syncing" — the drain retrying it tomorrow must not cost readers today's
+ * first ten points. Empty and otherwise parked works report a sync only, and
+ * neither asks the upstream's whole payload.
+ */
 async function uncoveredWork(
   db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
 ): Promise<PointsByBangumiResult> {
   const guard = await db.ingest.guard(bangumiId);
   if (guard === "empty") return emptyResult();
-  if (guard !== "ready") return syncingResult();
-  await db.ingest.ensurePending(bangumiId);
+  if (guard === "ready") await db.ingest.ensurePending(bangumiId);
+  else if (guard !== "no_coordinates") return syncingResult();
   const preview = await db.previewForWork(bangumiId, options.fetchImpl, options.egressSigningKey);
   return previewResult(preview);
 }

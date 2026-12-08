@@ -1,20 +1,24 @@
 /**
  * The doubles an ingest failure is driven through in the worker pool: an
  * Anitabi upstream answering through the egress, a store that records what a
- * failure parks, and the ingest run over the two. Two suites build them, so
+ * failure parks, and the ingest run over the two. Three suites build them, so
  * they are named here once, for what they construct
  * (`.claude/rules/naming-ownership.md`): `ingest-failure.worker.test.ts` holds
- * the failure taxonomy and `refusal-alarm.worker.test.ts` the refusal alarm.
+ * the failure taxonomy, `upstream-alarm.worker.test.ts` the alarms, and
+ * `no-coordinate-ingest.worker.test.ts` the alert a coordinate-less answer
+ * raises.
  */
 import { expect } from "vitest";
 import {
   DEFAULT_INGEST_TTL,
   IngestBangumi,
+  type IngestPublisher,
+  type IngestResult,
   type IngestSource,
   type IngestStore,
 } from "../src/ingest/ingest-bangumi";
 import type { FailureOptions } from "../src/ingest/jobs";
-import type { UpstreamRefusal } from "../src/ingest/refusal-alarm";
+import type { UpstreamReport } from "../src/ingest/upstream-alarm";
 import { fetchAnitabiPoints, type FetchLike } from "../src/ingest/sources";
 import { lenientEgressFetch, stubEgressSigningKey } from "./egress-stub";
 import { claimOn } from "./fixtures/job-claim";
@@ -62,15 +66,33 @@ export function anitabiAnsweringWith(fetch: FetchLike): Upstream {
   return { source, requests: count, waits };
 }
 
+/** Anitabi answering points with no usable coordinate, as the upstream now does. */
+export function anitabiWithoutCoordinates(pointCount = 3): Upstream {
+  const points = Array.from({ length: pointCount }, (_, index) => ({ id: `p${String(index + 1)}`, name: `点${String(index + 1)}` }));
+  return anitabiAnsweringWith(lenientEgressFetch(mockFetchSequence([{ status: 200, body: points }]).fetch));
+}
+
+/** Anitabi answering three points of which only the last carries a coordinate. */
+export function anitabiWithMixedCoordinates(): Upstream {
+  const points = [
+    { id: "p1", name: "点1" },
+    { id: "p2", name: "点2" },
+    { id: "p3", name: "点3", geo: [34.8894, 135.8077] },
+  ];
+  return anitabiAnsweringWith(lenientEgressFetch(mockFetchSequence([{ status: 200, body: points }]).fetch));
+}
+
 export interface Parked {
   store: IngestStore;
   failures: FailureOptions[];
   liveRefusals: Set<string>;
+  liveCoordinateLess: Set<string>;
 }
 
 export function parkedStore(): Parked {
   const failures: FailureOptions[] = [];
   const liveRefusals = new Set<string>();
+  const liveCoordinateLess = new Set<string>();
   const store: IngestStore = {
     acquire: (id) => Promise.resolve(claimOn(id)),
     guard: () => Promise.resolve("ready"),
@@ -78,18 +100,27 @@ export function parkedStore(): Parked {
     markDone: () => Promise.resolve("recorded"),
     markFailed: (_claim, opts) => { failures.push(opts); return Promise.resolve("recorded"); },
     hasLiveRefusal: (upstream) => Promise.resolve(liveRefusals.has(upstream)),
+    hasLiveNoCoordinates: (upstream) => Promise.resolve(liveCoordinateLess.has(upstream)),
     saveRawBangumi: () => Promise.resolve(),
     saveRawAnitabi: () => Promise.resolve(),
   };
-  return { store, failures, liveRefusals };
+  return { store, failures, liveRefusals, liveCoordinateLess };
 }
 
-const unusedPublisher = { publish: () => Promise.reject(new Error("must not publish")) };
+const unusedPublisher: IngestPublisher = { publish: () => Promise.reject(new Error("must not publish")) };
 
-export async function ingestAgainst(upstream: Upstream, parked: Parked, raised: UpstreamRefusal[] = []): Promise<FailureOptions> {
+/**
+ * A publisher that stored `pointCount` points: the enrich step of a work whose
+ * upstream answer held points, all of them, or none of them, usable.
+ */
+export function publishing(pointCount: number): IngestPublisher {
+  return { publish: () => Promise.resolve({ pointCount }) };
+}
+
+export async function ingestAgainst(upstream: Upstream, parked: Parked, raised: UpstreamReport[] = []): Promise<FailureOptions> {
   const ingest = boundIngest(upstream, parked, raised);
   await expect(ingest.ingest(WORK)).rejects.toMatchObject({ code: "UPSTREAM_UNAVAILABLE" });
-  return parkedFailure(parked);
+  return firstParked(parked);
 }
 
 /**
@@ -97,18 +128,27 @@ export async function ingestAgainst(upstream: Upstream, parked: Parked, raised: 
  * and reports a failed status rather than being rethrown as an upstream 502 —
  * the upstream never answered, and the ceiling clears within the hour.
  */
-export async function ingestParkedAgainst(upstream: Upstream, parked: Parked, raised: UpstreamRefusal[] = []): Promise<FailureOptions> {
+export async function ingestParkedAgainst(upstream: Upstream, parked: Parked, raised: UpstreamReport[] = []): Promise<FailureOptions> {
   const result = await boundIngest(upstream, parked, raised).ingest(WORK);
   expect(result.status).toBe("failed");
-  return parkedFailure(parked);
+  return firstParked(parked);
 }
 
-function boundIngest(upstream: Upstream, parked: Parked, raised: UpstreamRefusal[]): IngestBangumi {
-  const alarm = { upstreamRefused: (refusal: UpstreamRefusal) => { raised.push(refusal); } };
-  return new IngestBangumi(upstream.source, parked.store, unusedPublisher, DEFAULT_INGEST_TTL, alarm);
+/** The ingest over `upstream` whose publish stored `pointCount` points. */
+export function ingestStoring(
+  upstream: Upstream, parked: Parked, pointCount: number, raised: UpstreamReport[] = [],
+): Promise<IngestResult> {
+  return boundIngest(upstream, parked, raised, publishing(pointCount)).ingest(WORK);
 }
 
-function parkedFailure(parked: Parked): FailureOptions {
+function boundIngest(
+  upstream: Upstream, parked: Parked, raised: UpstreamReport[], publisher: IngestPublisher = unusedPublisher,
+): IngestBangumi {
+  const alarm = { upstreamAlarm: (report: UpstreamReport) => { raised.push(report); } };
+  return new IngestBangumi(upstream.source, parked.store, publisher, DEFAULT_INGEST_TTL, alarm);
+}
+
+function firstParked(parked: Parked): FailureOptions {
   const [failure] = parked.failures;
   if (failure === undefined) throw new Error("the failure was not parked");
   return failure;

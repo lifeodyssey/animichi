@@ -19,6 +19,7 @@ import { captureProvenance, pointFieldMap, type ProvenanceRecord } from "./prove
 import type { CatalogPrisma } from "../db/prisma";
 import { saveRawAnitabi, saveRawBangumi } from "./raw-store";
 import { enrichWork } from "../enrich/enrich";
+import { noCoordinatesCause } from "./ingest-failure";
 import {
   fetchAnitabiPoints,
   fetchBangumiSubject,
@@ -52,7 +53,7 @@ export async function ingestRunWork(
   if (fetched.points.length === 0) return { outcome: "empty", source: "anitabi", reason: "no points" };
   await writeRaw(query, runId, bangumiId, fetched);
   await captureAll(query, bangumiId, fetched.points);
-  return publish(query, bangumiId);
+  return publish(query, bangumiId, fetched.points.length);
 }
 
 /** Whether the pass's deadline has passed: no work starts, and no cut-off fetch is tallied. */
@@ -153,10 +154,18 @@ function pointIdOf(point: AnitabiPoint): string | null {
   return typeof id === "string" ? id : typeof id === "number" ? String(id) : null;
 }
 
-/** Enrich + publish the work; a failure becomes a pipeline failure. */
-async function publish(query: CatalogPrisma, bangumiId: string): Promise<RunWorkOutcome> {
+/**
+ * Enrich + publish the work; a failure becomes a pipeline failure.
+ *
+ * A publish that stored nothing is one of those failures, and it says how many
+ * points the upstream sent: recording it as ingested would mark the work
+ * published and stop the run from ever looking again, while the reader sees an
+ * empty work.
+ */
+async function publish(query: CatalogPrisma, bangumiId: string, listed: number): Promise<RunWorkOutcome> {
   try {
-    await enrichWork(query, bangumiId);
+    const enriched = await enrichWork(query, bangumiId);
+    if (enriched.pointCount === 0) return { outcome: "pipelineFailed", stage: "enrich", reason: noCoordinatesCause(listed) };
     return { outcome: "ingested" };
   } catch (err) {
     return { outcome: "pipelineFailed", stage: "enrich", reason: message(err) };

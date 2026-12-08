@@ -48,6 +48,7 @@ function makeStore(rec: Recorder): IngestStore {
       return Promise.resolve("recorded");
     },
     hasLiveRefusal: () => Promise.resolve(false),
+    hasLiveNoCoordinates: () => Promise.resolve(false),
     saveRawBangumi: (id) => mark(rec, `save:bangumi:${id}`),
     saveRawAnitabi: (id) => mark(rec, `save:anitabi:${id}`),
   };

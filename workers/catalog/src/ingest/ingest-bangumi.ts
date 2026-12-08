@@ -5,14 +5,21 @@
  *   claim (singleflight) -> fetch upstream -> raw persistence -> enrich ->
  *   publish -> completion, with every failure parked behind the negative cache.
  *
+ * The publish reports how many points it stored, and a work whose answer held
+ * points but stored none is a failure, not a completion: the drain would
+ * otherwise log `ingested=1` over an empty catalog row and never look again
+ * until the work's payload went stale.
+ *
  * It composes three outbound ports — `source`, `store`, `publisher` — so the
  * pipeline is testable with in-memory fakes and the workerd/Neon adapters stay
  * out of the use case. Retry policy is owned HERE, in the negative-cache TTLs:
  * an empty upstream parks for a week (`emptySeconds`), a refusing upstream for
- * a day (`refusalSeconds`), any other failure for an hour (`failureSeconds`),
+ * a day (`refusalSeconds`), an answer with no usable coordinate for a day
+ * (`noCoordinatesSeconds` — the same one-look-a-day cadence, because the fix is
+ * on the upstream's side), any other failure for an hour (`failureSeconds`),
  * and the claim re-acquires once the TTL elapses. What kind of failure a row
- * records is `./ingest-failure`'s taxonomy; which TTL a kind parks for, and the
- * row it parks as, is `./parked-failure`'s.
+ * records is `./ingest-failure`'s taxonomy; which TTL a kind parks for, the row
+ * it parks as, and the alarm that park raises are `./parked-failure`'s.
  *
  * Pipeline callers funnel through {@link ingest}: it acquires the claim and
  * runs the pipeline, or reports the persisted guard without touching upstream.
@@ -43,11 +50,11 @@ import type { CatalogPrisma } from "../db/prisma";
 import { enrichWork, type EnrichResult } from "../enrich/enrich";
 import { upstreamUnavailable } from "../adapters/inbound/errors";
 import {
-  classifyIngestFailure, IngestErrorCode, operatorRecord, type IngestFailure,
+  classifyIngestFailure, IngestErrorCode, noCoordinatesFailure, type IngestFailure,
 } from "./ingest-failure";
-import { JobStore, type ClaimWrite, type FailureOptions, type IngestGuard, type JobClaim } from "./jobs";
-import { parkedFailure, type IngestTtl } from "./parked-failure";
-import { consoleRefusalAlarm, type RefusalAlarm } from "./refusal-alarm";
+import { JobStore, type ClaimWrite, type IngestGuard, type JobClaim } from "./jobs";
+import { parkFailure, type IngestTtl, type ParkSink } from "./parked-failure";
+import { consoleUpstreamAlarm, type UpstreamAlarm } from "./upstream-alarm";
 import { saveRawAnitabi as writeRawAnitabi, saveRawBangumi as writeRawBangumi, type RawPayload } from "./raw-store";
 import {
   fetchAnitabiPoints,
@@ -55,7 +62,6 @@ import {
   type AnitabiPoint,
   type BangumiSubject,
   type FetchLike,
-  type UpstreamName,
   UpstreamFetchError,
 } from "./sources";
 
@@ -72,6 +78,7 @@ export const DEFAULT_INGEST_TTL = {
   refusalSeconds: 24 * 60 * 60,
   emptySeconds: 7 * 24 * 60 * 60,
   egressSeconds: 60 * 60,
+  noCoordinatesSeconds: 24 * 60 * 60,
 } as const;
 
 /** Knobs for {@link IngestBangumi.ingest} (defaulted for prod; tests inject `fetchImpl`). */
@@ -115,14 +122,11 @@ export interface IngestLifecycle {
 }
 
 /** Persistence store port: raw-zone writes + the ingest_jobs state machine. */
-export interface IngestStore {
+export interface IngestStore extends ParkSink {
   acquire(bangumiId: string): Promise<JobClaim | null>;
   guard(bangumiId: string): Promise<IngestGuard>;
   ensurePending(bangumiId: string): Promise<void>;
   markDone(claim: JobClaim): Promise<ClaimWrite>;
-  markFailed(claim: JobClaim, opts: FailureOptions): Promise<ClaimWrite>;
-  /** Whether a refusal from `upstream` is already parked behind a live negative cache. */
-  hasLiveRefusal(upstream: UpstreamName): Promise<boolean>;
   saveRawBangumi(bangumiId: string, payload: RawPayload): Promise<void>;
   saveRawAnitabi(bangumiId: string, payload: RawPayload): Promise<void>;
 }
@@ -138,7 +142,7 @@ interface IngestRuntime {
   store: IngestStore;
   publisher: IngestPublisher;
   ttl: IngestTtl;
-  alarm: RefusalAlarm;
+  alarm: UpstreamAlarm;
 }
 
 /** The complete Bangumi ingest lifecycle, composed over three ports. */
@@ -149,7 +153,7 @@ export class IngestBangumi {
     store: IngestStore,
     publisher: IngestPublisher,
     ttl: IngestTtl = DEFAULT_INGEST_TTL,
-    alarm: RefusalAlarm = consoleRefusalAlarm(),
+    alarm: UpstreamAlarm = consoleUpstreamAlarm(),
   ) {
     this.runtime = { source, store, publisher, ttl, alarm };
   }
@@ -213,6 +217,7 @@ async function runPipeline(runtime: IngestRuntime, claim: JobClaim, call: Ingest
   await runtime.store.saveRawBangumi(claim.workId, subject);
   await runtime.store.saveRawAnitabi(claim.workId, points);
   const enriched = await runtime.publisher.publish(claim.workId);
+  if (enriched.pointCount === 0) return fail(runtime, claim, noCoordinatesFailure(points.length));
   if (await runtime.store.markDone(claim) === "claim_lost") return claimLost(claim);
   return { status: "ingested", pointCount: enriched.pointCount };
 }
@@ -240,28 +245,19 @@ async function fetchUpstream(
   return { subject, points };
 }
 
-/** Negative-cache the failure (clears the 'running' row), alarm a new refusal, report it. */
+/** Negative-cache the failure (clears the 'running' row), alarm a new episode, report it. */
 async function fail(runtime: IngestRuntime, claim: JobClaim, failure: IngestFailure): Promise<IngestResult> {
-  const alarmDue = await refusalAlarmDue(runtime.store, failure);
-  if (await runtime.store.markFailed(claim, parkedFailure(runtime.ttl, failure)) === "claim_lost") return claimLost(claim);
-  if (alarmDue && failure.upstream !== null) {
-    runtime.alarm.upstreamRefused({ upstream: failure.upstream, workId: claim.workId, detail: operatorRecord(failure) });
-  }
+  const parked = await parkFailure(runtime.store, runtime.ttl, runtime.alarm, claim, failure);
+  if (parked === "claim_lost") return claimLost(claim);
   const status = failure.code === IngestErrorCode.NotFound ? "empty" : "failed";
   return { status, reason: failure.cause };
-}
-
-/** A refusal alarms only when its source has no live refusal on record yet. */
-async function refusalAlarmDue(store: IngestStore, failure: IngestFailure): Promise<boolean> {
-  if (failure.code !== IngestErrorCode.UpstreamRefused || failure.upstream === null) return false;
-  return !(await store.hasLiveRefusal(failure.upstream));
 }
 
 /** The production `IngestBangumi` over this request's Prisma seam (#1792: egress required for anitabi). */
 export function catalogIngestBangumi(
   query: CatalogPrisma,
   egressSigningKey?: string,
-  alarm: RefusalAlarm = consoleRefusalAlarm(),
+  alarm: UpstreamAlarm = consoleUpstreamAlarm(),
 ): IngestBangumi {
   const jobs = new JobStore(query);
   return new IngestBangumi(
@@ -276,6 +272,7 @@ export function catalogIngestBangumi(
       markDone: (claim) => jobs.markDone(claim),
       markFailed: (claim, opts) => jobs.markFailed(claim, opts),
       hasLiveRefusal: (upstream) => jobs.hasLiveRefusal(upstream),
+      hasLiveNoCoordinates: (upstream) => jobs.hasLiveNoCoordinates(upstream),
       saveRawBangumi: (bangumiId, payload) => writeRawBangumi(query, bangumiId, payload),
       saveRawAnitabi: (bangumiId, payload) => writeRawAnitabi(query, bangumiId, payload),
     },
