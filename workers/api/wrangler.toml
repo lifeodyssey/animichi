@@ -51,9 +51,9 @@
 #                               identity source. Public config (a URL), so it is
 #                               a per-environment wrangler var, NOT a GitHub
 #                               secret (CI no longer ferries it; issue #1047).
-#                               declared in [env.staging.vars]; production stays
-#                               unset (fails closed) until its branch is
-#                               provisioned (see infra/src/neon-auth.ts).
+#                               declared in [env.staging.vars] and
+#                               [env.production.vars], each its own branch
+#                               (see infra/src/neon-auth.ts).
 #
 # Runtime secrets. The container env-forwarding allowlist that used to carry
 # these into a Python process is deleted (#1605). What still has a consumer is
@@ -156,9 +156,9 @@ service = "users"
 
 # Map assets remain private in R2.  The edge Worker is the only public reader;
 # `/tiles/*` is routed to this Worker by Pulumi once the web hostname is enabled.
-# Local/default and staging deliberately point at the staging bucket so a
-# command without an explicit production environment cannot read production
-# map data.
+# Local/default and staging point at the staging bucket so a command without an
+# explicit production environment cannot read production map data. Production
+# borrows the same bucket for now; see its own block below.
 [[r2_buckets]]
 binding = "MAP_TILES"
 bucket_name = "map-tiles-staging"
@@ -264,9 +264,16 @@ preview_urls = false
 # which is why a wrong or missing entry was loud rather than silent.
 APP_ENV = "production"
 CATALOG_API_URL = "http://catalog.internal"
-ANON_ACCESS_ENABLED = "false"
-# NEON_AUTH_JWKS_URL — Neon Auth branch JWKS (AUTH-2 #950): the edge's ONLY
-# identity source. Unset fails closed (no verified bearer).
+# Visitors may try the chat without an account, within the daily ceilings below
+# (owner, 2026-11-25). Four declarations switch it on together: this one,
+# `anonymousAccessEnabled` in infra/database-access/Pulumi.prod.yaml, the
+# TURNSTILE_SECRET and ANON_ID_SECRET bindings below, and `turnstileSiteKey` in
+# apps/web/wrangler.jsonc. infra/topology-runtime-secret-bindings.test.ts pins all four.
+ANON_ACCESS_ENABLED = "true"
+# NEON_AUTH_JWKS_URL — the production Neon Auth branch's JWKS (AUTH-2 #950): the
+# edge's ONLY identity source, pinned to apps/web's production sign-in endpoint by
+# auth-config.test.ts. Unset fails closed (no verified bearer).
+NEON_AUTH_JWKS_URL = "https://ep-mute-paper-aopd455v.neonauth.c-2.ap-southeast-1.aws.neon.tech/neondb/auth/.well-known/jwks.json"
 # Per-identity burst limit (abuse control). The per-identity DAILY message
 # quota is issue #282 and is configured separately.
 ANON_RATE_LIMIT = "20"
@@ -316,9 +323,8 @@ AUTH_TURN_COST_RESERVE_USD = "0.1"
 #
 # Both native service and gateway resources use this binding; the
 # binding decides which branch's DSN the native agent tier reads and nothing else.
-# Runtime credentials come from Secrets Store. Anonymous access remains off,
-# so production declares neither identity nor Turnstile bindings. Existing legacy Worker
-# copies are left for an explicitly reviewed cleanup after cutover.
+# Runtime credentials come from Secrets Store. Existing legacy Worker copies are
+# left for an explicitly reviewed cleanup after cutover.
 [[env.production.secrets_store_secrets]]
 binding = "MIMO_API_KEY"
 store_id = "66c9bb0faef644b4a0671bb7d90d98bd"
@@ -340,6 +346,16 @@ store_id = "66c9bb0faef644b4a0671bb7d90d98bd"
 secret_name = "LOGFIRE_TOKEN_PROD"
 
 [[env.production.secrets_store_secrets]]
+binding = "TURNSTILE_SECRET"
+store_id = "66c9bb0faef644b4a0671bb7d90d98bd"
+secret_name = "TURNSTILE_SECRET_PROD"
+
+[[env.production.secrets_store_secrets]]
+binding = "ANON_ID_SECRET"
+store_id = "66c9bb0faef644b4a0671bb7d90d98bd"
+secret_name = "ANON_ID_SECRET_PROD"
+
+[[env.production.secrets_store_secrets]]
 binding = "AGENT_SVC_DATABASE_URL"
 store_id = "66c9bb0faef644b4a0671bb7d90d98bd"
 secret_name = "AGENT_SVC_DATABASE_URL_PROD"
@@ -352,9 +368,14 @@ service = "catalog"
 binding = "USERS"
 service = "users"
 
+# BORROWED (2026-12-09): production reads staging's map tiles for now. They are the
+# same public base map of Japan, and nothing on record has filled production's own
+# `map-tiles` bucket. Do not empty `map-tiles-staging`: production's map goes with it.
+# To end this, run `scripts/build-pmtiles.sh all --env prod`, then point this back at
+# `map-tiles`.
 [[env.production.r2_buckets]]
 binding = "MAP_TILES"
-bucket_name = "map-tiles"
+bucket_name = "map-tiles-staging"
 
 [[env.production.r2_buckets]]
 binding = "DOCS_ASSETS"

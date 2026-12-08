@@ -137,8 +137,8 @@ A secret reaching a shared environment takes one of three shapes:
    DELETE the live copy. A Secrets Store secret name is unique within its store and create does
    not adopt one, so re-enabling anonymous access requires a reviewed import of the retained
    resource (its `<account_id>/<store_id>/<secret_id>` identity) or its deletion — re-declaring
-   the name fails instead of rotating the seed. Production currently disables anonymous
-   access, so it requires neither anonymous secret nor their bindings. The edge resolves them
+   the name fails instead of rotating the seed. Staging and production both enable anonymous
+   access (production since 2026-12-09), so both bind the two secrets. The edge resolves them
    before Turnstile verification and anonymous-cookie/pass signing or verification. They are
    resolved only inside the edge Worker. Disabled anonymous access does not fetch either
    secret.
@@ -167,7 +167,7 @@ complete these gates:
    identity seed — an owner-authorized reset, not a continuity-preserving migration. Preserve the
    eval export. Never log or check in values.
 2. Preview staging: seven worker-scoped runtime resources (five owner-set keys, Turnstile,
-   identity); production currently has five. The staging preview must also show the widget as an **import**
+   identity); production has the same seven. The staging preview must also show the widget as an **import**
    (`cloudflare:index/turnstileWidget:TurnstileWidget` with import id `<account_id>/<sitekey>`),
    never a create or replace — a replaced widget changes the site key committed in
    `apps/web/wrangler.jsonc`. Confirm the enablement flag matches the Worker, expected names, concealed

@@ -59,11 +59,10 @@ test harness or deploy check reads a showcase flag anymore; the `showcase_denied
 with the gate (it was edge-local, so removing it is not a contract change). Staging keeps running
 as it did — its gate was already open. Production's functional routes open at the next release
 promotion, and that promotion's approval is the only gate left: once the production release is
-approved, those routes are open. What opens immediately is the public catalog read; the
-login-required routes still answer 401 until the production login is provisioned
-(`NEON_AUTH_JWKS_URL` is production-unset and fails closed until then). Anonymous access keeps
-its own switch (`ANON_ACCESS_ENABLED`, production off) and remains the lever for anonymous abuse
-specifically; a whole-surface stop is covered through the Layer 1 Worker rollback in
+approved, those routes are open. Production declares its Neon Auth branch, so a member can sign in.
+Anonymous chat opens with it, at the existing 5 dollars a day and 20 messages a visitor (owner,
+2026-11-25). Anonymous access keeps its own switch (`ANON_ACCESS_ENABLED`) and remains the lever for
+anonymous abuse specifically; a whole-surface stop is covered through the Layer 1 Worker rollback in
 `docs/ops/rate-limit-rollback.md`.
 
 ## Failure-alert drill (2026-09-16)

@@ -275,7 +275,7 @@ Auth expectations:
 
 Required at deploy time:
 
-- `NEON_AUTH_JWKS_URL` (staging; production unset — fails closed until its Neon Auth branch is provisioned)
+- `NEON_AUTH_JWKS_URL` — the environment's own Neon Auth branch; unset fails closed
 - `AGENT_SVC_DATABASE_URL` — the `agent_svc` role Neon DSN, bound from the Cloudflare Secrets
   Store (`[[env.<env>.secrets_store_secrets]]` in `workers/api/wrangler.toml`) and resolved by
   the native agent host directly. The `SUPABASE_DB_URL` name has no consumer; see
@@ -297,14 +297,12 @@ besides the bindings above:
 - `EDGE_SHOWCASE_MODE` — retired (2026-10-03, #1975): no Worker reads a showcase
   flag anymore. Production's functional routes simply open at the next release
   promotion — that promotion's approval is the only gate left: once the
-  production release is approved, the public catalog read is open, and the
-  login-required routes still answer 401 until the production login is
-  provisioned (`NEON_AUTH_JWKS_URL` is production-unset and fails closed until
-  then). The former owner-side check "production answers 403 after a promotion"
-  no longer applies: a promoted production serves the public routes it ships,
-  and its login-required routes answer 401 until the production login is
-  provisioned — that 401 is the expected fail-closed state, not a broken
-  promotion. Before the retirement this was the worker-side half of "prod is a
+  production release is approved, the public catalog read and the anonymous
+  chat are open, and the login-required routes serve a signed-in member
+  (2026-12-09: production declares its Neon Auth branch and its anonymous
+  access). The former owner-side check "production answers 403 after a
+  promotion" no longer applies: a promoted production serves the public routes
+  it ships. Before the retirement this was the worker-side half of "prod is a
   landing-only showcase" (GOAL C):
   `"true"` (production) made every functional route (`/v1/*`, `/v1/users/*`, the
   public catalog read) answer 403 `showcase_denied` before any binding was

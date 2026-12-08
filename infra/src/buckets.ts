@@ -24,6 +24,12 @@ export const catalogMediaBucket = new cloudflare.R2Bucket(
 // no R2 public bucket/domain configuration here. Production and staging use
 // stable names consumed by their matching wrangler environment; an unrecognised
 // preview stack gets an isolated suffix instead of sharing either live bucket.
+//
+// `map-tiles-staging` is LIVE PRODUCTION DATA for now (2026-12-09): production's
+// edge reads it too (`MAP_TILES` in workers/api/wrangler.toml), so emptying it
+// takes the streets off production's map. To end that, fill production's own
+// `map-tiles` with `scripts/build-pmtiles.sh all --env prod`, point that binding
+// back, and update topology-prod-bucket-bindings.test.ts.
 export const mapTilesBucket = new cloudflare.R2Bucket(
   "map-tiles",
   { accountId, name: mapTilesBucketName, location: "apac" },

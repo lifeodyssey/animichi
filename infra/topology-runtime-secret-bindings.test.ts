@@ -20,7 +20,7 @@ import { readFileSync } from "node:fs";
 import { URL, fileURLToPath } from "node:url";
 import { load } from "js-yaml";
 import { parse } from "smol-toml";
-import { RUNTIME_KEYS } from "./testing/runtime-secrets.ts";
+import { RUNTIME_KEYS, TURNSTILE_WIDGET_SITEKEY } from "./testing/runtime-secrets.ts";
 
 /** The account's one default Secrets Store. Staging and production share it, so
  * the secret NAME is the only thing separating their credentials. */
@@ -42,16 +42,14 @@ type Environment = "staging" | "production";
  * quietly grow a runtime binding it does not consume.
  *
  * `INGEST_SIGNING_KEY` is catalog's alone: catalog signs its anitabi fetches for
- * the egress service in `apps/anitabi-egress`, and the edge never signs.
- * Production disables anonymous access, so the two anonymous secrets have no
- * production binder — the stack provisions neither there. */
+ * the egress service in `apps/anitabi-egress`, and the edge never signs. */
 const RUNTIME_BINDERS: Record<string, Record<Environment, readonly WorkerName[]>> = {
   MIMO_API_KEY: { staging: ["api"], production: ["api"] },
   ZEN_GO_API_KEY: { staging: ["api"], production: ["api"] },
   GOOGLE_MAPS_API_KEY: { staging: ["api"], production: ["api"] },
   LOGFIRE_TOKEN: { staging: ["api"], production: ["api"] },
-  TURNSTILE_SECRET: { staging: ["api"], production: [] },
-  ANON_ID_SECRET: { staging: ["api"], production: [] },
+  TURNSTILE_SECRET: { staging: ["api"], production: ["api"] },
+  ANON_ID_SECRET: { staging: ["api"], production: ["api"] },
   INGEST_SIGNING_KEY: { staging: ["catalog"], production: ["catalog"] },
 };
 
@@ -68,7 +66,7 @@ const RETIRED_BINDINGS: readonly string[] = ["SUPABASE_DB_URL", "DEEPSEEK_API_KE
  * anonymous-access flag that gates the two identity secrets. */
 const ENVIRONMENTS = [
   { environment: "staging", stack: "staging", suffix: "", anonymousAccess: true },
-  { environment: "production", stack: "prod", suffix: "_PROD", anonymousAccess: false },
+  { environment: "production", stack: "prod", suffix: "_PROD", anonymousAccess: true },
 ] as const;
 
 /** One `secrets_store_secrets` entry. A type alias rather than an interface,
@@ -139,6 +137,25 @@ for (const { environment, stack, suffix, anonymousAccess } of ENVIRONMENTS) {
     assert.equal(document.config["animichi-neon-secrets:anonymousAccessEnabled"], anonymousAccess);
     assert.equal(edge.env[environment].vars.ANON_ACCESS_ENABLED, String(anonymousAccess));
     assert.deepEqual(Object.keys(document.config).filter((key) => RUNTIME_KEYS.some((name) => key.endsWith(`:${name}`))), []);
+  });
+}
+
+/** The public config the web Worker serves in `environment`: `wrangler.jsonc`'s
+ * one JSON string, read after its whole-line comments. */
+function webRuntimeConfig(environment: Environment): { turnstileSiteKey?: string } {
+  const source = readFileSync(new URL("../apps/web/wrangler.jsonc", import.meta.url), "utf8");
+  const document = JSON.parse(source.replace(/^\s*\/\/.*$/gm, "")) as {
+    env: Record<string, { vars: { RUNTIME_CONFIG: string } }>;
+  };
+  return JSON.parse(document.env[environment].vars.RUNTIME_CONFIG) as { turnstileSiteKey?: string };
+}
+
+for (const { environment, anonymousAccess } of ENVIRONMENTS) {
+  // The fourth place anonymous access is switched on: the edge verifies every
+  // anonymous turn against the account's one widget, so a page that offers no
+  // challenge, or another widget's, locks every visitor out.
+  test(`${environment}: the web page offers the account's Turnstile widget exactly when anonymous access is on`, () => {
+    assert.equal(webRuntimeConfig(environment).turnstileSiteKey === TURNSTILE_WIDGET_SITEKEY, anonymousAccess);
   });
 }
 
