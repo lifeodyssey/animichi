@@ -24,7 +24,7 @@ edge-forwarded identity. **Do not add Supabase-auth or self-verification code**.
 - `packages/prisma-geography/` — Private Prisma 8 PostGIS geography extension pack; control/runtime descriptors and disposable-DB evidence. → `packages/prisma-geography/AGENTS.md`
 - `packages/test-postgres/` — Test-only Postgres data plane (image, readiness wait, clean DB, the Prisma chain, the five service roles) shared by every database-backed suite. → `packages/test-postgres/AGENTS.md`
 - `apps/web/`          — TanStack Start SSR app; **the only browser surface** (legacy `frontend/` retired, #537). → `apps/web/AGENTS.md`
-- `apps/anitabi-egress/` — the fixed-address egress service the catalog fetches anitabi through (#1792): one Fly app in TypeScript on Node, with two named operations, signed requests and an hourly upstream ceiling; deployed by hand under an owner-granted exemption. → `apps/anitabi-egress/README.md`, `docs/ops/anitabi-egress.md`
+- `apps/anitabi-egress/` — the fixed-address egress service the catalog fetches anitabi through (#1792): one Fly app in TypeScript on Node, with two named operations, signed requests and an hourly upstream ceiling; deployed by its own approved workflow (ADR 0011). → `apps/anitabi-egress/README.md`, `docs/ops/anitabi-egress.md`
 - `workers/api/`       — the API Worker (`workers/api/src/entry.ts`), the edge gateway: auth, `/v1` routing, the image/tile proxies incl. the private `docs-assets` arm at `/img/docs/*` (no page fallback — unmatched paths 404), **and** the native Pi agent tier (`workers/api/src/agent/`: authenticated admission → `SessionAgent` → Neon settlement) — most of the package's source is now that tier. → `workers/api/AGENTS.md`
 - `workers/migrator/`  — TS Worker that applies the one Prisma chain (bundled into the Worker) behind GitHub OIDC; `supabase/` is an archived historical migration dir (issue #1000), not a live surface. → `workers/migrator/AGENTS.md`
 - `e2e/`               — Playwright browser suite for `apps/web`. → `e2e/AGENTS.md`
@@ -62,9 +62,10 @@ edge-forwarded identity. **Do not add Supabase-auth or self-verification code**.
   `main` builds a complete immutable release snapshot and dispatches CD for that snapshot's own
   artifact ID; a manual dispatch can still select another existing `artifact_id`. CD deploys it to
   staging, then promotes the same digests after the actual production job's GitHub environment
-  approval. Main commits may be skipped; there is no tag deployment path. The one other production
-  path is `production-topology.yml`, which applies the prod topology alone after its own approval;
-  only the owner dispatches it, and agents never dispatch a production workflow (ADR 0010).
+  approval. Main commits may be skipped; there is no tag deployment path. Two other production paths
+  each wait for their own approval: `production-topology.yml` applies the prod topology alone
+  (ADR 0010), and `egress-deploy.yml` deploys the egress service after a merge that changes it
+  (ADR 0011). Only the owner dispatches them, and agents never dispatch a production workflow.
   Platform activation prerequisites and operator steps → `docs/ops/deployment.md`.
 
 ## Testing rules (owner, verbatim)

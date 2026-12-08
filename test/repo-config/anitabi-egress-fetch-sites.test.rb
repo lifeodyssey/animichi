@@ -49,8 +49,8 @@ class AnitabiEgressFetchSitesTest < Minitest::Test
 
   # Every module specifier this source may contain, and which module may hold
   # it. `:everywhere` is the deployed service — bundled from server.ts, plus
-  # the capture it builds its URLs from; a named module is one that never ships
-  # in that bundle. A specifier added anywhere here is a reviewed edit to this
+  # the capture it builds its URLs from; a named module is the only one that may
+  # hold it. A specifier added anywhere here is a reviewed edit to this
   # map, which is the point: a call-shaped regex cannot see an alias or a
   # dynamic import, but nothing reaches the network without a module.
   ALLOWED_IMPORTS = {
@@ -67,9 +67,6 @@ class AnitabiEgressFetchSitesTest < Minitest::Test
     # `redis-tcp-ceiling-store.ts` takes its connection as an injected seam, so
     # an import there would be the store opening a destination of its own.
     "node:net" => [DIAL_COMPOSITION_ROOT],
-    # The operator's address guard, which is not part of the deployed bundle:
-    # it shells out to the read-only `fly ips list` to read the live address.
-    "node:child_process" => ["check-egress-address.ts"],
   }.freeze
 
   # Every way a module specifier reaches this source: static import /

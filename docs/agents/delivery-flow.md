@@ -222,6 +222,9 @@ promotion during a topology run, so a `CD / production` is not approved while on
 This is the design `docs/adr/0010-production-topology-without-promotion.md` records, accepted with
 its pull request.
 
+A third prompt, "Egress / deploy", comes from `egress-deploy.yml` after a merge that changes the Fly
+egress service (ADR 0011). Approving it deploys that service alone.
+
 ## Workflow incidents are issues, not PRs (owner, 2026-09-16)
 
 "这种和工作流本身有关的，不需要提 pr，只需要提 issue，记录问题本身和解决方案". An Orca or coordinator

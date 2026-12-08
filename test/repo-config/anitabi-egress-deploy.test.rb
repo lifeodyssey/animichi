@@ -13,6 +13,7 @@
 #   - the uploaded directory is not the repository root, so the Dockerfile's
 #     COPY of the workspace lockfile finds nothing.
 #   - the command leaves `--ha` at its default, and Fly creates two machines.
+#   - the command is spelled `fly`, an alias the deploy workflow's runner lacks.
 require "minitest/autorun"
 require "json"
 
@@ -23,7 +24,7 @@ class AnitabiEgressDeployTest < Minitest::Test
   DEPLOY_SCRIPT = "deploy:fly"
   # pnpm runs a package script in the package's directory, so the command moves
   # to the directory it uploads before it names one.
-  DEPLOY_COMMAND = /\Acd (?<upload>\S+) && fly deploy \. --config (?<config>\S+)(?<flags>(?: --\S+)*)\z/
+  DEPLOY_COMMAND = /\Acd (?<upload>\S+) && flyctl deploy \. --config (?<config>\S+)(?<flags>(?: --\S+)*)\z/
   # The key inside its own section: no line between the two opens another one.
   BUILD_DOCKERFILE = /^\[build\]$(?:\n(?!\[).*)*?\n\s*dockerfile\s*=\s*"([^"]+)"/
 
@@ -47,7 +48,7 @@ class AnitabiEgressDeployTest < Minitest::Test
 
   def test_the_deploy_command_asks_for_one_machine
     assert_includes deploy_command[:flags].split, "--ha=false",
-                    "`fly deploy` creates two machines unless `--ha=false` is passed, and fly.toml has no key for it"
+                    "`flyctl deploy` creates two machines unless `--ha=false` is passed, and fly.toml has no key for it"
   end
 
   private
@@ -56,7 +57,7 @@ class AnitabiEgressDeployTest < Minitest::Test
     script = JSON.parse(read("#{PACKAGE}/package.json")).fetch("scripts")[DEPLOY_SCRIPT].to_s
     match = script.match(DEPLOY_COMMAND)
     refute_nil match, "#{PACKAGE}/package.json: `#{DEPLOY_SCRIPT}` is the one deploy command and must read " \
-                      "`cd <directory> && fly deploy . --config <path> <flags>` (got #{script.inspect})"
+                      "`cd <directory> && flyctl deploy . --config <path> <flags>` (got #{script.inspect})"
     match
   end
 

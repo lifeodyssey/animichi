@@ -48,7 +48,7 @@
 #                      disclosure-scope item, stated there rather than implied
 #                      away here.
 #
-# The address is pinned WITHOUT disclosing it: `check-egress-address.ts` reads
+# The address is pinned WITHOUT disclosing it: `check-after-deploy.ts` reads
 # the expected value from the operator's environment (`ANITABI_EGRESS_EXPECTED_IPV4`)
 # and compares it against Fly. A hash in the tree was considered and rejected —
 # the whole IPv4 space brute-forces in seconds, so a committed hash discloses
@@ -133,8 +133,8 @@ class AnitabiEgressDisclosureTest < Minitest::Test
   end
 
   def test_the_expected_address_comes_from_outside_the_tree
-    check = File.read(File.join(ROOT, "apps/anitabi-egress/src/check-egress-address.ts"))
-    guard = File.read(File.join(ROOT, "apps/anitabi-egress/src/egress-address-guard.ts"))
+    check = File.read(File.join(ROOT, "apps/anitabi-egress/deploy/check-after-deploy.ts"))
+    guard = File.read(File.join(ROOT, "apps/anitabi-egress/deploy/deploy-findings.ts"))
     assert_includes check, "process.env",
                     "the expected address must reach the guard from the operator's environment or CI secret"
     assert_includes guard, "EXPECTED_ADDRESS_VAR",
@@ -160,7 +160,7 @@ class AnitabiEgressDisclosureTest < Minitest::Test
       planted = File.join(root, "apps/anitabi-egress/.env")
       FileUtils.mkdir_p(File.dirname(planted))
       # An address outside the documentation ranges, and NOT the operator's —
-      # which is nowhere in this tree (see check-egress-address.ts).
+      # which is nowhere in this tree (see check-after-deploy.ts).
       File.write(planted, "EGRESS_ADDRESS=203.0.114.9\n")
       status, output = run_address_scan(root)
       refute status.success?, "an address in a dotfile on a scanned surface must fail the address scan"

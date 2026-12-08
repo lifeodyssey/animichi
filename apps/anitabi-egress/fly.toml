@@ -1,8 +1,6 @@
-# The anitabi egress service (#1792). Deployed by hand — an owner-granted
-# exemption to the repository's block-local-deploy rule (2026-09-18), because
-# the app boundary IS the allowlisted-address boundary. Everything else in the
-# repository deploys through CD. The one deploy command is this package's
-# `deploy:fly` script; README.md ("Deploy") says how to run it.
+# The anitabi egress service (#1792): a Fly app of its own, because the app
+# boundary IS the allowlisted-address boundary. .github/workflows/egress-deploy.yml
+# deploys it with this package's `deploy:fly` script; README.md ("Deploy") says how.
 #
 # No address and no secret appears here. Three values come from `fly secrets`,
 # and none of their values enters this tree: the signing key and its rotation
@@ -25,6 +23,13 @@ primary_region = "nrt"
   # and the catalog-side contract test converts the Worker's work caps into
   # requests and holds each clock hour's under this number.
   UPSTREAM_REQUEST_CEILING_PER_HOUR = "100"
+
+  # The upstream allowlisted the app's egress IPv4 address, and Fly allocated an
+  # IPv6 one beside it. Node prefers IPv4: it connects to a name's first address
+  # alone, with IPv4 ones sorted first, so a request leaves from IPv6 only when
+  # the name has no IPv4 address (ADR 0011). The ceiling's store names its own
+  # family (IPv6) and is unaffected.
+  NODE_OPTIONS = "--dns-result-order=ipv4first --no-network-family-autoselection"
 
 [build]
   # flyctl reads this path from fly.toml's own directory, whatever directory it

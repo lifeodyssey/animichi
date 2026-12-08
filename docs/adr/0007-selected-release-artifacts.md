@@ -8,7 +8,8 @@ Activation requires the platform evidence listed in the [deployment runbook](../
 The production path is amended by [ADR 0010](0010-production-topology-without-promotion.md): an
 owner-dispatched workflow applies the prod topology program alone, from an existing artifact ID and
 that snapshot's staging receipt. The full promotion stays the only path that deploys production
-Workers, migrates and publishes.
+Workers, migrates and publishes. [ADR 0011](0011-egress-deployment.md) deploys the Fly egress service,
+which no snapshot carries.
 
 ## Decision
 

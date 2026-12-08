@@ -1,8 +1,8 @@
 # Anitabi egress service
 
 How the catalog reaches `api.anitabi.cn` from an address the upstream can allowlist, and how to
-operate that service. Companion to [`deployment.md`](./deployment.md) (which covers everything
-that *does* go through CD) and [`secrets.md`](./secrets.md).
+operate that service. Companion to [`deployment.md`](./deployment.md) (which covers everything else that
+deploys) and [`secrets.md`](./secrets.md).
 
 **No address and no secret value appears in this file.** The egress address is the thing an
 upstream allowlists; this repository is public, so publishing it would announce which address
@@ -22,11 +22,51 @@ same problem. So: one small service on Fly with a static egress address, doing n
 The service landed in #1792 (2026-09-19); the licence-compliance half — attribution and image
 sizing — landed in #1791 the day before.
 
-## Deployment is deliberately manual
+## Deployment
 
-This service does **not** go through CD. That is an owner-granted exemption to the repository's
-`block-local-deploy` rule, given on 2026-09-18, not an oversight. Everything else still goes
-through CD.
+`.github/workflows/egress-deploy.yml` deploys this service
+([ADR 0011](../adr/0011-egress-deployment.md)). A merge that changes what runs on Fly starts it, and it
+waits for the owner at the `production` environment. The prompt to approve is **"Egress / deploy"**; a
+waiting "CD / production" is the full promotion. Only the owner dispatches it by hand, which deploys
+`main` as it is.
+
+If two runs are waiting, reject the older one: a waiting run holds the newer one back, and approving it
+deploys the older commit first.
+
+| The run checks | When it is wrong |
+|---|---|
+| Before: the egress address is the allowlisted one | It stops and changes nothing. See "If ingest starts failing", item 3 |
+| Before: the app has a public IPv4 address | It stops. Run `fly ips allocate-v4 --shared --app animichi-anitabi-egress` (free) and re-run the job. Fly adds one by itself only to an app that holds no address at all, and this one holds its egress pair |
+| Before: at most one machine | It stops. Run `fly scale count 1 --app animichi-anitabi-egress` and re-run the job |
+| Before: it is not between 05:00 and 08:00 UTC | It stops, so a deploy does not land on the 06:00 daily run. Re-run the job later |
+| After: an unsigned request is refused as `auth` | It returns to the image the app ran before, and the run stays failed. A first deploy has none to return to. A bad `fly.toml` needs a reverted merge: only the image goes back |
+| After: the address is unchanged, and one machine runs | The run fails and changes nothing more |
+
+Right after a first deploy the new machine may take a while to use the egress address
+([Fly](https://fly.io/docs/networking/egress-ips/)), and the upstream refuses what leaves from another
+one. The catalog's hourly jobs run at :17 and :37, so approve a first deploy just after one of them.
+
+### What the owner sets up once
+
+The run reads two values from the Pulumi ESC environment `lifeodyssey/animichi/egress`. The owner sets
+them in their own terminal, and neither value is printed:
+
+```bash
+pulumi env init lifeodyssey/animichi/egress
+
+# A Fly token that can manage this one app, for half a year.
+fly tokens create deploy --app animichi-anitabi-egress --name egress-deploy --expiry 4380h \
+  | tr -d '\r\n' \
+  | pulumi env set lifeodyssey/animichi/egress environmentVariables.FLY_API_TOKEN --secret --string --file -
+
+# The egress address the app holds now. Confirm first that it is the allowlisted one.
+fly ips list --app animichi-anitabi-egress --json \
+  | jq -j '.[] | select(.Type == "egress_v4") | .Address' \
+  | pulumi env set lifeodyssey/animichi/egress environmentVariables.ANITABI_EGRESS_EXPECTED_IPV4 --secret --string --file -
+```
+
+When the token expires, the next deploy fails and the running service is unaffected. Run the second
+command again.
 
 ## What it is
 
@@ -221,12 +261,6 @@ fly ips list --app animichi-anitabi-egress
 fly status --app animichi-anitabi-egress
 fly logs   --app animichi-anitabi-egress
 
-# Deploy (manual, per the exemption above), from a checkout of this repository.
-# This script is the only deploy command: it uploads the repository root and
-# has Fly create one machine, not two. See "Deploy" in
-# apps/anitabi-egress/README.md.
-pnpm --filter anitabi-egress run deploy:fly
-
 # The ceiling's window. THE LAST HOUR'S ADMISSIONS live behind this one
 # value, and the service refuses every request without a store it can dial.
 # `fly redis create` provisions the store; its `status` prints the Private URL,
@@ -311,7 +345,7 @@ Work in this order; the first two are free and rule out most of it.
    everything with `configuration` when the store's address is missing, unreadable, or not a `redis`
    address, so a secret that was never set (or a leftover `https://` one from #1810) and a store that is
    down look different from outside.
-3. **Has the address changed?** `fly ips list` against the value the guard pins. An egress address
+3. **Has the address changed?** `fly ips list` against the value the deploy checks. An egress address
    is allocated once and persists across deploys, so a change here is unexpected and would mean
    the allowlist silently stopped matching. **This is the failure that is quiet**: nothing breaks
    loudly, ingest simply stops succeeding.
