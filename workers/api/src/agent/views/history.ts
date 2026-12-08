@@ -2,13 +2,13 @@ import { historySteps } from "./history-steps.ts";
 import { historyOperations } from "./history-operations.ts";
 import { ChatResponseDataPart } from "@animichi/contract";
 import type { GetSessionHistoryResponse, SessionHistoryMessage, SessionRunStatus } from "@animichi/contract/session-history-contract";
-import { RunFailureReason } from "@animichi/contract/session-history-contract";
 import { NeonStorage } from "@animichi/pi-session-neon";
 import { branchTip, laneState, operationResult, type Entry, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-agent-core/harness/context";
 import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import type { AdmissionDatabase } from "../admission/types.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
+import { publicFailureReason } from "./failure-reason.ts";
 import { domainPayload, closurePayload, messageText } from "./public-content.ts";
 
 export interface HistoryPage { offset: number; limit: number }
@@ -27,9 +27,8 @@ export async function readNativeHistory(db: AdmissionDatabase, sessionId: string
 
 /** A terminal run keeps the reason the business record committed; the browser never sees free text. */
 export function publicRunReason(run: SessionRunStatus | null, rejectionReason: string | null | undefined): SessionRunStatus | null {
-  if (run?.status !== "failed" || rejectionReason === null || rejectionReason === undefined) return run;
-  const parsed = RunFailureReason.safeParse(rejectionReason);
-  return parsed.success ? { run_id: run.run_id, status: run.status, reason: parsed.data } : run;
+  const reason = publicFailureReason(rejectionReason);
+  return run?.status === "failed" && reason ? { ...run, reason } : run;
 }
 
 async function admittedRun(db: AdmissionDatabase, run: SessionRunStatus | null): Promise<SessionRunStatus | null> {

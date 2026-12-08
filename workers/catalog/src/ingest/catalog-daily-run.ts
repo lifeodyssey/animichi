@@ -19,6 +19,9 @@ import type { TieredWork } from "./tiers";
 import { beginRunRow, markRunFailedRow, readRunRow, recordRunRow } from "./run-store";
 import { cleanupRawHistory } from "./raw-history";
 import { ingestRunWork } from "./run-ingest";
+import { JobStore } from "./jobs";
+import { coordinateLessAlarm } from "./run-alarm";
+import { consoleUpstreamAlarm } from "./upstream-alarm";
 import type { UpstreamAccess } from "./sources";
 import type { CatalogPrisma } from "../db/prisma";
 
@@ -43,8 +46,26 @@ export async function catalogDailyRun(
 ): Promise<DailyRunOutcome> {
   const runId = dailyRunKey(epochMs);
   const plan: RunPlan = { runId, epochMs, discovery: inputs.discovery, knownIds: inputs.knownIds, tiered: inputs.tiered, policy };
-  const run = await runDailyIngestWith(catalogPorts(query, runId, policy.keepHistory, upstream), plan);
+  const ports = catalogPorts(query, runId, policy.keepHistory, upstream);
+  const run = await runDailyIngestWith({ ...ports, ingestWork: alarmingIngest(query, ports.ingestWork) }, plan);
   return { status: run.status, runId, createdAt: new Date(epochMs).toISOString() };
+}
+
+/**
+ * Ingest one work, then let the run's one-line alarm speak for a coordinate-less
+ * answer (./run-alarm). The run's own ledger records the work's failure either
+ * way; the alarm is about the source, and the hourly drain's live record of it
+ * silences the run.
+ */
+function alarmingIngest(query: CatalogPrisma, ingest: RunPorts["ingestWork"]): RunPorts["ingestWork"] {
+  const alarm = coordinateLessAlarm(new JobStore(query), consoleUpstreamAlarm());
+  return async (bangumiId, tier, budget) => {
+    const outcome = await ingest(bangumiId, tier, budget);
+    if (outcome.outcome === "pipelineFailed" && outcome.noCoordinates !== undefined) {
+      await alarm.noCoordinates(bangumiId, outcome.noCoordinates);
+    }
+    return outcome;
+  };
 }
 
 /** The RunPorts bound to one request's Prisma runtime for one run id (#1792: egress required for anitabi). */
