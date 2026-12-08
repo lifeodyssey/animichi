@@ -6,11 +6,21 @@ import { createOperationModels } from "@animichi/agent/models";
 import { BYOK_DIALECTS, type ByokApi } from "../byok/byok-family.ts";
 import type { ByokCredentialParts } from "../byok/byok-credential.ts";
 
+/**
+ * The most of a conversation the platform pays to send in one request. The model itself accepts about a
+ * million tokens, so without this a long conversation makes every request of a turn cost up to 15 cents; at
+ * this size it costs at most 2.8. Pi compacts a little earlier, once less than its reserve (16,384) is left.
+ */
+const PLATFORM_CONTEXT_TOKENS = 200_000;
+/** The provider of the model the platform pays for; no BYOK dialect shares it. */
+export const PLATFORM_PROVIDER = "xiaomi";
+
 /** Published model metadata owns pricing and dialect; credentials never consult ambient environment. */
 export async function nativeHostModels(key: string | undefined, fetch: typeof globalThis.fetch = globalThis.fetch) {
   const provider = xiaomiProvider();
-  const model = provider.getModels().find((candidate) => candidate.id === "mimo-v2.6-flash");
-  if (!model) throw new Error("The published Xiaomi model is unavailable");
+  const published = provider.getModels().find((candidate) => candidate.id === "mimo-v2.6-flash");
+  if (!published) throw new Error("The published Xiaomi model is unavailable");
+  const model = { ...published, contextWindow: PLATFORM_CONTEXT_TOKENS };
   const models = key?.trim() ? await createOperationModels(model, key, fetch)
     : createModels({ credentials: new InMemoryCredentialStore(), authContext: { env: () => Promise.resolve(undefined), fileExists: () => Promise.resolve(false) } });
   if (!key?.trim()) models.setProvider(provider);
