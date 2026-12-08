@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { workPointsDb } from "../src/adapters/inbound/work-points";
-import { countingCatalogPrisma } from "./fakes/fake-catalog-prisma";
+import { countingCatalogPrisma, fakeCatalogPrisma } from "./fakes/fake-catalog-prisma";
 import { PUBLISHED } from "./work-points.fixtures";
 
 /**
@@ -30,5 +30,20 @@ describe("workPointsDb production binding", () => {
     // The park states the guarded claim as its two statements: UPDATE the row
     // when it is claimable, else INSERT it.
     expect(counter.statements()).toBe(2);
+  });
+
+  it("reads the stored preview from the work's own raw answer: its first ten points", async () => {
+    const answer = Array.from({ length: 12 }, (_, index) => ({ id: `p${String(index + 1)}`, name: "宇治橋" }));
+    const query = fakeCatalogPrisma([{ payload: answer }]);
+
+    const preview = await workPointsDb(query).storedPreview("115908");
+
+    expect(preview.points.map((point) => point.id)).toEqual(answer.slice(0, 10).map((point) => point.id));
+  });
+
+  it("reads the stored preview as empty when no answer is on record", async () => {
+    const query = fakeCatalogPrisma([]);
+
+    await expect(workPointsDb(query).storedPreview("115908")).resolves.toEqual({ bangumiId: "115908", points: [] });
   });
 });

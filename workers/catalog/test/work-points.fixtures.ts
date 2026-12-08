@@ -35,13 +35,16 @@ export const PUBLISHED: PublishedPointRow = {
 
 interface RecorderState {
   rows?: PublishedPointRow[];
+  /** The points the work's stored answer holds: none until a suite says otherwise. */
+  held?: Point[];
   guard: IngestGuard;
   previews: string[];
+  stored: string[];
   parked: string[];
 }
 
 function recorderState(options: Partial<RecorderState> = {}): RecorderState {
-  return { ...options, previews: [], parked: [], guard: options.guard ?? "ready" };
+  return { ...options, previews: [], stored: [], parked: [], guard: options.guard ?? "ready" };
 }
 
 export function fakeDb(options: Partial<RecorderState> = {}) {
@@ -55,6 +58,10 @@ function fakeDbMethods(state: RecorderState): WorkPointsPort {
     previewForWork: (bangumiId) => {
       state.previews.push(bangumiId);
       return Promise.resolve({ bangumiId, points: [PREVIEW] });
+    },
+    storedPreview: (bangumiId) => {
+      state.stored.push(bangumiId);
+      return Promise.resolve({ bangumiId, points: state.held ?? [] });
     },
     ingest: {
       guard: () => Promise.resolve(state.guard),
