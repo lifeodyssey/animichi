@@ -7,7 +7,7 @@ import { nativeHarness, reattachNative, context } from "./harness.ts";
 import { loseNextCommit, rejectNextCommit, loseTerminalCommit } from "./lost-response.ts";
 
 const request = { sessionId: SESSION_ID, identityId: IDENTITY, payer: "anon", locale: "ja", clientMessageId: "first", text: "Find a place" } as const;
-const options = { anonymousAllowance: 1, now: NOW };
+const options = { anonymousAllowance: 1, userAllowance: 0, now: NOW };
 
 void test("committed-but-thrown native accept retains its reservation and repairs accepted obligations after reattach", async () => {
   let native = await nativeHarness();

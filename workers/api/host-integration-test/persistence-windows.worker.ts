@@ -75,6 +75,6 @@ export default {
     if (path === "/report") return Response.json(await host.reportPersistence());
     if (path === "/selection") return host.submitSelection(input);
     if (path === "/wake") { await host.wakeSession(); return new Response("woken"); }
-    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, now: Date.now() }));
+    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, userAllowance: 0, now: Date.now() }));
   },
 };

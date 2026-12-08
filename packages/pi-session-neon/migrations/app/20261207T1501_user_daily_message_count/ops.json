@@ -1,0 +1,145 @@
+[
+  {
+    "id": "dropCheckConstraint.agent_admissions.agent_admissions_anon_reservation_6033223e",
+    "label": "Drop check constraint \"agent_admissions_anon_reservation_6033223e\" on \"agent_admissions\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "agent_admissions_anon_reservation_6033223e",
+        "table": "agent_admissions"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"agent_admissions_anon_reservation_6033223e\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "agent_admissions_anon_reservation_6033223e",
+          "public",
+          "\"public\".\"agent_admissions\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"agent_admissions_anon_reservation_6033223e\" on \"agent_admissions\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop check constraint \"agent_admissions_anon_reservation_6033223e\"",
+        "sql": "ALTER TABLE \"public\".\"agent_admissions\" DROP CONSTRAINT \"agent_admissions_anon_reservation_6033223e\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"agent_admissions_anon_reservation_6033223e\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "agent_admissions_anon_reservation_6033223e",
+          "public",
+          "\"public\".\"agent_admissions\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"agent_admissions_anon_reservation_6033223e\" on \"agent_admissions\""
+        }
+      }
+    ]
+  },
+  {
+    "id": "checkConstraint.agent_admissions.agent_admissions_reservation_payer_fabfe634",
+    "label": "Add check constraint \"agent_admissions_reservation_payer_fabfe634\" on \"agent_admissions\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "checkConstraint",
+        "name": "agent_admissions_reservation_payer_fabfe634",
+        "table": "agent_admissions"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"agent_admissions_reservation_payer_fabfe634\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "agent_admissions_reservation_payer_fabfe634",
+          "public",
+          "\"public\".\"agent_admissions\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"agent_admissions_reservation_payer_fabfe634\" on \"agent_admissions\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add check constraint \"agent_admissions_reservation_payer_fabfe634\"",
+        "sql": "ALTER TABLE \"public\".\"agent_admissions\" ADD CONSTRAINT \"agent_admissions_reservation_payer_fabfe634\" CHECK (quota_reserved_at IS NULL OR (payer IN ('anon', 'user') AND kind = 'model'))"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify check constraint \"agent_admissions_reservation_payer_fabfe634\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3) AND \"c\".\"contype\" = $4)) AS \"result\"",
+        "params": [
+          "agent_admissions_reservation_payer_fabfe634",
+          "public",
+          "\"public\".\"agent_admissions\"",
+          "c"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "user-daily-message-count",
+    "label": "Create the signed-in daily message counter",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [
+      {
+        "description": "require the agent-tier service roles",
+        "sql": "SELECT count(*) = 2 AS result\n      FROM pg_roles\n      WHERE rolname IN ('agent_svc', 'jobs_svc')"
+      }
+    ],
+    "execute": [
+      {
+        "description": "create the per-user daily message counter",
+        "sql": "CREATE TABLE public.user_daily_message_count (\n  usage_date date NOT NULL,\n  user_id text NOT NULL,\n  message_count bigint NOT NULL,\n  updated_at timestamptz NOT NULL DEFAULT now(),\n  PRIMARY KEY (usage_date, user_id)\n)"
+      },
+      {
+        "description": "grant agent service access to the signed-in meter",
+        "sql": "GRANT DELETE, INSERT, SELECT, UPDATE ON TABLE public.user_daily_message_count TO agent_svc"
+      },
+      {
+        "description": "grant jobs retention access to the signed-in meter",
+        "sql": "GRANT DELETE, SELECT ON TABLE public.user_daily_message_count TO jobs_svc"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify user_daily_message_count is keyed by day and member",
+        "sql": "SELECT (\n    SELECT array_agg(attribute.attname::text ORDER BY key.key_position)\n    FROM pg_constraint AS key_constraint\n    CROSS JOIN LATERAL unnest(key_constraint.conkey) WITH ORDINALITY AS key(column_number, key_position)\n    JOIN pg_attribute AS attribute\n      ON attribute.attrelid = key_constraint.conrelid AND attribute.attnum = key.column_number\n    WHERE key_constraint.conrelid = (\n    SELECT target_table.oid FROM pg_class AS target_table\n    JOIN pg_namespace AS target_namespace ON target_namespace.oid = target_table.relnamespace\n    WHERE target_namespace.nspname = 'public' AND target_table.relname = 'user_daily_message_count'\n  ) AND key_constraint.contype = 'p'\n  ) = ARRAY['usage_date', 'user_id']::text[] AS result"
+      },
+      {
+        "description": "verify updated_at defaults to now()",
+        "sql": "SELECT (\n    SELECT pg_get_expr(attrdef.adbin, attrdef.adrelid)\n    FROM pg_attrdef AS attrdef\n    JOIN pg_attribute AS attribute\n      ON attribute.attrelid = attrdef.adrelid AND attribute.attnum = attrdef.adnum\n    WHERE attrdef.adrelid = (\n    SELECT target_table.oid FROM pg_class AS target_table\n    JOIN pg_namespace AS target_namespace ON target_namespace.oid = target_table.relnamespace\n    WHERE target_namespace.nspname = 'public' AND target_table.relname = 'user_daily_message_count'\n  ) AND attribute.attname = 'updated_at'\n  ) = 'now()' AS result"
+      },
+      {
+        "description": "verify agent_svc's explicit grants are exactly DELETE, INSERT, SELECT, UPDATE",
+        "sql": "SELECT COALESCE((\n    SELECT array_agg(DISTINCT privilege_type::text ORDER BY privilege_type::text)\n    FROM information_schema.role_table_grants\n    WHERE grantee = 'agent_svc' AND table_schema = 'public' AND table_name = 'user_daily_message_count'\n  ), ARRAY[]::text[]) = ARRAY['DELETE', 'INSERT', 'SELECT', 'UPDATE']::text[] AS result"
+      },
+      {
+        "description": "verify jobs_svc's explicit grants are exactly DELETE, SELECT",
+        "sql": "SELECT COALESCE((\n    SELECT array_agg(DISTINCT privilege_type::text ORDER BY privilege_type::text)\n    FROM information_schema.role_table_grants\n    WHERE grantee = 'jobs_svc' AND table_schema = 'public' AND table_name = 'user_daily_message_count'\n  ), ARRAY[]::text[]) = ARRAY['DELETE', 'SELECT']::text[] AS result"
+      }
+    ]
+  }
+]

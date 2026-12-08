@@ -106,3 +106,44 @@ void test("production selection commits one native server result without accepti
   const results = await pool.query<{ count: string }>("SELECT count(*) FROM pi_records WHERE payload->>'customType'='animichi.selection'");
   assert.equal(results.rows[0]?.count, "1");
 });
+
+void test("default bootstrap refuses a signed-in turn while the shared signed-in daily spend is exhausted, without provider traffic", async (context) => {
+  const { worker, requests } = await defaultWorker(context, { TEST_IDENTITY: "member-budget-host", TEST_USER_TYPE: "user", AUTH_DAILY_COST_BUDGET_USD: "0" });
+  const response = await worker.dispatchFetch("https://host.test/v1/chat", { method: "POST", headers: { ...chatHeaders, "x-turn-id": "member-budget-first" }, body: chatBody });
+  const wire = await response.text();
+  assert.equal(response.status, 403, wire);
+  assert.match(wire, /"code":"user_budget_exhausted"/);
+  assert.match(wire, /"action":"byok"/);
+  const rows = await pool.query<{ count: string }>("SELECT count(*) FROM pi_scalar_values WHERE namespace='pi.op.meta'");
+  assert.equal(Number(rows.rows[0]?.count), 0);
+  assert.equal(requests.length, 0);
+});
+
+void test("default bootstrap refuses a signed-in turn whose per-user daily message allowance is spent, without provider traffic", async (context) => {
+  const { worker, requests } = await defaultWorker(context, { TEST_IDENTITY: "member-quota-host", TEST_USER_TYPE: "user", AUTH_DAILY_MESSAGE_QUOTA: "2" });
+  const today = new Date().toISOString().slice(0, 10);
+  await pool.query("INSERT INTO user_daily_message_count (usage_date, user_id, message_count) VALUES ($1::date, 'member-quota-host', 2)", [today]);
+  const response = await worker.dispatchFetch("https://host.test/v1/chat", { method: "POST", headers: { ...chatHeaders, "x-turn-id": "member-quota-first" }, body: chatBody });
+  const wire = await response.text();
+  assert.equal(response.status, 403, wire);
+  assert.match(wire, /"code":"user_quota_exhausted"/);
+  assert.match(wire, /"action":"byok"/);
+  assert.equal(requests.length, 0);
+  const kept = await pool.query<{ message_count: string }>("SELECT message_count::text FROM user_daily_message_count WHERE user_id='member-quota-host'");
+  assert.equal(kept.rows[0]?.message_count, "2");
+});
+
+void test("default bootstrap still serves a signed-in BYOK turn while both signed-in daily gates are exhausted", async (context) => {
+  const { worker, requests } = await defaultWorker(context, { TEST_IDENTITY: "member-byok-host", TEST_USER_TYPE: "user", AUTH_DAILY_MESSAGE_QUOTA: "2", AUTH_DAILY_COST_BUDGET_USD: "0" });
+  const today = new Date().toISOString().slice(0, 10);
+  await pool.query("INSERT INTO user_daily_message_count (usage_date, user_id, message_count) VALUES ($1::date, 'member-byok-host', 2)", [today]);
+  const response = await worker.dispatchFetch("https://host.test/v1/chat", { method: "POST", body: chatBody,
+    headers: { ...chatHeaders, "x-turn-id": "member-byok-first", "x-byok-provider": "openai-compatible", "x-byok-base-url": "https://api.openai.com/v1", "x-byok-model": "gpt-4.1", "x-byok-key": "member-own-key" } });
+  const wire = await response.text();
+  assert.equal(response.status, 200, wire);
+  assert.match(wire, /"type":"data-response"/);
+  assert.ok(requests[0], "A BYOK turn must still drive the member's own provider");
+  assert.equal(new URL(requests[0].url).hostname, "api.openai.com");
+  const kept = await pool.query<{ message_count: string }>("SELECT message_count::text FROM user_daily_message_count WHERE user_id='member-byok-host'");
+  assert.equal(kept.rows[0]?.message_count, "2", "A BYOK turn never touches the per-user counter");
+});

@@ -2207,11 +2207,6 @@
             "agent_admissions": {
               "checks": [
                 {
-                  "expression": "quota_reserved_at IS NULL OR (payer = 'anon' AND kind = 'model')",
-                  "name": "agent_admissions_anon_reservation_6033223e",
-                  "prefix": "agent_admissions_anon_reservation"
-                },
-                {
                   "expression": "kind IN ('model', 'selection')",
                   "name": "agent_admissions_kind_c9a3d3de",
                   "prefix": "agent_admissions_kind"
@@ -2235,6 +2230,11 @@
                   "expression": "(quota_usage_date IS NULL) = (quota_reserved_at IS NULL)",
                   "name": "agent_admissions_reservation_703b91eb",
                   "prefix": "agent_admissions_reservation"
+                },
+                {
+                  "expression": "quota_reserved_at IS NULL OR (payer IN ('anon', 'user') AND kind = 'model')",
+                  "name": "agent_admissions_reservation_payer_fabfe634",
+                  "prefix": "agent_admissions_reservation_payer"
                 },
                 {
                   "expression": "(kind = 'selection') = (selection_request IS NOT NULL)",
@@ -3940,7 +3940,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "7d73a5f2acfa6928474c6f724649901767218fb8dde08645960a5ad271d98470"
+    "storageHash": "b379566afa3d988c6c46b5671061e493a09aeaa4f2312320249315dfa19548e0"
   },
   "capabilities": {
     "postgres": {

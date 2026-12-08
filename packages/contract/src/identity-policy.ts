@@ -38,7 +38,7 @@ export const DEFAULT_IDENTITY_POLICY: IdentityPolicy = deepFreeze({
   },
   authenticated: {
     rateLimit: { limit: 60, windowSeconds: 60 },
-    dailyMessageQuota: null,
-    dailyCostBudgetUsd: null,
+    dailyMessageQuota: 50,
+    dailyCostBudgetUsd: 10.0,
   },
 });

@@ -100,7 +100,7 @@ void test("a conversation the native tier admitted lists untitled, then titled o
   const native = await nativeHarness();
   try {
     const request = { sessionId: SESSION_ID, identityId: IDENTITY, payer: "anon", locale: "en", clientMessageId: "list-title", text: TEXT } as const;
-    const accepted = await admitModelRequest(database, native.lane, context, request, { anonymousAllowance: 1, now: NOW });
+    const accepted = await admitModelRequest(database, native.lane, context, request, { anonymousAllowance: 1, userAllowance: 0, now: NOW });
     assert.ok(accepted.operationId);
     const admitted = await listConversations(database, IDENTITY);
     assert.deepEqual(admitted.map(({ session_id, title, first_query }) => ({ session_id, title, first_query })), [

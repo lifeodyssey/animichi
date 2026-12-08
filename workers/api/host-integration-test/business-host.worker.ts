@@ -102,7 +102,7 @@ export class BusinessHost extends SessionAgent {
 
   /** A client that leaves mid-turn: the watch view is cancelled, the turn itself stays with the session. */
   async abandonTurn(request: ModelAdmissionRequest) {
-    const streamed = await this.submitChat(request, { anonymousAllowance: 2, now: Date.now() });
+    const streamed = await this.submitChat(request, { anonymousAllowance: 2, userAllowance: 0, now: Date.now() });
     await streamed.body?.cancel();
     return Response.json({ status: streamed.status });
   }
@@ -159,6 +159,6 @@ export default {
     if (new URL(request.url).pathname === "/evidence-failure") return Response.json(await host.reportEvidenceFailure());
     if (new URL(request.url).pathname === "/restore-evidence") { await host.releaseEvidenceReads(); return new Response("restored"); }
     if (new URL(request.url).pathname === "/wake") { await host.wakeSession(); return new Response("woken"); }
-    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, now: Date.now() }));
+    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, userAllowance: 0, now: Date.now() }));
   },
 };

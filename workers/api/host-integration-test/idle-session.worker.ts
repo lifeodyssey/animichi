@@ -44,7 +44,7 @@ export class BusinessHost extends NativeBusinessHost {
   /** A wake that will find nothing to do, and the message that queues behind it before it gets to look. */
   async submitBehindWake(request: ModelAdmissionRequest) {
     const wake = this.wakeSession();
-    const submitted = this.submitModel(request, { anonymousAllowance: 2, now: Date.now() });
+    const submitted = this.submitModel(request, { anonymousAllowance: 2, userAllowance: 0, now: Date.now() });
     const [woken, submission] = await Promise.allSettled([wake, submitted]);
     return { wake: woken.status, submission: submission.status };
   }
@@ -60,6 +60,6 @@ export default {
     if (path === "/wake") { await host.wakeSession(); return new Response("woken"); }
     if (path === "/watch") return host.watchChat(input.identityId, input.operationId);
     if (path === "/submit-behind-wake") return Response.json(await host.submitBehindWake(input));
-    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, now: Date.now() }));
+    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, userAllowance: 0, now: Date.now() }));
   },
 };

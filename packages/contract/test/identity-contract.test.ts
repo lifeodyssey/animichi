@@ -26,11 +26,11 @@ describe("IdentityPolicy matrix", () => {
     });
   });
 
-  it("pins the authenticated class: 60/60 burst, no anonymous quota/budget", () => {
+  it("pins the authenticated class: 60/60 burst, 50 messages/day, $10/day shared budget", () => {
     expect(DEFAULT_IDENTITY_POLICY.authenticated).toEqual({
       rateLimit: { limit: 60, windowSeconds: 60 },
-      dailyMessageQuota: null,
-      dailyCostBudgetUsd: null,
+      dailyMessageQuota: 50,
+      dailyCostBudgetUsd: 10.0,
     });
   });
 
