@@ -17,6 +17,15 @@
     ],
     "sample_caption": "比如，能生成这样的路线"
   },
+  "notFound": {
+    "message": "找不到这个页面",
+    "home": "返回首页"
+  },
+  "rootError": {
+    "title": "出错了",
+    "message": "请稍后再试。",
+    "home": "返回首页"
+  },
   "settings": {
     "title": "设置",
     "description": "在这里统一管理显示、语言和 API 密钥。",

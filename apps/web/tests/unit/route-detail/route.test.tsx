@@ -6,6 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listSavedRoutesOptions, liveRouteDetailPort } from "../../../src/features/route-detail/hooks";
 import { getRouter } from "../../../src/router";
+import { setLanguages } from "../_i18n";
 import { routePlanningItineraryHandler } from "../../msw/route-planning-itinerary";
 import { server } from "../../msw/node";
 import {
@@ -18,6 +19,7 @@ import {
 
 afterEach(cleanup);
 beforeEach(() => {
+  setLanguages(["ja-JP"]);
   server.use(userSavedRoutesHandler);
 });
 

@@ -17,6 +17,15 @@
     ],
     "sample_caption": "たとえば、こんなルートが作れるよ"
   },
+  "notFound": {
+    "message": "ページが見つかりません",
+    "home": "ホームに戻る"
+  },
+  "rootError": {
+    "title": "エラーが発生しました",
+    "message": "しばらくしてからもう一度お試しください。",
+    "home": "ホームに戻る"
+  },
   "settings": {
     "title": "設定",
     "description": "表示と言語、APIキーをここでまとめて管理できます。",

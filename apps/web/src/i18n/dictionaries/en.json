@@ -17,6 +17,15 @@
     ],
     "sample_caption": "Here's what a route looks like"
   },
+  "notFound": {
+    "message": "Page not found",
+    "home": "Return home"
+  },
+  "rootError": {
+    "title": "Something went wrong",
+    "message": "Please try again later.",
+    "home": "Return home"
+  },
   "settings": {
     "title": "Settings",
     "description": "Manage display, language, and your API key in one place.",

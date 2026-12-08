@@ -1,9 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { SavedRoutePlan } from "../../features/chat/components/SavedRoutePlan";
 import { RouteDetailView } from "../../features/route-detail/components/RouteDetailView";
 import { RouteDetailErrorState, RouteDetailPendingState, RouteSignInRequired } from "../../features/route-detail/components/RouteDetailStates";
 import { signedInAndOwns } from "../../features/route-detail/route-access";
 import { useDayClock, useRouteDetail } from "../../features/route-detail/hooks";
-import { DEFAULT_LOCALE, LOCALES, type Locale } from "../../i18n/locales";
+import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
+import { LOCALES, type Locale } from "../../i18n/locales";
 
 function parseSearch(search: Record<string, unknown>): { readonly hl?: Locale } {
   const hl = search.hl;
@@ -21,7 +23,7 @@ export const Route = createFileRoute("/routes/$routeId")({
     const signedIn = await signedInAndOwns(context.queryClient, params.routeId);
     // `now` is sampled in the loader, not at render, so "today" holds still
     // across re-renders; `useDayClock` advances it at local midnight.
-    return { locale: deps.hl ?? DEFAULT_LOCALE, now: new Date().toISOString(), signedIn };
+    return { locale: deps.hl, now: new Date().toISOString(), signedIn };
   },
   errorComponent: RouteDetailErrorState,
   pendingComponent: RouteDetailPendingState,
@@ -29,15 +31,21 @@ export const Route = createFileRoute("/routes/$routeId")({
 });
 
 function RouteDetailRoute() {
-  const { locale, now, signedIn } = Route.useLoaderData();
+  const { signedIn } = Route.useLoaderData();
   const { routeId } = Route.useParams();
   const { hl } = Route.useSearch();
   if (!signedIn) return <RouteSignInRequired routeId={routeId} hl={hl} />;
-  return <SignedInRouteDetail routeId={routeId} locale={locale} now={now} />;
+  return <LocaleProvider pinned={hl}><SignedInRouteDetail routeId={routeId} /></LocaleProvider>;
 }
 
-function SignedInRouteDetail({ routeId, locale, now }: { readonly routeId: string; readonly locale: Locale; readonly now: string }) {
+/** The page and the plan on it, two features' work, read one language. */
+function SignedInRouteDetail({ routeId }: { readonly routeId: string }) {
   const detail = useRouteDetail(routeId);
-  const dayNow = useDayClock(now);
-  return <RouteDetailView detail={detail} locale={locale} now={dayNow} />;
+  const now = useDayClock(Route.useLoaderData().now);
+  const locale = useLocale();
+  return (
+    <RouteDetailView detail={detail} locale={locale} now={now}>
+      <SavedRoutePlan itinerary={detail.itinerary} locale={locale} />
+    </RouteDetailView>
+  );
 }

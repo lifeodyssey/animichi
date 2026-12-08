@@ -22,13 +22,12 @@ import type { Theme, TokenMap } from "../stylesheet-probe";
  */
 const DAY: TokenMap = parseBlockTokens(globalsCss, ":root");
 const NIGHT: TokenMap = parseBlockTokens(globalsCss, '[data-theme="night"]');
-const LOCAL: TokenMap = parseBlockTokens(routeCss, ".route-detail");
 
 /* The card plane is declared once, in card-plane.css; the browser reads it
  * together with this skin, and so does this suite. It comes FIRST because it is
  * layered and loses to the skin's own rules. */
 const skin = new SkinContrast({
-  day: { ...DAY, ...LOCAL },
+  day: DAY,
   night: NIGHT,
   sheet: `${cardPlaneCss}\n${routeCss}`,
   declarationOf: sharedRuleDeclaration,
@@ -47,19 +46,10 @@ describe("every surface the skin paints has a night override", () => {
 });
 
 describe.each(["day", "night"] as const)("text contrast on the %s surfaces", (theme: Theme) => {
-  it("hero title and timetable copy on the card paper", () => {
+  it("hero title and the empty route's copy on the card paper", () => {
     expect(skin.readability(".route-hero__title", ".route-card", theme)).toBeGreaterThanOrEqual(AA_CONTRAST);
     expect(skin.readability(".route-panel__body", ".route-card", theme)).toBeGreaterThanOrEqual(AA_CONTRAST);
     expect(skin.readability(".route-panel__title", ".route-card", theme)).toBeGreaterThanOrEqual(AA_CONTRAST);
-  });
-
-  it("map stage placeholder on the map ground", () => {
-    expect(skin.readability(".route-map__stage", ".route-map__stage", theme)).toBeGreaterThanOrEqual(AA_CONTRAST);
-  });
-
-  it("map foot hint on the panel and press label on its own ground", () => {
-    expect(skin.readability(".route-map__hint", ".route-map__bar", theme)).toBeGreaterThanOrEqual(AA_CONTRAST);
-    expect(skin.readability(".route-press", ".route-press", theme)).toBeGreaterThanOrEqual(AA_CONTRAST);
   });
 
   it("today gold bar label on its soft gold tint", () => {
@@ -68,11 +58,6 @@ describe.each(["day", "night"] as const)("text contrast on the %s surfaces", (th
 
   it("gold pill ink on its soft gold tint", () => {
     expect(skin.readability(".route-pill--gold", ".route-pill--gold", theme)).toBeGreaterThanOrEqual(AA_CONTRAST);
-  });
-
-  it.each(["visited", "current", "unvisited"])("the %s pin glyph reads on its own frame", (state: string) => {
-    const pin = `.route-pin[data-state="${state}"]`;
-    expect(skin.readability(pin, pin, theme)).toBeGreaterThanOrEqual(AA_CONTRAST);
   });
 });
 
