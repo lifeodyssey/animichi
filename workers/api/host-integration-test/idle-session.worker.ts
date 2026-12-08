@@ -45,8 +45,8 @@ export class BusinessHost extends NativeBusinessHost {
   async submitBehindWake(request: ModelAdmissionRequest) {
     const wake = this.wakeSession();
     const submitted = this.submitModel(request, { anonymousAllowance: 2, now: Date.now() });
-    const [, submission] = await Promise.allSettled([wake, submitted]);
-    return submission.status;
+    const [woken, submission] = await Promise.allSettled([wake, submitted]);
+    return { wake: woken.status, submission: submission.status };
   }
 }
 

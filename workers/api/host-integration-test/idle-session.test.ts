@@ -98,7 +98,7 @@ void test("a message that arrives as the session stops waking arms its own wake,
   const { worker } = await businessWorker(context, {}, entry);
   const restore = await loseAcceptReply(context);
   const raced = await post(worker, "/submit-behind-wake");
-  assert.equal(await raced.json(), "rejected");
+  assert.deepEqual(await raced.json(), { wake: "fulfilled", submission: "rejected" });
   assert.deepEqual(await armedWakes(worker), SCAN_ARMED);
   await restore();
   await wake(worker);
