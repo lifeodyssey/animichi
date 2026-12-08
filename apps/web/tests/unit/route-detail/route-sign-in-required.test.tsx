@@ -58,6 +58,13 @@ describe("RouteSignInRequired copy", () => {
     fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
     expect(screen.getByRole("dialog")).toBeTruthy();
   });
+
+  it("closes the login dialog again and leaves the page as it was", () => {
+    renderPage("en");
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect([screen.queryByRole("dialog"), heading()]).toEqual([null, "Sign in to see this route"]);
+  });
 });
 
 describe("RouteSignInRequired language", () => {
