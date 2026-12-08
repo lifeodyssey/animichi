@@ -83,6 +83,11 @@ export function clearAuthToken(): void {
   cached = undefined;
 }
 
+/** Whether the last token lookup found the visitor signed in. */
+export function hasAuthSession(): boolean {
+  return cached !== undefined;
+}
+
 /** `{}` when signed out, `{ Authorization: "Bearer <jwt>" }` when signed in. */
 export async function authHeaders(): Promise<Record<string, string>> {
   const token = await getAuthToken();

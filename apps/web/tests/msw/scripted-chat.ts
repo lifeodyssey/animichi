@@ -72,3 +72,10 @@ export function scriptedChat(answers: readonly Answer[], onRead: Answer = () => 
   );
   return { posts, reads };
 }
+
+/** The saved conversation holds this question, and the operation it was asked in. */
+export function savedQuestion(text: string, operationId: string): void {
+  server.use(http.get(`*/v1/conversations/${SCRIPTED_SESSION}/messages`, () => HttpResponse.json({
+    messages: [{ role: "user", content: text, operation_id: operationId, created_at: "2026-08-01T00:00:00Z" }], revision: 1, next_offset: null,
+  })));
+}

@@ -1,10 +1,10 @@
 /** @vitest-environment jsdom */
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
-import { http, HttpResponse } from "msw";
+import { http } from "msw";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { chatDictFor } from "../../../src/features/chat/i18n";
 import { resetGeoPlatform, setGeoPlatform } from "../../../src/platform/geo";
-import { answeredWith, endedWith, droppedMidway, neverArrived, refusedWith, scriptedChat, SCRIPTED_SESSION } from "../../msw/scripted-chat";
+import { answeredWith, endedWith, droppedMidway, neverArrived, refusedWith, savedQuestion, scriptedChat, SCRIPTED_SESSION } from "../../msw/scripted-chat";
 import { server } from "../../msw/node";
 import { setLanguages } from "../_i18n";
 import { chatSearch, renderChatPage } from "./_chat-page";
@@ -21,12 +21,6 @@ const QUESTION = "ユーフォの聖地", ANSWER = "宇治をめぐる一日で�
 const answered = answeredWith(ANSWER, "op-2");
 
 beforeEach(() => { setLanguages(["ja"]); sessionStorage.clear(); });
-
-function savedQuestion() {
-  server.use(http.get(`*/v1/conversations/${SCRIPTED_SESSION}/messages`, () => HttpResponse.json({
-    messages: [{ role: "user", content: QUESTION, operation_id: "op-1", created_at: "2026-08-01T00:00:00Z" }], revision: 1, next_offset: null,
-  })));
-}
 
 describe("a question the host has ended", () => {
   it.each([
@@ -83,7 +77,7 @@ describe("the key an ended question is asked again under", () => {
     await screen.findByText(ANSWER);
     cleanup();
     const otherTab = scriptedChat([answered], endedWith("deadline_exceeded", "op-1"));
-    savedQuestion();
+    savedQuestion(QUESTION, "op-1");
     renderChatPage(chatSearch({ session: SCRIPTED_SESSION }));
     await waitFor(() => { expect(askedBubbles()).toEqual([QUESTION]); });
     await press(states.d5Retry);
@@ -159,7 +153,7 @@ describe("a question the host may still be answering", () => {
 describe("a question whose page was reloaded", () => {
   it("is asked again from the saved conversation once the host has ended it", async () => {
     const { posts } = scriptedChat([answered], endedWith("deadline_exceeded", "op-1"));
-    savedQuestion();
+    savedQuestion(QUESTION, "op-1");
     renderChatPage(chatSearch({ session: SCRIPTED_SESSION }));
     await waitFor(() => { expect(askedBubbles()).toEqual([QUESTION]); });
     await press(states.d5Retry);
@@ -170,7 +164,7 @@ describe("a question whose page was reloaded", () => {
 
   it("is only read when the saved conversation does not hold it", async () => {
     const { posts, reads } = scriptedChat([answered], endedWith("deadline_exceeded", "op-elsewhere"));
-    savedQuestion();
+    savedQuestion(QUESTION, "op-1");
     renderChatPage(chatSearch({ session: SCRIPTED_SESSION }));
     await press(states.d5Retry);
     await waitFor(() => { expect(reads).toHaveLength(2); });
@@ -179,7 +173,7 @@ describe("a question whose page was reloaded", () => {
 
   it("is only read while the host may still be answering it", async () => {
     const { posts, reads } = scriptedChat([answered], neverArrived);
-    savedQuestion();
+    savedQuestion(QUESTION, "op-1");
     renderChatPage(chatSearch({ session: SCRIPTED_SESSION }));
     await press(states.d4Retry);
     await waitFor(() => { expect(reads.length).toBeGreaterThan(1); });

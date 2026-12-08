@@ -3,6 +3,7 @@ import test, { type TestContext } from "node:test";
 import { expect, type Page } from "@playwright/test";
 import { nativeWebServer } from "../../../apps/web/tests/native-server.ts";
 import { nativeRecoveryPage, secondNativeTab, submitNativeChat } from "../../../e2e/native-recovery-driver.ts";
+import { solveTurnstileEntry } from "../../../e2e/helpers/turnstile.ts";
 import { defaultWorker, respondCompletion } from "./default-worker.ts";
 import { pool } from "./postgres.ts";
 import { visitorLine } from "./visitor-line.ts";
@@ -14,6 +15,7 @@ const QUESTION = "Find the pilgrimage places", ANSWER = "Hello from the native h
 /** Long enough for the host to reach its model on a loaded runner, short enough not to wait out 100 s. */
 const DEADLINE_MS = 8_000;
 const ENDING_MS = 45_000;
+const DAY_MS = 24 * 60 * 60 * 1_000;
 
 type Model = (request: Request) => Response | Promise<Response>;
 
@@ -78,6 +80,24 @@ void test("a timed-out question retried in two tabs runs again once, and both sh
   await expectAnswered(otherTab);
   // One message for the turn that timed out, which keeps it, and one for its only retry.
   assert.deepEqual({ asked: asked.length, admitted: await admitted(), charged: await charged() }, { asked: 2, admitted: 2, charged: "2" });
+});
+
+void test("a retry refused for the day goes through the day after", { timeout: 180_000 }, async (context) => {
+  const left = Promise.withResolvers<Response>();
+  context.after(() => { left.resolve(new Response(null, { status: 503 })); });
+  const asked: number[] = [];
+  const bindings = { TEST_TURN_DEADLINE_MS: String(DEADLINE_MS), ANON_DAILY_MESSAGE_QUOTA: "1" };
+  const { page } = await visit(context, () => asked.push(1) === 1 ? left.promise : respondCompletion(), bindings);
+  await submitNativeChat(page);
+  await tryAgain(page, "D5");
+  await expect(page.locator(".chat-quota-exhausted")).toBeVisible();
+  await pool.query("DELETE FROM anon_daily_message_count");
+  await page.clock.setFixedTime(Date.now() + DAY_MS);
+  await page.reload();
+  await solveTurnstileEntry(page);
+  await tryAgain(page, "D5");
+  await expectAnswered(page);
+  assert.equal(asked.length, 2);
 });
 
 void test("an answer cut off by the connection is read on, not asked for again", { timeout: 180_000 }, async (context) => {

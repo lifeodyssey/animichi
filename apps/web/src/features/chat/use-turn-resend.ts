@@ -1,6 +1,7 @@
 import type { UseChatHelpers } from "@ai-sdk/react";
 import { useCallback } from "react";
 import type { RefObject } from "react";
+import { askingTerms } from "./lib/asking-terms";
 import type { SessionTracker } from "./native-chat-transport";
 import type { ChatUIMessage } from "./use-chat-session";
 
@@ -18,11 +19,12 @@ function nextId(id: string): string {
 }
 
 /** The id a failed question is asked again under. It comes of the failure, never of chance: every page that shows one
- * failure then sends one turn key, which the host runs once. A question the host never ran has no operation to name
- * its failure by, only the id it was refused under. */
+ * failure then sends one turn key, which the host runs once. The host also keeps a refused key refused for good, so the
+ * id holds what the refusal turned on, and changes when that does. A question the host never ran has no operation to
+ * name its failure by, only the id it was refused under. */
 function retryId({ turn, operationId }: SessionTracker, refusedId: string): string {
   const failed = turn ? turn.operationId : operationId;
-  return failed ? `retry-${failed}` : nextId(refusedId);
+  return failed ? `retry-${failed}-${askingTerms()}` : nextId(refusedId);
 }
 
 /** The newest question, without the answer that failed it, under a new id: the turn key derives from that id.
