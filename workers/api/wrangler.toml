@@ -139,9 +139,11 @@ AUTH_RATE_LIMIT_WINDOW_SECONDS = "60"
 # metered by native admission against user_daily_message_count. Zero disables it.
 AUTH_DAILY_MESSAGE_QUOTA = "50"
 # Shared signed-in spend ceiling: ALL authenticated users combined. Native
-# admission, drive and tools read the daily_usage 'user' scope against it,
-# the same three checkpoints the anonymous budget passes through.
+# admission checks it once per turn, against what has settled in the daily_usage
+# 'user' scope plus the reserve below for every turn in flight. Zero refuses every turn.
 AUTH_DAILY_COST_BUDGET_USD = "10.0"
+# What one signed-in turn counts against that ceiling until it settles.
+AUTH_TURN_COST_RESERVE_USD = "0.1"
 
 # Catalog read-path service (resolve/points-by-bangumi-id/nearby/geocode/itinerary).
 # Reached by the native agent tier directly (src/agent/host/native-bootstrap.ts)
@@ -308,9 +310,11 @@ AUTH_RATE_LIMIT_WINDOW_SECONDS = "60"
 # metered by native admission against user_daily_message_count. Zero disables it.
 AUTH_DAILY_MESSAGE_QUOTA = "50"
 # Shared signed-in spend ceiling: ALL authenticated users combined. Native
-# admission, drive and tools read the daily_usage 'user' scope against it,
-# the same three checkpoints the anonymous budget passes through.
+# admission checks it once per turn, against what has settled in the daily_usage
+# 'user' scope plus the reserve below for every turn in flight. Zero refuses every turn.
 AUTH_DAILY_COST_BUDGET_USD = "10.0"
+# What one signed-in turn counts against that ceiling until it settles.
+AUTH_TURN_COST_RESERVE_USD = "0.1"
 
 # W4-1 (#1314) lifts #855's "production is deliberately unbound": the
 # database-access Pulumi prod stack (infra/database-access, Pulumi.prod.yaml)
@@ -505,9 +509,11 @@ AUTH_RATE_LIMIT_WINDOW_SECONDS = "60"
 # metered by native admission against user_daily_message_count. Zero disables it.
 AUTH_DAILY_MESSAGE_QUOTA = "50"
 # Shared signed-in spend ceiling: ALL authenticated users combined. Native
-# admission, drive and tools read the daily_usage 'user' scope against it,
-# the same three checkpoints the anonymous budget passes through.
+# admission checks it once per turn, against what has settled in the daily_usage
+# 'user' scope plus the reserve below for every turn in flight. Zero refuses every turn.
 AUTH_DAILY_COST_BUDGET_USD = "10.0"
+# What one signed-in turn counts against that ceiling until it settles.
+AUTH_TURN_COST_RESERVE_USD = "0.1"
 
 # #912 follow-up: the native agent role DSN comes from the
 # Cloudflare Secrets Store (secret AGENT_SVC_DATABASE_URL, provisioned by the

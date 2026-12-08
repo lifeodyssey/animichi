@@ -23,6 +23,7 @@ before(async () => {
 
 beforeEach(async () => {
   await pool.query("TRUNCATE pi_sessions CASCADE; DELETE FROM anon_daily_message_count WHERE usage_date = '2026-09-10'");
+  await pool.query("DELETE FROM user_daily_message_count; DELETE FROM daily_usage WHERE scope = 'user'");
   await pool.query("DELETE FROM sessions WHERE id = $1", [SESSION_ID]);
   await database.orm.public.PiSession.create({ id: SESSION_ID, metadata: { id: SESSION_ID, createdAt: NOW, storageVersion: 1 } });
 });

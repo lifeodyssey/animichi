@@ -304,17 +304,21 @@ besides the bindings above:
   `AUTH_RATE_LIMIT_WINDOW_SECONDS` — the burst windows; the layered rollback procedure is
   `docs/ops/rate-limit-rollback.md`
 - `ANON_DAILY_COST_BUDGET_USD` (optional — the global anonymous daily-dollar circuit breaker,
-  X4/#274; `0` disables it)
+  X4/#274; unset means 5, and `0` refuses every guest turn rather than lifting the limit)
 - `ANON_DAILY_MESSAGE_QUOTA` (optional — the per-identity anonymous daily message quota,
-  S1.10/#282, a fairness/UX mechanism rather than a defense line; `0` or unset disables it, same
-  convention as the budget ceiling above)
+  S1.10/#282, a fairness/UX mechanism rather than a defense line; `0` or unset disables it, unlike
+  the budget above)
 - `AUTH_DAILY_MESSAGE_QUOTA` (optional — the per-user signed-in daily message quota, metered
   against `user_daily_message_count`; `0` or unset disables it, same convention as the anonymous
   quota)
 - `AUTH_DAILY_COST_BUDGET_USD` (optional — the shared daily-dollar ceiling across every
-  platform-paid signed-in turn, read from `daily_usage` scope `'user'` at the same three
-  checkpoints the anonymous budget passes through; `0` disables it, and BYOK turns never touch
-  either signed-in ceiling)
+  platform-paid signed-in turn, checked once, at admission; unset means 10, and `0` refuses every
+  such turn rather than lifting the limit, so to relax it, raise it. BYOK turns never touch either
+  signed-in ceiling)
+- `AUTH_TURN_COST_RESERVE_USD` (optional — what a signed-in turn counts against that ceiling from
+  admission until it settles and its real cost is known; unset means 0.1. The budget divided by it
+  is roughly how many such turns can be in flight at once on a fresh day: 100 at 10 and 0.1. `0`
+  holds nothing back, so a burst can overspend the ceiling)
 
 **There is a second, unrelated `APP_ENV`** — `apps/web/wrangler.jsonc`'s per-env `vars`, read by
 `apps/web/src/server/noindex-plugin.ts`. Same name, same meaning, **opposite behaviour when

@@ -63,11 +63,13 @@ the gateway's verified native chat identity. Turnstile and rate limits remain at
 
 Native admission holds the owning session and atomically reserves the client's message
 quota: per-identity counters (`anon_daily_message_count`, `user_daily_message_count`) cap
-each visitor's and each member's daily messages. The daily cost budgets —
-`ANON_DAILY_COST_BUDGET_USD` for the anonymous scope and `AUTH_DAILY_COST_BUDGET_USD`
-shared by every platform-paid signed-in turn — are enforced before admission, drive and tool
-execution by `workers/api/src/agent/host/native-authority.ts`, reading `daily_usage`; the
-gateway maps `anonymous_budget_exhausted` and the `user_*_exhausted` pair to the public
+each visitor's and each member's daily messages. Two daily cost budgets read `daily_usage`.
+The anonymous one, `ANON_DAILY_COST_BUDGET_USD`, is enforced before admission, drive and tool
+execution by `workers/api/src/agent/host/native-authority.ts`. The one every platform-paid
+signed-in turn shares, `AUTH_DAILY_COST_BUDGET_USD`, is enforced once, at admission, by
+`workers/api/src/agent/admission/user-spend.ts`; a turn it lets in runs to its end. A turn's cost
+reaches `daily_usage` only when it settles, so until then each turn admitted in the last ten
+minutes counts for `AUTH_TURN_COST_RESERVE_USD`. The gateway maps `anonymous_budget_exhausted` and the `user_*_exhausted` pair to the public
 guidance responses. BYOK turns are exempt from both ceilings. Settlement meters recorded
 native costs on every ending, refunding the reserved slot unless the round ended
 timed-out (`deadline_exceeded` keeps it — a failure used to refund both meters, which a

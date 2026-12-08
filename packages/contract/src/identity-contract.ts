@@ -35,7 +35,7 @@ export const identityClassPolicySchema = z.object({
   rateLimit: identityRateLimitSchema.nullable(),
   /** Per-identity daily message quota; `0` disables it (container-enforced). */
   dailyMessageQuota: z.number().int().nonnegative().nullable(),
-  /** Global daily cost ceiling in USD; `0` disables it (container-enforced). */
+  /** Global daily cost ceiling in USD, shared by the whole class; `0` refuses every turn it pays for. */
   dailyCostBudgetUsd: z.number().nonnegative().nullable(),
 });
 export type IdentityClassPolicy = z.infer<typeof identityClassPolicySchema>;

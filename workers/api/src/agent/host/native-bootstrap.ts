@@ -5,6 +5,7 @@ import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { Session, SessionMetadata } from "@earendil-works/pi-agent-core/harness/session";
 import { createCatalogClient } from "@animichi/agent/tools";
 import type { Env } from "../../env.ts";
+import type { UserSpend } from "../admission/user-spend.ts";
 import { nativeHostModels } from "./native-models.ts";
 import { requireToolAuthority } from "./native-authority.ts";
 import { NATIVE_AGENT_OPTIONS } from "@animichi/agent";
@@ -15,21 +16,16 @@ async function readSecret(value: { get(): Promise<string> } | string | undefined
   return typeof value === "string" ? value : await value?.get();
 }
 
-/** One payer's daily spend ceiling as a plain number: unset falls back to the class
- * default, anything non-finite or negative refuses to boot rather than metering
- * against a value nobody configured. */
-function dailyBudget(value: string | undefined, fallback: number, name: string) {
-  const budget = value === undefined ? fallback : Number(value);
-  if (!Number.isFinite(budget) || budget < 0) throw new Error(`${name} daily budget is invalid`);
-  return budget;
+/** An amount of US dollars from the environment: unset falls back to its default, and a negative
+ * or a non-number refuses to boot rather than metering against a value nobody configured. */
+function dollars(value: string | undefined, fallback: number, name: string) {
+  const amount = value === undefined ? fallback : Number(value);
+  if (!Number.isFinite(amount) || amount < 0) throw new Error(`${name} is invalid`);
+  return amount;
 }
 
-export function anonymousDailyBudget(value: string | undefined) {
-  return dailyBudget(value, 5, "Anonymous");
-}
-
-export function userDailyBudget(value: string | undefined) {
-  return dailyBudget(value, 10, "User");
+function userSpend(env: Env): UserSpend {
+  return { dailyBudget: dollars(env.AUTH_DAILY_COST_BUDGET_USD, 10, "User daily budget"), turnReserve: dollars(env.AUTH_TURN_COST_RESERVE_USD, 0.1, "User turn reserve") };
 }
 
 /** One DO incarnation owns these direct native resources; no module-global socket or alternate store. Every session it
@@ -46,13 +42,13 @@ export async function bootstrapNativeSession(env: Env, id: string, context: Cont
     const created = row ? undefined : await repo.create({ id }, context);
     const metadata = created?.metadata ?? row?.metadata as unknown as SessionMetadata;
     await created?.close(context);
-    const budgets = { anon: anonymousDailyBudget(env.ANON_DAILY_COST_BUDGET_USD), user: userDailyBudget(env.AUTH_DAILY_COST_BUDGET_USD) };
+    const budget = dollars(env.ANON_DAILY_COST_BUDGET_USD, 5, "Anonymous daily budget");
     const compose = (session: Session) => ({ models: server.models, model: server.model, ...NATIVE_AGENT_OPTIONS,
       toolContext: (toolsContext: Context) => ({ session, branch: "main", ...requireOperationTools(toolsContext),
         catalog: createCatalogClient((request) => env.CATALOG.fetch(request)),
-        assertAuthorized: (operationId: string, toolsContext: Context) => requireToolAuthority(db, id, operationId, budgets, toolsContext),
-        reserveToolUsage: (_invocationId: string, toolsContext: Context, operationId: string) => requireToolAuthority(db, id, operationId, budgets, toolsContext) }) });
-    return { db, repo, metadata, compose, server, budgets, credentials };
+        assertAuthorized: (operationId: string, toolsContext: Context) => requireToolAuthority(db, id, operationId, budget, toolsContext),
+        reserveToolUsage: (_invocationId: string, toolsContext: Context, operationId: string) => requireToolAuthority(db, id, operationId, budget, toolsContext) }) });
+    return { db, repo, metadata, compose, server, budget, userSpend: userSpend(env), credentials };
   } catch (error) { await db.close(); throw error; }
 }
 export type NativeSessionResources = Awaited<ReturnType<typeof bootstrapNativeSession>>;

@@ -1,7 +1,8 @@
-import { dailyBudgetAvailable } from "../host/native-authority.ts";
-import { quotaReservationFor } from "../intake/quota-reservation.ts";
+import { anonymousBudgetAvailable } from "../host/native-authority.ts";
+import { quotaReservationFor, type QuotaReservation } from "../intake/quota-reservation.ts";
 import { lockOwnedConversation } from "./session-owner.ts";
 import type { AdmissionDatabase, AdmissionOptions, AdmissionRecord, AdmissionTransaction } from "./types.ts";
+import { userSpendRemains } from "./user-spend.ts";
 
 /** One payer's meter pair: the `daily_usage` scope its budget reads, and the two
  * `rejection_reason` values its gates refuse with. BYOK has no pair — a BYOK turn
@@ -33,11 +34,6 @@ function metersFor(payer: string): PayerMeters | undefined {
   throw new Error("Invalid admission payer");
 }
 
-/** The payer-scoped half of a per-payer option pair (the user's value, or the anonymous one). */
-function scoped<T>(meters: PayerMeters, user: T, anon: T): T {
-  return meters.scope === "user" ? user : anon;
-}
-
 async function reserveAnonCounter(db: AdmissionDatabase, tx: AdmissionTransaction, identityId: string, day: string, allowance: number) {
   const plan = db.raw.sql`INSERT INTO anon_daily_message_count (usage_date, anon_id, message_count)
     VALUES (${day}::date, ${identityId}, 1) ON CONFLICT (usage_date, anon_id) DO UPDATE
@@ -56,33 +52,29 @@ async function reserveUserCounter(db: AdmissionDatabase, tx: AdmissionTransactio
   return (await tx.query(plan)).length === 1;
 }
 
-async function budgetRemains(db: AdmissionDatabase, tx: AdmissionTransaction, meters: PayerMeters, limit: number | undefined, now: number, admissionId: string) {
-  if (limit === undefined) return true;
-  const available = (await dailyBudgetAvailable(db, tx, meters.scope, limit, now))[0]?.available;
-  if (available) return true;
-  await tx.orm.public.AgentAdmission.where({ id: admissionId }).update({ state: "void", rejectionReason: meters.budgetExhausted });
-  return false;
+async function budgetRemains(db: AdmissionDatabase, tx: AdmissionTransaction, meters: PayerMeters, options: AdmissionOptions) {
+  if (meters.scope === "user") return options.userSpend === undefined || userSpendRemains(db, tx, options.userSpend, options.now);
+  if (options.anonymousDailyBudget === undefined) return true;
+  return (await anonymousBudgetAvailable(db, tx, options.anonymousDailyBudget, options.now))[0]?.available === true;
 }
 
-async function reserveSlot(db: AdmissionDatabase, tx: AdmissionTransaction, meters: PayerMeters, quota: { usageDate: string }, identityId: string, allowance: number) {
+async function reserveSlot(db: AdmissionDatabase, tx: AdmissionTransaction, meters: PayerMeters, quota: QuotaReservation, options: AdmissionOptions) {
   const reserved = meters.scope === "user"
-    ? await reserveUserCounter(db, tx, identityId, quota.usageDate, allowance)
-    : await reserveAnonCounter(db, tx, identityId, quota.usageDate, allowance);
-  return reserved ? { quotaUsageDate: quota.usageDate } : { state: "void" as const, rejectionReason: meters.quotaExhausted };
+    ? await reserveUserCounter(db, tx, quota.identityId, quota.usageDate, options.userAllowance)
+    : await reserveAnonCounter(db, tx, quota.identityId, quota.usageDate, options.anonymousAllowance);
+  return reserved
+    ? { quotaUsageDate: quota.usageDate, quotaReservedAt: new Date(options.now).toISOString() }
+    : { state: "void" as const, rejectionReason: meters.quotaExhausted };
 }
 
 async function reserve(tx: AdmissionTransaction, db: AdmissionDatabase, row: AdmissionRecord, options: AdmissionOptions) {
   const meters = metersFor(row.payer);
   const quota = quotaReservationFor(row.payer, row.identityId, options.now);
   if (meters === undefined || quota === null || row.quotaReservedAt !== null) return true;
-  if (!await budgetRemains(db, tx, meters, scoped(meters, options.userDailyBudget, options.anonymousDailyBudget), options.now, row.id)) return false;
-  const allowance = scoped(meters, options.userAllowance, options.anonymousAllowance);
-  const update = await reserveSlot(db, tx, meters, quota, quota.identityId, allowance);
-  await tx.orm.public.AgentAdmission.where({ id: row.id }).update(
-    "quotaUsageDate" in update
-      ? { ...update, quotaReservedAt: new Date(options.now).toISOString() }
-      : update,
-  );
+  const update = await budgetRemains(db, tx, meters, options)
+    ? await reserveSlot(db, tx, meters, quota, options)
+    : { state: "void" as const, rejectionReason: meters.budgetExhausted };
+  await tx.orm.public.AgentAdmission.where({ id: row.id }).update(update);
   return "quotaUsageDate" in update;
 }
 

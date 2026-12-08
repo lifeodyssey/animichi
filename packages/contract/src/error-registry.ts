@@ -86,7 +86,7 @@ export function readQuotaResetsAt(body: unknown): string | undefined {
  * instead of a sign-in prompt.
  */
 
-/** Shared logged-in daily-dollar breaker; the admission tier's reserve path and mid-conversation authority both read it. */
+/** Shared logged-in daily-dollar breaker; admission checks it once, so a turn already let in runs to its end. */
 export const USER_BUDGET_EXHAUSTED_CODE = "user_budget_exhausted";
 
 /** Per-user daily message quota. */

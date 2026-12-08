@@ -62,6 +62,7 @@ for (const [header, label] of [
     assert.equal(numericInBlock(header, "AUTH_RATE_LIMIT_WINDOW_SECONDS"), authRate.windowSeconds);
     assert.equal(numericInBlock(header, "AUTH_DAILY_MESSAGE_QUOTA"), AUTH.dailyMessageQuota);
     assert.equal(numericInBlock(header, "AUTH_DAILY_COST_BUDGET_USD"), AUTH.dailyCostBudgetUsd);
+    assert.equal(numericInBlock(header, "AUTH_TURN_COST_RESERVE_USD"), 0.1);
   });
 }
 
