@@ -88,9 +88,11 @@ function watchInto(watch: WatchHandle<LaneSnapshot>, sessionId: string, operatio
 /** The reason, unless it cannot be read in time: that must not cost the viewer the ending itself. The race stays
  * subscribed to a read that loses it, so a late answer or a late failure goes nowhere. */
 async function reasonInTime(failureReason: FailureReasonReader): Promise<RunFailureReason | undefined> {
-  const expired = Promise.withResolvers<undefined>();
-  const timer = setTimeout(() => { expired.resolve(undefined); }, FAILURE_REASON_TIMEOUT_MS);
-  try { return await Promise.race([failureReason(), expired.promise]); }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => { resolve(undefined); }, FAILURE_REASON_TIMEOUT_MS);
+  });
+  try { return await Promise.race([failureReason(), expired]); }
   catch { return undefined; }
   finally { clearTimeout(timer); }
 }
