@@ -2,6 +2,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { useCallback, useContext, useRef, useState } from "react";
 import { IDEMPOTENCY_KEY_HEADER, type SaveSavedRouteInput, type SavedRoute } from "@animichi/contract";
 import { users } from "../orpc";
+import { isUnauthorized, statusOf } from "../unauthorized";
 
 /** The one transport call behind both the in-chat save and CompleteDeferredSave. */
 export type SaveSavedRouteRequest = (input: SaveSavedRouteInput) => Promise<SavedRoute>;
@@ -56,17 +57,11 @@ export const saveSavedRouteRequest: SaveSavedRouteRequest = (input) =>
 export type SaveSavedRouteFailure = "unauthorized" | "permanent" | "retryable";
 export type SaveSavedRouteStatus = "idle" | "saving" | "saved" | SaveSavedRouteFailure;
 
-function statusOf(error: unknown): number | undefined {
-  if (typeof error !== "object" || error === null) return undefined;
-  const status: unknown = (error as Record<string, unknown>).status;
-  return typeof status === "number" ? status : undefined;
-}
-
 const TRANSIENT: ReadonlySet<number> = new Set([408, 425, 429]);
 
 export function classifySaveFailure(error: unknown): SaveSavedRouteFailure {
+  if (isUnauthorized(error)) return "unauthorized";
   const status = statusOf(error);
-  if (status === 401 || status === 403) return "unauthorized";
   if (status === undefined || status >= 500 || TRANSIENT.has(status)) return "retryable";
   return status >= 400 ? "permanent" : "retryable";
 }

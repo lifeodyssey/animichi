@@ -77,6 +77,12 @@ export function resolveAgentBaseUrl(api: ApiOriginInput, location?: { readonly o
   return api.agentUrl ?? resolveOrigin(api, location);
 }
 
+/** The gateway origin `/v1/*` is served from, for the current runtime. */
+export function currentAgentBaseUrl(): string {
+  const location = typeof window === "undefined" ? undefined : window.location;
+  return resolveAgentBaseUrl(currentRuntimeConfig().api, location);
+}
+
 export function currentApiConfig(): ApiConfig {
   const location = typeof window === "undefined" ? undefined : window.location;
   return resolveApiConfig(currentRuntimeConfig().api, location);
