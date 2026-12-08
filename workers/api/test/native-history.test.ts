@@ -3,7 +3,7 @@ import test from "node:test";
 import { getOrThrow } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
 import { MemorySessionRepo } from "@earendil-works/pi-agent-core/harness/session";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import { createCatalogClient } from "@animichi/agent/tools";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
@@ -12,7 +12,7 @@ void test("native history pairs executed args with this page's original call and
   const repo = new MemorySessionRepo({ now: () => 0 });
   const session = await repo.create({ id: "history-session" }, context);
   const storage = session;
-  const provider = fauxProvider(); provider.setResponses([fauxAssistantMessage(fauxToolCall("resolve_anime", { title: "Original" }), { stopReason: "toolUse" }), fauxAssistantMessage("No match")]);
+  const provider = fauxProvider(); provider.setResponses([fauxAssistantMessage([fauxText("Looking it up"), fauxToolCall("resolve_anime", { title: "Original" })], { stopReason: "toolUse" }), fauxAssistantMessage("No match")]);
   const models = createModels(); models.setProvider(provider.provider);
   const { harness } = await createPilgrimageHarness({ session, models, model: provider.getModel(), toolContext: { session, branch: "main", locale: "en",
     catalog: createCatalogClient(() => Promise.resolve(Response.json({ outcome: "not_found", reason: "anime_not_found" }))),
@@ -22,7 +22,7 @@ void test("native history pairs executed args with this page's original call and
   const before = await storage.getStats(context);
   const first = await readHistoryStorage(storage, { offset: 0, limit: 2 }, context);
   assert.equal(first.messages[0]?.role, "user");
-  assert.match(first.messages[1]?.content ?? "", /Original/);
+  assert.equal(first.messages[1]?.content, "Looking it up");
   assert.equal(first.steps?.length, 1);
   assert.deepEqual(JSON.parse(first.steps[0]?.params ?? "null"), { title: "Actually executed" });
   assert.equal(first.next_offset, 2);
