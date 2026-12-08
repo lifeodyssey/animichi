@@ -41,7 +41,6 @@ const ANSWERS: readonly Answer[] = [
   ["a credential refusal", "GET", "/v1/users/saved-routes", {}, {}, UNLIMITED, 401],
   ["an uncheckable credential", "GET", "/v1/users/saved-routes", UNVERIFIABLE, {}, UNLIMITED, 503],
   ["a Turnstile refusal", "POST", "/v1/chat", {}, {}, UNLIMITED, 403],
-  ["a showcase refusal", "POST", "/v1/chat", HUMAN, { EDGE_SHOWCASE_MODE: "true" }, UNLIMITED, 403],
   ["a rate limit", "POST", "/v1/chat", HUMAN, {}, LIMITED, 429],
   ["a limiter outage", "POST", "/v1/chat", HUMAN, {}, SHARD_DOWN, 503],
   ["an unexpected failure", "GET", "/v1/users/saved-routes", HUMAN, UNREACHABLE_USERS, UNLIMITED, 500],

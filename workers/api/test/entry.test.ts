@@ -37,8 +37,8 @@ void test("a private catalog path is unreachable and never touches the binding",
 // (`apps/web/src/features/route-detail/hooks.ts`): a POST of `{ point_ids }` to
 // `/catalog/itinerary` on the edge origin. That procedure is private, a live one
 // unlike `/catalog/search` above, and no gateway route serves it, so the request
-// is the shared 404 and the CATALOG binding never sees it. Showcase mode is off,
-// so a route that forwarded it would reach the binding and be seen here.
+// is the shared 404 and the CATALOG binding never sees it; a binding double
+// still catches any route that would forward it.
 void test("the itinerary the web posts is unreachable and never touches the binding", async () => {
   const app = createWorkerApp({});
   const cap: { req?: Request } = {};

@@ -4,8 +4,8 @@
  * Turnstile check and the agent tier are production's own defaults. This file
  * pins today's answer for every request that needs neither a verified identity
  * nor an agent-tier answer: the landing assets, the public catalog, the
- * refusals an absent or rejected credential gets, unknown paths and the
- * showcase gate, with every collaborator each request reached.
+ * refusals an absent or rejected credential gets, and unknown paths, with
+ * every collaborator each request reached.
  *
  * With no `NEON_AUTH_JWKS_URL` bound, production's verifier calls any bearer
  * invalid without a fetch; production's Turnstile check asks siteverify through
@@ -17,7 +17,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bareSeam, INVALID } from "./doubles/entry-seam.ts";
 import { UNLIMITED } from "./doubles/entry-seam-limiters.ts";
-import { NOT_FOUND, SHOWCASE_DENIED, TURNSTILE_REQUIRED, UNAUTHORIZED } from "./doubles/entry-envelopes.ts";
+import { NOT_FOUND, TURNSTILE_REQUIRED, UNAUTHORIZED } from "./doubles/entry-envelopes.ts";
 
 interface DefaultAnswer {
   readonly who: string;
@@ -63,10 +63,6 @@ const ANSWERS: readonly DefaultAnswer[] = [
     headers: { "cf-turnstile-response": "any-token" }, vars: {}, status: 403, body: TURNSTILE_REQUIRED, log: [SITEVERIFY] },
   { who: "a browser preflight", method: "OPTIONS", path: "/v1/chat", headers: {}, vars: {}, status: 404, body: NOT_FOUND, log: [] },
   { who: "anyone", method: "GET", path: "/unknown", headers: {}, vars: {}, status: 404, body: NOT_FOUND, log: [] },
-  { who: "anyone, in showcase mode", method: "POST", path: "/v1/chat", headers: {}, vars: { EDGE_SHOWCASE_MODE: "true" },
-    status: 403, body: SHOWCASE_DENIED, log: [] },
-  { who: "anyone, with the showcase switch unset", method: "POST", path: "/v1/chat", headers: {},
-    vars: { EDGE_SHOWCASE_MODE: undefined }, status: 403, body: SHOWCASE_DENIED, log: [] },
 ];
 
 for (const answer of ANSWERS) {

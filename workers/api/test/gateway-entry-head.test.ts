@@ -1,8 +1,8 @@
 /**
  * SUT: the API Worker's request gateway, entered as the Worker is entered. This
  * file pins a HEAD against its GET in each state that changes the GET's answer:
- * the two public catalog reads with every limiter open, with every limiter
- * exhausted and in showcase mode; the readiness probe, the users read and the
+ * the two public catalog reads with every limiter open and with every limiter
+ * exhausted; the readiness probe, the users read and the
  * agent tier's three reads with every limiter open, for a verified caller and,
  * on the two reads the tier admits a visitor to, for an admitted visitor.
  *
@@ -22,7 +22,6 @@ import { LIMITED, UNLIMITED, type LimiterPlan } from "./doubles/entry-seam-limit
 const STATES = {
   "every limiter open": { plan: UNLIMITED, vars: {} },
   "every limiter exhausted": { plan: LIMITED, vars: {} },
-  "showcase mode on": { plan: UNLIMITED, vars: { EDGE_SHOWCASE_MODE: "true" } },
 } satisfies Record<string, { plan: LimiterPlan; vars: Readonly<Record<string, unknown>> }>;
 
 type HeaderSet = readonly (readonly [string, string])[];
@@ -39,10 +38,8 @@ const MIRRORED: readonly Mirrored[] = [
   ["every limiter open", "anyone", "/healthz", {}, 200],
   ["every limiter open", "anyone", POPULAR, {}, 200],
   ["every limiter exhausted", "anyone", POPULAR, {}, 429],
-  ["showcase mode on", "anyone", POPULAR, {}, 403],
   ["every limiter open", "anyone", OVERVIEW, {}, 200],
   ["every limiter exhausted", "anyone", OVERVIEW, {}, 429],
-  ["showcase mode on", "anyone", OVERVIEW, {}, 403],
   ["every limiter open", "a verified caller", USERS, HUMAN, 200],
   ["every limiter open", "a verified caller", "/v1/conversations", HUMAN, 200],
   ["every limiter open", "a verified caller", MESSAGES, HUMAN, 200],
