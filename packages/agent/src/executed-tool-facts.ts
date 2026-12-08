@@ -32,14 +32,12 @@ function foundWork(details: unknown): boolean {
 
 /** Spots around the place, or several places to choose from. */
 function foundPlace(details: unknown): boolean {
-  const spots = SearchResultDetails.safeParse(details).data?.rows;
-  return (spots ?? Clarification.safeParse(details).data?.candidates ?? []).length > 0;
+  return Boolean(SearchResultDetails.safeParse(details).data?.rows.length ?? Clarification.safeParse(details).data?.candidates.length);
 }
 
 function executedPacing(event: HookInvocation<"after_tool">) {
   if (event.toolName !== "plan_route" || event.isError) return undefined;
   const route = RouteDetails.safeParse(event.details);
   if (!route.success || !route.data.itinerary.point_count) return undefined;
-  const pacing = ExecutedFacts.shape.pacing.safeParse(event.args.pacing);
-  return pacing.success ? pacing.data : undefined;
+  return ExecutedFacts.shape.pacing.safeParse(event.args.pacing).data;
 }
