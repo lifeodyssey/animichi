@@ -127,7 +127,6 @@ export const GATEWAY_ROUTES: readonly GatewayRoute[] = [
   // route (`GET /v1/chat`) or a path no document advertises — is the shared
   // 404 without touching identity, the limiter, Turnstile or the budget latch:
   // a route that cannot be served must not spend a caller's challenge or a
-  // bucket slot to say so. It is still a `/v1` path, so showcase mode denies it
-  // like any other.
+  // bucket slot to say so.
   { method: "ALL", template: "/v1/*", requestClass: "v1", rate: UNMANAGED_READ, serve: notFound },
 ];

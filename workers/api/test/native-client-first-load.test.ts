@@ -20,7 +20,7 @@ const { bootstrapNativeSession } = await import("../src/agent/host/native-bootst
 const { createWorkerApp } = await import("../src/app.ts");
 
 /** A loopback port nothing listens on, though no use here gets as far as a connection. */
-const ENV = { EDGE_SHOWCASE_MODE: "false", AGENT_SVC_DATABASE_URL: "postgres://unit:unit@127.0.0.1:1/unit" } as never;
+const ENV = { AGENT_SVC_DATABASE_URL: "postgres://unit:unit@127.0.0.1:1/unit" } as never;
 /** A use that never settles fails here rather than holding the lane. */
 const HANG_BOUND_MS = 30_000;
 const app = createWorkerApp({ authenticate: () => Promise.resolve({ ok: true, userId: "owner", userType: "human" } as const) });

@@ -4,7 +4,6 @@ import { verifyAnonymousEntry } from "../identity/turnstile-entry.ts";
 import { handleSessionAdopt, type SessionAdoptionStore } from "../identity/session-adopt.ts";
 import { handleImageProxy } from "../proxy/image-proxy.ts";
 import { handleTiles } from "../proxy/tiles.ts";
-import type { ShowcaseMode } from "../proxy/showcase.ts";
 import { unexpectedPublicCatalogQueryParam } from "@animichi/contract/public-catalog";
 import { authenticatedRateLimitKey, authRateLimitConfigFrom } from "../protect/rate-limiter.ts";
 import { guardPolicy } from "../protect/burst-guard.ts";
@@ -21,12 +20,11 @@ import type { RouteCall } from "./route-table.ts";
 // served by `agent-tier-route.ts`. Each runs its route's gates in the order the
 // route has always had: identity verification (Neon), the authenticated limiter
 // on the entry's own rate cell, trusted internal-identity construction, and the
-// forward to Catalog / Users or the in-process answer. The showcase gate and the
-// request records run around them in `router.ts`.
+// forward to Catalog / Users or the in-process answer. The request records run
+// around them in `router.ts`.
 
 /** The gates one app instance shares across every route it serves. */
 export interface GatewayDeps extends AgentTierGates {
-  showcaseMode: ShowcaseMode;
   sessionAdoption?: SessionAdoptionStore;
 }
 

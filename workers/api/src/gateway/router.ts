@@ -3,7 +3,7 @@ import type { Env } from "../env.ts";
 import { honoPath, withinTemplate } from "./path-template.ts";
 import { gatewayFailure, recorded, type RequestClass } from "./request-record.ts";
 import { withRequestId } from "./request-id.ts";
-import { notFoundResponse, showcaseDenied } from "./responses.ts";
+import { notFoundResponse } from "./responses.ts";
 import { GATEWAY_ROUTES, type GatewayRoute, type RouteCall } from "./route-table.ts";
 import type { GatewayDeps } from "./route-services.ts";
 
@@ -14,9 +14,9 @@ import type { GatewayDeps } from "./route-services.ts";
  * Hono's plain-text defaults.
  *
  * Around each entry's service, in the order the gateway has always had: the
- * entry record, the showcase gate for every route but the landing assets, the
- * service itself, and the completion record. A HEAD goes through all of it on
- * the GET entry it matches, and leaves with no body (`headAnswer`).
+ * entry record, the service itself, and the completion record. A HEAD goes
+ * through all of it on the GET entry it matches, and leaves with no body
+ * (`headAnswer`).
  */
 
 export interface GatewayEnv {
@@ -37,7 +37,7 @@ export function routingPath(request: Request): string {
 export function routeGateway(app: GatewayApp, gates: GatewayDeps): void {
   app.use("*", headAnswer);
   for (const route of GATEWAY_ROUTES) app.on(route.method, honoPath(route.template), routeHandler(route, gates));
-  app.notFound((c) => answered(c, gates, "not-found", () => Promise.resolve(notFoundResponse())));
+  app.notFound((c) => answered(c, "not-found", () => Promise.resolve(notFoundResponse())));
   app.onError((error, c) => gatewayFailure(error, c.get("requestClass") ?? "not-found"));
 }
 
@@ -65,7 +65,7 @@ function recordFailedCancel(error: unknown): void {
  * entry Hono matched, or to `notFound`, as if this entry never matched. */
 function routeHandler(route: GatewayRoute, gates: GatewayDeps): MiddlewareHandler<GatewayEnv> {
   return async (c, next) => {
-    if (claims(route, c)) return answered(c, gates, route.requestClass, () => route.serve(routeCall(c, gates, route)));
+    if (claims(route, c)) return answered(c, route.requestClass, () => route.serve(routeCall(c, gates, route)));
     await next();
   };
 }
@@ -78,17 +78,10 @@ function claims(route: GatewayRoute, c: GatewayContext): boolean {
 }
 
 function answered(
-  c: GatewayContext, gates: GatewayDeps, requestClass: RequestClass, serve: () => Promise<Response>,
+  c: GatewayContext, requestClass: RequestClass, serve: () => Promise<Response>,
 ): Promise<Response> {
   c.set("requestClass", requestClass);
-  return recorded(requestClass, c.req.raw, () => showcaseDenial(c, gates, requestClass) ?? serve());
-}
-
-/** Showcase mode denies every functional route (S0-v2 GOAL C): anything but the
- * landing assets and a path no route serves. */
-function showcaseDenial(c: GatewayContext, gates: GatewayDeps, requestClass: RequestClass): Promise<Response> | null {
-  if (requestClass === "landing" || requestClass === "not-found") return null;
-  return gates.showcaseMode.isEnabled(c.env.EDGE_SHOWCASE_MODE) ? Promise.resolve(showcaseDenied()) : null;
+  return recorded(requestClass, c.req.raw, serve);
 }
 
 function routeCall(c: GatewayContext, gates: GatewayDeps, route: GatewayRoute): RouteCall {

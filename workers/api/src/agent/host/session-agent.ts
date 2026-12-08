@@ -10,7 +10,7 @@ import type { Session } from "@earendil-works/pi-agent-core/harness/session";
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import type { AdmissionOptions, ModelAdmissionOutcome, ModelAdmissionRequest } from "../admission/types.ts";
 import { reconcileModelAdmission } from "../admission/reconcile-model-admission.ts";
-import { scanAdmissionIntents, scanSelectionIntents, scanUnsettledOperations } from "../recovery/scan.ts";
+import { hasUnfinishedWork, scanAdmissionIntents, scanSelectionIntents, scanUnsettledOperations } from "../recovery/scan.ts";
 import { settleModelOperation } from "../settlement/native-settlement.ts";
 import { TURN_DEADLINE_MS } from "./turn-deadline.ts";
 import { TurnBudget } from "./turn-budget.ts";
@@ -35,9 +35,10 @@ export class SessionAgent extends Agent<Env> {
   #driving = false;
   #budget?: TurnBudget;
 
-  /** Every start registers the recovery cadence; domain startup runs only while no domain is bound. When a startup
-   * fails after `onStart` returned, the Agents SDK resets its lifecycle and reruns `onStart` on this same instance,
-   * and that retry must keep the domain the first attempt bound rather than open a second one. */
+  /** Every start registers the recovery cadence, which the first wake with nothing to recover cancels; domain startup
+   * runs only while no domain is bound. When a startup fails after `onStart` returned, the Agents SDK resets its
+   * lifecycle and reruns `onStart` on this same instance, and that retry must keep the domain the first attempt bound
+   * rather than open a second one. */
   override async onStart() {
     await this.scheduleEvery(this.wakeIntervalMs() / 1000, "wakeSession");
     if (!this.#domain) await this.initializeSession();
@@ -130,16 +131,30 @@ export class SessionAgent extends Agent<Env> {
     return outcome;
   }
 
-  /** Re-read all discovery sources on each wake; SDK open snapshots are never a business index. */
+  /** A session with work left recovers it; one with none stops waking itself. Both run under the exclusion, so a
+   * message that arrives meanwhile waits, then arms the scan again before it touches business state. */
   async wakeSession(): Promise<void> {
     await this.withSession(async (session, lane, context) => {
-      const pendingSelection = await this.#reconcileSelections(lane, context);
-      const admissions = pendingSelection ? [] : await scanAdmissionIntents(this.#requireDomain().business, this.name);
-      for (const admission of admissions) {
-        if (admission.operationId !== null) await this.#advanceOperation(session, lane, admission.operationId, context);
-      }
-      await this.#settleDiscovered(session, lane, context);
+      if (await hasUnfinishedWork(this.#requireDomain().business, this.name)) await this.#recover(session, lane, context);
+      else await this.#stopRecoveryScan();
     });
+  }
+
+  /** Re-read all discovery sources on each wake; SDK open snapshots are never a business index. */
+  async #recover(session: Session, lane: AgentLane, context: Context) {
+    const pendingSelection = await this.#reconcileSelections(lane, context);
+    const admissions = pendingSelection ? [] : await scanAdmissionIntents(this.#requireDomain().business, this.name);
+    for (const admission of admissions) {
+      if (admission.operationId !== null) await this.#advanceOperation(session, lane, admission.operationId, context);
+    }
+    await this.#settleDiscovered(session, lane, context);
+  }
+
+  /** Cancels the scan at every cadence, so one an earlier version armed at another cadence stops as well. */
+  async #stopRecoveryScan() {
+    const recurring = await this.listSchedules({ type: "interval" });
+    const scans = recurring.filter((schedule) => schedule.callback === "wakeSession");
+    for (const scan of scans) await this.cancelSchedule(scan.id);
   }
 
   async submitSelection(request: SelectionSubmission): Promise<Response> {
