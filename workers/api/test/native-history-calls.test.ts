@@ -20,11 +20,16 @@ const turns = [
   fauxAssistantMessage(call("plan_route", { search_result_ref: REF }), { stopReason: "toolUse" }),
   respond("There is no route yet."),
 ];
+const failedTurns = [
+  respond("It is set in Uji."),
+  fauxAssistantMessage(call("plan_route", { search_result_ref: REF }), { stopReason: "toolUse" }),
+  fauxAssistantMessage([], { stopReason: "error", errorMessage: "the model went away" }),
+];
 
-async function savedConversation(t: TestContext): Promise<Session> {
+async function savedConversation(t: TestContext, responses = turns): Promise<Session> {
   const session = await new MemorySessionRepo({ now: () => 0 }).create({ id: "history-calls" }, context);
   const provider = fauxProvider(), models = createModels();
-  provider.setResponses(turns);
+  provider.setResponses(responses);
   models.setProvider(provider.provider);
   const { harness } = await createPilgrimageHarness({ session, models, model: provider.getModel(), toolContext: { session, branch: "main", locale: "en",
     catalog: createCatalogClient(() => Promise.resolve(Response.json({ outcome: "not_found", reason: "anime_not_found" }))),
@@ -68,5 +73,13 @@ for (const limit of [1, 2, 3, 4]) {
     const session = await savedConversation(t);
     const { messages, steps } = await wholePage(session);
     assert.deepEqual(await pages(session, limit), { messages, steps });
+  });
+}
+
+for (const limit of [1, 2, 3, 100]) {
+  void test(`a last turn that failed before its answer keeps its steps, read ${String(limit)} at a time`, async (t) => {
+    const { messages, steps } = await pages(await savedConversation(t, failedTurns), limit);
+    assert.equal(messages.at(-1)?.content, "Plan me a route.");
+    assert.deepEqual(steps.map((step) => step.tool_name), ["respond", "plan_route"]);
   });
 }
