@@ -1,4 +1,5 @@
 import { ExecutionWitness } from "./execution-witness.ts";
+import { ChatResponseDataPart } from "@animichi/contract";
 import { ResolveOutcome, Itinerary } from "@animichi/contract/models";
 import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import { z } from "zod";
@@ -10,7 +11,7 @@ export const Clarification = z.object({ execution: ExecutionWitness.optional(), 
   id: z.string(), title: z.string(), cover_url: z.string().optional(), points_count: z.number().optional(),
   lat: z.number().optional(), lng: z.number().optional(), effective_radius_m: z.number().optional(),
 }).strict()) }).strict();
-export const RouteDetails = z.object({ execution: ExecutionWitness.optional(), frozenSummary: FrozenSummary.optional(), executedFacts: ExecutedFacts.optional(), itinerary: Itinerary, source_ref: z.string() }).strict();
+export const RouteDetails = z.object({ execution: ExecutionWitness.optional(), frozenSummary: FrozenSummary.optional(), executedFacts: ExecutedFacts.optional(), closure: ChatResponseDataPart.optional(), itinerary: Itinerary, source_ref: z.string() }).strict();
 
 interface PilgrimageState {
   clarification: (z.infer<typeof Clarification> & { id: number; entryId: string }) | undefined;

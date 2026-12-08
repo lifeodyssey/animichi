@@ -18,11 +18,11 @@ export const planRoute: AgentHarnessTool<PilgrimageToolContext, typeof parameter
     if (itinerary.ordered_points.some((point) => !search.rows.some((offered) => offered.id === point.id && offered.latitude === point.latitude && offered.longitude === point.longitude))) throw new Error("Catalog returned an unoffered route point");
     const details = { itinerary: { ...itinerary, ordered_points: displayPoints(itinerary.ordered_points, tools.locale) }, source_ref: params.search_result_ref };
     const text = JSON.stringify({ status: itinerary.point_count ? "ok" : "empty", itinerary_ref: invocation.invocationId, ordered_point_ids: itinerary.ordered_points.map((point) => point.id), point_count: itinerary.point_count, total_minutes: itinerary.timed_itinerary.total_minutes });
-    return { content: [{ type: "text", text }], details };
+    return { content: [{ type: "text" as const, text }], details };
   },
 };
 
 function unavailable(search: Awaited<ReturnType<typeof readSearchResult>>) {
-  const details = { status: !search ? "stale_ref" : search.partial ? "pending_sync" : "empty" };
+  const details = { status: !search ? "stale_ref" as const : search.partial ? "pending_sync" as const : "empty" as const };
   return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details };
 }

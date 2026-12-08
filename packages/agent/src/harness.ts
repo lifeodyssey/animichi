@@ -14,6 +14,6 @@ export { renderWebResults } from "./rendered-web-results.ts";
 /** Shared production/eval composition. The caller retains the SDK's native lifecycle and hooks. */
 export async function createPilgrimageHarness(options: Omit<AgentHarnessOptions<PilgrimageToolContext>, "tools">, context: Context) {
   const created = await AgentHarness.create({ ...options, entryProjectors: { ...options.entryProjectors, [SELECTION_ENTRY]: selectionEntryProjector }, tools: [...NATIVE_TOOLS] }, context);
-  installContextHooks(created.harness, options.session);
+  installContextHooks(created.harness, options.session, options.toolContext);
   return created;
 }

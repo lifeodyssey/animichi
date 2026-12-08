@@ -1,12 +1,13 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
 import { PrivacyPolicy } from "../../src/components/legal/PrivacyPolicy";
 import { Route as PrivacyRoute } from "../../src/routes/privacy";
 import { dictFor } from "../../src/i18n/dictionaries";
+import { LOCALES } from "../../src/i18n/locales";
 import { renderWithLocale, setLanguages } from "./_i18n";
 import { AppRouterContext } from "./_router";
 import globalsCss from "../../src/styles/globals.css?raw";
@@ -15,14 +16,13 @@ beforeEach(() => { setLanguages(["ja-JP"]); });
 afterEach(cleanup);
 
 describe("PrivacyPolicy", () => {
-  it("renders the Japanese notice with a same-origin home link and GitHub contact", () => {
+  it("renders the Japanese notice with a same-origin home link", () => {
     renderWithLocale(<PrivacyPolicy />);
     expect(screen.getByRole("heading", { name: dictFor("ja").privacy.title })).toBeTruthy();
     expect(screen.getByText(dictFor("ja").privacy.version)).toBeTruthy();
     expect(screen.getByText(dictFor("ja").privacy.security_body)).toBeTruthy();
     expect(screen.getByText(dictFor("ja").privacy.evaluation_body)).toBeTruthy();
     expect(screen.getByRole("link", { name: /Animichiに戻る/ }).getAttribute("href")).toBe("/");
-    expect(screen.getByRole("link", { name: dictFor("ja").privacy.contact_link }).getAttribute("href")).toContain("github.com");
   });
 
   it("is written in semantic utilities, with no page-private stylesheet left behind", () => {
@@ -65,11 +65,31 @@ describe("PrivacyPolicy", () => {
 
   it.each(["ja", "zh", "en"] as const)("states the evaluation safeguards in %s", (locale) => {
     const copy = dictFor(locale).privacy;
-    expect(copy.version).toContain("2026-08-02");
+    expect(copy.version).toContain("2026-12-08");
     expect(copy.improvement_body).toMatch(/365|365日|365 天/);
     expect(copy.security_body).toContain("AES-256-GCM");
     expect(copy.security_body).toMatch(/API|Authorization|Cookie/);
     expect(copy.evaluation_body).toMatch(/feedback|フィードバック|反馈/);
     expect(copy.evaluation_body).toMatch(/consent|同意/);
+  });
+});
+
+describe("the privacy policy's sections", () => {
+  it("sit in one list, so every gap between them is the same", () => {
+    renderWithLocale(<PrivacyPolicy />);
+    const sections = [...screen.getByRole("main").querySelectorAll("section")];
+    expect(sections).toHaveLength(8);
+    expect(new Set(sections.map((section) => section.parentElement)).size).toBe(1);
+  });
+});
+
+describe("the privacy policy's contact", () => {
+  it.each(LOCALES)("takes questions and requests at the support address, never on GitHub, in %s", (locale) => {
+    setLanguages([locale]);
+    renderWithLocale(<PrivacyPolicy />);
+    const links = screen.getAllByRole("link", { name: "support@animichi.com" });
+    expect(links.map((link) => link.getAttribute("href"))).toEqual(["mailto:support@animichi.com", "mailto:support@animichi.com"]);
+    expect(within(screen.getByRole("complementary")).getAllByRole("link")).toEqual([links[1]]);
+    expect(screen.getByRole("main").innerHTML).not.toMatch(/github|\{\w+\}/iu);
   });
 });

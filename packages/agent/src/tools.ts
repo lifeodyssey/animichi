@@ -9,4 +9,5 @@ export { translateAnimeTitle } from "./translate-anime-title.ts";
 export { WEB_SEARCH_PAGE_MAX_BYTES, webSearch } from "./web-search.ts";
 export { projectPilgrimage } from "./pilgrimage-projection.ts";
 export { readSearchResult } from "./search-result.ts";
+export { partialClosureAnswer, searchesClosureAnswer } from "./partial-closure.ts";
 export type { PilgrimageToolContext } from "./tool-context.ts";
