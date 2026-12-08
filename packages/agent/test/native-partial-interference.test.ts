@@ -91,7 +91,7 @@ void test("plans that come back without a single stop end the turn with the foun
   assert.equal(provider.state.callCount, 4);
   const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
   assert.equal(closed?.terminate, true);
-  assert.equal(closed.closure.data?.results?.rows?.length, 1);
+  assert.equal(closed.closure.data?.results?.rows?.length, 2);
   await harness.close(BACKGROUND_CONTEXT);
   await repo.close(BACKGROUND_CONTEXT);
 });
@@ -117,6 +117,28 @@ void test("repeating a fully synced search together with its route ends the turn
   const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
   assert.equal(closed?.terminate, true);
   assert.match(String(closed.closure.message), /Here is the planned route/);
+  await harness.close(BACKGROUND_CONTEXT);
+  await repo.close(BACKGROUND_CONTEXT);
+});
+
+void test("answering with a route too early shows the spots of every work searched, not only the syncing one", async () => {
+  const { repo, session, toolContext } = await fixture(async (request) => {
+    const body = await request.json() as Record<string, unknown>;
+    return Promise.resolve(Response.json(body.bangumi_id === "123"
+      ? { rows: [POINT_A], synced_at: "2026-09-10", partial: true } : { rows: [POINT_B], synced_at: "2026-09-10" }));
+  });
+  const { harness, provider } = await pilgrimageHarnessFor(toolContext, [
+    fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "456" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "123" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxToolCall("respond", { kind: "route", message: "Here is the route." }), { stopReason: "toolUse" }),
+  ]);
+  await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Route both", undefined, BACKGROUND_CONTEXT);
+  assert.equal(provider.state.callCount, 3);
+  const [answer] = await session.findEntries({ type: "message", order: "desc", limit: 1 }, BACKGROUND_CONTEXT);
+  assert.ok(answer?.type === "message" && answer.message.role === "toolResult");
+  const details = answer.message.details as ClosurePayload;
+  assert.match(String(details.message), /some of these works are still syncing/i);
+  assert.equal(details.data?.results?.rows?.length, 2);
   await harness.close(BACKGROUND_CONTEXT);
   await repo.close(BACKGROUND_CONTEXT);
 });

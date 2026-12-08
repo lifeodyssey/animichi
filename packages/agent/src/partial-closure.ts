@@ -15,10 +15,11 @@ const NONE: Record<CopyLocale, string> = {
   ja: "この作品はまだ同期中で、スポットがまだ用意できていません。しばらくしてからもう一度お試しください。",
   zh: "这部作品仍在同步中，地点还没有准备好，请稍后再来。",
 };
+/** Some of the works found are complete; the others are why there is no route. */
 const FOUND: Record<CopyLocale, string> = {
-  en: "Here are the spots found for this work.",
-  ja: "この作品で見つかった聖地はこちらです。",
-  zh: "这是为这部作品找到的地点。",
+  en: "Here are the spots found so far. Some of these works are still syncing, so route planning is not ready yet; try again later.",
+  ja: "現在見つかっているスポットはこちらです。まだ同期中の作品があるため、ルート作成はまだできません。しばらくしてからもう一度お試しください。",
+  zh: "这是目前找到的地点。其中有作品还在同步，暂时排不了路线，请稍后再试。",
 };
 const ROUTE: Record<CopyLocale, string> = {
   en: "Here is the planned route. It covers only the work that finished syncing; the rest is still syncing, so try again later.",
@@ -35,10 +36,11 @@ export function partialClosureAnswer(locale: string, rows: Point[]): ChatRespons
         data: { results: { kind: "bangumi", rows, row_count: rows.length, status: "partial" } } })
     : ChatResponseDataPart.parse({ intent: "general_qa", success: true, message: NONE[copyLocale(locale)], data: {} });
 }
-/** The answer for a turn that ended with only fully synced search results to show. */
-export function foundClosureAnswer(locale: string, kind: "bangumi" | "nearby", rows: Point[]): ChatResponseDataPart {
-  return ChatResponseDataPart.parse({ intent: kind === "nearby" ? "search_nearby" : "search_bangumi", success: true,
-    message: FOUND[copyLocale(locale)], data: { results: { kind, rows, row_count: rows.length } } });
+/** The answer for a turn without a route shows every spot its searches found, each once. */
+export function searchesClosureAnswer(locale: string, searches: { rows: Point[]; partial: boolean }[]): ChatResponseDataPart {
+  const rows = [...new Map(searches.flatMap((search) => search.rows).map((row) => [row.id, row])).values()];
+  const answer = partialClosureAnswer(locale, rows);
+  return rows.length === 0 || searches.every((search) => search.partial) ? answer : { ...answer, message: FOUND[copyLocale(locale)] };
 }
 /** The answer for a turn that already planned a route; the still-syncing work is acknowledged in the copy. */
 export function routeClosureAnswer(locale: string, itinerary: z.infer<typeof RouteDetails>["itinerary"]): ChatResponseDataPart {

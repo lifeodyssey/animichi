@@ -30,24 +30,26 @@ void test("repeating resolve and search together ends the turn within a few batc
   await repo.close(BACKGROUND_CONTEXT);
 });
 
-void test("repeating a mixed batch of partial and full searches ends the turn", async () => {
+const SHARED = { id: "point-shared", name: "Crossing", bangumi_id: "456", screenshot_url: "", latitude: 35, longitude: 139 };
+/** Work 123 is still syncing, work 456 is complete, and they share one spot. */
+const MIXED: Record<string, object> = { "123": { rows: [POINT_A, SHARED], synced_at: "2026-09-10", partial: true }, "456": { rows: [POINT_B, SHARED], synced_at: "2026-09-10" } };
+
+for (const works of [["123", "456"], ["456", "123"]]) void test(`repeating searches of a syncing and a complete work ends the turn with the spots of both, asked in the order ${works.join(", ")}`, async () => {
   const queried: string[] = [];
   const { repo, session, toolContext } = await fixture(async (request) => {
-    const id = (JSON.parse(await request.text()) as { bangumi_id?: string }).bangumi_id;
-    if (id) queried.push(id);
-    return Promise.resolve(id === "456"
-      ? Response.json({ rows: [POINT_B], synced_at: "2026-09-10" })
-      : Response.json({ rows: [POINT_A], synced_at: "2026-09-10", partial: true }));
+    const { bangumi_id } = JSON.parse(await request.text()) as { bangumi_id: string };
+    queried.push(bangumi_id);
+    return Response.json(MIXED[bangumi_id]);
   });
-  const mixedSpin = () => fauxAssistantMessage([fauxToolCall("search_bangumi", { bangumi_id: "123" }), fauxToolCall("search_bangumi", { bangumi_id: "456" })], { stopReason: "toolUse" });
+  const mixedSpin = () => fauxAssistantMessage(works.map((id) => fauxToolCall("search_bangumi", { bangumi_id: id })), { stopReason: "toolUse" });
   const { harness, provider } = await pilgrimageHarnessFor(toolContext, [mixedSpin(), mixedSpin(), mixedSpin(), mixedSpin()]);
   await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Both works", undefined, BACKGROUND_CONTEXT);
   assert.deepEqual(queried.sort(), ["123", "456"]);
   assert.equal(provider.state.callCount, 3);
   const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
-  assert.ok(closed !== undefined);
-  assert.equal(closed.terminate, true);
-  assert.equal(closed.closure.data?.results?.rows?.length, 1);
+  assert.equal(closed?.terminate, true);
+  assert.deepEqual(rowIds(closed.closure), ["point-a", "point-b", "point-shared"]);
+  assert.match(closed.closure.message, /spots found so far.*some of these works are still syncing/i);
   await harness.close(BACKGROUND_CONTEXT);
   await repo.close(BACKGROUND_CONTEXT);
 });
@@ -164,7 +166,8 @@ void test("a failed in-flight search does not poison an identical sibling call",
   await repo.close(BACKGROUND_CONTEXT);
 });
 
-interface ClosurePayload { intent: string; message: string; data?: { results?: { rows?: unknown[] } } }
+interface ClosurePayload { intent: string; message: string; data?: { results?: { rows?: { id: string }[] } } }
+const rowIds = (closure: ClosurePayload) => (closure.data?.results?.rows ?? []).map((row) => row.id).sort();
 interface ToolResultMessage {
   isError: boolean;
   details?: { closure?: ClosurePayload; message?: string; intent?: string; data?: { results?: { rows?: unknown[] } } };

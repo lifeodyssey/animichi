@@ -4,9 +4,9 @@ import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import { Type, type Static } from "typebox";
 import { authorizeInvocation, type PilgrimageToolContext } from "./tool-context.ts";
 import { currentTurn } from "./current-turn.ts";
-import { partialClosureAnswer } from "./partial-closure.ts";
+import { searchesClosureAnswer } from "./partial-closure.ts";
 import { projectPilgrimage, RouteDetails } from "./pilgrimage-projection.ts";
-import { SearchResultDetails } from "./search-result.ts";
+import { committedSearches, SearchResultDetails } from "./search-result.ts";
 const parameters = Type.Object({ kind: Type.Union([Type.Literal("search"), Type.Literal("route"), Type.Literal("clarify"), Type.Literal("greeting"), Type.Literal("qa")]),
   message: Type.String({ pattern: "\\S" }), reason: Type.Optional(Type.String({ pattern: "\\S" })) }, { additionalProperties: false });
 /** Response validation is pure and replay-safe; only valid public data carries native termination. */
@@ -40,7 +40,7 @@ function route(message: string, turn: Entry[], locale: string) {
   if (result.success) return { intent: "plan_route", message, data: { itinerary: result.data.itinerary } };
   const partialEntry = turn.find((entry) => isToolResult(entry, ["search_bangumi", "search_nearby"]));
   const partial = SearchResultDetails.safeParse(partialEntry?.type === "message" && partialEntry.message.role === "toolResult" ? partialEntry.message.details : undefined);
-  if (partial.success && partial.data.partial) return partialClosureAnswer(locale, partial.data.rows);
+  if (partial.success && partial.data.partial) return searchesClosureAnswer(locale, committedSearches([...turn].reverse()));
   throw new Error("route requires a successful route result in this turn");
 }
 function clarify(params: Static<typeof parameters>, entries: Entry[]) {

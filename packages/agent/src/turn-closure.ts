@@ -5,14 +5,13 @@ import type { Entry, Session } from "@earendil-works/pi-agent-core/harness/sessi
 import type { z } from "zod";
 import { ExecutionWitness } from "./execution-witness.ts";
 import { turnEntries } from "./current-turn.ts";
-import { foundClosureAnswer, partialClosureAnswer, routeClosureAnswer } from "./partial-closure.ts";
+import { routeClosureAnswer, searchesClosureAnswer } from "./partial-closure.ts";
 import { RouteDetails } from "./pilgrimage-projection.ts";
-import { SearchResultDetails } from "./search-result.ts";
+import { committedSearches } from "./search-result.ts";
 import type { PilgrimageToolContext } from "./tool-context.ts";
 
 type ToolContextOption = AgentHarnessOptions<PilgrimageToolContext>["toolContext"];
 type RouteAnswer = z.infer<typeof RouteDetails>;
-type SearchAnswer = z.infer<typeof SearchResultDetails>;
 
 /**
  * One termination rule for every looping shape: a batch of calls that adds no first-time success
@@ -91,13 +90,11 @@ function batches(turn: Entry[]): Entry[][] {
   }
   return groups.filter((group) => group.length > 0);
 }
-/** The closing answer shows the best work this turn produced: a route, else the search rows. */
+/** The closing answer shows the best work this turn produced: a route, else the spots of every search. */
 function turnClosureAnswer(locale: string, turn: Entry[]): ChatResponseDataPart {
-  const ordered = [...turn].sort((left, right) => right.seq - left.seq);
-  const route = ordered.map(routeOf).find((parsed) => parsed !== undefined);
-  if (route) return routeClosureAnswer(locale, route.itinerary);
-  const search = ordered.map(searchOf).find((parsed) => parsed !== undefined);
-  return search ? searchClosure(locale, search) : partialClosureAnswer(locale, []);
+  const ordered = [...turn].sort((left, right) => left.seq - right.seq);
+  const route = ordered.map(routeOf).filter((parsed) => parsed !== undefined).at(-1);
+  return route ? routeClosureAnswer(locale, route.itinerary) : searchesClosureAnswer(locale, committedSearches(ordered));
 }
 function routeOf(entry: Entry): RouteAnswer | undefined {
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return undefined;
@@ -108,16 +105,7 @@ function plannedRoute(details: unknown): RouteAnswer | undefined {
   const parsed = RouteDetails.safeParse(details);
   return parsed.success && parsed.data.itinerary.point_count > 0 ? parsed.data : undefined;
 }
-function searchOf(entry: Entry): SearchAnswer | undefined {
-  if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return undefined;
-  if (entry.message.toolName === "respond") return undefined;
-  const parsed = SearchResultDetails.safeParse(entry.message.details);
-  return parsed.success ? parsed.data : undefined;
-}
 /** The closing rule exists for partially synced work; a turn without any never force-closes. */
 function sawPartialWork(turn: Entry[]): boolean {
-  return [...turn].sort((left, right) => right.seq - left.seq).some((entry) => searchOf(entry)?.partial === true);
-}
-function searchClosure(locale: string, search: SearchAnswer): ChatResponseDataPart {
-  return search.partial ? partialClosureAnswer(locale, search.rows) : foundClosureAnswer(locale, search.kind, search.rows);
+  return committedSearches(turn).some((search) => search.partial);
 }

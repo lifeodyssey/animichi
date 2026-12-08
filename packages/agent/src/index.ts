@@ -15,7 +15,7 @@ export {
   type MultiOutcome,
   type PlaceOutcome,
 } from "./selection-copy.ts";
-export { foundClosureAnswer, partialClosureAnswer, routeClosureAnswer } from "./partial-closure.ts";
+export { partialClosureAnswer, routeClosureAnswer, searchesClosureAnswer } from "./partial-closure.ts";
 export { closureHook } from "./turn-closure.ts";
 export { classifySource, type SourceTier } from "./web-source-tier.ts";
 export { hostAddressOf, type HostAddress, type HostAddressClass } from "./host-address.ts";

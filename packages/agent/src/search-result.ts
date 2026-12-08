@@ -35,6 +35,15 @@ function selectedPoints(entry: Entry) {
   return { rows: result.itinerary?.ordered_points ?? result.rows, partial: false };
 }
 
+/** What each successful search of these entries found, in the order the entries come. */
+export function committedSearches(entries: readonly Entry[]): z.infer<typeof SearchResultDetails>[] {
+  return entries.flatMap((entry) => {
+    if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return [];
+    const parsed = SearchResultDetails.safeParse(entry.message.details);
+    return parsed.success ? [parsed.data] : [];
+  });
+}
+
 export function displayPoints(points: Point[], locale: string): Point[] {
   return proxyScreenshots(points).map((point) => point.city
     ? { ...point, city: localizedCityName(point.city, locale) } : point);
