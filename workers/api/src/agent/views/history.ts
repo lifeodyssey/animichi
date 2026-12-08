@@ -2,14 +2,14 @@ import { historySteps } from "./history-steps.ts";
 import { historyOperations } from "./history-operations.ts";
 import { ChatResponseDataPart } from "@animichi/contract";
 import type { GetSessionHistoryResponse, SessionHistoryMessage, SessionRunStatus } from "@animichi/contract/session-history-contract";
-import { RunFailureReason } from "@animichi/contract/session-history-contract";
 import { NeonStorage } from "@animichi/pi-session-neon";
 import { branchTip, laneState, operationResult, type Entry, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-agent-core/harness/context";
 import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import type { AdmissionDatabase } from "../admission/types.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
-import { domainPayload, messageText } from "./public-content.ts";
+import { publicFailureReason } from "./failure-reason.ts";
+import { domainPayload, closurePayload, messageText } from "./public-content.ts";
 
 export interface HistoryPage { offset: number; limit: number }
 const scrub = new SecretScrub();
@@ -27,9 +27,8 @@ export async function readNativeHistory(db: AdmissionDatabase, sessionId: string
 
 /** A terminal run keeps the reason the business record committed; the browser never sees free text. */
 export function publicRunReason(run: SessionRunStatus | null, rejectionReason: string | null | undefined): SessionRunStatus | null {
-  if (run?.status !== "failed" || rejectionReason === null || rejectionReason === undefined) return run;
-  const parsed = RunFailureReason.safeParse(rejectionReason);
-  return parsed.success ? { run_id: run.run_id, status: run.status, reason: parsed.data } : run;
+  const reason = publicFailureReason(rejectionReason);
+  return run?.status === "failed" && reason ? { ...run, reason } : run;
 }
 
 async function admittedRun(db: AdmissionDatabase, run: SessionRunStatus | null): Promise<SessionRunStatus | null> {
@@ -42,8 +41,11 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
   const tip = await storage.getValue(branchTip("main"), context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
-  const all = entries.flatMap((entry) => historyMessage(entry).map((message) => ({ entry,
-    message: { ...message, ...(operations.has(entry.id) ? { operation_id: operations.get(entry.id) } : {}) } })));
+  const all = newestAnswers(entries.flatMap((entry) => {
+    const operationId = operations.get(entry.id);
+    return historyMessage(entry).map((message) => ({ entry,
+      message: { ...message, ...(operationId ? { operation_id: operationId } : {}) } }));
+  }));
   const next = page.offset + page.limit;
   return { messages: all.slice(page.offset, next).map((item) => item.message), revision: entries.at(-1)?.seq ?? 0,
     next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(entries, all.slice(page.offset, next).map((item) => item.entry)) };
@@ -66,6 +68,17 @@ function publicAnswer(details: unknown, timestamp: number): SessionHistoryMessag
     response_data: { intent: parsed.data.intent, success: parsed.data.success ?? true }, created_at: new Date(timestamp).toISOString() }];
 }
 
+interface HistoryItem { entry: Entry; message: SessionHistoryMessage }
+/** The open page replaces a run's answer with each newer one, whoever wrote it; history keeps the same one. */
+function newestAnswers(items: HistoryItem[]): HistoryItem[] {
+  const newest = new Map(items.filter(isToolAnswer).map((item) => [item.message.operation_id, item]));
+  return items.filter((item) => !isToolAnswer(item) || item.message.operation_id === undefined || newest.get(item.message.operation_id) === item);
+}
+/** A tool result only becomes a history message when it carries an answer. */
+function isToolAnswer({ entry }: HistoryItem): boolean {
+  return entry.type === "message" && entry.message.role === "toolResult";
+}
+
 function historyMessage(entry: Entry): SessionHistoryMessage[] {
   if (entry.type === "custom") {
     try { const selected = readSelectionEntry(entry); return selected ? publicAnswer(selected.result.response, entry.timestamp) : []; }
@@ -73,7 +86,7 @@ function historyMessage(entry: Entry): SessionHistoryMessage[] {
   }
   if (entry.type !== "message") return [];
   const message = entry.message;
-  if (message.role === "toolResult") return message.toolName === "respond" && !message.isError ? publicAnswer(message.details, entry.timestamp) : [];
+  if (message.role === "toolResult") return publicAnswer(message.toolName === "respond" && !message.isError ? message.details : closurePayload(message.details), entry.timestamp);
   if (message.role !== "user" && message.role !== "assistant") return [];
   return proseMessage(message, entry.timestamp);
 }

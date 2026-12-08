@@ -3,6 +3,7 @@ import { Point } from "@animichi/contract/models";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { Entry, Session } from "@earendil-works/pi-agent-core/harness/session";
 import { z } from "zod";
+import { ChatResponseDataPart } from "@animichi/contract";
 import { proxyScreenshots } from "./anitabi-image-proxy.ts";
 import { localizedCityName } from "./localized-city-name.ts";
 import { readSelectionEntry } from "./selection-entry.ts";
@@ -12,6 +13,7 @@ export const SearchResultDetails = z.object({
   execution: ExecutionWitness.optional(),
   kind: z.enum(["bangumi", "nearby"]), anime_id: z.string().nullable(),
   rows: z.array(Point), partial: z.boolean(),
+  closure: ChatResponseDataPart.optional(),
   frozenSummary: FrozenSummary.optional(), executedFacts: ExecutedFacts.optional(),
 }).strict();
 
@@ -31,6 +33,15 @@ function selectedPoints(entry: Entry) {
   const result = readSelectionEntry(entry)?.result;
   if (result?.status !== "ok") return undefined;
   return { rows: result.itinerary?.ordered_points ?? result.rows, partial: false };
+}
+
+/** What each successful search of these entries found, in the order the entries come. */
+export function committedSearches(entries: readonly Entry[]): z.infer<typeof SearchResultDetails>[] {
+  return entries.flatMap((entry) => {
+    if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return [];
+    const parsed = SearchResultDetails.safeParse(entry.message.details);
+    return parsed.success ? [parsed.data] : [];
+  });
 }
 
 export function displayPoints(points: Point[], locale: string): Point[] {

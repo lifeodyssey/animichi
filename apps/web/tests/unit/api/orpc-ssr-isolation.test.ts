@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { catalog, users } from "../../../src/api/orpc";
+import { catalog, routePlanning, users } from "../../../src/api/orpc";
 import { RUNTIME_CONFIG_GLOBAL_KEY } from "../../../src/lib/runtime-config/provider";
 import { DEFAULT_RUNTIME_CONFIG } from "../../../src/lib/runtime-config/runtime-config";
 
@@ -28,5 +28,9 @@ describe("orpc utils on the server", () => {
 
   it("builds fresh users utils per call instead of caching the first origin", () => {
     expect(users()).not.toBe(users());
+  });
+
+  it("builds fresh route-planning utils per call instead of caching the first origin", () => {
+    expect(routePlanning()).not.toBe(routePlanning());
   });
 });

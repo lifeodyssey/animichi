@@ -1,3 +1,4 @@
+import { RunFailureReason } from "@animichi/contract";
 import { useCallback } from "react";
 import { TURNSTILE_REQUIRED_CODE, classifyFailure } from "./lib/error-classifier";
 import type { ChatErrorState, FailureSignal } from "./lib/error-classifier";
@@ -12,9 +13,14 @@ import { useStreamRecovery } from "./use-stream-recovery";
 import type { FailedStepResend } from "./use-stream-recovery";
 import { useTurnTimeout } from "./use-turn-timeout";
 
-function turnFailureSignal(lastStatus: number | undefined, code: string | undefined): FailureSignal {
+/** A turn the host ended says why in its stream error; a lost connection carries no such word. */
+function streamFailureSignal(error: Error): FailureSignal {
+  return { kind: error.message === RunFailureReason.enum.deadline_exceeded ? "timeout" : "stream-abort" };
+}
+
+function turnFailureSignal(lastStatus: number | undefined, code: string | undefined, error: Error): FailureSignal {
   if (lastStatus !== undefined && lastStatus >= 400) return { kind: "http", status: lastStatus, code };
-  return { kind: "stream-abort" };
+  return streamFailureSignal(error);
 }
 
 /** Only the four fields classification reads — so it is testable without a
@@ -39,7 +45,7 @@ export function turnFailureState(chat: FailingTurn, timedOut: boolean, challenge
   if (chat.error === undefined) return undefined;
   const code = chat.lastErrorCode();
   if (suppressedByChallenge(code, challenged)) return undefined;
-  return classifyFailure(turnFailureSignal(chat.lastHttpStatus(), code)) ?? "D4";
+  return classifyFailure(turnFailureSignal(chat.lastHttpStatus(), code, chat.error));
 }
 
 /**

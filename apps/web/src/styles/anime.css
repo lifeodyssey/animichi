@@ -237,11 +237,9 @@
   50% { opacity: 0.55; }
 }
 
-/* Error state. `.app-shell .hero` sets `place-items: center`, which centres
- * each row's CONTENT but leaves `align-content` at stretch, so on a 100vh grid
- * the four rows spread to the corners. Scoped to this page, not the 404. */
+/* Error state: the shared `.hero` shell centres its rows (`align-content`); this
+ * page keeps a slightly wider row gap than the compact hero. */
 .anime-error {
-  align-content: center;
   gap: 18px;
 }
 

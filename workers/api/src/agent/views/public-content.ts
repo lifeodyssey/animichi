@@ -5,7 +5,7 @@ import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import type { SecretScrub, ScrubbableValue } from "../egress/secret-scrub.ts";
 
 export const SAFE_FAILURE = "Something went wrong. Please try again.";
-const PRIVATE_FIELD = /secret|authorization|api.?key|token|password|credential|source_ref|result_ref|execution|frozenSummary|executedFacts/i;
+const PRIVATE_FIELD = /secret|authorization|api.?key|token|password|credential|source_ref|result_ref|execution|frozenSummary|executedFacts|closure/i;
 
 /** Only JSON primitives cross the view boundary; credentials and internal handles never do. */
 export function publicValue(value: unknown, scrub: SecretScrub): ScrubbableValue {
@@ -34,6 +34,13 @@ export function messageText(message: AgentMessage): string {
 export function entryAnswer(entry: Entry, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.toolName !== "respond" || entry.message.isError) return [];
   return responseChunks(entry.message.details, sessionId, scrub);
+}
+
+/** A partial-sync turn ends with a tool-side answer; presentation unwraps it like a respond result. */
+export function closurePayload(details: unknown): unknown {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
+  const closure: unknown = Reflect.get(details, "closure");
+  return ChatResponseDataPart.safeParse(closure).success ? closure : undefined;
 }
 
 /** Presentation reads domain fields alongside the explicitly declared native annotations. */

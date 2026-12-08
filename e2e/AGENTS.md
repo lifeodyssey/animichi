@@ -23,12 +23,12 @@ measured rather than grepped — and `fixtures/chat-stream.test.ts` — the reco
 serves, held to the session id `responseChunks` always writes (#1903)),
 then builds `apps/web`, serves
 the emitted Worker with `wrangler dev` on **this checkout's own port** itself (`playwright.config.ts`
-`webServer`, opt-in through `E2E_SERVE_EMITTED_WORKER=1`) and runs the nineteen specs the lane
+`webServer`, opt-in through `E2E_SERVE_EMITTED_WORKER=1`) and runs the twenty-two specs the lane
 owns — `web-404`, `web-maplibre-canary`, `web-chat-anonymous`, `web-chat-clarify-pick`,
-`web-chat-error-states`, `web-chat-save-login-wall`, `web-chat-selection`,
+`web-chat-column`, `web-chat-error-states`, `web-chat-save-login-wall`, `web-chat-selection`,
 `web-chat-settings-return`, `web-hero-query`, `web-my-routes`, `web-my-routes-deadline`,
 `web-my-routes-retry-after-deadline`, `web-state-ownership`, `web-a11y-axe`,
-`web-a11y-keyboard`, `web-a11y-states`, `web-cwv`, `web-runtime-config`, `web-splash` — with
+`web-a11y-keyboard`, `web-a11y-states`, `web-route-sign-in`, `web-cwv`, `web-legal`, `web-runtime-config`, `web-splash` — with
 `--grep-invert @perf-mobile-cold`, so the timed cold-start cases stay in `test:perf-mobile-cold`; the promotion
 gate forbids timing asserts, and a runner's CPU is not a budget.
 `test/repo-config/e2e-spec-coverage.test.rb` fails whenever a committed `*.spec.ts` is named by no
@@ -188,6 +188,11 @@ fails, and with the exemption inverted seven of its cases fail.
   before a spec runs, naming the port and the process holding it.
 - `web-404.spec.ts` — `apps/web` branded-not-found contract.
 - `web-chat-*.spec.ts` — `apps/web` chat anonymous / error-state / selection / login-wall flows.
+- `web-route-sign-in.spec.ts` — `/routes/$routeId` opened by URL, a document load: a visitor with a
+  signed-in session sees the route and one without is asked to sign in to see it, with the login
+  one press away. The route loads in the browser only (`ssr: false`); a server-side loader cannot
+  see the visitor's session, so a regression to it fails both cases. The sign-in page's layout is
+  measured here at 1280 and 1920 wide (centred, rows packed in the middle) and its axe scan.
 - `web-my-routes.spec.ts` — the signed-in home (`/`) as the home of saved routes: each stage's
   label and next step, the always-present 「新しい巡礼」 entry, the failed-read retry, and the
   mobile arrival rule (a caller with a route stays, one without is handed to chat).

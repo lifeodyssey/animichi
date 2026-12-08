@@ -40,7 +40,7 @@ import type { UpstreamName } from "./upstream-failures";
 
 export const RUNNING_TTL_SECONDS = 15 * 60;
 
-export type IngestGuard = "ready" | "in_progress" | "recently_attempted" | "empty";
+export type IngestGuard = "ready" | "in_progress" | "recently_attempted" | "empty" | "no_coordinates";
 
 interface GuardRow {
   error_code: string | null;
@@ -103,9 +103,9 @@ export class JobStore {
     return fencedOutcome(await this.query.executor.query(markFailedPlan(this.query, claim, opts)));
   }
 
-  /** Whether `upstream` already has a refusal parked behind a live negative cache. */
-  async hasLiveRefusal(upstream: UpstreamName): Promise<boolean> {
-    const rows = await this.query.executor.query(liveRefusalPlan(this.query, upstream));
+  /** Whether any live parked row of `code` for this source is on record: the alarm's ledger. */
+  async hasLiveFailure(code: IngestErrorCode, upstream: UpstreamName): Promise<boolean> {
+    const rows = await this.query.executor.query(liveFailurePlan(this.query, code, upstream));
     return rows.length > 0;
   }
 }
@@ -210,7 +210,18 @@ async function readGuard(query: CatalogPrisma, bangumiId: string): Promise<Inges
   if (row === undefined) return "ready";
   if (row.running_live) return "in_progress";
   if (!row.cache_live) return "ready";
-  return row.error_code === "not_found" ? "empty" : "recently_attempted";
+  return restingGuard(row.error_code);
+}
+
+/**
+ * The guard a live parked failure stands for. A coordinate-less answer is told
+ * apart from every other park because the work still HAS points to serve: the
+ * read path previews those instead of reporting a bare sync.
+ */
+function restingGuard(errorCode: string | null): IngestGuard {
+  if (errorCode === IngestErrorCode.NotFound) return "empty";
+  if (errorCode === IngestErrorCode.NoCoordinates) return "no_coordinates";
+  return "recently_attempted";
 }
 
 /** The live guard: the work's error code and its two liveness flags. */
@@ -264,12 +275,14 @@ function fencedOutcome(rows: readonly unknown[]): ClaimWrite {
   return rows.length > 0 ? "recorded" : "claim_lost";
 }
 
-/** One live refusal row for the source, if any: the refusal alarm's ledger. */
-function liveRefusalPlan(query: CatalogPrisma, upstream: UpstreamName): SqlOrmPlan<{ work_id: string }> {
+/** One live parked row of `code` for the source, if any: the upstream alarm's ledger. */
+function liveFailurePlan(
+  query: CatalogPrisma, code: IngestErrorCode, upstream: UpstreamName,
+): SqlOrmPlan<{ work_id: string }> {
   return query.builder.public.ingest_jobs
     .select("work_id")
     .where((fields, fns) => fns.and(
-      fns.eq(fields.error_code, IngestErrorCode.UpstreamRefused),
+      fns.eq(fields.error_code, code),
       fns.eq(fields.stage, fetchStage(upstream)),
       fns.raw`${fields.negative_cached_until} > now()`.returns("pg/bool@1"),
     ))

@@ -60,3 +60,23 @@ void test("equal text and timestamps retain distinct native operation identities
   assert.deepEqual(final.messages.map((message) => message.content), ["Same question", "Same answer", "Same question", "Same answer"]);
   assert.deepEqual(final.messages.map((message) => message.created_at), Array(4).fill(new Date(0).toISOString()));
 });
+
+void test("a forked conversation, whose runs are unknown, still shows every earlier answer", async () => {
+  const repo = new MemorySessionRepo({ now: () => 0 });
+  const session = await repo.create({ id: "fork-source" }, context);
+  const answer = (message: string) => fauxAssistantMessage(fauxToolCall("respond", { kind: "qa", message }), { stopReason: "toolUse" });
+  const provider = fauxProvider();
+  provider.setResponses([answer("First answer"), answer("Second answer")]);
+  const models = createModels(); models.setProvider(provider.provider);
+  const { harness } = await createPilgrimageHarness({ session, models, model: provider.getModel(), toolContext: {
+    session, branch: "main", locale: "en", catalog: createCatalogClient(() => Promise.reject(new Error("No catalog call"))),
+    assertAuthorized: () => Promise.resolve(), reserveToolUsage: () => Promise.resolve(),
+  } }, context);
+  const lane = await harness.lane("main", context);
+  getOrThrow(await lane.prompt("First question", undefined, context));
+  getOrThrow(await lane.prompt("Second question", undefined, context));
+  await harness.close(context);
+  const fork = await repo.fork(session.metadata, { scope: "branch", branch: "main" }, context);
+  const history = await readHistoryStorage(fork, { offset: 0, limit: 100 }, context);
+  assert.deepEqual(history.messages.filter((message) => message.response_data !== null).map((message) => message.content), ["First answer", "Second answer"]);
+});

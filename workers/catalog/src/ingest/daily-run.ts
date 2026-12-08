@@ -101,7 +101,11 @@ export type RunWorkOutcome =
   | { outcome: "ingested" }
   | { outcome: "empty"; source: RunSource; reason: string }
   | { outcome: "fetchFailed"; source: RunSource; attempted: readonly RunSource[]; reason: string }
-  | { outcome: "pipelineFailed"; stage: "enrich" | "quality"; reason: string }
+  | {
+    outcome: "pipelineFailed"; stage: "enrich" | "quality"; reason: string;
+    /** The points the upstream listed, when none of them could be stored: what the run's alarm reports. */
+    noCoordinates?: number;
+  }
   | { outcome: "exhausted" };
 
 /**

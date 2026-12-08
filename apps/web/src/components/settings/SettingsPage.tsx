@@ -63,11 +63,25 @@ function ApiKeySection({ auth, baseUrl, chat }: Props) {
   return <SettingsSection id="api-key" title={settings.apiKeyTitle} description={settings.apiKeyDescription}><SaveFailureNotice /><ByokSettings dict={chat} auth={auth} baseUrl={baseUrl} /></SettingsSection>;
 }
 
+const LEGAL_LINK = "py-1 font-bold text-muted-fg underline underline-offset-4 hover:text-fg";
+
+/** The doorway footer's legal links, kept here too: a phone never sees that footer. */
+function LegalLinks() {
+  const landing = useDict().landing;
+  return (
+    <nav aria-label={landing.footer_nav} className="flex flex-wrap items-center gap-x-3 border-t border-border-soft pt-6 text-sm">
+      <Link className={LEGAL_LINK} to="/terms">{landing.terms}</Link>
+      <span aria-hidden="true" className="text-muted-fg">·</span>
+      <Link className={LEGAL_LINK} to="/privacy">{landing.privacy}</Link>
+    </nav>
+  );
+}
+
 function SettingsContent(props: Props) {
   return (
     <div className="settings-page__layout">
       <SettingsNav />
-      <div className="settings-page__content"><PreferencesSection /><ApiKeySection {...props} /></div>
+      <div className="settings-page__content"><PreferencesSection /><ApiKeySection {...props} /><LegalLinks /></div>
     </div>
   );
 }

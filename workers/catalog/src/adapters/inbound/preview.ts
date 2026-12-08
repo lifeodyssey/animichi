@@ -25,7 +25,7 @@ export interface MissPreview {
 /** Fetch a preview for an already-resolved bangumi id, including an empty preview. */
 export async function previewForWork(bangumiId: string, cfg: SourceConfig): Promise<MissPreview> {
   const lite = await fetchLitePreview(bangumiId, cfg);
-  return { bangumiId, points: lite.points.map((point) => litePoint(point, bangumiId)) };
+  return { bangumiId, points: lite.points.map((point) => previewPoint(point, bangumiId)) };
 }
 
 /** Treat Anitabi 404 as a real empty preview and other failures as outages; a caller's cancel stays its own. */
@@ -39,8 +39,8 @@ async function fetchLitePreview(bangumiId: string, cfg: SourceConfig): Promise<A
   }
 }
 
-/** Map one official Anitabi `/lite` point to the public point contract. */
-function litePoint(point: AnitabiPoint, bangumiId: string): Point {
+/** Map one raw Anitabi point to the public point contract, as the `/lite` preview does. */
+export function previewPoint(point: AnitabiPoint, bangumiId: string): Point {
   const [latitude, longitude] = liteGeo(point.geo);
   return {
     ...liteBase(point, bangumiId, latitude, longitude),

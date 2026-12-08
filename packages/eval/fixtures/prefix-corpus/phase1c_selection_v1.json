@@ -23,7 +23,7 @@
           "sdk": "0.87.1",
           "provider": "faux",
           "model": "faux-model",
-          "prompt": "sha256:71f39cd29661",
+          "prompt": "sha256:ec8b334d9cc5",
           "tools": [
             "resolve_anime",
             "search_bangumi",
@@ -33,7 +33,7 @@
             "web_search",
             "respond"
           ],
-          "commit": "88d077ebb1613abba122e1dae70d9e4528ad15be",
+          "commit": "d250e9a8c6223c5026a3db3d2ccd74bcb951a56e",
           "boundary": "pending_anime_ambiguity",
           "catalog": "deterministic-case-fixture",
           "recorded_at": "1970-01-01T00:00:00.000Z"
@@ -121,7 +121,7 @@
           "sdk": "0.87.1",
           "provider": "faux",
           "model": "faux-model",
-          "prompt": "sha256:71f39cd29661",
+          "prompt": "sha256:ec8b334d9cc5",
           "tools": [
             "resolve_anime",
             "search_bangumi",
@@ -131,7 +131,7 @@
             "web_search",
             "respond"
           ],
-          "commit": "88d077ebb1613abba122e1dae70d9e4528ad15be",
+          "commit": "d250e9a8c6223c5026a3db3d2ccd74bcb951a56e",
           "boundary": "pending_anime_ambiguity",
           "catalog": "deterministic-case-fixture",
           "recorded_at": "1970-01-01T00:00:00.000Z"
@@ -220,7 +220,7 @@
           "sdk": "0.87.1",
           "provider": "faux",
           "model": "faux-model",
-          "prompt": "sha256:71f39cd29661",
+          "prompt": "sha256:ec8b334d9cc5",
           "tools": [
             "resolve_anime",
             "search_bangumi",
@@ -230,7 +230,7 @@
             "web_search",
             "respond"
           ],
-          "commit": "88d077ebb1613abba122e1dae70d9e4528ad15be",
+          "commit": "d250e9a8c6223c5026a3db3d2ccd74bcb951a56e",
           "boundary": "pending_anime_ambiguity",
           "catalog": "deterministic-case-fixture",
           "recorded_at": "1970-01-01T00:00:00.000Z"
@@ -319,7 +319,7 @@
           "sdk": "0.87.1",
           "provider": "faux",
           "model": "faux-model",
-          "prompt": "sha256:71f39cd29661",
+          "prompt": "sha256:ec8b334d9cc5",
           "tools": [
             "resolve_anime",
             "search_bangumi",
@@ -329,7 +329,7 @@
             "web_search",
             "respond"
           ],
-          "commit": "88d077ebb1613abba122e1dae70d9e4528ad15be",
+          "commit": "d250e9a8c6223c5026a3db3d2ccd74bcb951a56e",
           "boundary": "pending_anime_ambiguity",
           "catalog": "deterministic-case-fixture",
           "recorded_at": "1970-01-01T00:00:00.000Z"
@@ -417,7 +417,7 @@
           "sdk": "0.87.1",
           "provider": "faux",
           "model": "faux-model",
-          "prompt": "sha256:71f39cd29661",
+          "prompt": "sha256:ec8b334d9cc5",
           "tools": [
             "resolve_anime",
             "search_bangumi",
@@ -427,7 +427,7 @@
             "web_search",
             "respond"
           ],
-          "commit": "88d077ebb1613abba122e1dae70d9e4528ad15be",
+          "commit": "d250e9a8c6223c5026a3db3d2ccd74bcb951a56e",
           "boundary": "pending_place_ambiguity",
           "catalog": "deterministic-case-fixture",
           "recorded_at": "1970-01-01T00:00:00.000Z"

@@ -57,4 +57,5 @@ export const AGENT_PATHS: AgentPath[] = [
   { method: "GET", path: "/v1/conversations/{session_id}/messages", summary: "conversation messages" },
   { method: "GET", path: "/v1/conversations/{session_id}/stream", summary: "resume the native conversation stream", runtime: "edge" },
   { method: "POST", path: "/v1/sessions/adopt", summary: "adopt anonymous sessions", runtime: "edge" },
+  { method: "POST", path: "/v1/itinerary", summary: "plan a timed itinerary over a saved route's points (signed-in)", runtime: "edge" },
 ];
