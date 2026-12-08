@@ -45,7 +45,7 @@ export function turnFailureState(chat: FailingTurn, timedOut: boolean, challenge
   if (chat.error === undefined) return undefined;
   const code = chat.lastErrorCode();
   if (suppressedByChallenge(code, challenged)) return undefined;
-  return classifyFailure(turnFailureSignal(chat.lastHttpStatus(), code, chat.error)) ?? "D4";
+  return classifyFailure(turnFailureSignal(chat.lastHttpStatus(), code, chat.error));
 }
 
 /**
