@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { expect, type Page } from "@playwright/test";
 import { nativeWebServer } from "../../../apps/web/tests/native-server.ts";
-import { nativeRecoveryPage, submitNativeChat } from "../../../e2e/native-recovery-driver.ts";
+import { nativeRecoveryPage, secondNativeTab, submitNativeChat } from "../../../e2e/native-recovery-driver.ts";
 import { defaultWorker, respondCompletion } from "./default-worker.ts";
 import { pool } from "./postgres.ts";
 import { visitorLine } from "./visitor-line.ts";
@@ -60,6 +60,24 @@ void test("a question that timed out is asked again, and answered", { timeout: 1
   assert.equal(posts.length, 2);
   assert.equal(asked.length, 2);
   assert.equal(await admitted(), 2);
+});
+
+void test("a timed-out question retried in two tabs runs again once, and both show that answer", { timeout: 180_000 }, async (context) => {
+  const left = Promise.withResolvers<Response>();
+  context.after(() => { left.resolve(new Response(null, { status: 503 })); });
+  const asked: number[] = [];
+  const bindings = { TEST_TURN_DEADLINE_MS: String(DEADLINE_MS), ANON_DAILY_MESSAGE_QUOTA: "5" };
+  const { page } = await visit(context, () => asked.push(1) === 1 ? left.promise : respondCompletion(), bindings);
+  await submitNativeChat(page);
+  await expect(notice(page, "D5")).toBeVisible({ timeout: ENDING_MS });
+  const otherTab = await secondNativeTab(page);
+  await expect(notice(otherTab, "D5")).toBeVisible({ timeout: ENDING_MS });
+  await tryAgain(page, "D5");
+  await expectAnswered(page);
+  await tryAgain(otherTab, "D5");
+  await expectAnswered(otherTab);
+  // One message for the turn that timed out, which keeps it, and one for its only retry.
+  assert.deepEqual({ asked: asked.length, admitted: await admitted(), charged: await charged() }, { asked: 2, admitted: 2, charged: "2" });
 });
 
 void test("an answer cut off by the connection is read on, not asked for again", { timeout: 180_000 }, async (context) => {

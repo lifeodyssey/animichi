@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { chatDictFor } from "../../../src/features/chat/i18n";
@@ -21,6 +21,12 @@ const QUESTION = "ユーフォの聖地", ANSWER = "宇治をめぐる一日で�
 const answered = answeredWith(ANSWER, "op-2");
 
 beforeEach(() => { setLanguages(["ja"]); sessionStorage.clear(); });
+
+function savedQuestion() {
+  server.use(http.get(`*/v1/conversations/${SCRIPTED_SESSION}/messages`, () => HttpResponse.json({
+    messages: [{ role: "user", content: QUESTION, operation_id: "op-1", created_at: "2026-08-01T00:00:00Z" }], revision: 1, next_offset: null,
+  })));
+}
 
 describe("a question the host has ended", () => {
   it.each([
@@ -68,6 +74,49 @@ describe("a question the host has ended", () => {
   });
 });
 
+describe("the key an ended question is asked again under", () => {
+  it("is the same on every page that shows the ending", async () => {
+    const asking = scriptedChat([endedWith("deadline_exceeded", "op-1"), answered]);
+    renderChatPage();
+    ask(QUESTION);
+    await press(states.d5Retry);
+    await screen.findByText(ANSWER);
+    cleanup();
+    const otherTab = scriptedChat([answered], endedWith("deadline_exceeded", "op-1"));
+    savedQuestion();
+    renderChatPage(chatSearch({ session: SCRIPTED_SESSION }));
+    await waitFor(() => { expect(askedBubbles()).toEqual([QUESTION]); });
+    await press(states.d5Retry);
+    await screen.findByText(ANSWER);
+    expect(otherTab.posts[0]?.turn).toBe(asking.posts[1]?.turn);
+  });
+
+  it.each([
+    ["ended", endedWith("deadline_exceeded", "op-1"), endedWith("deadline_exceeded", "op-2"), states.d5Retry],
+    ["voided", refusedWith(403, "operation_refused"), refusedWith(403, "operation_refused"), states.d18Retry],
+  ] as const)("is never one the host has %s", async (_ending, first, second, retry) => {
+    const { posts } = scriptedChat([first, second, second, answered]);
+    renderChatPage();
+    ask(QUESTION);
+    await press(retry);
+    await waitFor(() => { expect(posts).toHaveLength(2); });
+    await press(retry);
+    await waitFor(() => { expect(posts).toHaveLength(3); });
+    expect(new Set(posts.map((post) => post.turn)).size).toBe(3);
+  });
+
+  it("owes nothing to the question before it", async () => {
+    const { posts } = scriptedChat([answeredWith("前の答え", "op-earlier"), refusedWith(403, "operation_refused"), answered]);
+    renderChatPage();
+    ask("前の質問");
+    await screen.findByText("前の答え");
+    ask(QUESTION);
+    await press(states.d18Retry);
+    await screen.findByText(ANSWER);
+    expect(posts[2]?.turn).not.toContain("op-earlier");
+  });
+});
+
 describe("a question the host may still be answering", () => {
   it("is read, not asked again", async () => {
     const { posts, reads } = scriptedChat([droppedMidway("op-1")], answeredWith(ANSWER, "op-1"));
@@ -108,12 +157,6 @@ describe("a question the host may still be answering", () => {
 });
 
 describe("a question whose page was reloaded", () => {
-  function savedQuestion() {
-    server.use(http.get(`*/v1/conversations/${SCRIPTED_SESSION}/messages`, () => HttpResponse.json({
-      messages: [{ role: "user", content: QUESTION, operation_id: "op-1", created_at: "2026-08-01T00:00:00Z" }], revision: 1, next_offset: null,
-    })));
-  }
-
   it("is asked again from the saved conversation once the host has ended it", async () => {
     const { posts } = scriptedChat([answered], endedWith("deadline_exceeded", "op-1"));
     savedQuestion();
