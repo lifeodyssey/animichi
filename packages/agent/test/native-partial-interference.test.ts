@@ -54,7 +54,7 @@ void test("a fully synced work still re-plans with different pacing and answers 
   await repo.close(BACKGROUND_CONTEXT);
 });
 
-void test("pending plans with different pacing keep the turn open instead of closing", async () => {
+void test("pending plans with different pacing still end the turn with the partial spots", async () => {
   const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ rows: [POINT_A], synced_at: "2026-09-10", partial: true })));
   const { harness, provider } = await pilgrimageHarnessFor(toolContext, [
     fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "123" }), { stopReason: "toolUse" }),
@@ -63,9 +63,35 @@ void test("pending plans with different pacing keep the turn open instead of clo
     fauxAssistantMessage("Spinning."),
   ]);
   await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Route", undefined, BACKGROUND_CONTEXT);
+  assert.equal(provider.state.callCount, 3);
+  const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
+  assert.ok(closed !== undefined);
+  assert.equal(closed.terminate, true);
+  assert.match(String(closed.closure.message), /still syncing/i);
+  assert.equal(closed.closure.data?.results?.rows?.length, 1);
+  await harness.close(BACKGROUND_CONTEXT);
+  await repo.close(BACKGROUND_CONTEXT);
+});
+
+void test("plans that come back without a single stop end the turn with the found spots, not with a route", async () => {
+  const { repo, session, toolContext } = await fixture(async (request) => {
+    const body = await request.json() as Record<string, unknown>;
+    if ("point_ids" in body) return Promise.resolve(Response.json({ ...ROUTE, ordered_points: [], point_count: 0 }));
+    return Promise.resolve(Response.json(body.bangumi_id === "123"
+      ? { rows: [POINT_A], synced_at: "2026-09-10", partial: true } : { rows: [POINT_B], synced_at: "2026-09-10" }));
+  });
+  const { harness, provider } = await pilgrimageHarnessFor(toolContext, [
+    fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "123" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "456" }), { stopReason: "toolUse" }),
+    planLatestSearch(),
+    planLatestSearch("chill"),
+    fauxAssistantMessage("Spinning."),
+  ]);
+  await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Route both", undefined, BACKGROUND_CONTEXT);
   assert.equal(provider.state.callCount, 4);
   const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
-  assert.equal(closed, undefined);
+  assert.equal(closed?.terminate, true);
+  assert.equal(closed.closure.data?.results?.rows?.length, 1);
   await harness.close(BACKGROUND_CONTEXT);
   await repo.close(BACKGROUND_CONTEXT);
 });

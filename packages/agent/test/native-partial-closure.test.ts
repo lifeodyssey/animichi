@@ -32,7 +32,36 @@ void test("repeating a pending route ends the turn with the partial spots instea
   const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ rows: [POINT], synced_at: "2026-09-10", partial: true })));
   const { harness, provider } = await pilgrimageHarnessFor(toolContext, [searchSpin(), planLatestSearch(), planLatestSearch(), planLatestSearch(), fauxAssistantMessage("Spinning.")]);
   await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Route", undefined, BACKGROUND_CONTEXT);
-  assert.equal(provider.state.callCount, 4);
+  assert.equal(provider.state.callCount, 3);
+  const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
+  assert.ok(closed !== undefined);
+  assert.equal(closed.terminate, true);
+  assert.match(closed.closure.message, /still syncing/i);
+  assert.equal(closed.closure.data?.results?.rows?.length, 1);
+  await harness.close(BACKGROUND_CONTEXT);
+  await repo.close(BACKGROUND_CONTEXT);
+});
+
+/** Every repeat of the search hands the model another ref, so each plan reads as a call nobody made before. */
+void test("repeating a search together with a pending route on its newest ref ends the turn with the partial spots", async () => {
+  const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ rows: [POINT], synced_at: "2026-09-10", partial: true })));
+  const { harness, provider } = await pilgrimageHarnessFor(toolContext, [searchSpin(), searchAndPlanLatest(), searchAndPlanLatest(), searchAndPlanLatest(), fauxAssistantMessage("Spinning.")]);
+  await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Route", undefined, BACKGROUND_CONTEXT);
+  assert.equal(provider.state.callCount, 3);
+  const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
+  assert.ok(closed !== undefined);
+  assert.equal(closed.terminate, true);
+  assert.match(closed.closure.message, /still syncing/i);
+  assert.equal(closed.closure.data?.results?.rows?.length, 1);
+  await harness.close(BACKGROUND_CONTEXT);
+  await repo.close(BACKGROUND_CONTEXT);
+});
+
+void test("repeating a search together with a route on a ref the model invents ends the turn with the partial spots", async () => {
+  const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ rows: [POINT], synced_at: "2026-09-10", partial: true })));
+  const { harness, provider } = await pilgrimageHarnessFor(toolContext, [searchSpin(), searchAndPlan("invented-1"), searchAndPlan("invented-2"), searchAndPlan("invented-3"), fauxAssistantMessage("Spinning.")]);
+  await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Route", undefined, BACKGROUND_CONTEXT);
+  assert.equal(provider.state.callCount, 3);
   const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
   assert.ok(closed !== undefined);
   assert.equal(closed.terminate, true);
@@ -70,16 +99,18 @@ void test("the closing sentence follows the session locale", async () => {
 });
 
 interface ClosurePayload { intent: string; message: string; data?: { results?: { rows?: unknown[] } } }
+const planCall = (ref: string) => fauxToolCall("plan_route", { search_result_ref: ref });
+const searchAndPlan = (ref: string) => fauxAssistantMessage([fauxToolCall("search_bangumi", { bangumi_id: "123" }), planCall(ref)], { stopReason: "toolUse" });
+const searchAndPlanLatest = (): FauxResponseFactory => ({ messages }) => searchAndPlan(latestSearchRef(messages));
+const planLatestSearch = (): FauxResponseFactory => ({ messages }) => fauxAssistantMessage(planCall(latestSearchRef(messages)), { stopReason: "toolUse" });
 /** The scripted model replays the ref of the newest committed search, like a real model reading tool output. */
-function planLatestSearch(): FauxResponseFactory {
-  return ({ messages }) => {
-    const latest = [...messages].reverse().find((message) => message.role === "toolResult" && message.toolName === "search_bangumi" && !message.isError);
-    if (latest?.role !== "toolResult") throw new Error("the scripted plan has no search to read");
-    const text = latest.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
-    const ref = (JSON.parse(text) as { result_ref?: string }).result_ref;
-    if (!ref) throw new Error("the scripted plan has no result_ref to read");
-    return fauxAssistantMessage(fauxToolCall("plan_route", { search_result_ref: ref }), { stopReason: "toolUse" });
-  };
+function latestSearchRef(messages: Parameters<FauxResponseFactory>[0]["messages"]): string {
+  const latest = [...messages].reverse().find((message) => message.role === "toolResult" && message.toolName === "search_bangumi" && !message.isError);
+  if (latest?.role !== "toolResult") throw new Error("the scripted plan has no search to read");
+  const text = latest.content.flatMap((part) => part.type === "text" ? [part.text] : []).join("");
+  const ref = (JSON.parse(text) as { result_ref?: string }).result_ref;
+  if (!ref) throw new Error("the scripted plan has no result_ref to read");
+  return ref;
 }
 function latestClosure(entries: readonly Entry[]): { terminate: boolean | undefined; closure: ClosurePayload } | undefined {
   const found = [...entries].reverse().flatMap((entry) => closureOf(entry).map((closure) => ({ terminate: (entry as { terminate?: boolean }).terminate, closure })));

@@ -16,8 +16,9 @@ type SearchAnswer = z.infer<typeof SearchResultDetails>;
 
 /**
  * One termination rule for every looping shape: a batch of calls that adds no first-time success
- * closes the turn with a server-authored answer. Repeats and errors are not new work, and the first
- * error keeps its retry, so the turn closes only after two consecutive batches with nothing new.
+ * closes the turn with a server-authored answer. Repeats, errors and plans that produced no route are
+ * not new work, and the first error keeps its retry, so the turn closes only after two consecutive
+ * batches with nothing new.
  * The rule only guards partially synced work: a turn that never found a partial work behaves as
  * before and never force-closes.
  */
@@ -45,12 +46,16 @@ function shouldClose(event: HookInvocation<"after_tool">, turn: Entry[]): boolea
   const priorFresh = currentInTurn ? fresh.at(-2) : fresh.at(-1);
   if (priorFresh !== false) return false;
   if (currentInTurn && (fresh.at(-1) ?? false)) return false;
-  return event.isError || seen.has(callKey(event.toolName, event.args));
+  return event.isError || plannedNothing(event.toolName, event.details) || seen.has(callKey(event.toolName, event.args));
 }
-/** Register the key of a successful call; repeats and errors are never fresh. */
+/** A plan without a route is never new work: the model can always try it on another ref. */
+function plannedNothing(toolName: string, details: unknown): boolean {
+  return toolName === "plan_route" && plannedRoute(details) === undefined;
+}
+/** Register the key of a successful call; repeats, errors and plans without a route are never fresh. */
 function markFresh(entry: Entry, seen: Set<string>): boolean {
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return false;
-  if (entry.message.toolName === "respond") return false;
+  if (entry.message.toolName === "respond" || plannedNothing(entry.message.toolName, entry.message.details)) return false;
   const witness = ExecutionWitness.safeParse(readDetail(entry.message.details, "execution"));
   if (!witness.success) return true;
   const key = callKey(entry.message.toolName, witness.data.args);
@@ -96,9 +101,12 @@ function turnClosureAnswer(locale: string, turn: Entry[]): ChatResponseDataPart 
 }
 function routeOf(entry: Entry): RouteAnswer | undefined {
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return undefined;
-  if (entry.message.toolName !== "plan_route") return undefined;
-  const parsed = RouteDetails.safeParse(entry.message.details);
-  return parsed.success ? parsed.data : undefined;
+  return entry.message.toolName === "plan_route" ? plannedRoute(entry.message.details) : undefined;
+}
+/** A route has at least one stop; the pending, stale and empty outcomes of a plan have none. */
+function plannedRoute(details: unknown): RouteAnswer | undefined {
+  const parsed = RouteDetails.safeParse(details);
+  return parsed.success && parsed.data.itinerary.point_count > 0 ? parsed.data : undefined;
 }
 function searchOf(entry: Entry): SearchAnswer | undefined {
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return undefined;
