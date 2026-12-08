@@ -32,7 +32,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
       - name: Resolve the selected artifact
         id: selection
         env:
@@ -67,7 +67,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
       - name: Resolve the selected artifact
         id: selection
         env:
@@ -87,7 +87,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Verify selected deploy configurations
         run: node .github/scripts/release/verify-config.mjs
-      - uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+      - uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           pulumi-version-file: .pulumi.version
       - name: Log into Pulumi Cloud
@@ -160,13 +160,13 @@ jobs:
           pnpm install --dir release/foundation --frozen-lockfile --ignore-scripts
           pnpm install --dir release/foundation/infra/database-access --frozen-lockfile
       - name: Apply database access
-        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           command: up
           stack-name: lifeodyssey/staging
           work-dir: release/foundation/infra/database-access
       - name: Apply topology
-        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           command: up
           stack-name: lifeodyssey/staging
@@ -266,7 +266,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
       - name: Resolve the selected artifact
         id: selection
         env:
@@ -300,7 +300,7 @@ jobs:
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Verify selected deploy configurations
         run: node .github/scripts/release/verify-config.mjs
-      - uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+      - uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           pulumi-version-file: .pulumi.version
       - name: Log into Pulumi Cloud
@@ -350,13 +350,13 @@ jobs:
           pnpm install --dir release/foundation --frozen-lockfile --ignore-scripts
           pnpm install --dir release/foundation/infra/database-access --frozen-lockfile
       - name: Apply database access
-        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           command: up
           stack-name: lifeodyssey/prod
           work-dir: release/foundation/infra/database-access
       - name: Apply topology
-        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           command: up
           stack-name: lifeodyssey/prod
@@ -427,7 +427,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@13841a643d859a0b8166ebb0211afbf488121be4 # v1.346.0
       - name: Publish the failure alert
         env:
           GH_TOKEN: ${{ github.token }}
