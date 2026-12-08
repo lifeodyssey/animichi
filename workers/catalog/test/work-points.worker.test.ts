@@ -22,6 +22,15 @@ describe("pointsByBangumiId tiered ingest", () => {
     expect([previews, stored, parked]).toEqual([[], ["115908"], ["115908"]]);
   });
 
+  it("serves a resting work from its stored answer, without previewing or parking", async () => {
+    const { db, previews, parked, stored } = fakeDb({ guard: "no_coordinates", held: [PREVIEW] });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
+    expect([previews, stored, parked]).toEqual([[], ["115908"], []]);
+  });
+
   it("serves a genuine-empty marker without previewing or parking", async () => {
     const { db, previews, parked } = fakeDb({ guard: "empty" });
     const result = await pointsByBangumiId(db, "115908");
