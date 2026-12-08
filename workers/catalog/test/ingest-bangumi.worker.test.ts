@@ -47,7 +47,7 @@ function makeStore(rec: Recorder): IngestStore {
       rec.failed.push({ bangumiId: claim.workId, errorCode: opts.errorCode, ttlSeconds: opts.ttlSeconds });
       return Promise.resolve("recorded");
     },
-    hasLiveRefusal: () => Promise.resolve(false),
+    hasLiveFailure: () => Promise.resolve(false),
     saveRawBangumi: (id) => mark(rec, `save:bangumi:${id}`),
     saveRawAnitabi: (id) => mark(rec, `save:anitabi:${id}`),
   };

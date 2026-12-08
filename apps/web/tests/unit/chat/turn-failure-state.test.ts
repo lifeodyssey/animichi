@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { USER_BUDGET_EXHAUSTED_CODE, USER_QUOTA_EXHAUSTED_CODE } from "@animichi/contract";
-import { TURNSTILE_REQUIRED_CODE } from "../../../src/features/chat/lib/error-classifier";
+import { BYOK_CREDENTIAL_REJECTED_CODE, TURNSTILE_REQUIRED_CODE } from "../../../src/features/chat/lib/error-classifier";
 import { UNLOCKED } from "../../../src/features/chat/quota-lock";
 import { maskRecomputeFailure, quotaLockOf, turnFailureState } from "../../../src/features/chat/use-turn-failure";
 import type { FailingTurn } from "../../../src/features/chat/use-turn-failure";
@@ -63,6 +63,22 @@ describe("turnFailureState's other gates", () => {
   it("reports nothing for a turn that never failed", () => {
     const clean = { ...settledTurn(undefined), error: undefined };
     expect(turnFailureState(clean, false, false)).toBeUndefined();
+  });
+});
+
+describe("a turn that ends with the deadline's reason", () => {
+  const ended = (code: string | undefined, status: number): FailingTurn => ({ ...settledTurn(code, status), error: new Error("deadline_exceeded") });
+
+  it("is a timeout once the stream was open", () => {
+    expect(turnFailureState(ended(undefined, 200), false, false)).toBe("D5");
+  });
+
+  it.each([
+    [BYOK_CREDENTIAL_REJECTED_CODE, "D14"],
+    [USER_QUOTA_EXHAUSTED_CODE, "D19"],
+    [USER_BUDGET_EXHAUSTED_CODE, "D20"],
+  ] as const)("never replaces the refusal %s", (code, state) => {
+    expect(turnFailureState(ended(code, 403), false, false)).toBe(state);
   });
 });
 

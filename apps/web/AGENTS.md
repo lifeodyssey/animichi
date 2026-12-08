@@ -147,6 +147,8 @@ headers publish the session address immediately; a page return uses the read-onl
 stream GET, without resubmitting model input or credentials. Native operation IDs pair visible
 assistant snapshots with history; headers alone never hide an existing answer. Heartbeat bytes
 renew the idle watchdog, so a healthy silent turn has no browser whole-turn timeout.
+A turn the host ends at its deadline carries `deadline_exceeded` as its stream error text, which the
+page reads as a timeout (D5); every other stream failure reads as a dropped connection (D4).
 
 ## Pitfalls
 

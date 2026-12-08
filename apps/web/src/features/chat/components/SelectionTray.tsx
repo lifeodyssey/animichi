@@ -5,6 +5,7 @@ import { useSpotSelection } from "../selection/use-spot-selection";
 import { sameIds } from "../selection/use-recompute-turn";
 import type { ChatDict } from "../i18n";
 import { chatButtonClass } from "./chat-button-classes";
+import { CHAT_COLUMN_CLASS } from "./chat-column";
 
 /** The recompute turn's lifecycle as the tray sees it (issue #273 S1.7 E2). */
 export type RecomputeStatus = "idle" | "busy" | "failed";
@@ -73,7 +74,7 @@ function TrayContent({ dict, count, failed, fire }: ContentProps) {
 
 /** Shares the composer's width and gutters; only actionable states occupy the dock. */
 function TrayFrame({ children }: Readonly<{ children: ReactNode }>) {
-  return <div className="chat-selection-tray px-7 pb-3 max-lg:px-4"><div className="@container/tray mx-auto w-full max-w-[860px]">{children}</div></div>;
+  return <div className="chat-selection-tray px-7 pb-3 max-lg:px-4"><div className={`@container/tray ${CHAT_COLUMN_CLASS}`}>{children}</div></div>;
 }
 
 export function SelectionTray(props: TrayProps) {

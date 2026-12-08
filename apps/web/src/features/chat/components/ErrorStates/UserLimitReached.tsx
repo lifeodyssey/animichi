@@ -27,7 +27,7 @@ function LimitText({ state, dict, locale, resetsAtMs, id }: Props & Readonly<{ i
  * both leave the member's own key as the way to go on before then. */
 export function UserLimitReached(props: Props) {
   const id = useId();
-  return <div className="chat-user-limit mx-auto grid w-full min-w-0 max-w-[860px] grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3 gap-y-3 py-1 text-sm leading-6 text-fg" data-state={props.state}>
+  return <div className="chat-user-limit grid min-w-0 grid-cols-[28px_minmax(0,1fr)] items-start gap-x-3 gap-y-3 py-1 text-sm leading-6 text-fg" data-state={props.state}>
     <ClockMark />
     <LimitText {...props} id={id} />
     <div className="col-start-2 min-w-0"><ByokSettingsLink label={props.dict.errorStates.userLimitAction} descriptionId={id} hook="chat-user-limit__open" /></div>

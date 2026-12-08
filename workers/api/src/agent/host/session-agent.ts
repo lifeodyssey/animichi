@@ -1,6 +1,7 @@
 import { submitSelection, reconcileSelectionIntent, type SelectionSubmission } from "../selection/native-selection.ts";
 import { createCatalogClient } from "@animichi/agent/tools";
 import { selectionResponse } from "../views/selection-response.ts";
+import { admittedFailureReason } from "../views/failure-reason.ts";
 import { nativeWatchResponse, watchNativeOperation } from "../views/watch-response.ts";
 import { modelAdmissionResponse } from "../../gateway/native-admission-response.ts";
 import { Agent } from "agents";
@@ -119,7 +120,8 @@ export class SessionAgent extends Agent<Env> {
   async #watchOperation(lane: AgentLane, operationId: string, context: Context) {
     const watch = await watchNativeOperation(lane, operationId, context);
     if (!watch) return conversationNotFound();
-    return nativeWatchResponse(watch, this.name, operationId, this.#requireDomain().operations.scrub(operationId));
+    const { business, operations } = this.#requireDomain();
+    return nativeWatchResponse(watch, this.name, operationId, operations.scrub(operationId), () => admittedFailureReason(business, operationId));
   }
 
   async #submit(request: ModelAdmissionRequest, options: AdmissionOptions, credential: ByokCredentialParts | undefined, session: Session, lane: AgentLane, context: Context) {
