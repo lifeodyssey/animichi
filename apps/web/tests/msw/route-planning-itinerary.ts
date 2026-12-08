@@ -1,4 +1,4 @@
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import type { HttpHandler } from "msw";
 import type { z } from "zod";
 import { Itinerary as ItinerarySchema, RoutePlanningInput } from "@animichi/contract";
@@ -84,3 +84,8 @@ function orderedPoint(id: string, index: number): z.infer<typeof ItinerarySchema
 }
 
 export type { JsonBodyType } from "msw";
+
+/** What the gateway answers a plan request once the visitor's login has expired: its own 401 envelope. */
+export const routePlanningItineraryUnauthorizedHandler: HttpHandler = http.post(ROUTE_PLANNING_URL, () =>
+  HttpResponse.json({ error: { code: "unauthorized", message: "Valid credentials required." } }, { status: 401 }),
+);

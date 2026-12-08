@@ -1,8 +1,10 @@
 import "../../../styles/route-detail.css";
-import { useQueryErrorResetBoundary } from "@tanstack/react-query";
-import { Link, useRouter, useSearch } from "@tanstack/react-router";
+import { QueryClientContext, useQueryErrorResetBoundary } from "@tanstack/react-query";
+import { Link, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import { Button } from "animal-island-ui-tailwind/button";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
+import { isUnauthorized } from "../../../api/unauthorized";
+import { routePlanning, users } from "../../../api/orpc";
 import { LocaleProvider, useLocale } from "../../../i18n/LocaleProvider";
 import { LoginModal } from "../../auth/ui/LoginModal";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "../../../i18n/locales";
@@ -23,10 +25,11 @@ function useRetry(): () => void {
   return () => void router.invalidate();
 }
 
-function useErrorLocale(): Locale {
+/** The `?hl=` the page was opened with, when it names a language. */
+function useNamedLocale(): Locale | undefined {
   const search: Readonly<Record<string, unknown>> = useSearch({ strict: false });
   const hl = search.hl;
-  return typeof hl === "string" && isLocale(hl) ? hl : DEFAULT_LOCALE;
+  return typeof hl === "string" && isLocale(hl) ? hl : undefined;
 }
 
 function RouteErrorActions({ copy, onRetry }: { readonly copy: RouteDetailCopy; readonly onRetry: () => void }) {
@@ -48,15 +51,28 @@ function RouteErrorHeading({ copy }: { readonly copy: RouteDetailCopy }) {
   );
 }
 
-export function RouteDetailErrorState() {
+function RouteLoadFailed() {
   const handleRetry = useRetry();
-  const copy = routeDetailCopyFor(useErrorLocale());
+  const copy = routeDetailCopyFor(useNamedLocale() ?? DEFAULT_LOCALE);
   return (
     <main className="app-shell hero compact" aria-labelledby="route-error-title">
       <RouteErrorHeading copy={copy} />
       <RouteErrorActions copy={copy} onRetry={handleRetry} />
     </main>
   );
+}
+
+/**
+ * What the route shows when its read or its plan request fails. A refusal for want
+ * of a signed-in account (401/403) is the sign-in page wherever it is met: at the
+ * saved-routes read, or later at the plan request of a route read after the login
+ * expired. Any other failure is the error page.
+ */
+export function RouteDetailErrorState({ error }: { readonly error?: unknown }) {
+  const { routeId } = useParams({ strict: false });
+  const hl = useNamedLocale();
+  if (isUnauthorized(error) && routeId !== undefined) return <RouteSignInRequired routeId={routeId} hl={hl} />;
+  return <RouteLoadFailed />;
 }
 
 export function RouteDetailPendingState() {
@@ -108,9 +124,20 @@ function SignInPage({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readon
   );
 }
 
+/** A visitor the gateway no longer knows must read their routes again after the login: the
+ * cached list and plans were fetched under the session that is gone. */
+function useForgetSignedInReads(): void {
+  const client = useContext(QueryClientContext);
+  useEffect(() => {
+    client?.removeQueries({ queryKey: users().listSavedRoutes.key() });
+    client?.removeQueries({ queryKey: routePlanning().planItinerary.key() });
+  }, [client]);
+}
+
 /** The page and its login dialog read one language, the provider's. */
 function SignInFlow({ routeId, hl }: SignInRequiredProps) {
   const [open, setOpen] = useState(false);
+  useForgetSignedInReads();
   return (
     <>
       <SignInPage copy={routeDetailCopyFor(useLocale())} onSignIn={() => { setOpen(true); }} />

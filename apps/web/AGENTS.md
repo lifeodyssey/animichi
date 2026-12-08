@@ -68,8 +68,12 @@ Root guide: `../../AGENTS.md`.
   origin), with the session's Bearer token like `users()`. The catalog's own `/catalog/itinerary` is
   private and never called from the browser.
 - `/routes/$routeId` is `ssr: false`: the session lives in the browser (a Worker has no cookie jar),
-  so its loader runs there. A visitor whose saved-routes read answers 401 sees "available after
-  sign-in" with the login (`RouteSignInRequired`, returning to the same route), not the error page.
+  so its loader runs there. A visitor the gateway refuses with 401/403 sees "sign in to see this
+  route" with the login (`RouteSignInRequired`, returning to the same route and `?hl=` language),
+  not the error page — at the saved-routes read (loader) and at a later plan request after the
+  login expired (the error page recognises the refusal and forgets the cached reads).
+  `e2e/web-route-sign-in.spec.ts` opens the route by URL for both visitors, which is what guards
+  `ssr: false`.
 - `orpc.ts` wraps clients in `@orpc/tanstack-query` utils with disjoint key prefixes
   (`["catalog", …]` / `["users", …]`); consume them via query hooks in `src/api/hooks/` — UI never
   touches the transport directly (dependency points inward: component → hook → client).

@@ -144,13 +144,33 @@ NOT_A_PLAN.forEach(([what, body]) => {
   });
 });
 
-void test("a body over the byte cap is refused 413, declared or streamed, before the catalog", async (t) => {
+const BODY_CAP_BYTES = 256 * 1024;
+
+/** A request body that counts how often the gateway pulled from it, and is not pulled until read. */
+function countedBody(text: string): { readonly stream: ReadableStream<Uint8Array>; readonly pulls: () => number } {
+  let pulls = 0;
+  const stream = new ReadableStream<Uint8Array>({
+    pull: (controller) => { pulls += 1; controller.enqueue(new TextEncoder().encode(text)); controller.close(); },
+  }, { highWaterMark: 0 });
+  return { stream, pulls: () => pulls };
+}
+
+void test("a body that declares more than the byte cap is refused 413 without reading it", async (t) => {
   const seen: Forwarded[] = [];
   const seam = entrySeam(t, UNLIMITED, { CATALOG: catalogKeeping(seen) });
-  const huge = JSON.stringify({ point_ids: ["p1"], origin: "x".repeat(300 * 1024) });
-  const declared = await seam.send("POST", PATH, { ...JSON_BODY, "Content-Length": String(huge.length) }, huge);
-  const streamed = await seam.send("POST", PATH, JSON_BODY, new Blob([huge]).stream());
-  assert.deepEqual([declared.status, streamed.status], [413, 413]);
+  const body = countedBody(JSON.stringify({ point_ids: ["p1"] }));
+  const declared = { ...JSON_BODY, "Content-Length": String(BODY_CAP_BYTES + 1) };
+  assert.equal((await seam.send("POST", PATH, declared, body.stream)).status, 413);
+  assert.equal(body.pulls(), 0);
+  assert.equal(seen.length, 0);
+});
+
+void test("a body streamed past the byte cap with no declared length is refused 413 before the catalog", async (t) => {
+  const seen: Forwarded[] = [];
+  const seam = entrySeam(t, UNLIMITED, { CATALOG: catalogKeeping(seen) });
+  const body = countedBody(JSON.stringify({ point_ids: ["p1"], origin: "x".repeat(BODY_CAP_BYTES) }));
+  assert.equal((await seam.send("POST", PATH, JSON_BODY, body.stream)).status, 413);
+  assert.equal(body.pulls(), 1);
   assert.equal(seen.length, 0);
 });
 

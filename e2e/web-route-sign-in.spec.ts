@@ -15,9 +15,27 @@ test.use({
   serviceWorkers: "block",
 });
 
-const ROUTE_PATH = "/routes/22222222-2222-4222-8222-222222222222";
+const ROUTE_ID = "22222222-2222-4222-8222-222222222222";
+const ROUTE_PATH = `/routes/${ROUTE_ID}`;
+const SAVED_ROUTES = {
+  saved_routes: [{ id: ROUTE_ID, title: "Uji loop", point_ids: ["p1"], status: "saved", saved_at: "2026-12-01T00:00:00.000Z", updated_at: "2026-12-01T00:00:00.000Z" }],
+};
+const ITINERARY = {
+  ordered_points: [{ id: "p1", name: "Stop 1", bangumi_id: "12345", screenshot_url: "https://cdn.test/p1.jpg", latitude: 34.88, longitude: 135.8 }],
+  point_count: 1,
+  timed_itinerary: {
+    stops: [{ cluster_id: "p1", name: "Stop 1", arrive: "09:00", depart: "09:30", dwell_minutes: 30, lat: 34.88, lng: 135.8, photo_count: 1 }],
+    legs: [], total_minutes: 30, total_distance_m: 0, spot_count: 1,
+  },
+};
 const WINDOW_HEIGHT = 800;
 const MIDDLE_TOLERANCE_PX = 40;
+
+async function openSignedIn(page: Page): Promise<void> {
+  await page.route("**/v1/users/saved-routes", (route) => route.fulfill({ json: SAVED_ROUTES }));
+  await page.route("**/v1/itinerary", (route) => route.fulfill({ json: ITINERARY }));
+  await page.goto(`${ROUTE_PATH}?hl=ja`);
+}
 
 async function openSignedOut(page: Page): Promise<void> {
   await page.route("**/v1/users/saved-routes", (route) =>
@@ -26,6 +44,14 @@ async function openSignedOut(page: Page): Promise<void> {
   await page.goto(`${ROUTE_PATH}?hl=ja`);
   await expect(page.locator("#route-sign-in-title")).toBeVisible();
 }
+
+// Both cases open the route by URL, a document load: the server cannot see the visitor's session,
+// so a route whose loader ran there would show every visitor the error page or the sign-in page.
+test("a signed-in visitor opening a saved route by URL sees the route", async ({ page }) => {
+  await openSignedIn(page);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Uji loop");
+  await expect(page.locator("#route-sign-in-title")).toHaveCount(0);
+});
 
 test("a signed-out visitor opening a saved route is offered the login, not an error", async ({ page }) => {
   await openSignedOut(page);
