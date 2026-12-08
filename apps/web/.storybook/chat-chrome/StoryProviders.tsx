@@ -14,6 +14,7 @@ const routeTree = root.addChildren([
   createRoute({ getParentRoute: () => root, path: "/chat" }),
   createRoute({ getParentRoute: () => root, path: "/settings" }),
   createRoute({ getParentRoute: () => root, path: "/privacy" }),
+  createRoute({ getParentRoute: () => root, path: "/terms" }),
   createRoute({ getParentRoute: () => root, path: "/anime/$bangumiId" }),
 ]);
 
