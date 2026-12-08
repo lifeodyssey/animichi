@@ -25,16 +25,33 @@ interface ViewSink { write: WriteChunk; end: (status: string) => void; stop: () 
 /** Validate against the native snapshot; a later terminal read must never truncate its queued live events. */
 export async function watchNativeOperation(lane: AgentLane, operationId: string, context: Context) {
   const watch = await lane.watch(context);
-  if (watch.snapshot.operation?.id === operationId || watch.snapshot.lastResult?.operationId === operationId) return watch;
   try {
-    const result = await lane.getResult(operationId, context);
-    if (!result) { watch.unsubscribe(); return undefined; }
-    // A native context snapshot stops at compaction; restore the immutable visible branch for old answers.
-    const transcript = watch.snapshot.tipId ? await lane.findEntries({ start: watch.snapshot.tipId, order: "oldestFirst" }, context) : [];
-    if (result.tipId && !transcript.some((entry) => entry.id === result.tipId)) { watch.unsubscribe(); return undefined; }
-    watch.snapshot = { ...watch.snapshot, transcript, lastResult: result };
+    const snapshot = await snapshotOf(lane, watch.snapshot, operationId, context);
+    if (!snapshot) { watch.unsubscribe(); return undefined; }
+    watch.snapshot = snapshot;
     return watch;
   } catch (error) { watch.unsubscribe(); throw error; }
+}
+
+/** The snapshot to restore the operation from, or undefined when this branch does not hold the operation. */
+async function snapshotOf(lane: AgentLane, snapshot: LaneSnapshot, operationId: string, context: Context): Promise<LaneSnapshot | undefined> {
+  const { operation, result } = operationView(snapshot, operationId);
+  const current = operation ?? result;
+  if (current) return beganBeforeCompaction(snapshot, current.fromTipId) ? { ...snapshot, transcript: await visibleBranch(lane, snapshot, context) } : snapshot;
+  const ended = await lane.getResult(operationId, context);
+  if (!ended) return undefined;
+  const transcript = await visibleBranch(lane, snapshot, context);
+  if (ended.tipId && !transcript.some((entry) => entry.id === ended.tipId)) return undefined;
+  return { ...snapshot, transcript, lastResult: ended };
+}
+
+/** A native context snapshot stops at the newest compaction; the branch up to the same tip is immutable and whole. */
+async function visibleBranch(lane: AgentLane, { tipId }: LaneSnapshot, context: Context) {
+  return tipId ? lane.findEntries({ start: tipId, order: "oldestFirst" }, context) : [];
+}
+
+function beganBeforeCompaction({ transcript }: LaneSnapshot, fromTipId: string | null): boolean {
+  return transcript[0]?.type === "compaction" && !transcript.some((entry) => entry.id === fromTipId);
 }
 
 /** The only framing gap: comments keep silent streams alive; cancellation releases only this view. */
