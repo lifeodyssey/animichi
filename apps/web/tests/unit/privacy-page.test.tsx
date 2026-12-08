@@ -74,6 +74,15 @@ describe("PrivacyPolicy", () => {
   });
 });
 
+describe("the privacy policy's sections", () => {
+  it("sit in one list, so every gap between them is the same", () => {
+    renderWithLocale(<PrivacyPolicy />);
+    const sections = [...screen.getByRole("main").querySelectorAll("section")];
+    expect(sections).toHaveLength(8);
+    expect(new Set(sections.map((section) => section.parentElement)).size).toBe(1);
+  });
+});
+
 describe("the privacy policy's contact", () => {
   it.each(LOCALES)("takes questions and requests at the support address, never on GitHub, in %s", (locale) => {
     setLanguages([locale]);

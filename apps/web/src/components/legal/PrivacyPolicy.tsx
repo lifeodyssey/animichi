@@ -6,21 +6,21 @@ import { SupportEmailLink } from "./LegalProse";
 type PrivacyCopy = Dict["privacy"];
 
 function PrivacyCoreSections({ copy }: { copy: PrivacyCopy }) {
-  return <LegalSections>
+  return <>
     <LegalSection heading={copy.account_heading} body={copy.account_body} />
     <LegalSection heading={copy.product_heading} body={copy.product_body} />
     <LegalSection heading={copy.browser_heading} body={copy.browser_body} />
     <LegalSection heading={copy.sharing_heading} body={copy.sharing_body} />
     <LegalSection heading={copy.choices_heading} body={copy.choices_body} />
-  </LegalSections>;
+  </>;
 }
 
 function PrivacySafeguardSections({ copy }: { copy: PrivacyCopy }) {
-  return <LegalSections>
+  return <>
     <LegalSection heading={copy.improvement_heading} body={copy.improvement_body} />
     <LegalSection heading={copy.security_heading} body={copy.security_body} />
     <LegalSection heading={copy.evaluation_heading} body={copy.evaluation_body} />
-  </LegalSections>;
+  </>;
 }
 
 function PrivacyContact({ copy }: { copy: PrivacyCopy }) {
@@ -31,8 +31,10 @@ function PrivacyContact({ copy }: { copy: PrivacyCopy }) {
 export function PrivacyPolicy() {
   const copy = useDict().privacy;
   return <LegalDocument title={copy.title} updated={copy.updated} version={copy.version} intro={copy.intro}>
-    <PrivacyCoreSections copy={copy} />
-    <PrivacySafeguardSections copy={copy} />
+    <LegalSections>
+      <PrivacyCoreSections copy={copy} />
+      <PrivacySafeguardSections copy={copy} />
+    </LegalSections>
     <PrivacyContact copy={copy} />
   </LegalDocument>;
 }

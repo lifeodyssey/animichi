@@ -66,12 +66,14 @@ function TopBar({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   );
 }
 
-/** Rounded gothic sell line; the em is a gold sticker, box-cloned across lines. */
+/** Rounded gothic sell line; the em is a gold sticker, box-cloned across lines.
+ * The sticker is taller than the line, so the words are positioned: that paints
+ * every word after every line's sticker, and none is covered. */
 function HeroCopy({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
     <div className="grid justify-items-start gap-6 text-left">
       <span className="rounded-full bg-primary px-4 py-2 text-base font-black tracking-[0.12em] text-primary-ink">{landing.eyebrow}</span>
-      <h1 className="m-0 max-w-[15ch] font-body text-[clamp(3rem,5.4vw,5.5rem)] font-black leading-[1.1] text-ground-ink">{landing.headline_pre}<em className="not-italic"><span className="box-decoration-clone inline rounded-xl bg-gold-soft px-2 text-ground-ink">{landing.headline_em}</span></em></h1>
+      <h1 className="m-0 max-w-[15ch] font-body text-[clamp(3rem,5.4vw,5.5rem)] font-black leading-[1.1] text-ground-ink"><span className="relative">{landing.headline_pre}</span><em className="not-italic"><span className="box-decoration-clone inline rounded-xl bg-gold-soft px-2 text-ground-ink"><span className="relative">{landing.headline_em}</span></span></em></h1>
       <p className="m-0 max-w-[34rem] text-xl leading-9 text-ground-ink">{landing.lead}</p>
     </div>
   );
