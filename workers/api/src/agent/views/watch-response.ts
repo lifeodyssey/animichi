@@ -1,13 +1,26 @@
 import { createUIMessageStream, createUIMessageStreamResponse, type UIMessageChunk } from "ai";
 import type { AgentLane, LaneSnapshot, WatchHandle } from "@earendil-works/pi-agent-core";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
+import type { RunFailureReason } from "@animichi/contract/session-history-contract";
 import type { SecretScrub } from "../egress/secret-scrub.ts";
-import { eventChunks, snapshotChunks } from "./event-chunks.ts";
+import { endedStatus, eventChunks, finishChunks, snapshotChunks } from "./event-chunks.ts";
 import { SAFE_FAILURE } from "./public-content.ts";
 import { messageProjection } from "./message-chunks.ts";
 import { operationView } from "./snapshot-view.ts";
 
 type WriteChunk = (chunk: UIMessageChunk) => void;
+
+/** Why the watched operation did not complete, when there is a reason the browser may read. */
+export type FailureReasonReader = () => Promise<RunFailureReason | undefined>;
+
+/** How long an ending waits for its reason: far above a healthy one-row read, and short enough that a stuck one
+ * is not taken for a reply still in progress. Heartbeats keep the stream open meanwhile, so no other limit ends it. */
+export const FAILURE_REASON_TIMEOUT_MS = 2_000;
+
+const noRecordedReason: FailureReasonReader = () => Promise.resolve(undefined);
+
+/** Where one view's chunks go, and the two ways it closes: with the operation's ending, or without one. */
+interface ViewSink { write: WriteChunk; end: (status: string) => void; stop: () => void }
 
 /** Validate against the native snapshot; a later terminal read must never truncate its queued live events. */
 export async function watchNativeOperation(lane: AgentLane, operationId: string, context: Context) {
@@ -54,29 +67,52 @@ function restoreMessages(snapshot: LaneSnapshot, operationId: string, project: R
   project.update(view.operation.streamingMessage, false).forEach(write);
 }
 
-function watchInto(watch: WatchHandle<LaneSnapshot>, sessionId: string, operationId: string, scrub: SecretScrub, write: WriteChunk, stop: () => void) {
+function watchInto(watch: WatchHandle<LaneSnapshot>, sessionId: string, operationId: string, scrub: SecretScrub, { write, end, stop }: ViewSink) {
   const project = messageProjection(scrub);
   write({ type: "start", messageId: operationId });
   write({ type: "start-step" });
   restoreMessages(watch.snapshot, operationId, project, write);
-  const snapshot = snapshotChunks(watch.snapshot, sessionId, operationId, scrub);
-  snapshot.forEach(write);
-  if (snapshot.some((chunk) => chunk.type === "finish")) { stop(); return; }
+  snapshotChunks(watch.snapshot, sessionId, operationId, scrub).forEach(write);
+  const ended = endedStatus(watch.snapshot, operationId);
+  if (ended) { end(ended); return; }
   watch.start((event) => {
     if ("runId" in event && event.runId !== operationId) return;
     if (event.type === "message_start" && event.message.role === "assistant") project.begin();
     if (event.type === "message_update" || event.type === "message_end") project.update(event.message, event.type === "message_end").forEach(write);
     eventChunks(event, sessionId, scrub).forEach(write);
-    if (event.type === "run_end" || event.type === "fault") stop();
+    if (event.type === "run_end") end(event.status);
+    if (event.type === "fault") stop();
   });
 }
 
+/** The reason, unless it cannot be read in time: that must not cost the viewer the ending itself. The race stays
+ * subscribed to a read that loses it, so a late answer or a late failure goes nowhere. */
+async function reasonInTime(failureReason: FailureReasonReader): Promise<RunFailureReason | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const expired = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => { resolve(undefined); }, FAILURE_REASON_TIMEOUT_MS);
+  });
+  try { return await Promise.race([failureReason(), expired]); }
+  catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
+async function endingChunks(status: string, failureReason: FailureReasonReader): Promise<UIMessageChunk[]> {
+  if (status === "completed") return finishChunks(status);
+  return finishChunks(status, await reasonInTime(failureReason));
+}
+
 /** Native watch owns snapshot/live pairing. No application replay buffer or execution loop exists. */
-export function nativeWatchResponse(watch: WatchHandle<LaneSnapshot>, sessionId: string, operationId: string, scrub: SecretScrub) {
+export function nativeWatchResponse(watch: WatchHandle<LaneSnapshot>, sessionId: string, operationId: string, scrub: SecretScrub, failureReason = noRecordedReason) {
   let stop = () => { watch.unsubscribe(); };
   const stream = createUIMessageStream({ onError: () => SAFE_FAILURE, execute: ({ writer }) => new Promise<void>((resolve) => {
     stop = () => { watch.unsubscribe(); resolve(); };
-    watchInto(watch, sessionId, operationId, scrub, (chunk) => { writer.write(chunk); }, stop);
+    const write: WriteChunk = (chunk) => { writer.write(chunk); };
+    const end = (status: string) => {
+      watch.unsubscribe(); // Nothing may follow the ending while its reason is read.
+      void endingChunks(status, failureReason).then((chunks) => { chunks.forEach(write); }).finally(stop);
+    };
+    watchInto(watch, sessionId, operationId, scrub, { write, end, stop });
   }) });
   const response = createUIMessageStreamResponse({ stream, headers: { "x-session-id": sessionId, "x-operation-id": operationId,
     "access-control-expose-headers": "x-session-id, x-operation-id", "cache-control": "no-store" } });

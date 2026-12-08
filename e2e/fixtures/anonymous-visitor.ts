@@ -27,20 +27,21 @@ export class AnonymousVisitor {
   }
 
   /** What the chat entry crosses: the Turnstile SDK and its server
-   *  verification, and a healthy backend probe. */
-  async stubEntryTransport(): Promise<void> {
+   *  verification, and the backend probe, healthy unless the spec says otherwise. */
+  async stubEntryTransport(probeStatus = 200): Promise<void> {
     await stubTurnstileEntry(this.#page);
-    await this.#page.route("**/healthz", (route) => route.fulfill({ json: { status: "ok" } }));
+    await this.#page.route("**/healthz", (route) => route.fulfill({ status: probeStatus, json: { status: "ok" } }));
   }
 
-  /** Load `/chat`, pass the Turnstile gate, and wait for the hydrated client:
-   *  the health probe fires only once React has attached, so the composer's
-   *  handlers are live when this returns. Whatever a spec asserts next — the
-   *  composer, a dialog, a route — stays in that spec. */
-  async enterChat(): Promise<void> {
-    await this.stubEntryTransport();
+  /** Load `/chat`, or a saved conversation's address, pass the Turnstile gate,
+   *  and wait for the hydrated client: the health probe fires only once React
+   *  has attached, so the composer's handlers are live when this returns.
+   *  Whatever a spec asserts next — the composer, a dialog, a route — stays in
+   *  that spec. */
+  async enterChat(path = "/chat", probeStatus?: number): Promise<void> {
+    await this.stubEntryTransport(probeStatus);
     const hydrated = this.#page.waitForResponse((response) => response.url().includes("/healthz"));
-    await this.#page.goto("/chat");
+    await this.#page.goto(path);
     await solveTurnstileEntry(this.#page);
     await hydrated;
   }

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { Locale } from "../../../i18n/locales";
+import { CHAT_COLUMN_CLASS } from "./chat-column";
 import { ColdStart } from "./ColdStart";
 import { DeparturePrompt } from "./DeparturePrompt";
 import { ErrorBanner } from "./ErrorBanner";
@@ -39,13 +40,19 @@ export type ChatShellProps = Readonly<{
 const SHELL_CLASS = "chat-page grid min-h-dvh gap-[var(--chat-gutter)] p-[var(--chat-gutter)] text-ground-ink [background-color:var(--color-ground)] [background-image:var(--leaf-tile-image)] [background-size:clamp(90px,18vw,260px)] max-lg:[grid-template-columns:1fr] max-lg:gap-0 max-lg:p-0 lg:h-dvh lg:[grid-template-columns:292px_1fr]";
 
 /** Mockup `.main`: the cream panel with the ink outline and the hard ledge.
- * Flex column, not grid: the notices slot may render zero elements, and a
- * `1fr` grid row would hand the free space to the dock instead of the body. */
+ * Flex column: the body alone takes the panel's free space. */
 const PANEL_CLASS = "flex min-h-0 flex-col overflow-hidden rounded-3xl border-[3px] border-ground-ink bg-paper shadow-[var(--shadow-press-lg)] max-lg:min-h-[calc(100dvh-62px)] max-lg:rounded-none max-lg:border-0 max-lg:shadow-none";
+
+/** The conversation's side insets, which every notice outside its scroll region keeps to. */
+const INSET_CLASS = "px-7 max-lg:px-5";
 
 /** The conversation scroll region between the header and the dock; `flex-1`
  * makes the body — never the dock — absorb the panel's free space. */
-const BODY_CLASS = "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-7 py-6 max-lg:px-5 max-lg:py-4";
+const BODY_CLASS = `${INSET_CLASS} flex min-h-0 flex-1 flex-col overflow-y-auto py-6 max-lg:py-4`;
+/** The body's column takes the region's free height, which the cold start centers in. */
+const BODY_COLUMN_CLASS = `${CHAT_COLUMN_CLASS} flex flex-1 flex-col gap-3`;
+/** Page-level notices clear the header's rule; with none to show the slot has no height. */
+const NOTICES_CLASS = `${CHAT_COLUMN_CLASS} flex flex-col gap-3 not-empty:pt-4`;
 /* The history-loading note: the quiet small-text language of the waiting
  * ritual's subtitle (`.chat-waiting__subtitle`), spoken in utilities. */
 const HISTORY_LOADING_CLASS = "text-[13px] text-muted-fg";
@@ -129,14 +136,15 @@ export function ScrollAnchor({ count }: Readonly<{ count: number }>) {
  * carries the header, the conversation, the dock surfaces, and the composer. */
 export function ChatShell({ appbar, sidebar, header, notices, body, dock, composer }: ChatShellProps) {
   return (
-    <main className={SHELL_CLASS}>{appbar}{sidebar}<section className={PANEL_CLASS}>{header}{notices}<div className={BODY_CLASS}>{body}</div><div className={DOCK_CLASS}>{dock}</div>{composer}</section></main>
+    <main className={SHELL_CLASS}>{appbar}{sidebar}<section className={PANEL_CLASS}>{header}<div className={INSET_CLASS}><div className={NOTICES_CLASS}>{notices}</div></div><div className={BODY_CLASS}><div className={BODY_COLUMN_CLASS}>{body}</div></div><div className={DOCK_CLASS}>{dock}</div>{composer}</section></main>
   );
 }
 
 /** C2t chips render only while a route request is held for departure info. */
 export function DepartureGate({ departure, dict }: Readonly<{ departure: DeparturePromptState; dict: ChatDict }>) {
   if (departure.pending === null) return null;
-  return <DeparturePrompt dict={dict} onChip={departure.onChip} onLocated={departure.onLocated} onManualLocation={departure.onManualLocation} />;
+  const prompt = <DeparturePrompt dict={dict} onChip={departure.onChip} onLocated={departure.onLocated} onManualLocation={departure.onManualLocation} />;
+  return <div className={INSET_CLASS}><div className={CHAT_COLUMN_CLASS}>{prompt}</div></div>;
 }
 
 type DockTrayProps = Readonly<{
