@@ -19,3 +19,10 @@ export function committedDetails(entry: Entry, name: string): unknown {
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return undefined;
   return entry.message.toolName === name ? entry.message.details : undefined;
 }
+
+/** The id of the newest user message, keying in-flight work so it stays inside one turn. */
+export function turnAnchor(entries: readonly Entry[]): string {
+  const ordered = [...entries].sort((left, right) => right.seq - left.seq);
+  const user = ordered.find((entry) => entry.type === "message" && entry.message.role === "user");
+  return user?.id ?? "turn-start";
+}

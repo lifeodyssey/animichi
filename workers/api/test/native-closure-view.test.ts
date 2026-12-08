@@ -13,14 +13,17 @@ const POINT = { id: "point-1", name: "Station", bangumi_id: "123", screenshot_ur
 const partialSearch = () => Promise.resolve(Response.json({ rows: [POINT], synced_at: "2026-09-10", partial: true }));
 const searchCall = (id: string) => fauxToolCall("search_bangumi", { bangumi_id: "123" }, { id });
 const occurrences = (wire: string, pattern: RegExp) => wire.match(new RegExp(pattern.source, "g"))?.length ?? 0;
+/** One fresh batch, one all-repeat batch (the tolerated retry), one final all-repeat batch that closes the turn. */
+const spinScript = () => [
+  fauxAssistantMessage([searchCall("first")], { stopReason: "toolUse" }),
+  fauxAssistantMessage([searchCall("repeat-a"), searchCall("repeat-b")], { stopReason: "toolUse" }),
+  fauxAssistantMessage([searchCall("repeat-c")], { stopReason: "toolUse" }),
+];
 
-void test("a closed partial turn streams one answer and never leaks repeat badges on the wire", async () => {
+void test("a closed partial turn streams the closing answer and honest badges for every repeat", async () => {
   const resources = await fixture(partialSearch);
   const provider = fauxProvider();
-  provider.setResponses([
-    fauxAssistantMessage([searchCall("first")], { stopReason: "toolUse" }),
-    fauxAssistantMessage([searchCall("repeat-a"), searchCall("repeat-b")], { stopReason: "toolUse" }),
-  ]);
+  provider.setResponses(spinScript());
   const models = createModels(); models.setProvider(provider.provider);
   const { harness } = await createPilgrimageHarness({ session: resources.session, toolContext: resources.toolContext, models, model: provider.getModel() }, context);
   const lane = await harness.lane("main", context);
@@ -30,21 +33,19 @@ void test("a closed partial turn streams one answer and never leaks repeat badge
   const wire = await body;
   assert.equal(occurrences(wire, /still syncing/), 1);
   assert.match(wire, /"intent":"search_bangumi"/);
-  assert.doesNotMatch(wire, /"toolCallId":"repeat-a","output":/);
+  assert.match(wire, /"toolCallId":"repeat-a","output":/);
+  assert.match(wire, /"toolCallId":"repeat-c","output":/);
   assert.match(wire, /"finishReason":"stop"/);
   const replay = await nativeWatchResponse(await lane.watch(context), "closure-session", "closure", new SecretScrub()).text();
   assert.equal(occurrences(replay, /still syncing/), 1);
-  assert.doesNotMatch(replay, /"toolCallId":"repeat-a","output":/);
+  assert.match(replay, /"toolCallId":"repeat-c","output":/);
   await harness.close(context);
 });
 
 void test("native history shows the closing answer once, however many repeats closed the turn", async () => {
   const resources = await fixture(partialSearch);
   const provider = fauxProvider();
-  provider.setResponses([
-    fauxAssistantMessage([searchCall("first")], { stopReason: "toolUse" }),
-    fauxAssistantMessage([searchCall("repeat-a"), searchCall("repeat-b")], { stopReason: "toolUse" }),
-  ]);
+  provider.setResponses(spinScript());
   const models = createModels(); models.setProvider(provider.provider);
   const { harness } = await createPilgrimageHarness({ session: resources.session, toolContext: resources.toolContext, models, model: provider.getModel() }, context);
   const lane = await harness.lane("main", context);

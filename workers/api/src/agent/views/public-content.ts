@@ -5,7 +5,7 @@ import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import type { SecretScrub, ScrubbableValue } from "../egress/secret-scrub.ts";
 
 export const SAFE_FAILURE = "Something went wrong. Please try again.";
-const PRIVATE_FIELD = /secret|authorization|api.?key|token|password|credential|source_ref|result_ref|execution|frozenSummary|executedFacts/i;
+const PRIVATE_FIELD = /secret|authorization|api.?key|token|password|credential|source_ref|result_ref|execution|frozenSummary|executedFacts|closure/i;
 
 /** Only JSON primitives cross the view boundary; credentials and internal handles never do. */
 export function publicValue(value: unknown, scrub: SecretScrub): ScrubbableValue {

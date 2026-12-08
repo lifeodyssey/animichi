@@ -3,8 +3,7 @@ import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
 import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import { fauxAssistantMessage, fauxToolCall, type FauxResponseFactory } from "@earendil-works/pi-ai";
-import { planRoute } from "@animichi/agent/tools";
-import { fixture, harnessFor, pilgrimageHarnessFor } from "./native-tool-fixture.ts";
+import { fixture, pilgrimageHarnessFor } from "./native-tool-fixture.ts";
 
 const POINT_A = { id: "point-a", name: "Shrine", bangumi_id: "123", screenshot_url: "", latitude: 35, longitude: 139 };
 const POINT_B = { id: "point-b", name: "Station", bangumi_id: "456", screenshot_url: "", latitude: 36, longitude: 140 };
@@ -55,18 +54,18 @@ void test("a fully synced work still re-plans with different pacing and answers 
   await repo.close(BACKGROUND_CONTEXT);
 });
 
-void test("pending routes only close when the same reference and pacing repeat", async () => {
-  const { repo, session, toolContext } = await fixture(() => Promise.reject(new Error("no catalog calls expected")));
-  const branch = await session.createBranch("main", null, BACKGROUND_CONTEXT);
-  const ref = await branch.appendMessage({ role: "toolResult", toolCallId: "first", toolName: "search_bangumi", timestamp: 0,
-    isError: false, content: [{ type: "text", text: "Stored points" }],
-    details: { kind: "bangumi", anime_id: "123", rows: [POINT_A], partial: true } }, BACKGROUND_CONTEXT);
-  const plan = (pacing: string) => fauxAssistantMessage(fauxToolCall("plan_route", { search_result_ref: ref, pacing }), { stopReason: "toolUse" });
-  const { harness, provider } = await harnessFor(toolContext, [plan("normal"), plan("chill"), fauxAssistantMessage("Done.")], [planRoute]);
+void test("pending plans with different pacing keep the turn open instead of closing", async () => {
+  const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ rows: [POINT_A], synced_at: "2026-09-10", partial: true })));
+  const { harness, provider } = await pilgrimageHarnessFor(toolContext, [
+    fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "123" }), { stopReason: "toolUse" }),
+    planLatestSearch(),
+    planLatestSearch("chill"),
+    fauxAssistantMessage("Spinning."),
+  ]);
   await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Route", undefined, BACKGROUND_CONTEXT);
-  assert.equal(provider.state.callCount, 3);
-  const entries = await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT);
-  assert.equal(countClosures(entries), 0);
+  assert.equal(provider.state.callCount, 4);
+  const closed = latestClosure(await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT));
+  assert.equal(closed, undefined);
   await harness.close(BACKGROUND_CONTEXT);
   await repo.close(BACKGROUND_CONTEXT);
 });
@@ -102,4 +101,14 @@ function planLatestSearch(pacing?: "chill"): FauxResponseFactory {
 
 function countClosures(entries: readonly Entry[]): number {
   return entries.filter((entry) => entry.type === "message" && entry.message.role === "toolResult" && (entry.message.details as { closure?: unknown }).closure).length;
+}
+
+interface ClosurePayload { message?: string; data?: { results?: { rows?: unknown[] } } }
+function latestClosure(entries: readonly Entry[]): { terminate: boolean | undefined; closure: ClosurePayload } | undefined {
+  for (const entry of [...entries].reverse()) {
+    if (entry.type !== "message" || entry.message.role !== "toolResult") continue;
+    const closure = (entry.message.details as { closure?: ClosurePayload } | undefined)?.closure;
+    if (closure) return { terminate: (entry as { terminate?: boolean }).terminate, closure };
+  }
+  return undefined;
 }

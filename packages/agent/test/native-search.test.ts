@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { searchBangumi, readSearchResult } from "@animichi/agent/tools";
-import { fixture, harnessFor } from "./native-tool-fixture.ts";
+import { fixture, harnessFor, pilgrimageHarnessFor } from "./native-tool-fixture.ts";
 
 const POINT = { id: "point-1", name: "Station", bangumi_id: "123", screenshot_url: "", latitude: 35, longitude: 139 };
 const searchTurn = () => fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "123" }), { stopReason: "toolUse" });
@@ -31,15 +31,17 @@ void test("an identical same-turn search replays the committed result without re
     catalogSearches += 1;
     return Promise.resolve(Response.json({ rows: [POINT], synced_at: "2026-09-10" }));
   });
-  const { harness, provider } = await harnessFor(toolContext, [searchTurn(), searchTurn(), fauxAssistantMessage("Done.")], [searchBangumi]);
+  const { harness, provider } = await pilgrimageHarnessFor(toolContext, [searchTurn(), searchTurn(), searchTurn(), fauxAssistantMessage("Done.")]);
   await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Search twice", undefined, BACKGROUND_CONTEXT);
   assert.equal(catalogSearches, 1);
-  assert.equal(provider.state.callCount, 3);
+  assert.equal(provider.state.callCount, 4);
   const results = (await session.findEntries({ type: "message", order: "asc" }, BACKGROUND_CONTEXT))
     .filter((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "search_bangumi" && !entry.message.isError);
-  assert.equal(results.length, 2);
+  assert.equal(results.length, 3);
   assert.equal(resultRef(results[1]), results[0]?.id);
+  assert.equal(resultRef(results[2]), results[1]?.id);
   assert.equal((results[1] as { terminate?: boolean }).terminate, undefined);
+  assert.equal((results[2] as { terminate?: boolean }).terminate, undefined);
   await harness.close(BACKGROUND_CONTEXT);
   await repo.close(BACKGROUND_CONTEXT);
 });
