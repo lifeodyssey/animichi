@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { partialClosureAnswer, searchesClosureAnswer } from "@animichi/agent";
+import { partialClosureAnswer, searchesClosureAnswer } from "@animichi/agent/tools";
 
 void test("the partial closure sentence follows the visitor's language with an English fallback", () => {
   const en = partialClosureAnswer("en", []);
