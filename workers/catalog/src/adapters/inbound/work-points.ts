@@ -75,16 +75,41 @@ async function uncoveredWork(
  * done (the upstream is slow or refuses, the answer has no usable position, the
  * time limit ran out) the work is left queued and the answer is the one this
  * path always gave, the first ten. The upstream is asked for the work once on
- * the way in: the first-ten preview is only the way out, never a second request.
+ * the way in: the first-ten preview is only the way out, never a second request,
+ * and not even that when the egress's ceiling is spent, which refuses it too.
+ *
+ * A work whose raw answer is already on record (the 06:00 run fetched it without
+ * a usable coordinate) is not "nobody has fetched": it is answered from that
+ * record and queued, and the upstream is asked nothing.
  */
 async function firstAsk(
+  db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
+): Promise<PointsByBangumiResult> {
+  const held = await db.storedPreview(bangumiId);
+  if (held.points.length > 0) return queuedPreview(db, bangumiId, held);
+  return wholeWorkAnswer(db, bangumiId, options);
+}
+
+async function wholeWorkAnswer(
   db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
 ): Promise<PointsByBangumiResult> {
   const outcome = await db.ingest.wholeWork(bangumiId, options.fetchImpl);
   if (outcome === "empty") return emptyResult();
   if (outcome === "held") return syncingResult();
+  if (outcome === "over_ceiling") return recordedAnswer(db, bangumiId);
   if (outcome === "ingested") return publishedWork(db, bangumiId, options);
   return pendingPreview(db, bangumiId, options);
+}
+
+/** The answer on record, queued for the drain: what a work fetched before is served from. */
+async function queuedPreview(db: WorkPointsPort, bangumiId: string, held: MissPreview): Promise<PointsByBangumiResult> {
+  await db.ingest.ensurePending(bangumiId);
+  return previewResult(held);
+}
+
+/** The answer on record, queued or not; with none on record it is empty and partial, a sync in progress. */
+async function recordedAnswer(db: WorkPointsPort, bangumiId: string): Promise<PointsByBangumiResult> {
+  return previewResult(await db.storedPreview(bangumiId));
 }
 
 /** The work as the ingest just published it; the way out if nothing is there after all. */

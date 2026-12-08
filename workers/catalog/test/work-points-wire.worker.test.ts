@@ -42,7 +42,7 @@ describe("work-id contract on the OpenAPI wire", () => {
 
   it("serializes UPSTREAM_UNAVAILABLE for a preview outage, after the whole-work attempt has failed and parked", async () => {
     const fetchImpl = (() => Promise.reject(new Error("anitabi down"))) as unknown as typeof fetch;
-    // published read, guard read, the claim's UPDATE then INSERT, the park of the failed attempt.
+    // published read, guard read, the stored answer read, the claim's UPDATE, the park of the failed attempt.
     const claimed = [[], [], [], [{ work_id: "3302", started_at: "2026-12-09T00:00:00.000Z" }], [{ work_id: "3302" }]];
     const response = await call({ bangumi_id: "3302" }, context(claimed, fetchImpl));
     expect(response.status).toBe(502);

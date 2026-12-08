@@ -50,6 +50,7 @@
 import type { CatalogPrisma } from "../db/prisma";
 import { enrichWork, type EnrichResult } from "../enrich/enrich";
 import { upstreamUnavailable } from "../adapters/inbound/errors";
+import type { EgressRefusalReason } from "./egress-refusal";
 import {
   classifyIngestFailure, IngestErrorCode, noCoordinatesFailure, type IngestFailure,
 } from "./ingest-failure";
@@ -105,7 +106,7 @@ export type IngestResult =
   | { status: "ingested"; pointCount: number }
   | { status: "in_progress" }
   | { status: "empty"; reason: string }
-  | { status: "failed"; reason: string }
+  | { status: "failed"; reason: string; refusal?: EgressRefusalReason }
   | { status: "claim_lost" };
 
 /** Upstream source port: fetch the Bangumi subject + Anitabi points, under the run's fetch and signal. */
@@ -258,7 +259,7 @@ async function fail(runtime: IngestRuntime, claim: JobClaim, failure: IngestFail
   const parked = await parkFailure(runtime.store, runtime.ttl, runtime.alarm, claim, failure);
   if (parked === "claim_lost") return claimLost(claim);
   const status = failure.code === IngestErrorCode.NotFound ? "empty" : "failed";
-  return { status, reason: failure.cause };
+  return failure.refusal === undefined ? { status, reason: failure.cause } : { status, reason: failure.cause, refusal: failure.refusal };
 }
 
 /** The production `IngestBangumi` over this request's Prisma seam (#1792: egress required for anitabi). */

@@ -27,7 +27,7 @@ describe("a caller who leaves during the first ask's whole-work fetch", () => {
       return unanswered(init?.signal ?? caller.signal);
     });
     const held: Promise<unknown>[] = [];
-    // published read, guard read, the claim's UPDATE then INSERT, and the release.
+    // published read, guard read, the stored answer read, the claim's UPDATE, and the release.
     const prisma = countingCatalogPrisma([], [], [], [CLAIM], [{ work_id: CLAIM.work_id }]);
     const context: CatalogContext = {
       prisma: prisma.query, fetchImpl, egressSigningKey: stubEgressSigningKey(),

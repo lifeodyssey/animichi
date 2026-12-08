@@ -122,3 +122,25 @@ databaseDescribe("request-path upstream calls: a caller that cancels", () => {
     expect(upstream.signals).toHaveLength(calls);
   });
 });
+
+/** The upstream for a first ask that succeeds: the subject, and the whole work behind the egress's relayed marker. */
+function wholeWorkUpstream(input: unknown): Promise<Response> {
+  const url = input instanceof Request ? input.url : String(input);
+  if (url.includes("/v0/subjects/")) return Promise.resolve(Response.json({ id: 460402, name: "響け！ユーフォニアム" }));
+  const points = [{ id: "held-1", name: "宇治橋", geo: [34.89, 135.8] }];
+  return Promise.resolve(new Response(JSON.stringify(points), { headers: { "x-egress-response": "relayed-upstream" } }));
+}
+
+databaseDescribe("the first ask's whole-work run, through the whole Hono app", () => {
+  it("is handed to the invocation's waitUntil, so a caller who leaves cannot end the invocation before the claim is given back", async () => {
+    vi.stubGlobal("fetch", wholeWorkUpstream);
+    const held: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (run: Promise<unknown>) => { held.push(run); }, passThroughOnException: () => undefined } as unknown as ExecutionContext;
+    const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ bangumi_id: "460402" }) };
+
+    const response = await catalogRequest("/catalog/points-by-bangumi-id", init, { ENVIRONMENT: "test", DATABASE_URL: planeDatabaseUrl() }, ctx);
+
+    expect(response.status).toBe(200);
+    expect(held).toHaveLength(1);
+  });
+});

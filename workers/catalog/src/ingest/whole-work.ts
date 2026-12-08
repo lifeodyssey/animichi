@@ -32,8 +32,14 @@ export type WholeWorkOutcome =
   | "ingested"
   /** The upstream has no points for the work, and the answer is recorded. */
   | "empty"
-  /** The ingest failed and parked the work: a refusal, an upstream error, an answer with no usable position. */
+  /** The ingest failed and parked the work: an upstream error, a refusal, an answer with no usable position. */
   | "failed"
+  /**
+   * The egress refused on its ceiling. One ceiling counts every operation and the
+   * service decides before it relays, so the first-ten preview would be refused
+   * too: the way out must not ask for it.
+   */
+  | "over_ceiling"
   /** The time limit ended the fetch; the work is back to pending. */
   | "timed_out"
   /** Another asker holds the work, or its claim was taken over: it is theirs to answer. */
@@ -104,7 +110,7 @@ export class WholeWorkIngest {
 function outcomeOf(result: IngestResult): WholeWorkOutcome {
   if (result.status === "ingested") return "ingested";
   if (result.status === "empty") return "empty";
-  if (result.status === "failed") return "failed";
+  if (result.status === "failed") return result.refusal === "ceiling" ? "over_ceiling" : "failed";
   return "held";
 }
 

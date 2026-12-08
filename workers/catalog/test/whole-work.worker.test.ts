@@ -44,6 +44,8 @@ describe("WholeWorkIngest.run: how a run ends", () => {
     [{ status: "ingested", pointCount: 3 }, "ingested"],
     [{ status: "empty", reason: "no points" }, "empty"],
     [{ status: "failed", reason: "refused" }, "failed"],
+    [{ status: "failed", reason: "refused", refusal: "ceiling" }, "over_ceiling"],
+    [{ status: "failed", reason: "refused", refusal: "upstream-timeout" }, "failed"],
     [{ status: "claim_lost" }, "held"],
     [{ status: "in_progress" }, "held"],
   ])("reports a run that ends %j as %s, with no claim to give back", async (result, outcome) => {

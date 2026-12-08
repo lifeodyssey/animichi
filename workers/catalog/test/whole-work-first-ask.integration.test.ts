@@ -37,11 +37,14 @@ let query: CatalogPrisma;
 let seams: PlaneSeams;
 let requested: string[] = [];
 let answerPoints: (signal: AbortSignal | undefined) => Promise<Response>;
+/** Whether the egress's one ceiling is spent: it then refuses every operation, the preview as the full payload. */
+let ceilingSpent = false;
 
 /** The stand-in upstream: every request is recorded; `answerPoints` decides the full-payload route. */
 function upstream(url: string, init?: { signal?: AbortSignal }): Promise<Response> {
   requested.push(url);
   if (url.includes("/v0/subjects/")) return Promise.resolve(jsonResponse(SUBJECT));
+  if (ceilingSpent && url.startsWith(ANITABI_EGRESS_BASE_URL)) return Promise.resolve(refusal("ceiling"));
   if (url.startsWith(`${ANITABI_EGRESS_BASE_URL}/anitabi/lite/`)) {
     return Promise.resolve(relayedResponse({ litePoints: LITE, pointsLength: POINT_COUNT }));
   }
@@ -49,7 +52,9 @@ function upstream(url: string, init?: { signal?: AbortSignal }): Promise<Respons
 }
 
 const operations = () => requested.map((url) => url.split("/").slice(-2, -1)[0] ?? url);
-const refusal = () => new Response("", { status: 429, headers: { "x-egress-response": "refused-here", "x-egress-refusal": "ceiling" } });
+/** What the egress counted: the Bangumi subject is not behind it. */
+const anitabiOperations = () => operations().filter((operation) => operation !== "subjects");
+const refusal = (reason: string) => new Response("", { status: 429, headers: { "x-egress-response": "refused-here", "x-egress-refusal": reason } });
 
 /** A read as the route makes it: this request's budget (its time limit under the test's hand) and its caller. */
 function ask(limit = new AbortController(), caller?: AbortSignal) {
@@ -75,6 +80,7 @@ beforeEach(async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
   vi.stubGlobal("fetch", (input: string, init?: { signal?: AbortSignal }) => upstream(input, init));
   requested = [];
+  ceilingSpent = false;
   answerPoints = () => Promise.resolve(relayedResponse(WHOLE));
 });
 
@@ -135,8 +141,18 @@ databaseDescribe("the first ask when the whole fetch cannot finish", () => {
     expect(await workPointsDb(query).pointsForBangumi(WORK)).toEqual([]);
   });
 
-  it("answers the first ten and keeps the work for the hourly drain when the egress refuses on its ceiling", async () => {
-    answerPoints = () => Promise.resolve(refusal());
+  it("answers a sync in progress, asks for no preview, and keeps the work parked when the egress's ceiling is spent", async () => {
+    ceilingSpent = true;
+
+    const result = await ask();
+
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect(anitabiOperations()).toEqual(["points"]);
+    expect(await job()).toMatchObject({ status: "failed", error_code: "egress_refused" });
+  });
+
+  it("answers the first ten, and keeps the work parked, when the egress's own upstream timeout refuses the full payload", async () => {
+    answerPoints = () => Promise.resolve(refusal("upstream-timeout"));
 
     const result = await ask();
 
