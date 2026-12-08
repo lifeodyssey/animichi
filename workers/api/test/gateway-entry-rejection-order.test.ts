@@ -12,9 +12,9 @@
  * is absent, rejected or uncheckable is refused before any limiter), then for a
  * visitor the Turnstile challenge, and only then the limiter. The public catalog
  * refuses an undeclared query parameter before its damper. Unmanaged reads are
- * served with every limiter exhausted. Showcase precedence is pinned in
- * `gateway-entry-showcase.test.ts`, and the follow-up requests that show a spent
- * budget in `gateway-entry-limiter-charge.test.ts`.
+ * served with every limiter exhausted. The follow-up requests that show a spent
+ * budget are pinned in
+ * `gateway-entry-limiter-charge.test.ts`.
  *
  * test-type: characterization
  */

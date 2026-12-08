@@ -32,7 +32,8 @@ class CdCatalogFirstRequestTest < Minitest::Test
 
   def test_only_the_staging_job_runs_the_probe
     holders = @cd.fetch("jobs").select { |_id, job| job.to_s.include?(PROBE) }.keys
-    assert_equal ["stage"], holders, "production's showcase mode answers the public catalog route 403"
+    assert_equal ["stage"], holders,
+      "the probe is the staging deploy's own cold-start evidence step"
   end
 
   def test_one_step_runs_the_probe_right_after_the_smoke

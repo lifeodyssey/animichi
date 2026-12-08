@@ -16,7 +16,7 @@ import { LIMITED, UNLIMITED, type LimiterPlan } from "./doubles/entry-seam-limit
 import {
   CLIENT_SESSION_ID, IMAGE_METHOD_NOT_ALLOWED, IMAGE_NOT_FOUND, IMAGE_PATH_INVALID, IMAGE_PLAN_REQUIRED,
   IMAGE_STORAGE_UNAVAILABLE, INTERNAL_ERROR, METHOD_NOT_ALLOWED, NOT_FOUND, RATE_LIMIT_UNAVAILABLE, RATE_LIMITED_17,
-  RATE_LIMITED_60, SHOWCASE_DENIED, TILE_METHOD_NOT_ALLOWED, TILE_NOT_FOUND, TILE_STORAGE_UNAVAILABLE, TURNSTILE_REQUIRED,
+  RATE_LIMITED_60, TILE_METHOD_NOT_ALLOWED, TILE_NOT_FOUND, TILE_STORAGE_UNAVAILABLE, TURNSTILE_REQUIRED,
   UNAUTHORIZED, UNEXPECTED_QUERY, VERIFICATION_UNAVAILABLE,
 } from "./doubles/entry-envelopes.ts";
 
@@ -53,7 +53,6 @@ const ENVELOPES: readonly Envelope[] = [
   envelope("an absent credential", "GET", "/v1/users/saved-routes", 401, UNAUTHORIZED),
   envelope("an uncheckable credential", "GET", "/v1/users/saved-routes", 503, VERIFICATION_UNAVAILABLE,
     { headers: UNVERIFIABLE, retryAfter: "30" }),
-  envelope("the showcase gate", "GET", "/v1/conversations", 403, SHOWCASE_DENIED, { vars: { EDGE_SHOWCASE_MODE: "true" } }),
   envelope("the Turnstile gate", "POST", "/v1/chat", 403, TURNSTILE_REQUIRED),
   envelope("the coarse damper", "POST", "/v1/chat", 429, RATE_LIMITED_60, { headers: HUMAN, plan: LIMITED, retryAfter: "60" }),
   envelope("the durable shard", "POST", "/v1/chat", 429, RATE_LIMITED_17, { headers: HUMAN, plan: SHARD_DENIES, retryAfter: "17" }),

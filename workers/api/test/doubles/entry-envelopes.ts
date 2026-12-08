@@ -10,7 +10,6 @@ export const METHOD_NOT_ALLOWED = '{"error":{"code":"method_not_allowed","messag
 export const UNAUTHORIZED = '{"error":{"code":"unauthorized","message":"Valid credentials required."}}';
 export const VERIFICATION_UNAVAILABLE =
   '{"error":{"code":"verification_unavailable","message":"Credentials could not be verified right now. Please retry; do not discard them."}}';
-export const SHOWCASE_DENIED = '{"error":{"code":"showcase_denied","message":"Not available in showcase mode."}}';
 export const TURNSTILE_REQUIRED =
   '{"error":{"code":"turnstile_required","message":"Turnstile verification required.","retryable":true}}';
 export const RATE_LIMITED_60 =
