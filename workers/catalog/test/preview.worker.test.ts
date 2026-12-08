@@ -123,11 +123,12 @@ describe("previewForWork with points the upstream gave no position (adapters/inb
       {
         status: 200,
         body: {
-          pointsLength: 4,
+          pointsLength: 5,
           litePoints: [
             { id: "p3", name: "bad", geo: "not-an-array" },
             LITE_POINTS[0],
             { id: "p5", name: "off the globe", geo: [91, 135.8] },
+            { id: "p9", name: "zero-filled", geo: [0, 0] },
             LITE_POINTS[1],
           ],
         },
@@ -139,19 +140,19 @@ describe("previewForWork with points the upstream gave no position (adapters/inb
     expect(preview).toEqual({ bangumiId: "10380", points: MAPPED_LITE_POINTS });
   });
 
-  it("keeps a point on the equator or the prime meridian: 0 degrees is a place", async () => {
+  it("keeps a point on the equator or the prime meridian: one degree of 0 is a place", async () => {
     const { fetch } = mockFetchSequence([
-      { status: 200, body: { pointsLength: 1, litePoints: [{ id: "p6", name: "gulf", geo: [0, 0] }] } },
+      { status: 200, body: { pointsLength: 2, litePoints: [{ id: "p6", name: "equator", geo: [0, 135.8] }, { id: "p7", name: "meridian", geo: [34.8, 0] }] } },
     ]);
 
     const preview = await previewForWork("10380", egressCall(fetch));
 
-    expect(preview.points).toMatchObject([{ id: "p6", latitude: 0, longitude: 0 }]);
+    expect(preview.points).toMatchObject([{ id: "p6", latitude: 0, longitude: 135.8 }, { id: "p7", latitude: 34.8, longitude: 0 }]);
   });
 
   it("previews nothing when no point has a usable position", async () => {
     const { fetch } = mockFetchSequence([
-      { status: 200, body: { pointsLength: 2, litePoints: [{ id: "p7", name: "no geo" }, { id: "p8", name: "blank", geo: ["", ""] }] } },
+      { status: 200, body: { pointsLength: 3, litePoints: [{ id: "p7", name: "no geo" }, { id: "p8", name: "blank", geo: ["", ""] }, { id: "p9", name: "zero-filled", geo: [0, 0] }] } },
     ]);
 
     const preview = await previewForWork("10380", egressCall(fetch));

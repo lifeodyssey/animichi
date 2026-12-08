@@ -42,6 +42,7 @@ describe("parseAnitabiPoints position handling", () => {
     { id: "blank", name: "blank", geo: ["", ""] },
     { id: "north", name: "off the globe", geo: [91, 135.8] },
     { id: "east", name: "off the globe", geo: [34.8, 181] },
+    { id: "zero-filled", name: "null island", geo: [0, 0] },
   ];
 
   it("skips every point that has no usable position, keeping the placed one", () => {
