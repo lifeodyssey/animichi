@@ -39,7 +39,7 @@ void test("an identical same-turn search replays the committed result without re
     .filter((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "search_bangumi" && !entry.message.isError);
   assert.equal(results.length, 3);
   assert.equal(resultRef(results[1]), results[0]?.id);
-  assert.equal(resultRef(results[2]), results[1]?.id);
+  assert.equal(resultRef(results[2]), results[0]?.id);
   assert.equal((results[1] as { terminate?: boolean }).terminate, undefined);
   assert.equal((results[2] as { terminate?: boolean }).terminate, undefined);
   await harness.close(BACKGROUND_CONTEXT);

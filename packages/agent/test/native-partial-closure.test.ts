@@ -42,7 +42,6 @@ void test("repeating a pending route ends the turn with the partial spots instea
   await repo.close(BACKGROUND_CONTEXT);
 });
 
-/** Every repeat of the search hands the model another ref, so each plan reads as a call nobody made before. */
 void test("repeating a search together with a pending route on its newest ref ends the turn with the partial spots", async () => {
   const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ rows: [POINT], synced_at: "2026-09-10", partial: true })));
   const { harness, provider } = await pilgrimageHarnessFor(toolContext, [searchSpin(), searchAndPlanLatest(), searchAndPlanLatest(), searchAndPlanLatest(), fauxAssistantMessage("Spinning.")]);
