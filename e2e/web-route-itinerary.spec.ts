@@ -18,6 +18,8 @@ test.use({
 
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
+const SWIPE = 200;
+const SWIPE_STEP = 10;
 const PLACEHOLDER = /準備(?:中|しています)/u;
 
 const LONG_NAME = "京阪電気鉄道宇治線宇治駅前のバスのりばから見える宇治橋西詰交差点と通圓茶屋のある風景".repeat(2);
@@ -127,6 +129,16 @@ test.describe("the trail of a saved route", () => {
   });
 });
 
+/** One finger drawn up the page, touch by touch: the browser's synthesized scroll
+ * gesture moves the page on macOS and did nothing on the Linux runner. */
+async function swipeUp(page: Page, { x, y }: Readonly<{ x: number; y: number }>): Promise<void> {
+  const client = await page.context().newCDPSession(page);
+  await client.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y }] });
+  for (let drawn = SWIPE_STEP; drawn <= SWIPE; drawn += SWIPE_STEP)
+    await client.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: y - drawn }] });
+  await client.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+}
+
 test.describe("on a phone", () => {
   test.use({ viewport: PHONE, isMobile: true, hasTouch: true });
 
@@ -136,8 +148,7 @@ test.describe("on a phone", () => {
     await expect(pins(page)).toHaveCount(50);
     const map = await page.getByRole("img", { name: "ルートマップ" }).boundingBox();
     const start = { x: Math.round((map?.x ?? 0) + (map?.width ?? 0) / 2), y: Math.round((map?.y ?? 0) + (map?.height ?? 0) / 2) };
-    const client = await page.context().newCDPSession(page);
-    await client.send("Input.synthesizeScrollGesture", { ...start, yDistance: -200, gestureSourceType: "touch" });
+    await swipeUp(page, start);
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(100);
   });
 });

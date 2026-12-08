@@ -3,11 +3,12 @@
  */
 import { cleanup, render, screen } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useDocumentLang } from "../../src/i18n/document-lang";
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   document.documentElement.lang = "";
 });
 
@@ -30,11 +31,9 @@ describe("useDocumentLang", () => {
     expect(screen.getByText("ja")).toBeTruthy();
   });
 
-  it("stops following once it is gone", async () => {
-    const { unmount } = render(<Spoken />);
-    unmount();
-    document.documentElement.lang = "zh";
-    await Promise.resolve();
-    expect(screen.queryByText("zh")).toBeNull();
+  it("stops watching the document once it is gone", () => {
+    const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
+    render(<Spoken />).unmount();
+    expect(disconnect).toHaveBeenCalledOnce();
   });
 });
