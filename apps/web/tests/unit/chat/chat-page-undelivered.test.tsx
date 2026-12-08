@@ -5,7 +5,7 @@ import { chatDictFor } from "../../../src/features/chat/i18n";
 import { answeredWith, neverArrived, refusedWith, scriptedChat } from "../../msw/scripted-chat";
 import { setLanguages } from "../_i18n";
 import { renderChatPage } from "./_chat-page";
-import { ask, askedBubbles, draft, press } from "./retry-journey";
+import { ask, askedBubbles, draft, press, write } from "./retry-journey";
 import { applyCpuContentionBudget } from "./cpu-contention-budget";
 
 // SUT: "Try again" on a question that may never have reached the host. It sends
@@ -64,6 +64,20 @@ describe("a first question that did not get through", () => {
     ask(FIRST);
     await screen.findByText(states.d4Message);
     expect(router.state.location.search).not.toHaveProperty("session");
+  });
+});
+
+describe("a question whose words the visitor has changed since", () => {
+  it("is asked again as it was, and leaves the new words in the input box", async () => {
+    const { posts } = scriptedChat([neverArrived, answeredWith(FIRST_ANSWER, "op-1")]);
+    renderChatPage();
+    ask(FIRST);
+    await screen.findByText(states.d4Message);
+    write(SECOND);
+    await press(states.d4Retry);
+    await screen.findByText(FIRST_ANSWER);
+    expect(posts.map((post) => post.text)).toEqual([FIRST, FIRST]);
+    expect(draft()).toBe(SECOND);
   });
 });
 

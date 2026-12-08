@@ -4,8 +4,12 @@ import { chatDictFor } from "../../../src/features/chat/i18n";
 const ja = chatDictFor("ja");
 
 /** What the visitor does on the chat page in the retry cases. */
-export function ask(text: string): void {
+export function write(text: string): void {
   fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
+}
+
+export function ask(text: string): void {
+  write(text);
   fireEvent.click(screen.getByRole("button", { name: ja.send }));
 }
 

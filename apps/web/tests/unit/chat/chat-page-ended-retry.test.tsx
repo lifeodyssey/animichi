@@ -134,6 +134,18 @@ describe("a question the host may still be answering", () => {
     expect(reads).toEqual(["op-1"]);
   });
 
+  it("gives the input box back when the read finds nothing", async () => {
+    const { posts, reads } = scriptedChat([droppedMidway("op-1"), answered]);
+    renderChatPage();
+    ask(QUESTION);
+    await press(states.d4Retry);
+    await waitFor(() => { expect(reads).toEqual(["op-1"]); });
+    await screen.findByPlaceholderText(ja.inputPlaceholder);
+    ask("別の質問");
+    await screen.findByText(ANSWER);
+    expect(posts.map((post) => post.text)).toEqual([QUESTION, "別の質問"]);
+  });
+
   it("lets no other question in while it is being read", async () => {
     let release: () => void = () => undefined;
     const held = new Promise<void>((resolve) => { release = resolve; });
