@@ -54,5 +54,5 @@ export const plannedItineraryFixture = {
   },
 } satisfies Itinerary;
 
-/** The planItinerary endpoint a route-detail read journey calls. */
-export const CATALOG_ITINERARY_URL = `${TEST_ORIGIN}/catalog/itinerary`;
+/** The signed-in itinerary door a route-detail read journey calls. */
+export const ROUTE_PLANNING_URL = `${TEST_ORIGIN}/v1/itinerary`;

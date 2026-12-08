@@ -33,13 +33,13 @@ void test("a private catalog path is unreachable and never touches the binding",
   assert.equal(wasCatalogHit, false); // security: the binding stays private
 });
 
-// The web's route page asks for its itinerary with the contract's `planItinerary`
-// (`apps/web/src/features/route-detail/hooks.ts`): a POST of `{ point_ids }` to
-// `/catalog/itinerary` on the edge origin. That procedure is private, a live one
-// unlike `/catalog/search` above, and no gateway route serves it, so the request
-// is the shared 404 and the CATALOG binding never sees it; a binding double
-// still catches any route that would forward it.
-void test("the itinerary the web posts is unreachable and never touches the binding", async () => {
+// The catalog's `planItinerary` procedure is private, a live one unlike
+// `/catalog/search` above. The web reaches it only through the signed-in door
+// `POST /v1/itinerary` (`itinerary-route.test.ts`); the procedure's own path on
+// the edge origin is served by no gateway route, so a POST of `{ point_ids }` to it
+// is the shared 404 and the CATALOG binding never sees it; a binding double still
+// catches any route that would forward it.
+void test("the catalog's own itinerary path is unreachable and never touches the binding", async () => {
   const app = createWorkerApp({});
   const cap: { req?: Request } = {};
   const body = JSON.stringify({ point_ids: ["point-a", "point-b"] });

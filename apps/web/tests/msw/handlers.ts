@@ -1,6 +1,6 @@
 import { http, HttpResponse } from "msw";
 import { PointsByBangumiIdInput, SearchResult } from "@animichi/contract";
-import { catalogPlanItineraryHandler } from "./catalog-itinerary";
+import { routePlanningItineraryHandler } from "./route-planning-itinerary";
 import { contractJsonHandler, orpcErrorResponse } from "./contract-handler";
 import { CATALOG_POINTS_BY_BANGUMI_ID_URL } from "./fixtures";
 
@@ -32,6 +32,6 @@ export const sessionAdoptHandler = http.post(
 /** Existing UI-only fixtures contain no active native operation unless a test supplies its stream. */
 const idleNativeStream = http.get("*/v1/conversations/:sessionId/stream", () => new HttpResponse(null, { status: 204 }));
 
-export const handlers = [catalogPlanItineraryHandler, sessionAdoptHandler, idleNativeStream];
+export const handlers = [routePlanningItineraryHandler, sessionAdoptHandler, idleNativeStream];
 
 export { orpcErrorResponse };

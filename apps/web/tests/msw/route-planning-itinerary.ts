@@ -1,19 +1,19 @@
 import { http } from "msw";
 import type { HttpHandler } from "msw";
 import type { z } from "zod";
-import { Itinerary as ItinerarySchema, ItineraryInput } from "@animichi/contract";
+import { Itinerary as ItinerarySchema, RoutePlanningInput } from "@animichi/contract";
 import { contractJsonHandler, orpcErrorResponse } from "./contract-handler";
-import { CATALOG_ITINERARY_URL, plannedItineraryFixture } from "./fixtures";
+import { ROUTE_PLANNING_URL, plannedItineraryFixture } from "./fixtures";
 
 /**
- * Contract-typed MSW swimlane for `catalog.planItinerary` (POST). The route
+ * Contract-typed MSW swimlane for `routePlanning.planItinerary` (POST /v1/itinerary). The route
  * detail read journey calls this to hydrate the itinerary. The empty-points
  * body resolves to a zero-stop itinerary, mirroring the live use case.
  */
-export const catalogPlanItineraryHandler: HttpHandler = contractJsonHandler({
+export const routePlanningItineraryHandler: HttpHandler = contractJsonHandler({
   method: "post",
-  url: CATALOG_ITINERARY_URL,
-  input: ItineraryInput,
+  url: ROUTE_PLANNING_URL,
+  input: RoutePlanningInput,
   output: ItinerarySchema,
   resolve: (input) =>
     input.point_ids.length === 0
@@ -26,16 +26,16 @@ export const catalogPlanItineraryHandler: HttpHandler = contractJsonHandler({
 });
 
 /** An always-failing handler for the itinerary-error path. */
-export const catalogItineraryOutageHandler: HttpHandler = http.post(CATALOG_ITINERARY_URL, () =>
+export const routePlanningItineraryOutageHandler: HttpHandler = http.post(ROUTE_PLANNING_URL, () =>
   orpcErrorResponse({ code: "UPSTREAM_UNAVAILABLE", status: 502, message: "catalog unavailable" }),
 );
 
 /** A handler that orders the planned stops exactly as the route's point ids. */
-export function catalogItineraryWithOrder(ids: readonly string[]): HttpHandler {
+export function routePlanningItineraryWithOrder(ids: readonly string[]): HttpHandler {
   return contractJsonHandler({
     method: "post",
-    url: CATALOG_ITINERARY_URL,
-    input: ItineraryInput,
+    url: ROUTE_PLANNING_URL,
+    input: RoutePlanningInput,
     output: ItinerarySchema,
     resolve: (input) =>
       samePointIds(input.point_ids, ids)

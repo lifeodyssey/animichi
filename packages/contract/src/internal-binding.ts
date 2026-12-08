@@ -39,3 +39,8 @@ export function acceptedRequestId(value: string | undefined): string | undefined
 
 /** The only reachable Users surface: everything under this prefix. */
 export const USERS_BINDING_PREFIX = "/v1/users/";
+
+/** The one catalog procedure the edge's signed-in itinerary door forwards to
+ * (`POST /v1/itinerary`, `route-planning.ts`). The catalog contract declares
+ * its route with this path, and the gateway forwards to the same string. */
+export const CATALOG_ITINERARY_PATH = "/catalog/itinerary";

@@ -8,6 +8,7 @@
 
 import { oc } from "@orpc/contract";
 import { z } from "zod";
+import { CATALOG_ITINERARY_PATH } from "./internal-binding.js";
 import { pickCatalogErrors } from "./errors.js";
 import {
   AnimeOverview,
@@ -140,7 +141,7 @@ export const catalogContract = {
     .input(GeocodeInput)
     .output(GeocodeResult),
   planItinerary: oc
-    .route({ method: "POST", path: "/catalog/itinerary", summary: "Plan an ordered, timed itinerary over selected points" })
+    .route({ method: "POST", path: CATALOG_ITINERARY_PATH, summary: "Plan an ordered, timed itinerary over selected points" })
     .input(ItineraryInput)
     .errors(pickCatalogErrors(["ROUTE_TOO_MANY_CLUSTERS", "ROUTE_TOO_MANY_POINTS"]))
     .output(Itinerary),

@@ -1,7 +1,10 @@
 import "../../../styles/route-detail.css";
 import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { Button } from "animal-island-ui-tailwind/button";
+import { useEffect, useState } from "react";
+import { LocaleProvider } from "../../../i18n/LocaleProvider";
+import { LoginModal } from "../../auth/ui/LoginModal";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "../../../i18n/locales";
 import { routeDetailCopyFor, type RouteDetailCopy } from "../lib/copy";
 
@@ -63,5 +66,53 @@ export function RouteDetailPendingState() {
       <div className="route-skeleton route-skeleton--map" />
       <div className="route-skeleton route-skeleton--panel" />
     </main>
+  );
+}
+
+/** Where the magic link lands after login: this very route, in this language. */
+function routeReturnTarget(routeId: string, locale: Locale): string {
+  return `/routes/${encodeURIComponent(routeId)}?hl=${locale}`;
+}
+
+interface SignInRequiredProps {
+  readonly routeId: string;
+  readonly locale: Locale;
+}
+
+/** Teal, the page's interaction colour, as the saved-route card's step button wears it:
+ * two custom properties are the whole retint, the press shadow stays the library's. */
+const SIGN_IN_CTA = "[--animal-bg-color:var(--color-primary)] [--animal-text-color:var(--color-primary-ink)]";
+
+function SignInActions({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readonly onSignIn: () => void }) {
+  return (
+    <p className="m-0 flex items-center justify-center gap-4">
+      <Button htmlType="button" type="primary" className={SIGN_IN_CTA} onClick={onSignIn}>{copy.signInCta}</Button>
+      <Link className="home-link" to="/">{copy.errorHome}</Link>
+    </p>
+  );
+}
+
+function SignInPage({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readonly onSignIn: () => void }) {
+  return (
+    <main className="app-shell hero compact" aria-labelledby="route-sign-in-title">
+      <p className="eyebrow">Animichi</p>
+      <h1 id="route-sign-in-title">{copy.signInTitle}</h1>
+      <SignInActions copy={copy} onSignIn={onSignIn} />
+    </main>
+  );
+}
+
+/**
+ * A route is its owner's: a visitor with no signed-in session cannot read it, so
+ * the page says the route is available after sign-in and offers the login, in
+ * place of the error page. The login returns to this route.
+ */
+export function RouteSignInRequired({ routeId, locale }: SignInRequiredProps) {
+  const [open, setOpen] = useState(false);
+  return (
+    <LocaleProvider>
+      <SignInPage copy={routeDetailCopyFor(locale)} onSignIn={() => { setOpen(true); }} />
+      <LoginModal open={open} onClose={() => { setOpen(false); }} returnTarget={routeReturnTarget(routeId, locale)} />
+    </LocaleProvider>
   );
 }

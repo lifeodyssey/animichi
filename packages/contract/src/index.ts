@@ -13,6 +13,7 @@ export * from "./constants.js";
 export * from "./contract.js";
 export * from "./errors.js";
 export * from "./users-contract.js";
+export * from "./route-planning.js";
 export * from "./agent-contract.js";
 export * from "./session-history-contract.js";
 export * from "./agent-paths.js";

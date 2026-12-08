@@ -103,6 +103,12 @@ retired run engine and envelope paths have no forwarding modules.
   query parameters each route accepts — is declared ONCE in `@animichi/contract/public-catalog`
   and read by this Worker's gateway and the catalog Worker's public middleware alike (#1691); an
   undeclared parameter is rejected before anything is forwarded.
+- The catalog's `planItinerary` has exactly one door, `POST /v1/itinerary`
+  (`src/gateway/itinerary-route.ts`): a verified account, the `DURABLE_PLANNING` cell, then a body
+  read under `ROUTE_PLANNING_MAX_BODY_BYTES` and parsed by the contract's bounded
+  `RoutePlanningInput` (`@animichi/contract/route-planning`: at most 500 point ids of 128
+  characters, the saved-route caps). The forward carries the parsed plan and the request ID, never
+  the caller's bytes, credential or headers. `/catalog/itinerary` itself stays unrouted.
 - No container (deleted in #1605): `entry.ts` is a composition root exporting only `EdgeGuard` and
   `SessionAgent`, and `wrangler.toml` retires the class with a `deleted_classes` migration tag in
   every ring. That tag ships with the CD step that deletes the old container application first
