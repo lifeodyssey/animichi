@@ -1,8 +1,10 @@
-import type { AgentHarness, AgentLane, AgentMessage, HookInvocation } from "@earendil-works/pi-agent-core";
+import { estimateTokens, type AgentHarness, type AgentLane, type AgentMessage, type HookInvocation } from "@earendil-works/pi-agent-core";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { PilgrimageToolContext } from "@animichi/agent/tools";
 import { conversationDigest } from "./conversation-digest.ts";
 import { PLATFORM_PROVIDER } from "./native-models.ts";
+
+const NO_USAGE = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
 type Preparation = HookInvocation<"before_compaction">["preparation"];
 
@@ -16,15 +18,27 @@ export function installPlatformCompaction(harness: AgentHarness<PilgrimageToolCo
   harness.hooks.on("before_compaction", async ({ preparation }: HookInvocation<"before_compaction">, context: Context) => {
     if ((await lane.getModel(context))?.provider !== PLATFORM_PROVIDER) return undefined;
     const { dropped, kept } = splitMessages(preparation);
-    return { compaction: { summary: conversationDigest(dropped, kept, preparation.previousSummary), tokensBefore: preparation.tokensBefore, retainedTail: kept } };
+    return { compaction: { summary: conversationDigest(dropped, kept, preparation.previousSummary), tokensBefore: preparation.tokensBefore, retainedTail: kept.map(withoutUsage) } };
   });
 }
 
 /** Pi cuts between messages and never before a tool result, so when the newest results alone are more than it wants
- * to keep it finds no cut and drops nothing. The newest call and its results are then all that must stay. */
-function splitMessages({ messagesToSummarize, turnPrefixMessages, retainedTail }: Preparation): { dropped: AgentMessage[]; kept: AgentMessage[] } {
+ * to keep it finds no cut and drops nothing. The newest call and its results are then all that must stay. Dropping
+ * nothing is right otherwise: the conversation is short already. */
+function splitMessages({ messagesToSummarize, turnPrefixMessages, retainedTail, settings }: Preparation): { dropped: AgentMessage[]; kept: AgentMessage[] } {
   const dropped = [...messagesToSummarize, ...turnPrefixMessages];
-  if (dropped.length > 0) return { dropped, kept: retainedTail };
   const cut = Math.max(0, retainedTail.map((message) => message.role).lastIndexOf("assistant"));
-  return { dropped: retainedTail.slice(0, cut), kept: retainedTail.slice(cut) };
+  const newest = retainedTail.slice(cut);
+  if (dropped.length > 0 || tokensOf(newest) < settings.keepRecentTokens) return { dropped, kept: retainedTail };
+  return { dropped: retainedTail.slice(0, cut), kept: newest };
+}
+
+function tokensOf(messages: readonly AgentMessage[]): number {
+  return messages.reduce((tokens, message) => tokens + estimateTokens(message), 0);
+}
+
+/** An answer's usage is the size of the conversation it was given in. Pi takes the newest one for the size of this
+ * conversation, so a kept answer that still reported it would have the next question compacted again. */
+function withoutUsage(message: AgentMessage): AgentMessage {
+  return message.role === "assistant" ? { ...message, usage: NO_USAGE } : message;
 }

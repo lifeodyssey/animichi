@@ -42,3 +42,21 @@ void test("a question dropped before it is answered is kept whole", () => {
   const digest = conversationDigest([asked("First?"), asked(question)], [calling, result("search_bangumi", "{}")]);
   assert.equal(spoken(digest).at(-1), `The visitor is waiting for the answer to: ${question}`);
 });
+
+void test("a question answered since is no longer said to be waiting", () => {
+  const first = conversationDigest([asked("First?")], [calling, result("search_bangumi", "{}")]);
+  const second = conversationDigest([storedAnswer("One.", 0)], [asked("Second?")], first);
+  assert.deepEqual(spoken(second), ["Visitor: First?", "You: One."]);
+});
+
+void test("a question still being answered is kept whole by a second compaction of its turn", () => {
+  const question = "京都".repeat(2_000);
+  const first = conversationDigest([asked(question)], [calling, result("search_bangumi", "{}")]);
+  const second = conversationDigest([calling, result("search_bangumi", "{}")], [calling, result("plan_route", "{}")], first);
+  assert.equal(spoken(second).at(-1), `The visitor is waiting for the answer to: ${question}`);
+});
+
+void test("a question whose answer is among the kept messages is not said to be waiting", () => {
+  const digest = conversationDigest([asked("First?")], [calling, result("respond", "One.")]);
+  assert.deepEqual(spoken(digest), ["Visitor: First?"]);
+});

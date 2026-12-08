@@ -4,7 +4,7 @@ import { getOrThrow } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
 import { BYOK_DIALECTS } from "../src/agent/byok/byok-family.ts";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
-import { memberModels, platformModels, reopened, scriptedProvider, storedConversation, says, tokensOf } from "./long-conversation.ts";
+import { memberModels, platformModels, reopened, says, scriptedProvider, storedAnswer, storedConversation, tokensOf } from "./long-conversation.ts";
 
 // SUT: how much of a conversation the platform pays to send. It holds at most 200,000 tokens; past that the
 // older messages are dropped without asking a model, so it costs neither money nor the turn's 100 seconds.
@@ -42,6 +42,25 @@ void test("a tool result larger than what a compaction keeps still drops the mes
   assert.equal(provider.sent.length, 2);
   assert.ok(tokensOf(provider.sent[1]) < 60_000, `${String(tokensOf(provider.sent[1]))} tokens`);
   assert.ok(says(provider.sent[1], "Find Your Name"));
+});
+
+void test("a question after a turn that ended past the limit still follows on from that turn", async (t) => {
+  const provider = scriptedProvider([{ tool: "resolve_anime", args: { title: "Your Name" }, promptTokens: 182_900 },
+    { tool: "respond", args: { kind: "qa", message: "It is set in Tokyo." }, promptTokens: 183_900 }, { text: "The answer." }]);
+  const { lane, session } = await reopened(t, storedConversation(176_000, 1_000), await platformModels(provider.fetch), { outcome: "resolved", match: { bangumi_id: "1", title: "Your Name" } });
+  getOrThrow(await lane.prompt("Where is Your Name set?", undefined, context));
+  getOrThrow(await lane.prompt("And the second one?", undefined, context));
+  assert.equal((await session.findEntries({ type: "compaction" }, context)).length, 1);
+  assert.ok(says(provider.sent[2], '"Where is Your Name set?"'));
+  assert.ok(tokensOf(provider.sent[2]) > 15_000, `${String(tokensOf(provider.sent[2]))} tokens`);
+});
+
+void test("a short conversation whose last answer reports an old, larger size keeps every message", async (t) => {
+  const { sent, fetch } = scriptedProvider([{ text: "The answer." }]);
+  const { lane } = await reopened(t, [...storedConversation(8_000, 1_000), { role: "user", content: "Last question", timestamp: Date.now() }, storedAnswer("Last answer", 900_000)], await platformModels(fetch));
+  getOrThrow(await lane.prompt("And what about Kyoto?", undefined, context));
+  assert.ok(says(sent[0], '"Question 0"'));
+  assert.ok(says(sent[0], '"Last question"'));
 });
 
 void test("the model still reads the latest messages and what was said before them", async (t) => {
