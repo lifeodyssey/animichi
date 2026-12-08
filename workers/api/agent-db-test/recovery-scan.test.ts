@@ -94,6 +94,10 @@ void test("settled, refused and foreign work leaves a session with nothing unfin
   assert.equal(await hasUnfinishedWork(db, SESSION), false);
 });
 
+void test("a session without its own row is never proved finished", async () => {
+  await assert.rejects(hasUnfinishedWork(db, "no-such-session"), /row is missing/);
+});
+
 void test("an unrun submission alone is unfinished work", async () => {
   await model("pending-submission");
   assert.equal(await hasUnfinishedWork(db, SESSION), true);
