@@ -1,7 +1,8 @@
 import type { Env } from "../env.ts";
 import {
-  AUTHORIZATION_HEADER, REQUEST_ID_HEADER, USER_IDENTITY_HEADER, USER_TYPE_HEADER,
+  AUTHORIZATION_HEADER, CATALOG_ITINERARY_PATH, REQUEST_ID_HEADER, USER_IDENTITY_HEADER, USER_TYPE_HEADER,
 } from "@animichi/contract/internal-binding";
+import type { RoutePlanningInput } from "@animichi/contract/route-planning";
 import { currentRequestId } from "./request-id.ts";
 
 const PUBLIC_CATALOG_HEADERS = ["Accept"] as const;
@@ -78,4 +79,15 @@ export function forwardUsers(env: Env, request: Request, auth: { userId: string;
   applyIdentity(headers, auth);
   applyRequestId(headers);
   return env.USERS.fetch(new Request(request, { method: forwardedMethod(request), headers }));
+}
+
+/** The one private catalog procedure the edge opens to a verified account: the
+ * already-validated plan, re-serialised, with a header set of the gateway's own
+ * (no credential, cookie or caller header crosses) and this request's ID. */
+export function forwardItinerary(env: Env, plan: RoutePlanningInput): Promise<Response> {
+  const headers = new Headers({ "Content-Type": "application/json", Accept: "application/json" });
+  applyRequestId(headers);
+  return env.CATALOG.fetch(new Request(new URL(CATALOG_ITINERARY_PATH, "https://catalog.internal"), {
+    method: "POST", headers, body: JSON.stringify(plan),
+  }));
 }

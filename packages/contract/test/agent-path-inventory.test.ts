@@ -21,6 +21,7 @@ const RETAINED_AGENT_PATHS = [
   "GET /v1/conversations/{session_id}/messages",
   "GET /v1/conversations/{session_id}/stream",
   "POST /v1/sessions/adopt",
+  "POST /v1/itinerary",
 ];
 
 describe("the Agent path inventory", () => {

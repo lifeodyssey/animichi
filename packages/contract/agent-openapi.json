@@ -77,6 +77,17 @@
           }
         }
       }
+    },
+    "/v1/itinerary": {
+      "post": {
+        "summary": "plan a timed itinerary over a saved route's points (signed-in)",
+        "x-runtime": "edge",
+        "responses": {
+          "200": {
+            "description": "Successful response"
+          }
+        }
+      }
     }
   }
 }

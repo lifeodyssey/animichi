@@ -132,6 +132,12 @@ export function methodNotAllowed(allow?: string): Response {
   return rejection;
 }
 
+/** A body past its route's byte ceiling (`bounded-body.ts`): refused before the
+ * rest of it is read. */
+export function bodyTooLarge(): Response {
+  return gatewayRejection("http_error", 413, "Request body too large.");
+}
+
 /** What an unexpected throw answers with (EG-06, issue #1343): the same
  * envelope, and a message that says only that the gateway failed. The thrown
  * error's own message never reaches the client — it is a server-side string

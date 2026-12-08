@@ -240,10 +240,12 @@ body {
   /* Two overflowing top glows over the page floor, mirroring the design-sync
    * chat body — the same authoring shape the retired landing used. The tints
    * stay in the brand family: a soft leaf green that echoes the ground and a
-   * warm cream-gold, never the cold blue/pink of the first pass. */
+   * warm cream-gold, never the cold blue/pink of the first pass. The glows
+   * do not repeat: the canvas is taller than a short page's root box, and a
+   * tiled glow would draw its top edge again below the content. */
   background:
-    radial-gradient(60% 38% at 84% -6%, #e0edd6 0%, rgb(224 237 214 / 0%) 60%),
-    radial-gradient(50% 34% at 10% -2%, #f7ecd2 0%, rgb(247 236 210 / 0%) 58%),
+    radial-gradient(60% 38% at 84% -6%, #e0edd6 0%, rgb(224 237 214 / 0%) 60%) no-repeat,
+    radial-gradient(50% 34% at 10% -2%, #f7ecd2 0%, rgb(247 236 210 / 0%) 58%) no-repeat,
     var(--color-bg);
   color: var(--color-fg);
   font-family: var(--app-font-body);
@@ -274,9 +276,16 @@ button, input, select, textarea, [role="button"] {
   place-items: center;
 }
 
+/* `.app-shell` and `.hero` sit on one element, so its own box is a 720px column
+ * that block layout would leave at the left edge: centre it. `place-items`
+ * centres each row's content but leaves `align-content` at stretch, and on a
+ * 100vh grid the rows would spread to the top and the bottom: pack them in the
+ * middle. */
 .hero {
   display: grid;
+  align-content: center;
   gap: 18px;
+  margin-inline: auto;
   max-width: 720px;
   text-align: center;
 }
