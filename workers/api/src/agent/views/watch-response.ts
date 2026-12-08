@@ -2,7 +2,7 @@ import { createUIMessageStream, createUIMessageStreamResponse, type UIMessageChu
 import type { AgentLane, LaneSnapshot, WatchHandle } from "@earendil-works/pi-agent-core";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { SecretScrub } from "../egress/secret-scrub.ts";
-import { eventChunks, snapshotChunks } from "./event-chunks.ts";
+import { eventChunks, snapshotChunks, type ClosureGuard } from "./event-chunks.ts";
 import { SAFE_FAILURE } from "./public-content.ts";
 import { messageProjection } from "./message-chunks.ts";
 import { operationView } from "./snapshot-view.ts";
@@ -62,11 +62,12 @@ function watchInto(watch: WatchHandle<LaneSnapshot>, sessionId: string, operatio
   const snapshot = snapshotChunks(watch.snapshot, sessionId, operationId, scrub);
   snapshot.forEach(write);
   if (snapshot.some((chunk) => chunk.type === "finish")) { stop(); return; }
+  const guard: ClosureGuard = { closed: false };
   watch.start((event) => {
     if ("runId" in event && event.runId !== operationId) return;
     if (event.type === "message_start" && event.message.role === "assistant") project.begin();
     if (event.type === "message_update" || event.type === "message_end") project.update(event.message, event.type === "message_end").forEach(write);
-    eventChunks(event, sessionId, scrub).forEach(write);
+    eventChunks(event, sessionId, scrub, guard).forEach(write);
     if (event.type === "run_end" || event.type === "fault") stop();
   });
 }

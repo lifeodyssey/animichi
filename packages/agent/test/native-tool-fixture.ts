@@ -31,7 +31,8 @@ export async function pilgrimageHarnessFor(toolContext: PilgrimageToolContext, r
   provider.setResponses(responses);
   const models = createModels();
   models.setProvider(provider.provider);
-  return createPilgrimageHarness({ session: toolContext.session, toolContext, models, model: provider.getModel() }, BACKGROUND_CONTEXT);
+  const harness = (await createPilgrimageHarness({ session: toolContext.session, toolContext, models, model: provider.getModel() }, BACKGROUND_CONTEXT)).harness;
+  return { harness, provider };
 }
 
 function toolCallTurn(name: string, args: Parameters<typeof fauxToolCall>[1]): FauxResponseStep[] {

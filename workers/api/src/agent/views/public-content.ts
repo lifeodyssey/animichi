@@ -36,6 +36,13 @@ export function entryAnswer(entry: Entry, sessionId: string, scrub: SecretScrub)
   return responseChunks(entry.message.details, sessionId, scrub);
 }
 
+/** A partial-sync turn ends with a tool-side answer; presentation unwraps it like a respond result. */
+export function closurePayload(details: unknown): unknown {
+  if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
+  const closure: unknown = Reflect.get(details, "closure");
+  return ChatResponseDataPart.safeParse(closure).success ? closure : undefined;
+}
+
 /** Presentation reads domain fields alongside the explicitly declared native annotations. */
 export function domainPayload(details: unknown): unknown {
   if (!details || typeof details !== "object" || Array.isArray(details)) return details;

@@ -50,7 +50,7 @@ for (const scenario of [{ partial: false, status: "empty" }, { partial: true, st
     const branch = await session.createBranch("main", null, BACKGROUND_CONTEXT);
     const ref = await branch.appendMessage({ role: "toolResult", toolCallId: "call", toolName: "search_bangumi", timestamp: 0, isError: false, details: { kind: "bangumi", anime_id: "1", rows: [], partial: scenario.partial }, content: [] }, BACKGROUND_CONTEXT);
     const { message } = await executeTool(toolContext, "plan_route", { search_result_ref: ref }, [planRoute]);
-    assert.deepEqual(message.details, { status: scenario.status });
+    assert.deepEqual(message.details, scenario.partial ? { status: scenario.status, search_result_ref: ref, pacing: null } : { status: scenario.status });
     await repo.close(BACKGROUND_CONTEXT);
   });
 }

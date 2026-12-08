@@ -15,6 +15,7 @@ export {
   type MultiOutcome,
   type PlaceOutcome,
 } from "./selection-copy.ts";
+export { partialClosureAnswer } from "./partial-closure.ts";
 export { classifySource, type SourceTier } from "./web-source-tier.ts";
 export { hostAddressOf, type HostAddress, type HostAddressClass } from "./host-address.ts";
 export { NATIVE_AGENT_OPTIONS, NATIVE_SYSTEM_PROMPT } from "./native-configuration.ts";

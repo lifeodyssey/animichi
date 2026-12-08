@@ -3,6 +3,7 @@ import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import { Type, type Static } from "typebox";
 import { authorizeInvocation, type PilgrimageToolContext } from "./tool-context.ts";
+import { turnEntries } from "./current-turn.ts";
 import { projectPilgrimage, RouteDetails } from "./pilgrimage-projection.ts";
 import { SearchResultDetails } from "./search-result.ts";
 
@@ -15,8 +16,7 @@ export const respond: AgentHarnessTool<PilgrimageToolContext, typeof parameters,
   description: "Submit a response after domain work. Search and route require current-turn evidence; clarification must use the offered reason.",
   async execute(_id, params, _update, tools, invocation, context) {
     await authorizeInvocation(tools, invocation, context);
-    const branch = await tools.session.branch(tools.branch, context);
-    const entries = await branch?.findEntries(undefined, context) ?? [];
+    const entries = await turnEntries(tools.session, tools.branch, context);
     const details = ChatResponseDataPart.parse(answer(params, entries));
     return { content: [{ type: "text", text: params.message }], details, terminate: true };
   },
@@ -24,15 +24,9 @@ export const respond: AgentHarnessTool<PilgrimageToolContext, typeof parameters,
 
 function answer(params: Static<typeof parameters>, entries: Entry[]) {
   if (params.kind === "clarify") return clarify(params, entries);
-  if (params.kind === "route") return route(params.message, currentTurn(entries));
-  if (params.kind === "search") return search(params.message, currentTurn(entries));
+  if (params.kind === "route") return route(params.message, entries);
+  if (params.kind === "search") return search(params.message, entries);
   return { intent: params.kind === "qa" ? "general_qa" : "greet_user", message: params.message, data: {} };
-}
-
-function currentTurn(entries: Entry[]) {
-  const ordered = [...entries].sort((left, right) => right.seq - left.seq);
-  const user = ordered.findIndex((entry) => entry.type === "message" && entry.message.role === "user");
-  return user < 0 ? ordered : ordered.slice(0, user);
 }
 
 function search(message: string, entries: Entry[]) {

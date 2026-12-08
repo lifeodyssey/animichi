@@ -5,6 +5,9 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { searchBangumi, readSearchResult } from "@animichi/agent/tools";
 import { fixture, harnessFor } from "./native-tool-fixture.ts";
 
+const POINT = { id: "point-1", name: "Station", bangumi_id: "123", screenshot_url: "", latitude: 35, longitude: 139 };
+const searchTurn = () => fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "123" }), { stopReason: "toolUse" });
+
 void test("native search reserves the result entry id and commits the complete catalog payload", async () => {
   const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ rows: [], synced_at: "2026-09-10" })));
   const ids: string[] = [];
@@ -21,6 +24,52 @@ void test("native search reserves the result entry id and commits the complete c
   await harness.close(BACKGROUND_CONTEXT);
   await repo.close(BACKGROUND_CONTEXT);
 });
+
+void test("an identical same-turn search replays the committed result without re-querying the catalog", async () => {
+  let catalogSearches = 0;
+  const { repo, session, toolContext } = await fixture(() => {
+    catalogSearches += 1;
+    return Promise.resolve(Response.json({ rows: [POINT], synced_at: "2026-09-10" }));
+  });
+  const { harness, provider } = await harnessFor(toolContext, [searchTurn(), searchTurn(), fauxAssistantMessage("Done.")], [searchBangumi]);
+  await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Search twice", undefined, BACKGROUND_CONTEXT);
+  assert.equal(catalogSearches, 1);
+  assert.equal(provider.state.callCount, 3);
+  const results = (await session.findEntries({ type: "message", order: "asc" }, BACKGROUND_CONTEXT))
+    .filter((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "search_bangumi" && !entry.message.isError);
+  assert.equal(results.length, 2);
+  assert.equal(resultRef(results[1]), results[0]?.id);
+  assert.equal((results[1] as { terminate?: boolean }).terminate, undefined);
+  await harness.close(BACKGROUND_CONTEXT);
+  await repo.close(BACKGROUND_CONTEXT);
+});
+
+void test("a failed search attempt never blocks a real retry", async () => {
+  let catalogAttempts = 0;
+  const { repo, session, toolContext } = await fixture(() => {
+    catalogAttempts += 1;
+    return catalogAttempts === 1 ? Promise.resolve(Response.json({ message: "upstream refused" }, { status: 400 }))
+      : Promise.resolve(Response.json({ rows: [POINT], synced_at: "2026-09-10" }));
+  });
+  const { harness } = await harnessFor(toolContext, [searchTurn(), searchTurn(), fauxAssistantMessage("Done.")], [searchBangumi]);
+  await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Search twice", undefined, BACKGROUND_CONTEXT);
+  assert.equal(catalogAttempts, 2);
+  const results = (await session.findEntries({ type: "message", order: "asc" }, BACKGROUND_CONTEXT))
+    .filter((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "search_bangumi");
+  const first = results[0]; const second = results[1];
+  assert.ok(first?.type === "message" && first.message.role === "toolResult" && first.message.isError);
+  assert.ok(second?.type === "message" && second.message.role === "toolResult" && !second.message.isError);
+  assert.equal(resultRef(second), second.id);
+  await harness.close(BACKGROUND_CONTEXT);
+  await repo.close(BACKGROUND_CONTEXT);
+});
+
+function resultRef(entry: unknown): string | undefined {
+  if (typeof entry !== "object" || entry === null || !("message" in entry)) return undefined;
+  const message = (entry as { message: { content?: { type: string; text?: string }[] } }).message;
+  const text = (message.content ?? []).flatMap((part) => part.type === "text" ? [part.text ?? ""] : []).join("");
+  return (JSON.parse(text) as { result_ref?: string }).result_ref;
+}
 
 void test("native search checks current authorization before the catalog effect", async () => {
   let calls = 0;

@@ -9,7 +9,7 @@ import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-agent-core/
 import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import type { AdmissionDatabase } from "../admission/types.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
-import { domainPayload, messageText } from "./public-content.ts";
+import { domainPayload, closurePayload, messageText } from "./public-content.ts";
 
 export interface HistoryPage { offset: number; limit: number }
 const scrub = new SecretScrub();
@@ -42,8 +42,12 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
   const tip = await storage.getValue(branchTip("main"), context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
-  const all = entries.flatMap((entry) => historyMessage(entry).map((message) => ({ entry,
-    message: { ...message, ...(operations.has(entry.id) ? { operation_id: operations.get(entry.id) } : {}) } })));
+  const closureSeen = new Set<string>();
+  const all = entries.flatMap((entry) => {
+    const operationId = operations.get(entry.id);
+    return historyMessage(entry, closureSeen, operationId).map((message) => ({ entry,
+      message: { ...message, ...(operationId ? { operation_id: operationId } : {}) } }));
+  });
   const next = page.offset + page.limit;
   return { messages: all.slice(page.offset, next).map((item) => item.message), revision: entries.at(-1)?.seq ?? 0,
     next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(entries, all.slice(page.offset, next).map((item) => item.entry)) };
@@ -66,16 +70,27 @@ function publicAnswer(details: unknown, timestamp: number): SessionHistoryMessag
     response_data: { intent: parsed.data.intent, success: parsed.data.success ?? true }, created_at: new Date(timestamp).toISOString() }];
 }
 
-function historyMessage(entry: Entry): SessionHistoryMessage[] {
+function historyMessage(entry: Entry, closureSeen: Set<string>, operationId: string | undefined): SessionHistoryMessage[] {
   if (entry.type === "custom") {
     try { const selected = readSelectionEntry(entry); return selected ? publicAnswer(selected.result.response, entry.timestamp) : []; }
     catch { return []; }
   }
   if (entry.type !== "message") return [];
   const message = entry.message;
-  if (message.role === "toolResult") return message.toolName === "respond" && !message.isError ? publicAnswer(message.details, entry.timestamp) : [];
+  if (message.role === "toolResult") {
+    if (message.toolName === "respond" && !message.isError) return publicAnswer(message.details, entry.timestamp);
+    return historyClosure(message, entry.timestamp, closureSeen, operationId);
+  }
   if (message.role !== "user" && message.role !== "assistant") return [];
   return proseMessage(message, entry.timestamp);
+}
+
+/** A closed partial turn keeps one answer per operation; parallel repeats deduplicate here too. */
+function historyClosure(message: Extract<import("@earendil-works/pi-agent-core").AgentMessage, { role: "toolResult" }>, timestamp: number, closureSeen: Set<string>, operationId: string | undefined): SessionHistoryMessage[] {
+  const closure = closurePayload(message.details);
+  if (!closure || operationId === undefined || closureSeen.has(operationId)) return [];
+  closureSeen.add(operationId);
+  return publicAnswer(closure, timestamp);
 }
 
 function proseMessage(message: Extract<import("@earendil-works/pi-agent-core").AgentMessage, { role: "user" | "assistant" }>, timestamp: number): SessionHistoryMessage[] {
