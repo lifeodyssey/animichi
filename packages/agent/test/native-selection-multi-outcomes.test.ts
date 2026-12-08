@@ -9,6 +9,7 @@ import { POINT_A, itinerary, selectionFixture } from "./native-selection-fixture
 for (const scenario of [
   { name: "empty works", data: { rows: [], synced_at: "2026-09-10" }, status: "empty" },
   { name: "incomplete upstream points", data: { rows: [POINT_A], partial: true, synced_at: "2026-09-10" }, status: "partial" },
+  { name: "a sync in progress with no point yet", data: { rows: [], partial: true, synced_at: "2026-09-10" }, status: "partial" },
   { name: "more than 500 merged points", data: { rows: Array.from({ length: 501 }, (_, index) => ({ ...POINT_A, id: String(index) })), synced_at: "2026-09-10" }, status: "too_large" },
 ]) {
   void test(`multi-work selection reports ${scenario.name} without attempting a route`, async () => {

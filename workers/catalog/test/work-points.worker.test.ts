@@ -55,6 +55,26 @@ describe("pointsByBangumiId tiered ingest", () => {
   });
 });
 
+describe("pointsByBangumiId for an answer with no point it can place", () => {
+  it("serves an answer on record with no point it can place as an empty preview, asking the upstream nothing", async () => {
+    const { db, previews, parked, stored } = fakeDb({ held: [] });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect([previews, stored, parked]).toEqual([[], ["115908"], ["115908"]]);
+  });
+
+  it("serves a resting work with no answer on record as a sync in progress", async () => {
+    const { db, previews, parked } = fakeDb({ guard: "no_coordinates" });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect([previews, parked]).toEqual([[], []]);
+  });
+});
+
 describe("pointsByBangumiId published semantics", () => {
   it("keeps the published-points path unchanged", async () => {
     const { db, previews, parked } = fakeDb({ rows: [PUBLISHED] });

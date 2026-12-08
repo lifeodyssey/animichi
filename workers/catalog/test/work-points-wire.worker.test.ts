@@ -1,8 +1,9 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { catalogRouter, type CatalogContext } from "../src/router";
 import { fakeCatalogPrisma, unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
 import type { UpstreamUnavailableData } from "../src/adapters/inbound/errors";
+import { stubEgressSigningKey } from "./egress-stub";
 
 const handler = new OpenAPIHandler(catalogRouter);
 
@@ -29,6 +30,14 @@ function context(responses: unknown[][], fetchImpl?: typeof fetch): CatalogConte
   return { prisma: fakeCatalogPrisma(...responses), fetchImpl };
 }
 
+/** A context whose upstream answers one `/lite` body, stamped as the egress service stamps a relayed answer. */
+function liteContext(litePoints: unknown[]): CatalogContext {
+  const body = JSON.stringify({ pointsLength: litePoints.length, litePoints });
+  const fetchImpl = vi.fn<typeof fetch>(() =>
+    Promise.resolve(new Response(body, { headers: { "x-egress-response": "relayed-upstream" } })));
+  return { prisma: fakeCatalogPrisma([]), fetchImpl, egressSigningKey: stubEgressSigningKey() };
+}
+
 function unreachableContext(): CatalogContext {
   return { prisma: unreachableCatalogPrisma() };
 }
@@ -49,5 +58,29 @@ describe("work-id contract on the OpenAPI wire", () => {
       message: "Upstream catalog source unavailable",
       data: { upstream: "anitabi" } satisfies UpstreamUnavailableData,
     });
+  });
+});
+
+describe("a work-id preview with points the upstream gave no position", () => {
+  const PLACED = { id: "p1", name: "宇治橋", geo: [34.8915, 135.8078], image: "https://cdn.example/p1.jpg" };
+  const UNPLACED = { id: "p2", name: "平等院", image: "https://cdn.example/p2.jpg" };
+
+  it("leaves the unplaced point out of the answer and keeps the placed one as it was", async () => {
+    const response = await call({ bangumi_id: "3302" }, liteContext([UNPLACED, PLACED]));
+
+    expect(response.status).toBe(200);
+    const body = await response.json<{ rows: unknown[]; partial: boolean }>();
+    expect(body.rows).toEqual([{
+      id: "p1", name: "宇治橋", bangumi_id: "3302", screenshot_url: "https://cdn.example/p1.jpg",
+      latitude: 34.8915, longitude: 135.8078,
+    }]);
+    expect(body.partial).toBe(true);
+  });
+
+  it("answers 200 with no rows and a sync in progress when no point has a position", async () => {
+    const response = await call({ bangumi_id: "3302" }, liteContext([UNPLACED]));
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ rows: [], partial: true });
   });
 });
