@@ -28,6 +28,12 @@ export interface Env {
   /** Per-identity anonymous message reservation ceiling; zero disables it. */
   ANON_DAILY_MESSAGE_QUOTA?: string;
   ANON_DAILY_COST_BUDGET_USD?: string;
+  /** Per-user message reservation ceiling, the signed-in twin; zero disables it. */
+  AUTH_DAILY_MESSAGE_QUOTA?: string;
+  /** Shared signed-in spend ceiling across all authenticated users. */
+  AUTH_DAILY_COST_BUDGET_USD?: string;
+  /** What a signed-in turn counts against that ceiling until it settles. */
+  AUTH_TURN_COST_RESERVE_USD?: string;
   MIMO_API_KEY?: SecretsStoreSecret | string;
   /** The `agent_svc` Neon DSN. A Cloudflare Secrets Store binding where one is
    * declared (both environments, `docs/ops/secrets.md`), or a plain string

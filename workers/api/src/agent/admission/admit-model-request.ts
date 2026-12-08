@@ -20,16 +20,22 @@ export async function acceptReservedModel(db: AdmissionDatabase, lane: AgentLane
   return { kind: "accepted", operationId: admission.operationId };
 }
 
+function requireValidAllowance(value: number, label: string) {
+  if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid ${label} allowance`);
+}
+
 /** Persist intent and reserve quota before the caller configures the actual native lane; `literals` are the request's own key. */
 export async function prepareModelAdmission(db: AdmissionDatabase, request: ModelAdmissionRequest, options: AdmissionOptions,
   literals: KeyLiterals = KeyLiterals.NONE): Promise<ModelAdmissionOutcome | AdmissionRecord> {
-  if (!Number.isSafeInteger(options.anonymousAllowance) || options.anonymousAllowance < 0) throw new Error("Invalid anonymous allowance");
+  requireValidAllowance(options.anonymousAllowance, "anonymous");
+  requireValidAllowance(options.userAllowance, "user");
   const intent = await persistRequestIntent(db, request, literals);
   if (!("admission" in intent)) return { kind: intent.kind, operationId: null };
   if (intent.kind === "existing") return replay(intent.admission);
   if (!await reserveAdmissionQuota(db, intent.admission, options)) {
     const refused = await db.orm.public.AgentAdmission.where({ id: intent.admission.id }).first();
-    return { kind: "rejected", operationId: intent.admission.operationId ?? "", reason: refused?.rejectionReason ?? "anonymous_quota_exhausted" };
+    const quotaExhausted = intent.admission.payer === "user" ? "user_quota_exhausted" : "anonymous_quota_exhausted";
+    return { kind: "rejected", operationId: intent.admission.operationId ?? "", reason: refused?.rejectionReason ?? quotaExhausted };
   }
   return intent.admission;
 }

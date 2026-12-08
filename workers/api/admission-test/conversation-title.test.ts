@@ -7,7 +7,7 @@ import { database, IDENTITY, NOW, pool, SESSION_ID } from "./postgres.ts";
 
 const text = "Find an anime pilgrimage in Tokyo";
 const request = { sessionId: SESSION_ID, identityId: IDENTITY, payer: "anon", locale: "en", clientMessageId: "title", text } as const;
-const options = { anonymousAllowance: 1, now: NOW };
+const options = { anonymousAllowance: 1, userAllowance: 0, now: NOW };
 
 async function conversation() {
   const result = await pool.query<{ firstQuery: string | null; title: string | null }>(

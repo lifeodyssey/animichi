@@ -61,13 +61,21 @@ there is no minimum-history threshold. Verified forwarded identity uses
 `X-User-Type: anonymous` and `X-User-Id: anon_<hex>`. These headers never override
 the gateway's verified native chat identity. Turnstile and rate limits remain at the gateway.
 
-Native admission holds the owning session and atomically reserves the client's message quota.
-`ANON_DAILY_COST_BUDGET_USD` is enforced before admission, drive and tool execution by
-`workers/api/src/agent/host/native-authority.ts`, reading `daily_usage`; the gateway maps
-`anonymous_budget_exhausted` to the public `anon_budget_exhausted` guidance response.
-Settlement records immutable native costs and refunds the original UTC reservation when
-appropriate. Missing native evidence remains pending. Recorded zero cost cannot distinguish
-free from unpriced usage because the published ledger does not provide that distinction.
+Native admission holds the owning session and atomically reserves the client's message
+quota: per-identity counters (`anon_daily_message_count`, `user_daily_message_count`) cap
+each visitor's and each member's daily messages. Two daily cost budgets read `daily_usage`.
+The anonymous one, `ANON_DAILY_COST_BUDGET_USD`, is enforced before admission, drive and tool
+execution by `workers/api/src/agent/host/native-authority.ts`. The one every platform-paid
+signed-in turn shares, `AUTH_DAILY_COST_BUDGET_USD`, is enforced once, at admission, by
+`workers/api/src/agent/admission/user-spend.ts`; a turn it lets in runs to its end. A turn's cost
+reaches `daily_usage` only when it settles, so until then each turn admitted in the last ten
+minutes counts for `AUTH_TURN_COST_RESERVE_USD`. The gateway maps `anonymous_budget_exhausted` and
+the `user_*_exhausted` pair to the public guidance responses. BYOK turns are exempt from both
+ceilings. Settlement meters recorded native costs on every ending, refunding the reserved slot
+unless the round ended timed-out (`deadline_exceeded` keeps it — a failure used to refund both
+meters, which a timeout loop could farm). Missing native evidence remains pending. Recorded zero cost
+cannot distinguish free from unpriced usage because the published ledger does not provide
+that distinction.
 
 Neon is the data plane. Prisma 8 owns native agent queries/storage and the migration chain in
 `packages/pi-session-neon/migrations/`, which builds the seven native agent tables and the 17

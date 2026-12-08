@@ -31,6 +31,11 @@ async function admittedTurn(): Promise<AdmittedTurn[]> {
   return (await pool.query<AdmittedTurn>(plan)).rows;
 }
 
+async function reservedCount(): Promise<string | undefined> {
+  const plan = "SELECT message_count::text AS count FROM anon_daily_message_count WHERE anon_id = $1 ORDER BY usage_date DESC LIMIT 1";
+  return (await pool.query<{ count: string }>(plan, [submission.identityId])).rows[0]?.count;
+}
+
 async function terminalStatuses(operationId: string): Promise<string[]> {
   const plan = "SELECT value->>'status' AS status FROM pi_scalar_values WHERE namespace='pi.result' AND key=$1";
   return (await pool.query<{ status: string }>(plan, [operationId])).rows.map((row) => row.status);
@@ -46,7 +51,8 @@ void test("an abandoned client turn settles inside its budget instead of waiting
   const turn = admitted[0];
   assert.ok(turn, "The abandoned turn must leave exactly one admission");
   assert.deepEqual({ state: turn.state, reason: turn.reason, refunded: turn.refunded },
-    { state: "settled", reason: "deadline_exceeded", refunded: true });
+    { state: "settled", reason: "deadline_exceeded", refunded: false });
+  assert.equal(await reservedCount(), "1", "A timed-out round must keep the count it reserved");
   assert.deepEqual(await terminalStatuses(turn.operation_id), ["aborted"]);
   const requests = await worker.dispatchFetch("https://host.test/provider-report", { method: "POST", body: JSON.stringify(submission) });
   assert.deepEqual(await requests.json(), { requests: 1 }, "The budget boundary must stop the turn before a second model request");

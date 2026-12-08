@@ -75,6 +75,6 @@ export default {
     if (path === "/schedule") { await host.queueRecovery(); return new Response("scheduled"); }
     if (path === "/contenders") return Response.json(await host.contenders());
     if (path === "/report") return Response.json(await host.observations());
-    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, now: Date.now() }));
+    return Response.json(await host.submitModel(input, { anonymousAllowance: 2, userAllowance: 0, now: Date.now() }));
   },
 };

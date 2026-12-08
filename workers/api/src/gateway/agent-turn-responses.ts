@@ -16,7 +16,7 @@
  *    unified here: unifying them would be a wire change hiding inside a
  *    routing change.
  */
-import { ANON_QUOTA_EXHAUSTED_CODE, type AnonLimitErrorEnvelope } from "@animichi/contract";
+import { ANON_QUOTA_EXHAUSTED_CODE, USER_BUDGET_EXHAUSTED_CODE, USER_QUOTA_EXHAUSTED_CODE, type AnonLimitErrorEnvelope, type UserLimitErrorEnvelope } from "@animichi/contract";
 import type { GetSessionHistoryResponse } from "@animichi/contract/session-history-contract";
 import type { ByokRejection } from "../agent/byok/byok-credential.ts";
 import type { ByokProbeVerdict } from "../agent/byok/byok-probe.ts";
@@ -26,6 +26,13 @@ import type { ChatEnvelopeError } from "./chat-envelope.ts";
 const QUOTA_EXHAUSTED_MESSAGE = "今日はここまで・ログインすると続けられるよ。";
 const TURN_IN_FLIGHT_MESSAGE = "リクエストを処理中です。しばらくしてからお試しください。";
 const CONVERSATION_NOT_FOUND_MESSAGE = "Conversation not found.";
+
+/** The signed-in twins of the guest pair above: same 403 wire, same reset instant,
+ * but the escape is the visitor's OWN key (the `action`), not a login — the caller
+ * has already signed in. The recovery named is the next UTC midnight both meters
+ * share. */
+const USER_QUOTA_EXHAUSTED_MESSAGE = "今日はここまで。利用枠が回復したらまた話せるよ。";
+const USER_BUDGET_EXHAUSTED_MESSAGE = "今日はここまで。自分のAPIキーを設定すると続けられるよ。";
 
 /** Verbatim from `routes/admission.py`'s `BYOK_REQUIRES_LOGIN_MESSAGE`, which
  * `routes/byok.py` repeats word for word. */
@@ -57,6 +64,33 @@ export function quotaExhausted(resetsAt: string): Response {
       data: { quota_resets_at: resetsAt },
     },
   } satisfies AnonLimitErrorEnvelope, 403);
+}
+
+/** The signed-in per-user daily allowance is spent — the quota refusal's twin. */
+export function userQuotaExhausted(resetsAt: string): Response {
+  return jsonResponse({
+    error: {
+      code: USER_QUOTA_EXHAUSTED_CODE,
+      message: USER_QUOTA_EXHAUSTED_MESSAGE,
+      action: "byok",
+      data: { quota_resets_at: resetsAt },
+    },
+  } satisfies UserLimitErrorEnvelope, 403);
+}
+
+/** The shared signed-in spend ceiling is spent — the cost breaker's twin. The
+ * budget is shared across ALL signed-in users, so its `quota_resets_at` is the
+ * day's own midnight, same as the user quota's: both say when the SAME meters
+ * roll, not when this one visitor's allowance returns. */
+export function userBudgetExhausted(resetsAt: string): Response {
+  return jsonResponse({
+    error: {
+      code: USER_BUDGET_EXHAUSTED_CODE,
+      message: USER_BUDGET_EXHAUSTED_MESSAGE,
+      action: "byok",
+      data: { quota_resets_at: resetsAt },
+    },
+  } satisfies UserLimitErrorEnvelope, 403);
 }
 
 /** The session already has a running turn (`runs_one_running_per_session`). */

@@ -5,7 +5,7 @@ import { database, pool, SESSION_ID, IDENTITY, NOW, DAY, quotaCount } from "./po
 import { nativeHarness, context } from "./harness.ts";
 
 const request = { sessionId: SESSION_ID, identityId: IDENTITY, payer: "anon", locale: "ja", clientMessageId: "first", text: "Find an anime place" } as const;
-const options = { anonymousAllowance: 1, now: NOW };
+const options = { anonymousAllowance: 1, userAllowance: 0, now: NOW };
 
 void test("quota refusal leaves the actual native lane healthy for the next legitimate request", async () => {
   const native = await nativeHarness();

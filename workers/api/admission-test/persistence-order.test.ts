@@ -18,7 +18,7 @@ void test("public storage commit admission follows durable intent and quota and 
   gate.arm();
   const accepting = admitModelRequest(database, native.lane, context, {
     sessionId: SESSION_ID, identityId: IDENTITY, payer: "anon", locale: "ja", clientMessageId: "ordered", text: "Find a place",
-  }, { anonymousAllowance: 1, now: NOW });
+  }, { anonymousAllowance: 1, userAllowance: 0, now: NOW });
   void accepting.catch(() => undefined);
   try {
     await gate.waitPending();

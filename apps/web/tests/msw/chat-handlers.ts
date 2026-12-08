@@ -1,3 +1,4 @@
+import type { UserLimitCode, UserLimitErrorEnvelope } from "@animichi/contract";
 import { http, HttpResponse } from "msw";
 import type { HttpHandler } from "msw";
 import { TURNSTILE_HEADER } from "../../src/lib/turnstile/token-store";
@@ -133,6 +134,14 @@ export function chatQuotaExhaustedHandler(resetsAt?: string): HttpHandler {
   const data = resetsAt === undefined ? undefined : { quota_resets_at: resetsAt };
   const body = {
     error: { code: "anon_quota_exhausted", message: "Anonymous quota exhausted.", action: "login", data },
+  };
+  return http.post(CHAT_URL, () => HttpResponse.json(body, { status: 403 }));
+}
+
+/** A signed-in daily limit: this member's own messages, or the cost all members share. */
+export function chatUserLimitHandler(code: UserLimitCode, resetsAt: string): HttpHandler {
+  const body: UserLimitErrorEnvelope = {
+    error: { code, message: "Daily limit reached.", action: "byok", data: { quota_resets_at: resetsAt } },
   };
   return http.post(CHAT_URL, () => HttpResponse.json(body, { status: 403 }));
 }

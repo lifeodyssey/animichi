@@ -8,7 +8,7 @@ import { openPersistent } from "./persistent-harness.ts";
 import { loseCommittedAcknowledgement } from "./committed-ack.ts";
 
 const request = { sessionId: SESSION_ID, identityId: IDENTITY, payer: "anon", locale: "ja", clientMessageId: "first", text: "Find a place" } as const;
-const options = { anonymousAllowance: 1, now: NOW };
+const options = { anonymousAllowance: 1, userAllowance: 0, now: NOW };
 
 void test("lost committed intent acknowledgement reopens as proven unaccepted without phantom quota", async () => {
   let native = await openPersistent();

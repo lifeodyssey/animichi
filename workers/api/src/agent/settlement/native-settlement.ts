@@ -39,10 +39,16 @@ export async function settleModelOperation(db: SettlementDatabase, session: Sess
     if (row.settlement.lastUsageSeq !== origin.lastUsageSeq) return undefined;
     if (row.admission.payer !== admission.payer) throw new Error("Admitted payer changed during settlement");
     const at = new Date(now).toISOString();
+    // Bank what the ledger already recorded on EVERY ending: an unsuccessful round has
+    // still spent the model's time, and a script that fails every turn on purpose must
+    // not keep the shared meters at zero (`bankOperationUsage` no-ops on no charges).
+    // The title is the one thing only a completed, unrejected round earns. A refusal
+    // that was NOT the turn budget returns the reserved count; `deadline_exceeded` is
+    // the refusal a script can produce at will, so it keeps the count it reserved.
+    if (charges.length > 0) await bankOperationUsage(db, tx, charges, at);
     if (result.status === "completed" && row.admission.rejectionReason === null) {
-      await bankOperationUsage(db, tx, charges, at);
       await setDefaultConversationTitle(db, tx, session.metadata.id);
-    } else await refundOperation(db, tx, row.admission, at);
+    } else if (row.admission.rejectionReason !== "deadline_exceeded") await refundOperation(db, tx, row.admission, at);
     await tx.orm.public.AgentSettlement.where({ operationId }).update({ lastUsageSeq: terminal.seq, settledAt: at });
     await tx.orm.public.AgentAdmission.where({ id: row.admission.id }).update({ state: "settled" });
     await tx.orm.public.AgentOpenOperation.where({ operationId }).deleteAll();

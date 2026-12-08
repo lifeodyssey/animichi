@@ -25,7 +25,7 @@ export async function defaultWorker(context: TestContext, bindings: Record<strin
     await worker.dispose(); worker = new Miniflare({ ...options, bindings: { ...options.bindings, ...changed } }); await worker.ready; return worker; } };
 }
 
-function respondCompletion() {
+export function respondCompletion() {
   const delta = { tool_calls: [{ index: 0, id: "answer", type: "function", function: { name: "respond", arguments: JSON.stringify({ kind: "greeting", message: "Hello from the native host" }) } }] };
   const chunk = { id: "native", object: "chat.completion.chunk", created: 0, model: "mimo-v2.5", choices: [{ index: 0, delta, finish_reason: "tool_calls" }], usage: { prompt_tokens: 30, completion_tokens: 20, total_tokens: 50 } };
   return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });

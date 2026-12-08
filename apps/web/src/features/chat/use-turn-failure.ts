@@ -108,9 +108,23 @@ function failingCodeOf(chat: ChatSession): string | undefined {
   return chat.lastErrorCode() ?? (status === undefined ? undefined : String(status));
 }
 
-function failureOf(state: ChatErrorState | undefined, quota: QuotaLock, handlers: Handlers, errorCode: string | undefined): TurnFailure {
+function failureOf(
+  state: ChatErrorState | undefined,
+  quota: QuotaLock,
+  handlers: Handlers,
+  errorCode: string | undefined,
+  resetsAtMs: number | undefined,
+): TurnFailure {
   if (state === undefined) return { view: undefined, quota };
-  return { view: { state, quotaResetsAtMs: quota.resetsAtMs, errorCode, ...handlers }, quota };
+  return { view: { state, quotaResetsAtMs: resetsAtMsOf(state, quota, resetsAtMs), errorCode, ...handlers }, quota };
+}
+
+/** D12 reads its instant off the lock, because that is what drops the banner
+ * at release; D19/D20 carry theirs without locking the composer — a member
+ * wiring up a key must stay able to reach the settings deep-link. */
+function resetsAtMsOf(state: ChatErrorState, quota: QuotaLock, resetsAtMs: number | undefined): number | undefined {
+  if (state === "D12") return quota.resetsAtMs;
+  return state === "D19" || state === "D20" ? resetsAtMs : undefined;
 }
 
 /** Compose the D4-D18 view: watchdog + classification + per-state recovery. */
@@ -121,18 +135,22 @@ export function useTurnFailure(chat: ChatSession, gate: TurnFailureGate, failedP
   const quota = quotaLockOf(chat, classified, gate.auth);
   const handlers = useRecoveryHandlers(timeout, recovery, classified);
   useRelease(chat, quota);
-  return failureOf(surfacedState(classified, quota), quota, handlers, failingCodeOf(chat));
+  const resetsAtMs = resetInstant(chat.lastQuotaResetsAt());
+  return failureOf(surfacedState(classified, quota), quota, handlers, failingCodeOf(chat), resetsAtMs);
 }
 
 /**
- * The tray can recover only failures where an inline retry is meaningful.
- * D12 (quota lock), D13 (login journey), and D14 (key rejected, no retry)
- * must surface as full states even on recompute turns.
+ * The tray can recover only failures where an inline retry is meaningful. These
+ * states must surface as full states even on recompute turns: D12 (quota lock),
+ * D13 (login journey), D14 (key rejected, no retry) and the signed-in daily limits
+ * D19/D20 (settings deep-link, no retry).
  */
+const RECOMPUTE_PROTECTED_STATES = new Set(["D12", "D13", "D14", "D19", "D20"]);
+
 export function maskRecomputeFailure(
   recompute: RecomputeTurn,
   failure: TurnFailureView | undefined,
 ): TurnFailureView | undefined {
-  if (failure?.state === "D12" || failure?.state === "D13" || failure?.state === "D14") return failure;
+  if (failure !== undefined && RECOMPUTE_PROTECTED_STATES.has(failure.state)) return failure;
   return recompute.status === "failed" ? undefined : failure;
 }
