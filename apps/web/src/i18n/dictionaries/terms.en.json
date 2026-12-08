@@ -1,0 +1,43 @@
+{
+  "title": "Terms of service",
+  "updated": "Last updated: 8 December 2026",
+  "intro": "By using Animichi, you agree to the terms below. If you do not agree, please do not use it.",
+  "sections": [
+    {
+      "heading": "What this is",
+      "body": "Animichi helps you find the real-life locations that appear in anime, and uses AI to give you pilgrimage suggestions and routes. The service may change, pause, or drop some features at any time."
+    },
+    {
+      "heading": "AI answers are for reference only",
+      "body": "Information such as places, routes, transport, and opening hours is put together by AI from third-party data. It may be wrong, out of date, or incomplete. Please check it yourself before you set out; you bear any loss that comes from acting on it."
+    },
+    {
+      "heading": "Be a considerate pilgrim",
+      "body": "Many locations are ordinary people's homes, schools, shops, or shrines. Please follow local rules and notices: do not enter private property; do not block the way, make noise, or disturb residents; and check whether photos are allowed before you take any."
+    },
+    {
+      "heading": "Reasonable use",
+      "body": "Please use your own account. Do not use scripts, multiple accounts, or any other means to get around usage limits, and do not attack or disrupt the service. Accounts that abuse the service may be restricted or disabled."
+    },
+    {
+      "heading": "Your own model key (BYOK)",
+      "body": "If you enter your own model API key, you pay any charges it incurs, and you must also follow that model service's terms. Your key is saved in your browser. When you chat, it passes through our servers to the model service; we do not save it in our database or in chat history."
+    },
+    {
+      "heading": "Content and copyright",
+      "body": "Anime images and names belong to their respective rights holders; map data comes from third parties such as OpenStreetMap contributors. What you send to Animichi remains yours; for how we use it, see our {privacy}."
+    },
+    {
+      "heading": "Disclaimer",
+      "body": "The service is provided as is. To the extent permitted by law, we do not guarantee that it will always be available or free of errors, and we are not liable for any loss caused by using it or being unable to use it."
+    },
+    {
+      "heading": "Changes to these terms",
+      "body": "When these terms change, we will update the date at the top. Continuing to use Animichi after a change means you accept the new terms."
+    },
+    {
+      "heading": "Contact us",
+      "body": "{email}"
+    }
+  ]
+}

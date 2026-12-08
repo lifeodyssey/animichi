@@ -23,13 +23,13 @@ measured rather than grepped — and `fixtures/chat-stream.test.ts` — the reco
 serves, held to the session id `responseChunks` always writes (#1903)),
 then builds `apps/web`, serves
 the emitted Worker with `wrangler dev` on **this checkout's own port** itself (`playwright.config.ts`
-`webServer`, opt-in through `E2E_SERVE_EMITTED_WORKER=1`) and runs the twenty-three specs the lane
+`webServer`, opt-in through `E2E_SERVE_EMITTED_WORKER=1`) and runs the twenty-four specs the lane
 owns — `web-404`, `web-maplibre-canary`, `web-chat-anonymous`, `web-chat-clarify-pick`,
 `web-chat-column`, `web-chat-error-states`, `web-chat-save-login-wall`, `web-chat-selection`,
 `web-chat-settings-return`, `web-hero-query`, `web-my-routes`, `web-my-routes-deadline`,
 `web-my-routes-retry-after-deadline`, `web-state-ownership`, `web-a11y-axe`,
 `web-a11y-keyboard`, `web-a11y-states`, `web-route-sign-in`, `web-route-itinerary`,
-`web-page-language`, `web-cwv`, `web-runtime-config`, `web-splash` — with
+`web-page-language`, `web-cwv`, `web-legal`, `web-runtime-config`, `web-splash` — with
 `--grep-invert @perf-mobile-cold`, so the timed cold-start cases stay in `test:perf-mobile-cold`; the promotion
 gate forbids timing asserts, and a runner's CPU is not a budget.
 `test/repo-config/e2e-spec-coverage.test.rb` fails whenever a committed `*.spec.ts` is named by no

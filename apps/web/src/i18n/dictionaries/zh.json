@@ -34,7 +34,7 @@
     "preferencesTitle": "显示与语言",
     "preferencesDescription": "选择这个浏览器使用的外观和界面语言。",
     "apiKeyTitle": "API 密钥",
-    "apiKeyDescription": "连接你自己的服务商。密钥只保存在这个浏览器中。",
+    "apiKeyDescription": "连接你自己的服务商。密钥保存在你的浏览器里。聊天时，它会经过我们的服务器转给模型服务；我们不会把它存进数据库或聊天记录。",
     "nightMode": "夜间模式",
     "nightModeDescription": "切换为适合暗光环境的配色。",
     "language": "语言",
@@ -89,17 +89,20 @@
     "callback_adoption_retry": "再试一次",
     "callback_adoption_skip": "先这样继续"
   },
+  "legal": {
+    "back_home": "返回 Animichi"
+  },
   "privacy": {
     "title": "隐私协议",
-    "updated": "最后更新：2026年8月2日",
-    "version": "协议版本：2026-08-02（收集数据时记录）",
+    "updated": "最后更新：2026年12月8日",
+    "version": "协议版本：2026-12-08（收集数据时记录）",
     "intro": "Animichi 是一款动画圣地巡礼向导。本说明介绍重建版网页应用为提供搜索、路线规划和登录所需处理的信息。",
     "account_heading": "账号与登录",
     "account_body": "申请登录链接时，你的邮箱地址会发送给 Neon Auth（Better Auth），用于发送链接和管理登录会话。Animichi 只接收账号和用户数据请求所需的认证令牌。",
     "product_heading": "搜索与保存内容",
     "product_body": "查询内容、所选景点、保存的路线和聊天记录会发送到回答请求或同步账号所需的 Animichi 服务。请不要在路线查询中输入密码、密钥或敏感个人信息。",
     "browser_heading": "浏览器中的数据",
-    "browser_body": "日夜主题等偏好会保存在你的浏览器中。启用 BYOK 时，密钥只留在这个浏览器里，并且只随你发起的请求发送；Animichi 服务器不会保存它。",
+    "browser_body": "日夜主题等偏好会保存在你的浏览器中。启用 BYOK 时，密钥也保存在你的浏览器里。聊天时，它会经过我们的服务器转给模型服务；我们不会把它存进数据库或聊天记录。",
     "improvement_heading": "评测与服务改进",
     "improvement_body": "对话、工具结果、上传的图片及其中的位置数据，可能会被选用于评测和改进服务。最长保存 365 天，并在收集数据时记录当时生效的协议版本。",
     "security_heading": "凭据与数据载荷保护",
@@ -109,10 +112,8 @@
     "sharing_heading": "分享与第三方服务",
     "sharing_body": "分享的路线可被任何拿到分享链接的人查看。托管、认证和数据服务可能处理运行产品所必需的最少数据；这些服务自己的条款和隐私说明也适用。",
     "choices_heading": "你的选择",
-    "choices_body": "你可以停止使用应用、清除浏览器存储，或通过项目仓库咨询账号数据。我们不会通过登录链接邮件索要密码。",
-    "contact": "隐私问题或删除请求",
-    "contact_link": "在 GitHub 提交 Issue",
-    "back_home": "返回 Animichi"
+    "choices_body": "你可以停止使用应用、清除浏览器存储，或发邮件到 {email} 咨询账号数据。我们不会通过登录链接邮件索要密码。",
+    "contact": "隐私问题或删除请求"
   },
   "landing": {
     "eyebrow": "FROM SCREEN TO STREET",
@@ -128,6 +129,7 @@
     "comparison_real_alt": "樱花盛开的真实铁路道口照片",
     "comparison_aria": "对比动画与实拍的滑块",
     "privacy": "隐私协议",
+    "terms": "服务条款",
     "github": "GitHub",
     "lead": "找到喜欢的动画在现实中的取景地,并排对比画面,生成一条可以亲自走一遍的巡礼路线。",
     "examples": [
