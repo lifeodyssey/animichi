@@ -5,7 +5,10 @@ bindings remain in Wrangler; route ownership stays here. Root guide: `../AGENTS.
 
 ## Commands (from `infra/`)
 
-- `pnpm test` — the topology tests (`topology-*.test.ts`), then `test:program-load`: the
+- `pnpm test` — the topology tests (`topology-*.test.ts`), then `test:neon-auth-parity`
+  (`packages/contract/test/neon-auth.test.ts`, which pins this package's JWKS address derivation
+  and binds its issuer copy to the contract's; pnpm selects `infra` for none of the contract's
+  changes, so the test must run here too), then `test:program-load`: the
   credential-free Pulumi program load (`../scripts/local-gates/infra-check.sh`), which is the only
   check that catches a loader/compiler incompatibility `tsc --noEmit` cannot see. It needs the
   Pulumi CLI and touches no cloud credentials.
@@ -20,8 +23,9 @@ bindings remain in Wrangler; route ownership stays here. Root guide: `../AGENTS.
 - `pulumi preview --stack lifeodyssey/staging` — preview against `Pulumi.staging.yaml`.
 - `pulumi preview --stack lifeodyssey/prod` — preview against `Pulumi.prod.yaml`.
 - `pulumi up --stack lifeodyssey/staging` — apply the staging stack; normal delivery runs this through CI.
-- Production apply is CI-only: the deploy workflow runs Pulumi `up` with stack `prod` after the
-  GitHub `production` environment approval.
+- Production apply is CI-only, after the GitHub `production` environment approval: `cd.yml`'s full
+  promotion runs Pulumi `up` with stack `prod` for both programs, and the owner-dispatched
+  `production-topology.yml` runs it for this program alone (ADR 0010).
 
 ## Conventions
 
@@ -42,7 +46,7 @@ bindings remain in Wrangler; route ownership stays here. Root guide: `../AGENTS.
 
 ## Key files + entrypoints
 
-- `index.ts` — the R2 buckets (catalog media, map tiles, docs assets, catalog snapshots), flag-gated web Custom Domains, edge routes, www redirect, the staging per-host WAF config override, exported catalog DB secret, and the Neon Auth staging declarations (JWKS/issuer derivation + QA login, AUTH-2 #950).
+- `index.ts` — the R2 buckets (catalog media, map tiles, docs assets, catalog snapshots), flag-gated web Custom Domains, edge routes, www redirect, the staging per-host WAF config override, and the Neon Auth staging declarations (JWKS/issuer derivation + QA login, AUTH-2 #950).
 - `database-access/` — the migrator role, per-service DSNs, runtime-role passwords, and Auth access material (the three runtime roles' DDL moved to the migrator's SQL step in #1915). Its Pulumi project name remains the stable persisted state identity until an explicit cross-project stack migration. Its Neon provider SDK is generated at release time and gitignored, so the complete program needs that generated dependency; `topology-prod-database-access.test.ts` pins the prod stack's role/secret derivations from the source. `runtime-secrets.ts` uses the installed native Cloudflare SDK and has isolated resource-graph tests; five shared runtime ESC config keys are required (the keys whose authority lives outside this program — `INGEST_SIGNING_KEY` is one because the anitabi egress service in Fly verifies what catalog signs, not because a provider could not have minted it). `anonymousAccessEnabled` additionally provisions the environment's Turnstile secret and durable identity seed, but neither is ESC config any more: the staging stack adopts the account's single `cloudflare.TurnstileWidget` through its import identity, any other stack reads it through the `getTurnstileWidget` data source, and the identity seed is a `random.RandomPassword` — the flag must still match the Worker. The widget's public site key is not a secret: it stays committed in `apps/web/wrangler.jsonc` as the adopted widget's own site key. Staging's first Store cutover permits the owner-authorized identity reset documented in the secrets runbook.
 - `src/web-routes.ts` — the edge Worker's zone route table (the hostname plus `/v1/*`,
   `/catalog/public/*`, `/img/*`, `/tiles/*`, `/healthz`), the legacy-domain redirects and the www
@@ -68,18 +72,30 @@ bindings remain in Wrangler; route ownership stays here. Root guide: `../AGENTS.
   caller out with no red anywhere; `topology-staging-access.test.ts` pins both, along with the
   hostname list and both policies. Staging only: production has a real login, and
   `topology-prod.test.ts` pins that no application, policy or token is built there.
-- `src/neon-auth.ts` — pure Neon Auth derivation (JWKS URL ↔ issuer base URL, env-var names); pinned by `topology-neon-auth.test.ts`.
+- `src/neon-auth.ts` — pure Neon Auth derivation (JWKS URL ↔ issuer base URL, env-var names).
+  `jwksUrlFromAuthBaseUrl` is the JWKS address's one definition: only the two Pulumi programs
+  derive the address, and `database-access/store-secrets.ts` imports it from here.
+  `issuerFromJwksUrl` is a copy of `packages/contract/src/neon-auth.ts`, the one the API Worker
+  imports, kept because the sealed foundation carries `infra/` alone.
+  `packages/contract/test/neon-auth.test.ts` pins both to literal outputs, the issuer beside the
+  contract's; `topology-neon-auth.test.ts` pins the env-var names.
 - `Pulumi.yaml` — project metadata and base encrypted config.
 - `Pulumi.staging.yaml` · `Pulumi.prod.yaml` — live environment stacks.
-- `../.github/workflows/cd.yml` — the whole delivery path: one build, one artifact, five ordered
+- `../.github/workflows/cd.yml` — the delivery path: one build, one artifact, five ordered
   staging stages, production approval. Both Pulumi programs are applied from the sealed
   `release/foundation/` tree it carries, never from a fresh checkout.
+- `../.github/workflows/production-topology.yml` — the owner-dispatched topology-only production run
+  (`docs/adr/0010-production-topology-without-promotion.md`): this program alone, from the same
+  sealed tree, previewed into the job summary and applied only with `apply: true`; run 0 is preview
+  only, and a preview that shows a deletion stops the work.
 - `../docs/ops/deployment.md` — environment and approval runbook.
 
 ## Pitfalls
 
-- Never run a production apply outside CD; its single `production` environment approval is the
-  mandatory human gate after the complete affected cohort reaches staging.
+- Never run a production apply outside CI. There are two paths, `cd.yml`'s full promotion and the
+  topology-only `production-topology.yml`; each needs the snapshot's staging receipt, and each
+  `production` environment approval is the mandatory human gate. Only the owner dispatches the
+  topology run.
 - `webRoutesEnabled` defaults false. **Flipping it publishes the site**, and does so atomically on
   purpose: the Custom Domain and the narrowed `/v1/*`, `/catalog/public/*`, `/img/*`, `/tiles/*`,
   `/healthz` edge routes appear

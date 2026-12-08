@@ -11,7 +11,11 @@
 # and no register line belongs beside it. A specifier that does NOT admit it is a pin: some
 # gate stopped the bump, and the register owes that pin a `# hold-back:` line recording the
 # gate. This command derives the second set and compares it with the committed snapshot
-# `fixtures/dependency-hold-backs.json`.
+# `fixtures/dependency-hold-backs.json`. It runs in each workspace the register covers, since
+# infra/database-access keeps a lockfile of its own that the root's run never reaches, and it
+# reads each run's rows against that workspace's own declarations. Those workspaces are found in
+# the tree, and the snapshot records them, so a workspace the tree holds that the snapshot was not
+# derived over is drift: the report names it and the contract fails until `--write` derives it.
 #
 # What it does not do. It cannot know WHY a bump failed — only a hand that ran the bump
 # does — so it never invents a gate, and it only writes the machine half of the register
@@ -56,12 +60,13 @@ module HoldBacks
   class Refresh
     # What `--write` records in the fixture's `note`, so a rewritten snapshot says what it holds.
     NOTE = "Derived by `ruby test/repo-config/refresh-hold-backs.rb --write`; read by " \
-           "dependency-hold-backs.test.rb. `issue` is the follow-up card the register line beside the pin cites; " \
+           "dependency-hold-backs.test.rb. `workspaces` are the workspaces the derivation ran in, as found in the tree. " \
+           "`issue` is the follow-up card the register line beside the pin cites; " \
            "`--write` carries it over from the entry it replaces."
 
     def initialize(root = ROOT)
       @root = root
-      @declarations = Declarations.new(root)
+      @workspaces = HoldBacks.workspaces(root)
       @snapshot = Snapshot.new(File.join(root, FIXTURE))
     end
 
@@ -69,24 +74,27 @@ module HoldBacks
       "pnpm outdated -r --format json"
     end
 
-    def outdated_json
-      output = IO.popen(["pnpm", "outdated", "-r", "--format", "json"], chdir: @root, &:read)
+    # One workspace's registry view, run where that workspace's lockfile is.
+    def outdated_json(workspace)
+      output = IO.popen(["pnpm", "outdated", "-r", "--format", "json"], chdir: File.join(@root, workspace.dir), &:read)
       # `pnpm outdated` exits 1 whenever it has rows; unparseable output is the real failure.
-      raise "pnpm outdated produced no JSON:\n#{output}" unless output.strip.start_with?("{")
+      raise "pnpm outdated produced no JSON in #{workspace.dir}:\n#{output}" unless output.strip.start_with?("{")
 
       output
     end
 
     def derived
-      Derivation.new(@declarations, outdated_json).entries
+      @workspaces.flat_map { |workspace| Derivation.new(workspace, outdated_json(workspace)).entries }
     end
 
     def drift
-      HoldBacks.drift_between(@snapshot.entries, derived.map(&:to_h))
+      HoldBacks.coverage_drift(@snapshot.workspaces, @workspaces.map(&:dir)) +
+        HoldBacks.drift_between(@snapshot.entries, derived.map(&:to_h))
     end
 
     def write
       body = { "refreshed" => Date.today.to_s, "command" => command, "note" => NOTE,
+               "workspaces" => @workspaces.map(&:dir),
                "holdbacks" => HoldBacks.with_carried_issues(derived.map(&:to_h), @snapshot.entries) }
       File.write(File.join(@root, FIXTURE), "#{JSON.pretty_generate(body)}\n")
     end

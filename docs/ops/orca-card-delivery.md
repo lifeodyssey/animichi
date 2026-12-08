@@ -1,6 +1,7 @@
 # Orca card delivery: Ready for Dev to merged PR
 
-Owner decisions: 2026-09-12 and 2026-09-13. Scope: backend, Infra, and CI/CD cards that are already
+Owner decisions: 2026-09-12 and 2026-09-13; visible-UI cards joined the scope on 2026-12-03 (owner:
+「写上，界面卡也归这份文档管」). Scope: backend, Infra, CI/CD and visible-UI cards that are already
 Ready for Dev. This is the operating contract for an Orca coordinator; it is not
 an implemented background scheduler or evidence that a card has run.
 
@@ -24,6 +25,11 @@ Ready for Dev -> In Dev: /implement and local gates -> Dev Done
   -> squash merge -> verify GitHub merge record
   -> Ready for QA -> [later] API/E2E/Computer Use acceptance testing -> PO review
 ```
+
+A card of the four kinds the owner reviews before merge (UI, database, async or time-series,
+secrets; `docs/agents/delivery-flow.md`, owner 2026-10-09) does not reach the squash merge until
+the owner has accepted it. For a visible-UI card that acceptance follows the screenshot handoff in
+`docs/agents/frontend.md` and covers only the head the owner looked at.
 
 API/E2E/Computer Use acceptance testing is phase 2 and is deferred. Existing tests
 and required CI still run in phase 1; deferral does not permit disabling checks.
@@ -183,9 +189,15 @@ At most three automatic review rounds are allowed per card; opening a PR does
 not reset the counter. These post-PR changes do not consume a round and are not
 re-reviewed (owner, 2026-09-18): fixes for bot findings (fix, reply inline,
 resolve), CI-environment fixes (a Ruby version), commit or PR body wording, and
-restack conflict resolution reported hunk by hunk. The list waives a review-seat
+restack conflict resolution reported hunk by hunk. (The stack step retired 2026-10-09 —
+ADR 0009; restack conflicts no longer arise.) The list waives a review-seat
 round only; it does not waive the coordinator's own verification of a code change
-before merge. Any other post-PR code change needs a fresh review within that
+before merge. Merging `main` into an approved head is not on this list: confirm
+the diff against `main` has the same patch-id as the reviewed one, then the
+review seat re-approves the merge head, and nobody but the seat writes the SHA
+in `Review: APPROVE at <sha>`
+([Review before the PR opens](../agents/delivery-flow.md#review-before-the-pr-opens-owner-2026-09-24),
+2026-11-23). Any other post-PR code change needs a fresh review within that
 budget. If the third round fails, or later changes would need a fourth, preserve
 all evidence and return the card to HUMAN. Do not create
 another Run/card to evade the limit. Infrastructure/dispatch failures are recorded
@@ -308,4 +320,23 @@ Read the actual skill; provide frozen spec/base/head and let it organize its wor
 Your effective model must differ from every model that wrote this candidate.
 Report actual findings and evidence without editing the candidate. Report a model
 identity mismatch or unavailable required skill as blocked, never as approval.
+```
+
+A review of a visible-UI card (`docs/agents/frontend.md`) appends one more instruction
+after the Reviewer one. The Reviewer instruction itself stays as it is: the zdev
+review-brief generator copies it verbatim.
+
+```text
+Visible-UI reviewer: Open every before/after and flow screenshot the brief lists, and
+judge how the surface looks as well as the code. The brief must list desktop and
+mobile screenshots of every state the change touches; if one is missing or will not
+open, name the gap and do not approve. Check that:
+- emphasis follows the intended order: the primary action stands out from what
+  surrounds it without competing with the page's other main controls, such as search;
+- every button is clearly distinct from the card or surface it sits on;
+- headings, body text and labels read in a clear order of size and weight;
+- every state (loading, empty, failed, filled) keeps the same section frame;
+- each layout holds at both widths without needless height or empty bands.
+Name each screenshot you opened. Correct code whose screenshots look wrong is
+CHANGES REQUIRED.
 ```

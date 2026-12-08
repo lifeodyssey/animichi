@@ -1,8 +1,11 @@
 # prisma-geography — AGENTS.md
 
 Private Prisma 8 extension pack for an SRID-constrained PostGIS geography point. Root guide:
-`../../AGENTS.md`. This package is independent infrastructure; no catalog or users consumer moves here
-until its owning migration card.
+`../../AGENTS.md`. Its consumers: `@animichi/prisma-geography/control` is loaded by the data-plane
+chain (`packages/pi-session-neon/prisma.config.ts`) and the migrator
+(`workers/migrator/src/prisma-control.ts`); `@animichi/prisma-geography/runtime` by
+`workers/catalog/src/db/prisma.ts`, `workers/users/src/db/prisma.ts` and
+`workers/api/src/native-client.ts`; and the catalog builds its point values with `geographyPoint`.
 
 - `pnpm run contract:emit` — regenerate `src/contract.json` and `src/contract.d.ts`.
 - `pnpm exec prisma migration plan --name <snake_slug> --json` — plan a native migration after emission.
@@ -19,8 +22,11 @@ until its owning migration card.
 The public package surface has seven exports. `./control` is the authoring/control descriptor loaded by
 `prisma.config.ts`; `./runtime` is a distinct runtime descriptor loaded by a Postgres client. Do not
 collapse them. The `geo.Geography(4326)` author must remain the only way this package creates its
-`geography(Point,4326)` column. Runtime values are structured longitude/latitude Points carrying the
-declared SRID. `dwithinMeters` and `distanceMeters` use PostGIS geography metre semantics;
+`geography(Point,4326)` column. Its data type, `geo/geography`, declares no parameters and writes that
+one column type: Prisma 8 (rc.24) fills a type text's `{param}` only from an arktype parameter schema,
+which this package does not depend on, so the codec keeps the column's `srid` and refuses every SRID
+but 4326 (`src/geography/srid.ts`), and `contract emit` refuses `geo.Geography(3857)`. Runtime values
+are structured longitude/latitude Points carrying the declared SRID. `dwithinMeters` and `distanceMeters` use PostGIS geography metre semantics;
 `knnOrder` must lower to the true `<->` infix operator.
 
 Application and migration/query authoring code must not use a raw-SQL fallback. Raw PostgreSQL text is

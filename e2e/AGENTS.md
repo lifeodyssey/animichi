@@ -23,10 +23,11 @@ measured rather than grepped — and `fixtures/chat-stream.test.ts` — the reco
 serves, held to the session id `responseChunks` always writes (#1903)),
 then builds `apps/web`, serves
 the emitted Worker with `wrangler dev` on **this checkout's own port** itself (`playwright.config.ts`
-`webServer`, opt-in through `E2E_SERVE_EMITTED_WORKER=1`) and runs the sixteen specs the lane
+`webServer`, opt-in through `E2E_SERVE_EMITTED_WORKER=1`) and runs the nineteen specs the lane
 owns — `web-404`, `web-maplibre-canary`, `web-chat-anonymous`, `web-chat-clarify-pick`,
 `web-chat-error-states`, `web-chat-save-login-wall`, `web-chat-selection`,
-`web-chat-settings-return`, `web-hero-query`, `web-state-ownership`, `web-a11y-axe`,
+`web-chat-settings-return`, `web-hero-query`, `web-my-routes`, `web-my-routes-deadline`,
+`web-my-routes-retry-after-deadline`, `web-state-ownership`, `web-a11y-axe`,
 `web-a11y-keyboard`, `web-a11y-states`, `web-cwv`, `web-runtime-config`, `web-splash` — with
 `--grep-invert @perf-mobile-cold`, so the timed cold-start cases stay in `test:perf-mobile-cold`; the promotion
 gate forbids timing asserts, and a runner's CPU is not a budget.
@@ -44,7 +45,7 @@ spec out of the lane always names a repair card; whether that card exists or is 
 checked, because that means calling GitHub and this contract stays offline. Naming it in a table
 is what keeps an unrun spec visible instead of reading as green.
 After the emitted-Worker specifications, the same `test` command runs the native browser lane
-(`edge-worker test:native-browser`). It starts disposable Postgres, bundles the actual native
+(the `api` package's `test:native-browser`). It starts disposable Postgres, bundles the actual native
 SessionAgent with Wrangler, and serves the real web app through Vite’s same-origin proxy.
 Chromium verifies leaving a running tool and returning through SDK GET resume, one admission /
 one quota reservation, and a real network heartbeat across controlled browser time. Only the
@@ -95,7 +96,7 @@ OS assigns one per lane — the same recipe `packages/agent`'s integration harne
 
 `pnpm run test:login` is the **live login lane**, kept out of `test` because its inputs are
 different in kind: it serves the emitted Worker pointed at a real Neon Auth branch
-(`NEON_AUTH_BASE_URL`, the staging branch `workers/edge/wrangler.toml` verifies) and drives the
+(`NEON_AUTH_BASE_URL`, the staging branch `workers/api/wrangler.toml` verifies) and drives the
 real password sign-in and `/auth/callback` redeem. Credentials come from a repo-root `.env.test`
 (Path A, `docs/ops/auth-migration-neon.md` §4), which the lane's own interpreter loads:
 
@@ -187,6 +188,18 @@ fails, and with the exemption inverted seven of its cases fail.
   before a spec runs, naming the port and the process holding it.
 - `web-404.spec.ts` — `apps/web` branded-not-found contract.
 - `web-chat-*.spec.ts` — `apps/web` chat anonymous / error-state / selection / login-wall flows.
+- `web-my-routes.spec.ts` — the signed-in home (`/`) as the home of saved routes: each stage's
+  label and next step, the always-present 「新しい巡礼」 entry, the failed-read retry, and the
+  mobile arrival rule (a caller with a route stays, one without is handed to chat).
+- `web-my-routes-deadline.spec.ts` — the saved-route read's deadline (owner 2026-12-03: 「加超时，
+  超时也算一种事件」): a read the users service never answers shows the placeholder animation, then
+  becomes the retryable failure once the deadline passes, and the retry re-reads the list; on a
+  mobile viewport that failure is what releases the splash, so `/` stays rather than handing off.
+- `web-my-routes-retry-after-deadline.spec.ts` — the retry on a phone that already reached the
+  home list (owner 2026-12-04: once the first answer has shown the list, the decision to stay is
+  kept). The re-read refreshes in place under the released splash instead of covering the page
+  again, and a re-read that comes back empty lands the empty state on `/` rather than handing the
+  visitor to chat — only the first arrival with no route does that.
 - `web-neon-login.spec.ts` — **live** Neon Auth login round-trip (AUTH-2 #950): password sign-in
   against the real Neon Auth origin via `context.request`, then the app's `/auth/callback`
   exchange. **Fails by name** without `NEON_AUTH_BASE_URL` + `QA_NEON_USER_EMAIL` +
@@ -209,6 +222,11 @@ fails, and with the exemption inverted seven of its cases fail.
   from `apps/web/web-cwv.config.ts`.
 - `fixtures/map-spike.ts` — canvas pixel reads for the map spike; its ground colours come from
   `apps/web/src/features/map-spike/map-colors.ts`, the same literals `map-style.ts` paints.
+- `fixtures/anonymous-visitor.ts` — the `anonymousVisitor` Playwright fixture (`test.extend`) and
+  the `test`/`expect` the chat specs import: the signed-out session stub, the entry's Turnstile and
+  health stubs, and `enterChat()` (load `/chat`, pass the gate, wait for hydration and the
+  composer). It navigates nowhere on its own; a spec calls each step where its own setup needs it,
+  so the routes and clocks it registers first keep their place.
 - `fixtures/chat-stream.ts` — the recorded agent streams every chat spec replays. The recordings
   carry the envelope the deployed edge sends, `session_id` included (#1903), and
   `RECORDING_SESSION_ID` is the id they assign; `patchSessionId` overrides it for a spec that names
@@ -225,5 +243,5 @@ fails, and with the exemption inverted seven of its cases fail.
   injection). It is not coming back: the Neon flow is an HttpOnly cookie on the Neon Auth origin,
   which is exactly why the live login spec signs in through the browser context's shared cookie
   jar rather than injecting a token. Recover the old fixture from git history only for reference.
-- The remaining `e2e/fixtures/` hold `chat-stream.ts`, its specification `chat-stream.test.ts`, and
-  `map-spike.ts`.
+- The remaining `e2e/fixtures/` hold `anonymous-visitor.ts`, `chat-stream.ts`, its specification
+  `chat-stream.test.ts`, and `map-spike.ts`.

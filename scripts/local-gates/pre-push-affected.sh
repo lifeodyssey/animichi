@@ -8,17 +8,21 @@ set -euo pipefail
 unset "${!GIT_@}"
 cd "$(git rev-parse --show-toplevel)"
 
-# Root analyzer configs (`codecov.yml`, `.codacy.yml`, `.sonarcloud.properties`)
-# name CI-side scanners with no local gate; `.gitleaks.toml` is the one whose
-# scanner already ran on this change at pre-commit, which reads the staged diff;
+# Root analyzer configs (`codecov.yml`, `.codacy.yml`, `.sonarcloud.properties`,
+# `osv-scanner.toml`) name CI-side scanners with no local gate; `.gitleaks.toml`
+# is the one whose scanner already ran on this change at pre-commit, which reads
+# the staged diff;
 # `Gemfile`, `Gemfile.lock` and `.ruby-version` pin the Ruby the `contracts` job
 # runs, and `.github/test/workflow-ruby-toolchain.test.rb` there is their gate;
+# `.nvmrc` is the repository's one Node version source (#716) and
+# `test/repo-config/node-version-source.test.rb` is its reader, the same
+# single-root-pin shape, so it needs no package gate of its own;
 # the two root env SHEETS (`.env.example`, `.env.test.example`) are operator
 # documentation: the root-allowlist check owns their top-level ENTRY, not their
 # contents, and a credential pasted into one is caught by the pre-commit secret
 # scan, which reads the staged diff and does not route (#1813);
 # `supabase/` is the archived historical migration dir (#1000), not a live surface.
-NO_PACKAGE='^(docs/|\.claude/|\.semgrep|codecov\.yml$|\.codacy\.yml$|\.sonarcloud\.properties$|\.gitleaks\.toml$|supabase/|\.pre-commit-config\.yaml$|commitlint\.config\.js$|Makefile$|\.gitignore$|Gemfile$|Gemfile\.lock$|\.ruby-version$|\.env\.example$|\.env\.test\.example$|[^/]+\.md$)'
+NO_PACKAGE='^(docs/|\.claude/|\.semgrep|codecov\.yml$|\.codacy\.yml$|\.sonarcloud\.properties$|osv-scanner\.toml$|\.gitleaks\.toml$|supabase/|\.pre-commit-config\.yaml$|commitlint\.config\.js$|Makefile$|\.gitignore$|Gemfile$|Gemfile\.lock$|\.ruby-version$|\.nvmrc$|\.env\.example$|\.env\.test\.example$|[^/]+\.md$)'
 ROOT_MANIFEST='^(pnpm-lock\.yaml|package\.json|pnpm-workspace\.yaml|\.npmrc)$'
 # The contracts bucket (#1883): the three families CI's `contracts` job owns and
 # no workspace package does — `.github/**` is what every `.github/test/*.test.rb`
@@ -34,6 +38,18 @@ SPEC_REFERENCES='^scripts/local-gates/(check-spec-references(\.test)?\.sh|spec-r
 # An agent-context document is a documentation change wherever it lives; the
 # nested ones a workspace package owns are covered, `migrations/AGENTS.md` is not.
 AGENT_CONTEXT='^(.*/)?(AGENTS|CLAUDE|CONTEXT)\.md$'
+# A README is a documentation change at any depth — the scope #2161 gave
+# check-agents-refs.sh — so it counts toward the docs tally. The match is that
+# gate's `*README.md` pathspec: any tracked path ending in `README.md`. A
+# localized `README.ja.md` does not end in `README.md`, so it is not one — a
+# root one reaches the tally through the `[^/]+\.md$` arm, a nested one through
+# its package. Unlike AGENT_CONTEXT, README_DOC is not added to `covered` below:
+# a README under a package or the whitelist is already owned, and an unowned one
+# still fails closed rather than being waved through here. The dated-history
+# READMEs that gate skips (`docs/archive/`, a dated `docs/iterations/`
+# directory) sit under `docs/`, which this bucket already selects, so their
+# exclusion is the checker's job.
+README_DOC='README\.md$'
 # The routing table: one row per workspace package, `<directory> <bucket>...`.
 # `package` runs the package's own four scripts. A
 # workspace package with no row stops the push here — a package that leaves the
@@ -52,8 +68,8 @@ packages/eval package
 packages/pi-session-neon package
 packages/prisma-geography package
 packages/test-postgres package
+workers/api package
 workers/catalog package
-workers/edge package
 workers/migrator package
 workers/users package
 '
@@ -76,24 +92,67 @@ has_bucket() { case " $1 " in *" $2 "*) return 0 ;; *) return 1 ;; esac; }
 # green. This repository is one worktree per card, so the rule costs nothing.
 head_sha="$(git rev-parse HEAD)"
 base="$(git merge-base origin/main HEAD)"
+tips=()
 records=""
 [ -t 0 ] || records="$(cat)"
 [ -n "$records" ] || records="PRE_COMMIT_TO_REF ${PRE_COMMIT_TO_REF:-$head_sha} _ ${PRE_COMMIT_FROM_REF:-$ZERO}"
 while read -r local_ref local_sha _ remote_sha; do
   { [ -n "$local_sha" ] && [ "$local_sha" != "$ZERO" ]; } || continue  # a deletion pushes no content
   [ "$local_sha" = "$head_sha" ] || { printf 'pre-push: refs must be pushed from their own worktree (HEAD is %s, pushing %s@%s)\n' "$head_sha" "$local_ref" "$local_sha" >&2; exit 1; }
-  # A remote sha already in this history is the tighter base: only what is new.
-  ! git merge-base --is-ancestor "${remote_sha:-$ZERO}" HEAD 2>/dev/null || base="$remote_sha"
+  # A remote sha in this history is what the remote already has of the ref; one
+  # outside it (a first push's zero) holds nothing of HEAD's, and the merge base
+  # stands in for it.
+  seen="$base"
+  ! git merge-base --is-ancestor "${remote_sha:-$ZERO}" HEAD 2>/dev/null || seen="$remote_sha"
+  tips+=("$seen")
 done <<<"$records"
+# A push that carries HEAD to several refs is new to the remote wherever any one
+# of them lacks a commit, so it is gated from what all of them hold: the best
+# common ancestors of their tips, which on one line is the oldest tip.
+# `git merge-base --octopus --all` finds them over the whole set, so the order of
+# the records cannot change them — given the whole set in one call. Split into
+# batches, as xargs splits a long list (5000 arguments on macOS, 128 KiB on
+# Linux), each batch answers for itself, and a floor one batch finds can be a
+# commit another batch's refs lack. So every tip is an argument of the one call,
+# and tips that share no commit, or more than one command line holds, stop the
+# push. Two at a time would lose a floor where refs crossed merges: two tips can
+# hold two best common ancestors, git's plain answer names one, and the next step
+# can fall past a commit every ref holds. A push of deletions alone has no tip,
+# and the merge base stands in.
+[ "${#tips[@]}" -gt 0 ] || tips=("$base")
+floors="$(git merge-base --octopus --all "${tips[@]}")" ||
+  { printf 'pre-push: no common floor for the %s remote tips (they share no commit, or exceed one command line)\n' "${#tips[@]}" >&2; exit 1; }
+# One floor narrows the diff only when it already holds the merge base. One that
+# does not is from before the main this branch merged: pre-commit's starting
+# point for the first push of a branch that forked from an older main (the parent
+# of its oldest commit no remote ref has), or the sha of a branch pushed before
+# the merge. As the base it put main's own changes in the diff, and a lockfile
+# main had changed selected every package. Those changes are not gated again:
+# main's CI gated them, and the branch with the new main is the pull request's CI
+# to check, which needs the branch up to date. What is gated is the branch's net
+# change against the main it now contains, a file the merge's conflict resolution
+# wrote included (替身 2026-12-04 代定). Several floors — refs that crossed merges
+# — leave no one commit that every ref holds, so the merge base stays: the diff
+# takes one base, and the widest the gate uses gates more rather than miss a
+# package.
+if [ "$(grep -c . <<<"$floors")" = 1 ] && git merge-base --is-ancestor "$base" "$floors"; then
+  base="$floors"
+fi
 
 # A message CI's `commits` job rejects must not leave the laptop, so the message
 # check runs here — before any package gate — over exactly the commits this push
 # adds (#1467). That is not `$base..HEAD`: a branch that merged main reaches
 # main's own squash commits through that range, and the merge button wrote those,
 # not the branch — linting them refuses the repository's own history (#1804). So
-# the walk is `HEAD ^base ^origin/main`, with `$base` standing in for a first
-# push's zero remote sha (there is no such object to exclude).
-walk="$(git rev-list --reverse "$base"..HEAD --not origin/main)"
+# the walk is `HEAD ^<floors> ^origin/main`, with the merge base standing in for a
+# first push's zero remote sha (there is no such object to exclude). It excludes
+# every floor, since a commit all the pushed refs hold is reachable from one of
+# them, and starts after the floors, not `$base`: the diff's base falls back to
+# the merge base when a floor does not hold it, or when there are several, and
+# would read again what the remote has. rev-list reads those revisions from its
+# standard input, one per line as git gave the floors, so no command line limits
+# them.
+walk="$({ printf 'HEAD\n^origin/main\n'; awk '{ print "^" $0 }' <<<"$floors"; } | git rev-list --reverse --stdin)"
 
 # One commit against the repository's own rules, read on its own: `^!` is that
 # commit and not its parents, where `<sha>^..<sha>` would read the line a merge
@@ -153,7 +212,7 @@ while read -r dir name; do
   fi
 done <<<"$projects"
 schema=$(grep -cE '^packages/pi-session-neon/migrations/' <<<"$changed" || true)
-docs=$(grep -cE "^(docs/|\.claude/|[^/]+\.md$)|$SPEC_REFERENCES|$AGENT_CONTEXT" <<<"$changed" || true)
+docs=$(grep -cE "^(docs/|\.claude/|[^/]+\.md$)|$SPEC_REFERENCES|$AGENT_CONTEXT|$README_DOC" <<<"$changed" || true)
 contracts=$(grep -cE "$CONTRACTS" <<<"$changed" || true)
 printf 'pre-push: packages:%s | schema=%s deps=%s docs=%s contracts=%s\n' \
        "${packages:- (none)}" "$schema" "$deps" "$docs" "$contracts"

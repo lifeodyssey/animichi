@@ -9,20 +9,15 @@ class DependencyHoldBacksTest < Minitest::Test
   include HoldBacks
 
   def setup
-    @declarations = HoldBacks::Declarations.new
+    @workspaces = HoldBacks.workspaces
+    @declarations = @workspaces.first
     @snapshot = HoldBacks::Snapshot.new
     @source = @declarations.register_source
     @lines = @source.lines.map(&:chomp)
   end
 
   def register_lines
-    # Ruby 2.6 (the macOS system ruby the pre-push gate runs) has no `filter_map`.
-    @register_lines ||= @lines.each_with_index.map do |text, index|
-      match = REGISTER_LINE.match(text.strip)
-      next if match.nil?
-
-      { index: index, package: match[:package], declared: match[:declared], latest: match[:latest], issue: match[:issue] }
-    end.compact
+    @register_lines ||= HoldBacks.register_lines(@source)
   end
 
   def manifest_pins_block
@@ -41,14 +36,15 @@ class DependencyHoldBacksTest < Minitest::Test
     end
   end
 
+  # The lines that register an entry: its package, range and latest, declared where the entry is.
   def lines_for(entry)
-    register_lines.select { |line| ["package", "declared", "latest"].all? { |key| line[key.to_sym] == entry.fetch(key) } }
+    register_lines.select { |line| %w[package declared latest declaredIn].all? { |key| line[key.to_sym] == entry.fetch(key) } }
   end
 
   # The declaration the fixture claims, still declared where it claims.
   def declaration_findings
     @snapshot.entries.map do |entry|
-      found = @declarations.specifier_for(entry.fetch("package"))
+      found = HoldBacks.declaration_of(entry, @workspaces)
       next if found == [entry.fetch("declared"), entry.fetch("declaredIn")]
 
       "#{entry.fetch('package')}: declared #{found.inspect}, the register says " \
@@ -71,7 +67,7 @@ class DependencyHoldBacksTest < Minitest::Test
   def comment_findings
     @snapshot.entries.map do |entry|
       found = lines_for(entry)
-      missing = ["#{entry.fetch('package')}@#{entry.fetch('declared')}: no `# hold-back:` line for it"]
+      missing = ["#{entry.fetch('package')}@#{entry.fetch('declared')}: no `# hold-back:` line for it in #{entry.fetch('declaredIn')}"]
       found.empty? ? missing : found.map { |line| placement_finding(entry, line) }
     end.flatten.compact
   end
@@ -98,11 +94,10 @@ class DependencyHoldBacksTest < Minitest::Test
 
   def orphan_findings
     register_lines.map do |line|
-      next if @snapshot.entries.any? do |entry|
-        entry.fetch("package") == line[:package] && entry.fetch("declared") == line[:declared] && entry.fetch("latest") == line[:latest]
-      end
+      next if @snapshot.entries.any? { |entry| lines_for(entry).include?(line) }
 
-      "line #{line[:index] + 1}: #{line[:package]}@#{line[:declared]} -> #{line[:latest]} names an entry that is not below latest"
+      "line #{line[:index] + 1}: #{line[:package]}@#{line[:declared]} -> #{line[:latest]} in #{line[:declaredIn]} " \
+        "names an entry that is not below latest"
     end.compact
   end
 
@@ -123,8 +118,13 @@ class DependencyHoldBacksTest < Minitest::Test
                     .map { |line| "line #{line[:index] + 1}: cites ##{line[:issue]}, the snapshot registers ##{recorded}" }
   end
 
+  # A workspace the tree holds that the snapshot was never derived over holds pins nobody checked.
+  def coverage_findings
+    HoldBacks.coverage_drift(@snapshot.workspaces, @workspaces.map(&:dir)).map { |step| "#{step} — refresh the register" }
+  end
+
   def findings
-    declaration_findings + below_latest_findings + comment_findings + orphan_findings + issue_findings
+    declaration_findings + below_latest_findings + comment_findings + orphan_findings + issue_findings + coverage_findings
   end
 
   def test_every_below_latest_pin_carries_its_reason_and_nothing_else_does

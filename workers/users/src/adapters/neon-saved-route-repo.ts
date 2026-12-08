@@ -12,12 +12,13 @@
  * What survives is the narrow part that is a policy rather than a shape:
  * `title` is nullable in the contract but non-null in the public model (null
  * reads as ""), the contract types `status` as a plain String where the public
- * model wants the domain's union, and `timestamptz` is normalized to ISO at the
- * wire boundary — a deployment fact about workerd, not a guess about the shape.
+ * model wants the domain's union, and `timestamptz` is normalized at the wire
+ * boundary to the millisecond ISO form the public model carries (the codec's
+ * own read keeps every fractional digit; see src/db/timestamptz.ts).
  *
- * Owns statement building and row mapping only — the ListSavedRoutes action
- * (src/application/list-saved-routes.ts) owns the newest-update-first ordering
- * policy.
+ * Owns statement building and row mapping. The newest-update-first order the
+ * SavedRouteReader port promises (src/application/list-saved-routes.ts) is the
+ * list statement's own ORDER BY, so the database sorts and the action does not.
  */
 import type {
   SaveSavedRouteInput,
@@ -28,7 +29,8 @@ import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { DeleteOwnedOutcome, DeleteSavedRouteStore } from "../application/delete-saved-route";
 import type { SavedRouteReader } from "../application/list-saved-routes";
 import type { SavedRouteStore } from "../application/save-saved-route";
-import type { UsersPlanExecutor, UsersPrisma, UsersStatementBuilder } from "../db/prisma";
+import type { RowOf, UsersPlanExecutor, UsersPrisma, UsersStatementBuilder } from "../db/prisma";
+import { iso, nullableIso } from "../db/timestamptz";
 import { isSavedRouteStatus } from "../domain/saved-route-status";
 import type { OwnerLookup } from "../domain/ownership";
 
@@ -36,22 +38,21 @@ import type { OwnerLookup } from "../domain/ownership";
  * get one shape — the SQL builder's half of the old `savedRouteReturning()`. */
 const SAVED_ROUTE_COLUMNS = ["id", "title", "point_ids", "status", "saved_at", "updated_at"] as const;
 
-/** The row a plan resolves to, read back off the plan rather than re-declared. */
-type RowOf<Plan> = Plan extends SqlOrmPlan<infer Row> ? Row : never;
-
-/** Normalize a Postgres timestamptz (a Date under Node, text under workerd). */
-function iso(value: Date | string): string {
-  return new Date(value).toISOString();
-}
-
-function nullableIso(value: Date | string | null): string | null {
-  return value === null ? null : iso(value);
-}
-
 /** The contract types `status` as a plain String; the public model wants the union. */
 function savedRouteStatus(value: string): SavedRouteStatus {
   if (!isSavedRouteStatus(value)) throw new Error("invalid saved route row");
   return value;
+}
+
+function isPointId(value: string | null): value is string {
+  return value !== null;
+}
+
+/** The contract types `point_ids` as `String?[]`; the public model has no null element. */
+function savedRoutePointIds(values: readonly (string | null)[]): string[] {
+  const pointIds = values.filter(isPointId);
+  if (pointIds.length !== values.length) throw new Error("invalid saved route row");
+  return pointIds;
 }
 
 /** Map one typed row onto the public saved-route model. */
@@ -59,18 +60,23 @@ export function toSavedRoute(row: SavedRouteRow): SavedRoute {
   return {
     id: row.id,
     title: row.title ?? "",
-    point_ids: [...row.point_ids],
+    point_ids: savedRoutePointIds(row.point_ids),
     status: savedRouteStatus(row.status),
     saved_at: nullableIso(row.saved_at),
     updated_at: iso(row.updated_at),
   };
 }
 
-/** Owner-scoped SELECT of the caller's own saved routes. */
+/** Owner-scoped SELECT of the caller's own saved routes, newest update first.
+ * Equal `updated_at` falls back to `id` (uuidv7, so the newest-created first),
+ * which makes the order total. No LIMIT: the contract defines no page size, and
+ * apps/web finds a route in this list before opening its detail page. */
 function listOwnedPlan(builder: UsersStatementBuilder, userId: string) {
   return builder.public.saved_routes
     .select(...SAVED_ROUTE_COLUMNS)
     .where((fields, fns) => fns.eq(fields.user_id, userId))
+    .orderBy("updated_at", { direction: "desc" })
+    .orderBy("id", { direction: "desc" })
     .build();
 }
 
@@ -85,6 +91,9 @@ function findOwnerPlan(builder: UsersStatementBuilder, id: string) {
     .build();
 }
 
+/** One saved_routes INSERT row, as the contract's builder types it. */
+export type SavedRouteInsertRow = Parameters<UsersStatementBuilder["public"]["saved_routes"]["insert"]>[0][number];
+
 /** The columns a create writes. `id` is absent on purpose: the column's
  * `uuidv7()` default assigns it, so the database owns identity (#1632, §4.2).
  * `updated_at` is absent too wherever the column default may speak. */
@@ -92,7 +101,7 @@ function createValues(
   userId: string,
   input: SaveSavedRouteInput,
   savedAt: string | null,
-): Record<string, unknown> {
+): SavedRouteInsertRow {
   return {
     user_id: userId, title: input.title, point_ids: input.point_ids,
     status: input.status, saved_at: savedAt,
@@ -102,7 +111,7 @@ function createValues(
 /** INSERT ... RETURNING from one already-built values record. */
 export function insertSavedRoutePlan(
   builder: UsersStatementBuilder,
-  values: Record<string, unknown>,
+  values: SavedRouteInsertRow,
 ): SqlOrmPlan<SavedRouteRow> {
   return builder.public.saved_routes
     .insert([values])
@@ -152,7 +161,7 @@ export async function firstRow<Row>(
   return (await scope.query(plan))[0];
 }
 
-/** The caller's own saved routes, row-normalized, in store order. */
+/** The caller's own saved routes, row-normalized, in the order the port promises. */
 export class NeonSavedRouteRepo implements SavedRouteReader {
   constructor(private readonly prisma: UsersPrisma) {}
 

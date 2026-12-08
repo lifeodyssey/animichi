@@ -9,7 +9,7 @@ separates the Neon data plane from the historical Supabase compatibility archive
 | Surface | Source of truth | Apply mechanism | Boundary |
 |---|---|---|---|
 | Neon catalog, user and native agent data | `packages/pi-session-neon/src/contract.prisma` plus the emitted chain under `packages/pi-session-neon/migrations/` | Prisma 8's programmatic migration API, inside the migrator Worker | The only versioned schema history for Neon. The chain is schema-only; reference/seed data (e.g. the gazetteer at `workers/catalog/data/gazetteer_seed.sql`) is loaded separately and idempotently (`make seed-gazetteer`) |
-| Catalog/users runtime access | the contract this chain generates (`@animichi/pi-session-neon/contract`) | Prisma 8 builder plans on a per-request runtime | No worker keeps a schema of its own since #1633; `workers/edge/test/migration-boundary.test.ts` pins that none grows one back |
+| Catalog/users runtime access | the contract this chain generates (`@animichi/pi-session-neon/contract`) | Prisma 8 builder plans on a per-request runtime | No worker keeps a schema of its own since #1633; `workers/api/test/migration-boundary.test.ts` pins that none grows one back |
 | Supabase auth/legacy compatibility (**HISTORICAL**) | `supabase/migrations/` | **Not applied** — archived/historical only (issue #1000); never a live apply or source surface | The Prisma chain is the single authority; never a source for new Neon catalog or user tables |
 
 The chain is append-only once a migration has reached a shared environment. Do not edit an
@@ -44,8 +44,8 @@ Animichi-owned persistent entity primary key to `uuid DEFAULT uuidv7()` (native 
   `anon_*` / Neon Auth subject), `bangumi.id`, `points.id`, `locations.id`,
   `media_assets.point_id` (Anitabi point id), `ingest_jobs.work_id`, `raw_anitabi.work_id`,
   `raw_bangumi.work_id`, memory operation/ledger ids, and composite keys
-  (`daily_usage`, `anon_daily_message_count`, `leg_cache`, `location_aliases`,
-  `saved_route_anime`, `series_edges`, `agent_memory.path`).
+  (`daily_usage`, `anon_daily_message_count`, `user_daily_message_count`, `leg_cache`,
+  `location_aliases`, `saved_route_anime`, `series_edges`, `agent_memory.path`).
 
 After this cutover, the normal append-only policy resumes for every shared environment.
 
@@ -100,8 +100,8 @@ approved, it would follow its own owner/runbook and must not add or alter Neon d
   names no database credential at all (#1365). Neither path may reintroduce `supabase db push` or
   a Drizzle migration command.
 - `.github/workflows/cd.yml` selects the affected set for each main SHA, builds one artifact, and
-  applies the migration chain in the `CD / staging` job's migration unit — before its services,
-  edge and web steps. Both
+  applies the migration chain in the `CD / staging` job's migration unit — before it publishes
+  the selected services. Both
   environments run `scripts/delivery/migrate-through-worker.sh <env>` against their own migrator
   Worker, each with its own DSN and its own OIDC allowlist. There is no manual or tag-triggered
   alternate deploy path.
@@ -140,7 +140,7 @@ before promoting production. Keep the raw DSN and tokens out of logs and PRs.
 - [`.github/workflows/pr-verification.yml`](../../.github/workflows/pr-verification.yml) — affected PR/static gates
 - [`.github/workflows/cd.yml`](../../.github/workflows/cd.yml) — main-only affected release orchestration
 - [`scripts/delivery/migrate-through-worker.sh`](../../scripts/delivery/migrate-through-worker.sh) — the OIDC handshake CD applies staging migrations through
-- [`workers/edge/test/migration-boundary.test.ts`](../../workers/edge/test/migration-boundary.test.ts) — static boundary guard
+- [`workers/api/test/migration-boundary.test.ts`](../../workers/api/test/migration-boundary.test.ts) — static boundary guard
 - [`docs/specs/2026-09-16-migration-apply-point-eval.md`](../specs/2026-09-16-migration-apply-point-eval.md) —
   why the apply point stays a platform-side executor and not application boot (#1039)
 
@@ -155,10 +155,11 @@ Owner service = BC that may **write** the table under greenfield. Reads may be b
 | Table (today) | Owner service | Notes / greenfield |
 | --- | --- | --- |
 | `bangumi`, `points`, `aliases`, `series_edges` | **catalog** | Master data |
-| `ingest_jobs`, `cluster_version`, `raw_anitabi`, `raw_bangumi`, `media_assets` | **catalog** | Pipeline |
+| `ingest_jobs`, `raw_anitabi`, `raw_bangumi`, `media_assets` | **catalog** | Pipeline |
+| `cluster_version` | **catalog** | **Retired**: nothing read it, the publish stopped writing it (#2076), and the chain's `drop_cluster_version_tables` migration drops it |
 | `leg_cache` | **catalog** | Transit cache |
 | `locations`, `location_aliases` | **catalog** | Gazetteer |
-| `route_snapshots` | **catalog** | Target name `itinerary_snapshots` |
+| `itinerary_snapshots` (was `route_snapshots`) | **catalog** | **Retired**: no service called its store; dropped with `cluster_version` by the same migration |
 | `saved_routes` | **users** | Renamed from `routes` (#852 P1); user document |
 | `saved_route_anime` | **users** (FK to saved_routes) | Renamed from `route_anime` (#852 P1); SavedRoute–Bangumi link |
 | `sessions` | **agent** | Conversation ownership; the edge reads and writes it through bounded raw SQL. `conversations` / `conversation_messages` were never built |
@@ -166,7 +167,7 @@ Owner service = BC that may **write** the table under greenfield. Reads may be b
 | `agent_memory`, `agent_memory_operations`, `agent_memory_metadata` | **agent** | **Retired** with the Python agent (#1607) |
 | `photo_offers` | **agent** | **Retired**: #1604 deleted the photo search API and the namespace never gained a reader |
 | `turn_reservations` | **agent** | The turn ledger; the adoption route writes its markers by constraint name |
-| `daily_usage`, `anon_daily_message_count` | **agent** (write) | Quota / metering |
+| `daily_usage`, `anon_daily_message_count`, `user_daily_message_count` | **agent** (write) | Quota / metering |
 | `pi_sessions`, `pi_records`, `pi_scalar_values`, `pi_list_values` | **agent** | Native Pi session storage |
 | `agent_admissions`, `agent_open_operations`, `agent_settlements` | **agent** | Admission, recovery and settlement obligations |
 | `request_log`, `feedback`, `api_keys` | **agent** / platform | **Retired**: `api_keys` with AUTH-1 (#945), the other two with the Python agent (#1607) |

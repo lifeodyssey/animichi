@@ -1,4 +1,4 @@
-import { AnonLimitErrorEnvelope, readQuotaResetsAt } from "@animichi/contract";
+import { AnonLimitErrorEnvelope, UserLimitErrorEnvelope, readQuotaResetsAt, readUserQuotaResetsAt } from "@animichi/contract";
 import { DefaultChatTransport } from "ai";
 import type { PrepareSendMessagesRequest } from "ai";
 import type { RefObject } from "react";
@@ -37,17 +37,20 @@ const RejectionCodeEnvelope = z.object({ error: z.object({ code: z.string() }) }
 
 /**
  * Read the rejection's error code — which separates D8 (401/403 expiry) from
- * D11 (`anon_budget_exhausted`) and D12 (`anon_quota_exhausted`) — plus D12's
- * `quota_resets_at`, read through the shared contract. Only failures are
- * parsed; a streaming 2xx body is never touched, let alone buffered.
+ * D11 (`anon_budget_exhausted`), D12 (`anon_quota_exhausted`) and the
+ * signed-in twins D19/D20 (`user_quota_exhausted` / `user_budget_exhausted`)
+ * — plus the `quota_resets_at` those coded refusals carry, read through the
+ * shared contract. Only failures are parsed; a streaming 2xx body is never
+ * touched, let alone buffered.
  */
 async function readRejection(response: Response): Promise<RejectionDetail> {
   if (response.ok) return NO_REJECTION;
   const body: unknown = await response.clone().json().catch(() => undefined);
-  const limit = AnonLimitErrorEnvelope.safeParse(body);
+  const anon = AnonLimitErrorEnvelope.safeParse(body);
+  const user = UserLimitErrorEnvelope.safeParse(body);
   const rejection = RejectionCodeEnvelope.safeParse(body);
-  const code = limit.success ? limit.data.error.code : rejection.data?.error.code;
-  return { code, quotaResetsAt: readQuotaResetsAt(body) };
+  const code = anon.success ? anon.data.error.code : user.success ? user.data.error.code : rejection.data?.error.code;
+  return { code, quotaResetsAt: readQuotaResetsAt(body) ?? readUserQuotaResetsAt(body) };
 }
 
 function clearRejection(ref: SessionRef): void {

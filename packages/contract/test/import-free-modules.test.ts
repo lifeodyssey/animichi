@@ -1,13 +1,12 @@
 /**
- * The modules `workers/edge` reads at RUNTIME must stay free of runtime
+ * The modules `workers/api` reads at RUNTIME must stay free of runtime
  * imports (issue #1285).
  *
  * The edge Worker is bundled: a single value import from a module that imports
  * zod drags all 79 of zod's files into every isolate it starts, which is what
  * `AGENT_PATHS` and `DEFAULT_IDENTITY_POLICY` did before they were extracted
- * into their own modules. `workers/edge/bundle-smoke/entry-bundle.test.ts`
- * measures the built artifact; this gate fails one package earlier, on the
- * line that would cause it, and says which module lost the property.
+ * into their own modules. This gate fails in this package, on the line that
+ * would cause it, and names the module that lost the property.
  *
  * The scan covers all four shapes a module can be loaded by, not just the
  * `… from "…"` one: a side-effect `import "zod";` carries no `from` clause at
@@ -37,7 +36,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 /**
- * Every contract module `workers/edge/src` takes a VALUE from. `jwt.ts` and
+ * Every contract module `workers/api/src` takes a VALUE from. `jwt.ts` and
  * `oidc-github.ts` are the deliberate exceptions: they import jose, which the
  * Worker's own identity code loads anyway, so no bundle grows for them.
  */
@@ -48,6 +47,7 @@ const WORKER_READ_MODULES = [
   "src/constants.ts",
   "src/identity-policy.ts",
   "src/internal-binding.ts",
+  "src/neon-auth.ts",
   "src/public-catalog.ts",
 ];
 

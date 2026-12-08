@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
+import { USER_BUDGET_EXHAUSTED_CODE, USER_QUOTA_EXHAUSTED_CODE } from "@animichi/contract";
 import { TURNSTILE_REQUIRED_CODE } from "../../../src/features/chat/lib/error-classifier";
-import { maskRecomputeFailure, turnFailureState } from "../../../src/features/chat/use-turn-failure";
+import { UNLOCKED } from "../../../src/features/chat/quota-lock";
+import { maskRecomputeFailure, quotaLockOf, turnFailureState } from "../../../src/features/chat/use-turn-failure";
 import type { FailingTurn } from "../../../src/features/chat/use-turn-failure";
 import type { TurnFailureView } from "../../../src/features/chat/components/ErrorStates/TurnFailure";
 import type { RecomputeTurn } from "../../../src/features/chat/selection/use-recompute-turn";
@@ -64,6 +66,26 @@ describe("turnFailureState's other gates", () => {
   });
 });
 
+describe("the signed-in daily limits", () => {
+  it("maps the signed-in quota code onto D19", () => {
+    expect(turnFailureState(settledTurn(USER_QUOTA_EXHAUSTED_CODE), false, false)).toBe("D19");
+  });
+
+  it("maps the shared signed-in cost breaker onto D20", () => {
+    expect(turnFailureState(settledTurn(USER_BUDGET_EXHAUSTED_CODE), false, false)).toBe("D20");
+  });
+
+  it("never locks the composer — the settings deep-link must stay reachable even on a misrouted body", () => {
+    // A user-limit refusal is a per-turn refusal, not a page state: signing in is
+    // already done, and a composer lock would also trap a user whose next move
+    // is to enable their own key. Only the guest's D12 locks (use-turn-failure.ts).
+    const chat = { lastQuotaResetsAt: () => "2026-07-30T00:00:00Z" } as Parameters<typeof quotaLockOf>[0];
+    expect(quotaLockOf(chat, "D19", "anonymous")).toBe(UNLOCKED);
+    expect(quotaLockOf(chat, "D20", "anonymous")).toBe(UNLOCKED);
+    expect(quotaLockOf(chat, "D19", "authenticated")).toBe(UNLOCKED);
+  });
+});
+
 describe("maskRecomputeFailure", () => {
   it("surfaces D12 after a failed recompute", () => {
     const failure = failureView("D12");
@@ -78,6 +100,12 @@ describe("maskRecomputeFailure", () => {
   it("surfaces D14 after a failed recompute", () => {
     const failure = failureView("D14");
     expect(maskRecomputeFailure(failedRecompute, failure)).toBe(failure);
+  });
+
+  it("surfaces the signed-in limits after a failed recompute — a refused regenerate is the same refusal", () => {
+    const quota = failureView("D19"), budget = failureView("D20");
+    expect(maskRecomputeFailure(failedRecompute, quota)).toBe(quota);
+    expect(maskRecomputeFailure(failedRecompute, budget)).toBe(budget);
   });
 
   it("masks a retryable failure after a failed recompute", () => {

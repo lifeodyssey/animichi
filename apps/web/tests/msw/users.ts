@@ -34,6 +34,18 @@ export const usersSavedRoutesEmptyHandler: HttpHandler = http.get(USERS_SAVED_RO
   savedRoutesResponse([]),
 );
 
+/** A read the test holds open, so it can assert what the page does with an answer
+ * that has not arrived yet; `answer()` releases the empty list. */
+export function usersSavedRoutesHeldHandler(): { handler: HttpHandler; answer: () => void } {
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((release) => { answer = () => { release(); }; });
+  const handler = http.get(USERS_SAVED_ROUTES_URL, async () => {
+    await held;
+    return savedRoutesResponse([]);
+  });
+  return { handler, answer };
+}
+
 export const usersSavedRoutesUnauthorizedHandler: HttpHandler = http.get(USERS_SAVED_ROUTES_URL, () =>
   orpcErrorResponse({ code: "UNAUTHORIZED", status: 401, message: "Sign in required" }),
 );
@@ -63,3 +75,35 @@ export const usersSaveSavedRouteHandler: HttpHandler = contractJsonHandler({
 export const usersSaveSavedRouteOutageHandler: HttpHandler = http.post(USERS_SAVED_ROUTES_URL, () =>
   orpcErrorResponse({ code: "INTERNAL_SERVER_ERROR", status: 500, message: "users unavailable" }),
 );
+
+/** The three-lifecycle fixture, deliberately in ascending `updated_at` order so
+ * the home list's newest-first sort is observable rather than inherited. */
+export const savedRoute: SavedRoute = {
+  id: "22222222-2222-4222-8222-222222222222",
+  title: "Uji riverside",
+  point_ids: ["p1", "p2", "p3"],
+  status: "saved",
+  saved_at: "2026-08-01T00:00:00.000Z",
+  updated_at: "2026-08-02T00:00:00.000Z",
+};
+
+export const completedRoute: SavedRoute = {
+  id: "33333333-3333-4333-8333-333333333333",
+  title: "Suzume door",
+  point_ids: ["p4"],
+  status: "completed",
+  saved_at: "2026-07-19T00:00:00.000Z",
+  updated_at: "2026-07-20T00:00:00.000Z",
+};
+
+export const usersSavedRoutesAllStagesHandler: HttpHandler = http.get(USERS_SAVED_ROUTES_URL, () =>
+  savedRoutesResponse([draftRoute, completedRoute, savedRoute]),
+);
+
+/** A users service that is down, counted at the seam so a retry is observable. */
+export function usersSavedRoutesOutageHandler(onRequest: () => void): HttpHandler {
+  return http.get(USERS_SAVED_ROUTES_URL, () => {
+    onRequest();
+    return orpcErrorResponse({ code: "INTERNAL_SERVER_ERROR", status: 500, message: "users unavailable" });
+  });
+}

@@ -1,15 +1,18 @@
 import { experimental_readRawConfig } from 'wrangler';
 
-export const ENTRIES = { catalog: 'index.js', users: 'index.js', edge: 'entry.js', migrator: 'index.js' };
+export const ENTRIES = { catalog: 'index.js', users: 'index.js', api: 'entry.js', migrator: 'index.js' };
 
 export function sourceConfig(unit) {
   const config = unit === 'web' ? 'apps/web/wrangler.jsonc' : `workers/${unit}/wrangler.toml`;
   return experimental_readRawConfig({ config }).rawConfig;
 }
 
+// A sealed config deploys a bundle that is already built, so the inputs of a build — a custom
+// build command, an `[alias]` whose paths are relative to the source config — do not belong in it.
 function sealEnvironment(config, image) {
   const sealed = { ...config };
   delete sealed.build;
+  delete sealed.alias;
   if (sealed.containers) sealed.containers = sealed.containers.map(({ image_build_context, ...container }) => ({ ...container, image }));
   return sealed;
 }
@@ -27,6 +30,9 @@ function requireUsableContainerImage(unit, image, original) {
   if (!declaresContainer && image !== '') throw new Error(`${unit} declares no container; refusing the image ${image}`);
 }
 
+// Returned as the sealed wrangler.json holds it, plain JSON data, so that a strict comparison
+// with the file judges content alone: Wrangler's raw reader builds each TOML table with a
+// null prototype.
 export function sealedConfig(unit, image, original = sourceConfig(unit)) {
   requireUsableContainerImage(unit, image, original);
   const sealed = sealEnvironment(original, image);
@@ -36,5 +42,5 @@ export function sealedConfig(unit, image, original = sourceConfig(unit)) {
     no_bundle: true, find_additional_modules: true, preserve_file_names: true, base_dir: 'bundle',
     rules: [...(original.rules ?? []), { type: 'Text', globs: ['contract.json', 'migrations/**/*'], fallthrough: true }],
   });
-  return sealed;
+  return JSON.parse(JSON.stringify(sealed));
 }

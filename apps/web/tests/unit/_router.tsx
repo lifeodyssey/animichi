@@ -18,6 +18,7 @@ const testTree = testRoot.addChildren([
   createRoute({ getParentRoute: () => testRoot, path: "/settings" }),
   createRoute({ getParentRoute: () => testRoot, path: "/privacy" }),
   createRoute({ getParentRoute: () => testRoot, path: "/anime/$bangumiId" }),
+  createRoute({ getParentRoute: () => testRoot, path: "/routes/$routeId" }),
 ]);
 
 export function makeAppRouter(at = "/") {

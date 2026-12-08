@@ -24,6 +24,7 @@
     "./constants": "./src/constants.ts",
     "./anitabi-display": "./src/anitabi-display.ts",
     "./jwt": "./src/jwt.ts",
+    "./neon-auth": "./src/neon-auth.ts",
     "./oidc-github": "./src/oidc-github.ts"
   },
   "scripts": {
@@ -40,7 +41,7 @@
   "dependencies": {
     "@orpc/contract": "catalog:",
     "@orpc/openapi": "catalog:",
-    "@orpc/zod": "1.15.1",
+    "@orpc/zod": "catalog:",
     "jose": "catalog:",
     "zod": "catalog:"
   },

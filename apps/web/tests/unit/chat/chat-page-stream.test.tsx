@@ -8,6 +8,9 @@ import { setLanguages } from "../_i18n";
 import { server } from "../../msw/node";
 import { chatStreamHandler, chatStreamRetryHandler } from "../../msw/chat-handlers";
 import { chatSearch, renderChatPage } from "./_chat-page";
+import { applyCpuContentionBudget } from "./cpu-contention-budget";
+
+applyCpuContentionBudget();
 
 const ja = chatDictFor("ja");
 

@@ -30,9 +30,9 @@
  * same outcome the upsert produced when its `DO UPDATE … WHERE` matched nothing.
  */
 import { SavedRoute } from "@animichi/contract";
-import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { IdempotencyRow, IdempotencyStore } from "../application/save-saved-route-idempotent";
-import type { UsersPrisma, UsersStatementBuilder } from "../db/prisma";
+import type { RowOf, UsersPrisma, UsersStatementBuilder } from "../db/prisma";
+import { iso, nullableIso } from "../db/timestamptz";
 import { IDEMPOTENCY_EXECUTION_TIMEOUT_MS } from "../domain/saved-route-idempotency";
 import { firstRow } from "./neon-saved-route-repo";
 
@@ -40,18 +40,6 @@ const IDEMPOTENCY_TABLE = "saved_route_idempotency";
 
 /** Columns every idempotency read/returning path selects. */
 const IDEMPOTENCY_COLUMNS = ["state", "fingerprint", "result", "created_at", "expires_at"] as const;
-
-/** The row a plan resolves to, read back off the plan rather than re-declared. */
-type RowOf<Plan> = Plan extends SqlOrmPlan<infer Row> ? Row : never;
-
-/** Normalize a Postgres timestamptz (a Date under Node, text under workerd). */
-function iso(value: Date | string): string {
-  return new Date(value).toISOString();
-}
-
-function nullableIso(value: Date | string | null): string | null {
-  return value === null ? null : iso(value);
-}
 
 /** The contract's own schema owns the snapshot's shape — jsonb carries none. */
 function parseSavedRouteResult(value: unknown): SavedRoute | null {
@@ -90,8 +78,11 @@ function selectPlan(builder: UsersStatementBuilder, key: IdempotencyKey) {
 /** The row type every idempotency read and RETURNING path yields. */
 type IdempotencyRowShape = RowOf<ReturnType<typeof selectPlan>>;
 
+/** One saved_route_idempotency INSERT row, as the contract's builder types it. */
+type IdempotencyInsertRow = Parameters<UsersStatementBuilder["public"]["saved_route_idempotency"]["insert"]>[0][number];
+
 /** One INSERT … RETURNING over the ledger. */
-function insertPlan(builder: UsersStatementBuilder, values: Record<string, unknown>) {
+function insertPlan(builder: UsersStatementBuilder, values: IdempotencyInsertRow) {
   return builder.public.saved_route_idempotency
     .insert([values])
     .returning(...IDEMPOTENCY_COLUMNS)
@@ -203,7 +194,7 @@ export class NeonIdempotencyStore implements IdempotencyStore {
   /** INSERT the claim; the composite key's unique violation means it exists. */
   private async claimOrExisting(
     key: IdempotencyKey,
-    values: Record<string, unknown>,
+    values: IdempotencyInsertRow,
   ): Promise<{ kind: "claimed" } | { kind: "exists"; row: IdempotencyRow }> {
     if (await this.insertClaim(values)) return { kind: "claimed" };
     const row = await this.existing(key);
@@ -211,7 +202,7 @@ export class NeonIdempotencyStore implements IdempotencyStore {
   }
 
   /** True when this caller's INSERT is the one that created the row. */
-  private async insertClaim(values: Record<string, unknown>): Promise<boolean> {
+  private async insertClaim(values: IdempotencyInsertRow): Promise<boolean> {
     try {
       return (await firstRow(this.prisma.executor, insertPlan(this.prisma.builder, values))) !== undefined;
     } catch (error) {

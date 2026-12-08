@@ -6,7 +6,7 @@ The accepted agent target is [the native Pi harness spec](specs/2026-09-09-agent
 
 ## Request and execution
 
-`workers/edge/src/entry.ts` composes the Hono gateway and exports `SessionAgent` under the
+`workers/api/src/entry.ts` composes the Hono gateway and exports `SessionAgent` under the
 deployed `AgentSession` class name. The gateway verifies identity, applies rate limits and
 Turnstile, and sends chat to the native host. There is no chat route flag or container fallback.
 
@@ -18,13 +18,13 @@ operation lifecycle, tool replay, transcript, compaction and usage ledger.
 
 | Responsibility | Source |
 |---|---|
-| Session host and native startup | `workers/edge/src/agent/host/` |
-| Client-key admission, ownership and quota reservation | `workers/edge/src/agent/admission/` |
-| Bounded durable intent/obligation discovery | `workers/edge/src/agent/recovery/scan.ts` |
-| Result and usage settlement | `workers/edge/src/agent/settlement/native-settlement.ts` |
+| Session host and native startup | `workers/api/src/agent/host/` |
+| Client-key admission, ownership and quota reservation | `workers/api/src/agent/admission/` |
+| Bounded durable intent/obligation discovery | `workers/api/src/agent/recovery/scan.ts` |
+| Result and usage settlement | `workers/api/src/agent/settlement/native-settlement.ts` |
 | Native storage and Prisma business schema | `packages/pi-session-neon/` |
 | Shared production/Eval composition | `packages/agent/src/harness.ts` |
-| Committed history and AI SDK SSE projection | `workers/edge/src/agent/views/` |
+| Committed history and AI SDK SSE projection | `workers/api/src/agent/views/` |
 
 The old run machine, lease queue, SessionEnvelope, hand-written tool runtime and SQL
 runs/messages/run_steps history reader are deleted. There is no compatibility converter,
@@ -55,22 +55,30 @@ again. There is no Supabase verifier or API-key identity path. The published rou
 and policy defaults live in `packages/contract/src/agent-paths.ts` and `identity-policy.ts`.
 
 Anonymous identity is an HMAC-protected cookie, implemented in
-`workers/edge/src/identity/auth.ts` and `workers/edge/src/identity/anonymous-id.ts`.
+`workers/api/src/identity/auth.ts` and `workers/api/src/identity/anonymous-id.ts`.
 `ANON_ACCESS_ENABLED` and a non-empty `ANON_ID_SECRET` explicitly enable access;
 there is no minimum-history threshold. Verified forwarded identity uses
 `X-User-Type: anonymous` and `X-User-Id: anon_<hex>`. These headers never override
 the gateway's verified native chat identity. Turnstile and rate limits remain at the gateway.
 
-Native admission holds the owning session and atomically reserves the client's message quota.
-`ANON_DAILY_COST_BUDGET_USD` is enforced before admission, drive and tool execution by
-`workers/edge/src/agent/host/native-authority.ts`, reading `daily_usage`; the gateway maps
-`anonymous_budget_exhausted` to the public `anon_budget_exhausted` guidance response.
-Settlement records immutable native costs and refunds the original UTC reservation when
-appropriate. Missing native evidence remains pending. Recorded zero cost cannot distinguish
-free from unpriced usage because the published ledger does not provide that distinction.
+Native admission holds the owning session and atomically reserves the client's message
+quota: per-identity counters (`anon_daily_message_count`, `user_daily_message_count`) cap
+each visitor's and each member's daily messages. Two daily cost budgets read `daily_usage`.
+The anonymous one, `ANON_DAILY_COST_BUDGET_USD`, is enforced before admission, drive and tool
+execution by `workers/api/src/agent/host/native-authority.ts`. The one every platform-paid
+signed-in turn shares, `AUTH_DAILY_COST_BUDGET_USD`, is enforced once, at admission, by
+`workers/api/src/agent/admission/user-spend.ts`; a turn it lets in runs to its end. A turn's cost
+reaches `daily_usage` only when it settles, so until then each turn admitted in the last ten
+minutes counts for `AUTH_TURN_COST_RESERVE_USD`. The gateway maps `anonymous_budget_exhausted` and
+the `user_*_exhausted` pair to the public guidance responses. BYOK turns are exempt from both
+ceilings. Settlement meters recorded native costs on every ending, refunding the reserved slot
+unless the round ended timed-out (`deadline_exceeded` keeps it — a failure used to refund both
+meters, which a timeout loop could farm). Missing native evidence remains pending. Recorded zero cost
+cannot distinguish free from unpriced usage because the published ledger does not provide
+that distinction.
 
 Neon is the data plane. Prisma 8 owns native agent queries/storage and the migration chain in
-`packages/pi-session-neon/migrations/`, which builds the seven native agent tables and the 19
+`packages/pi-session-neon/migrations/`, which builds the seven native agent tables and the 17
 catalog/users data-plane tables it adopted from the retired Atlas chain. Since #1633 Catalog and
 Users reach those tables only as builder plans over the contract that chain generates, on a runtime
 acquired per request; the migrator Worker applies that one chain and nothing else (#1636).

@@ -28,6 +28,18 @@ describe("NeonSavedRouteRepo over the request's Prisma access", () => {
     expect((await repo.listOwned("user-a")).map((route) => route.id)).toEqual([ID]);
   });
 
+  it("asks for the newest update first, then the newest id on a tie", async () => {
+    const oldest = "00000000-0000-7000-8000-000000000001";
+    const tiedLow = "00000000-0000-7000-8000-000000000002";
+    const tiedHigh = "00000000-0000-7000-8000-000000000003";
+    const store = fakeUsersPrisma([
+      row({ id: oldest, updated_at: "2026-07-12T00:00:00.000Z" }),
+      row({ id: tiedLow }), row({ id: tiedHigh }),
+    ]);
+    const listed = await new NeonSavedRouteRepo(store.prisma).listOwned("user-a");
+    expect(listed.map((route) => route.id)).toEqual([tiedHigh, tiedLow, oldest]);
+  });
+
   it("creates a saved route through the action and returns the normalized row", async () => {
     const repo: SavedRouteStore = new NeonSavedRouteStore(fakeUsersPrisma().prisma);
     const route = await saveSavedRoute(repo, "user-a", { title: "Tokyo", point_ids: ["p1"], status: "saved" }, FIXED_NOW);
@@ -54,16 +66,22 @@ describe("saved-route row policy at the boundary", () => {
     expect((await repo.listOwned("user-a"))[0]?.title).toBe("");
   });
 
-  it("normalizes a raw Postgres timestamptz to ISO", async () => {
-    const store = fakeUsersPrisma([row({ saved_at: "2026-07-13 12:34:56+00", updated_at: "2026-07-13 12:34:56+00" })]);
+  it("normalizes the codec's microsecond ISO read to the public millisecond form", async () => {
+    const store = fakeUsersPrisma([row({ saved_at: "2026-07-13T12:34:56.123456Z", updated_at: "2026-07-13T12:34:56.123456Z" })]);
     const repo = new NeonSavedRouteRepo(store.prisma);
     const [listed] = await repo.listOwned("user-a");
-    expect(listed?.saved_at).toBe("2026-07-13T12:34:56.000Z");
-    expect(listed?.updated_at).toBe("2026-07-13T12:34:56.000Z");
+    expect(listed?.saved_at).toBe("2026-07-13T12:34:56.123Z");
+    expect(listed?.updated_at).toBe("2026-07-13T12:34:56.123Z");
   });
 
   it("rejects a status outside the domain's union", async () => {
     const store = fakeUsersPrisma([row({ status: "bogus" })]);
+    const repo = new NeonSavedRouteRepo(store.prisma);
+    await expect(repo.listOwned("user-a")).rejects.toThrow("invalid saved route row");
+  });
+
+  it("rejects a point id list that holds a null element", async () => {
+    const store = fakeUsersPrisma([row({ point_ids: ["p1", null] })]);
     const repo = new NeonSavedRouteRepo(store.prisma);
     await expect(repo.listOwned("user-a")).rejects.toThrow("invalid saved route row");
   });

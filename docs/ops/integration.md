@@ -10,14 +10,13 @@
 
 ### Cloudflare 双平面 token(#674 拆分,2026-08-05 归位)
 
-| 键 | 平面 | 权限要点 | 目标分布(S0-v2 关账态) |
+| 键 | 平面 | 权限要点 | GitHub 三级(2026-11-23) |
 |---|---|---|---|
-| `CLOUDFLARE_API_TOKEN` | **wrangler=代码平面**:发 Worker、传 worker secrets、推容器镜像 | Account: Workers Scripts:Edit + Containers | **仅** staging env + production env |
-| `CLOUDFLARE_PULUMI_API_TOKEN` | **Pulumi=基建平面**:路由/域名/DNS/WAF/zone 设置/R2 | Zone(animichi.com): Routes/DNS/Zone Settings/WAF:Edit;Account: Workers Scripts:Edit(Custom Domain 挂载)+ R2:Edit | **仅** staging env + production env;另有 operator-local 副本(本地 `.env`,不属 GitHub 三级) |
+| `CLOUDFLARE_API_TOKEN` | **wrangler=代码平面**:发 Worker、传 worker secrets、推容器镜像 | Account: Workers Scripts:Edit + Containers | 已删除(repo 级与 staging / production 两个 env 的副本) |
+| `CLOUDFLARE_PULUMI_API_TOKEN` | **Pulumi=基建平面**:路由/域名/DNS/WAF/zone 设置/R2 | Zone(animichi.com): Routes/DNS/Zone Settings/WAF:Edit;Account: Workers Scripts:Edit(Custom Domain 挂载)+ R2:Edit | 已删除(repo 级与 staging / production 两个 env 的副本);另有 operator-local 副本(本地 `.env`,不属 GitHub 三级) |
 
-两平面各持一钥,泄一把不失全局。**过渡态注记**:2026-08-05 当下 repo 级仍有同名两键,
-S0-v2 Track B 按 GOAL「repo 级 CF token 删除」收口——执行 ticket 以目标分布为准,不得新增 repo 级。
-轮换后同步范围 = 两个 environment + operator-local `.env` + 跑 R2 派生对刷新(见下)。
+两平面各持一钥,泄一把不失全局。CI 从 Pulumi ESC 取 Cloudflare 凭证,所在以
+`docs/ops/secrets.md` 为准。
 
 ### Pulumi state 后端(Pulumi Cloud,org `lifeodyssey`,#1077)
 
@@ -28,9 +27,9 @@ S0-v2 Track B 按 GOAL「repo 级 CF token 删除」收口——执行 ticket �
   action 自己导出成 `PULUMI_ACCESS_TOKEN`。GitHub Settings 里没有 Pulumi PAT,也不再有
   backend URL / R2 state 钥 / passphrase 参与投递。apply 一律带 org 限定:
   `pulumi up --stack lifeodyssey/<stack>`。
-- 旧的自管 R2 后端(`PULUMI_BACKEND_URL` + 派生 S3 凭证 + passphrase)只剩两个用途:owner 的
+- 旧的自管 R2 后端(`PULUMI_BACKEND_URL` + 派生 S3 凭证 + passphrase)曾有两个用途:owner 的
   一次性迁移(见 `docs/ops/deployment.md`「One-time migration」),以及全部 stack 导入完成前的
-  回退路径。删 GitHub 里的这四个名字是 #1081。
+  回退路径。GitHub 里的这四个名字已于 2026-11-23 删除,回退窗口就此永久关闭,owner 已接受。
 
 ### 应用与门禁密钥(用途索引)
 
@@ -38,13 +37,10 @@ S0-v2 Track B 按 GOAL「repo 级 CF token 删除」收口——执行 ticket �
   (`CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET`,来自 ESC `lifeodyssey/animichi/staging`
   的 `environmentVariables`,源头是 `infra/src/staging-access.ts` 的两个 stack output)。
   旧的 WAF 闸与 `STAGING_GATE_TOKEN` / `stagingAllowedIps` / `stagingGateToken` 已随本卡删除。
-- `VITE_*` 六键(部署侧构建注入,per-env;preflight 非空校验):web 构建期配置。
-  S0-v2 增 `VITE_SHOWCASE_MODE`(严格布尔契约,见 launch spec)。
-- `EDGE_SHOWCASE_MODE`(edge Worker 的 `[vars]`,根/staging/production 三段):showcase 闸,
-  语义同 `VITE_SHOWCASE_MODE` 的严格布尔契约——仅字面量 `"false"` 开放功能路由,
-  `"true"` 使 /v1 功能路由(chat/byok/users)与 public catalog 读答 403,
-  缺失/非法值 fail-closed(同样拒绝);/healthz、/img/*、/tiles/* 恒可达。
-  staging=false、production=true、本地默认 false。仅 edge Worker 自身消费。
+- `VITE_*` 键(部署侧构建注入,per-env;preflight 非空校验):web 构建期配置
+  (`VITE_NEON_AUTH_BASE_URL`、`VITE_TURNSTILE_SITE_KEY`)。
+- showcase 模式已退役(2026-10-03,#1975):`VITE_SHOWCASE_MODE` 与
+  `EDGE_SHOWCASE_MODE` 不再存在,web 与 edge 均不读任何 showcase 旗标。
 - Neon/Supabase/模型 provider 键:数据面与 agent;分布以实时清单为准,用途见各包 AGENTS.md。
 
 ## 2. 域名与路由拓扑(全部 Pulumi 声明,`infra/index.ts`)
@@ -88,7 +84,7 @@ Anitabi /points/detail ─┐
 Bangumi /v0/subjects ───┼→ catalog Worker Ingest(请求驱动;S0-v2 加 cron:种子+TTL 刷新)
 image.anitabi.cn ───────┘      ↓ raw_anitabi / raw_bangumi(JSONB 重放源)+ ingest_jobs(单飞/负缓存)
                           Enrich → bangumi / points / aliases(UPSERT)
-                          Publish → cluster_version(蓝绿指针);媒体 → R2 catalog-media
+                          Publish → R2 catalog-snapshots(完整日跑后的不可变快照;不再写 cluster_version);媒体 → R2 catalog-media
 edge Worker 的 native Pi agent = catalog 的只读消费者(经 service binding 读目录)
 users Worker = 用户数据(Hono/oRPC);maintenance Worker = 定时清理(cron 范式的参照实现)
 数据库 + 认证 = Neon(一条 Prisma 迁移链 packages/pi-session-neon/migrations;auth = Neon Auth,edge 仅验 Neon JWKS,AUTH-2 #950 已切净;无 Supabase 依赖)

@@ -1,6 +1,6 @@
 # Agent domain package
 
-`@animichi/agent` supplies platform-independent domain functions to the edge host. The root
+`@animichi/agent` supplies platform-independent domain functions to its host, the API Worker. The root
 entrypoint stays free of runtime schemas and SDK imports. Native tools and model composition
 are explicit opt-in subpaths, `@animichi/agent/tools`, `@animichi/agent/models` and
 `@animichi/agent/harness`. Public
@@ -16,19 +16,19 @@ selectedRouteMessage("en", 2); // Created a route with 2 selected stops.
 
 ## Current public modules
 
-These retain-domain files from #1536 moved without changing their behavior. The old paths
-below are relative to `workers/edge/src/agent/`; no forwarding modules remain there.
+These retain-domain files moved here from `workers/api/src/agent/` in #1536 without changing
+their behavior; no forwarding modules remain there.
 
-| Old path | Current source | Responsibility |
-|---|---|---|
-| `memory/trusted-text.ts` | `src/trusted-text.ts` | Control characters and UTF-8 byte bounds |
-| `session/status-value.ts` | `src/status-value.ts` | Status structure injection bounds |
-| `egress/host-address.ts` | `src/host-address.ts` | Literal host/address classification |
-| `tools/anitabi-image-proxy.ts` | `src/anitabi-image-proxy.ts` | Public screenshot URL projection |
-| `tools/localized-city-name.ts` + `tools/city-names.json` | Same basenames under `src/` | Localized display names and unchanged corpus |
-| `tools/title-variant-conflict.ts` | `src/title-variant-conflict.ts` | Wrong-season/title variant checks |
-| `tools/web-source-tier.ts` | `src/web-source-tier.ts` | Domain-based web-source trust |
-| `selection/selection-copy.ts` | `src/selection-copy.ts` | Localized deterministic outcomes |
+| Source | Responsibility |
+|---|---|
+| `src/trusted-text.ts` | Control characters and UTF-8 byte bounds |
+| `src/status-value.ts` | Status structure injection bounds |
+| `src/host-address.ts` | Literal host/address classification |
+| `src/anitabi-image-proxy.ts` | Public screenshot URL projection |
+| `src/localized-city-name.ts` + `src/city-names.json` | Localized display names and unchanged corpus |
+| `src/title-variant-conflict.ts` | Wrong-season/title variant checks |
+| `src/web-source-tier.ts` | Domain-based web-source trust |
+| `src/selection-copy.ts` | Localized deterministic outcomes |
 
 ## Native tools and credentials
 
@@ -66,6 +66,16 @@ current-turn search/route evidence and validates before requesting native termin
 `createCatalogClient` returns the existing oRPC contract client with native request/response
 validation, transient retries and bounded deadlines. `webSearch` uses `htmlparser2` for HTML
 and entity parsing, preserves ranked source attribution, and bounds untrusted result text.
+It keeps at most `WEB_SEARCH_PAGE_MAX_BYTES` (256 KiB) of the search response, counted in bytes as
+they arrive, and parses only a body that fits. The chunk that would pass the limit has already been
+handed over by the runtime but is neither decoded nor kept; the rest of the body is cancelled, best
+effort, and the call fails as an unavailable backend does, so no part of a larger page is parsed.
+Result text cannot end or reopen its `<untrusted_web_result>` wrapper. Before the byte bound, a
+`<` followed by the tag's letters, in any case and with any other characters between them, is
+recorded as `&#60;`; links arrive URL-serialised with `<` percent-encoded; other text is unchanged.
+Each model request renders every successful `web_search` result from its recorded details through the
+same escaping (`renderWebResults` from `@animichi/agent/harness`), so results recorded under an
+earlier escaping reach the model escaped; a result whose details do not parse is withheld.
 Provider/search failures use native SDK tool-error semantics; empty domain results remain data.
 
 `createOperationModels(model, key, fetch?)` returns native `MutableModels`. It uses
@@ -86,53 +96,39 @@ and real eval composition remain acceptance work for #1550 and the eval integrat
 
 The exhaustive historical source list and delete/rewrite obligations remain in
 [the #1536 disposition](../../docs/iterations/production-readiness-2026-08/AGENT-FILE-DISPOSITION.md).
-Its 47 delete and 43 rewrite-domain rows remain in edge until their owning stories replace
-their consumers. They are not copied here. #1545 owns SDK composition; #1547 owns native
-tools/credentials; #1548 owns domain memory hooks; #1551 owns deterministic selections;
-#1552 owns legacy history reads; #1553 removes the old engine after cutover.
+They are not copied here. The native Pi runtime switch (#1582, `b6cf74034`, 2026-09-11) replaced
+the old engine and its consumers: production composes `createPilgrimageHarness` in
+`workers/api/src/agent/host/session-agent.ts`, no path the disposition marks delete is left in
+`workers/api`, and of its rewrite-domain paths only `workers/api/src/agent/byok/byok-credential.ts`,
+`workers/api/src/agent/byok/byok-headers.ts`, `workers/api/src/agent/byok/byok-probe.ts` and
+`workers/api/src/gateway/agent-turn.ts` remain.
 
-These native library exports alone do not complete every #1547 acceptance criterion. Direct
-production registration still depends on #1545, fact projections on #1548, and legacy wrapper
-deletion on the consumer migrations and #1553. Those gates need their own implementation and
-runtime evidence before the whole story can be called complete.
+The remaining retain-domain rules stay where they are under `workers/api`. The table records each
+current consumer boundary and its owning card. Several leaves already run without platform
+dependencies; their owners can relocate the plain rules when replacing those consumers.
 
-The remaining retain-domain rules stay at their existing edge paths with the consumer migrations
-below. The table records each current consumer boundary and its owning card. Several leaves
-already run without platform dependencies; their owners can relocate the plain rules when
-replacing those consumers.
-
-| Path under `workers/edge/src/agent/` | Current boundary / owner |
+| Path | Current boundary / owner |
 |---|---|
-| `byok/byok-family.ts` | Browser/provider vocabulary still coupled to old credential construction; #1547 |
-| `egress/egress-decision.ts` | Current guard's error class; native transport policy in #1547 |
-| `egress/egress-policy.ts` | Current class-based guarded transport; #1547 |
-| `egress/provider-allowlist.ts` | Current guard's policy object; #1547 |
-| `egress/secret-scrub.ts` | Current credential scrubbing object; #1547 |
-| `egress/web-search-egress.ts` | Current GuardedFetch construction; #1547 |
-| `intake/anonymous-message-allowance.ts` | Edge identity and quota admission; #1546 |
-| `intake/quota-reservation.ts` | Edge payer and business accounting; #1546 |
-| `memory/rescued-entity.ts` | Current result/memory integration; #1548 |
-| `retrieval/issuing-run.ts` | Isolated historical decoder, never a new-session interface; #1552 |
-| `selection/merged-works.ts` | Current catalog result carrier; native selection in #1551 |
-| `selection/selection-request.ts` | Browser HTTP validation remains at the edge; #1551 |
-| `tools/catalog-title-translation.ts` | Current catalog client boundary; #1547 |
-| `tools/duckduckgo-result-page.ts` | Current WebResult carrier; #1547 |
-| `tools/search-result-payload.ts` | Current tool-result carrier; #1547 |
-| `tools/web-result-trust.ts` | Current WebResult carrier; #1547 |
+| `workers/api/src/agent/byok/byok-family.ts` | Browser/provider vocabulary still coupled to old credential construction; #1547 |
+| `workers/api/src/agent/egress/egress-decision.ts` | Current guard's error class; native transport policy in #1547 |
+| `workers/api/src/agent/egress/egress-policy.ts` | Current class-based guarded transport; #1547 |
+| `workers/api/src/agent/egress/provider-allowlist.ts` | Current guard's policy object; #1547 |
+| `workers/api/src/agent/egress/secret-scrub.ts` | Current credential scrubbing object; #1547 |
+| `workers/api/src/agent/intake/anonymous-message-allowance.ts` | Edge identity and quota admission; #1546 |
+| `workers/api/src/agent/intake/quota-reservation.ts` | Edge payer and business accounting; #1546 |
 
-Future Node eval consumers import this public package. The existing `packages/eval` dependency
-on `edge-worker` still has API-test readers and is removed by their owning migration, not by
-this extraction. Node eval, conformance and test infrastructure must never become production
-imports of this package or enter the Worker artifact.
+Node eval consumers import this public package: `packages/eval` depends on `@animichi/agent`
+and does not depend on the `api` package. Node eval, conformance and test infrastructure must never
+become production imports of this package or enter the Worker artifact.
 
 ## Verification
 
 `pnpm lint`, `pnpm typecheck` and `pnpm test` are the same package scripts selected by local
 and PR affected gates. Coverage is written to `coverage/lcov.info` and uploaded by the PR
-matrix. Root type-aware lint includes this package explicitly. Edge has a real `workspace:*`
-dependency, so pnpm's dependent closure selects its tests and the existing CD edge cohort.
+matrix. Root type-aware lint includes this package explicitly. The `api` package has a real `workspace:*`
+dependency on it, so pnpm's dependent closure selects its tests and the existing CD `api` cohort.
 
-The boundary test reads TypeScript's resolved graph and pnpm's consumer closure. Edge's
-bundle smoke checks the production artifact graph and runs public domain behavior in workerd.
+The boundary test reads TypeScript's resolved graph and pnpm's consumer closure. The API
+Worker's bundle smoke checks the production artifact graph and runs public domain behavior in workerd.
 Separating package subpaths keeps existing pure-domain consumers free of the tools' Zod and
 SDK modules; this is checked against parsed bundle inputs as well as emitted code.

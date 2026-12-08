@@ -39,114 +39,168 @@ catalogMode: strict
 
 # Hold-backs: a version this workspace keeps below its latest release on purpose, with the
 # gate its bump fails written on the same line, in one shape:
-#   `# hold-back: <package>@<declared> -> <latest> fails <gate>` then a dash and `#<issue>`,
-# the follow-up card that retires the pin. `dependency-hold-backs.json` records that number
-# per entry, so a line citing any other issue fails the contract.
+#   `# hold-back: <package>@<declared> -> <latest> fails <gate>` then a dash, `#<issue>` (the
+# follow-up card that retires the pin) and `, expires <YYYY-MM-DD>`. `dependency-hold-backs.json`
+# records the issue per entry, so a line citing any other issue fails the contract. A hold-back is
+# an exception to the latest-dependencies rule, so it lapses: from the expiry date
+# `test/repo-config/dependency-hold-back-expiry.test.rb` is red until the pin is retired or the
+# owner extends the date (docs/agents/code-standards.md).
 # `test/repo-config/dependency-hold-backs.test.rb` derives the set of below-latest pins from
 # `test/repo-config/fixtures/dependency-hold-backs.json` — refreshed by
 # `ruby test/repo-config/refresh-hold-backs.rb --write`, which reads `pnpm outdated -r
 # --format json` — and fails on an entry with no line and on a line whose entry is no longer
 # below latest. A version a `package.json` declares registers in the `# Manifest pins:` block
-# at the end of this file, because JSON carries no comments; a specifier that already admits
-# the latest release is not a hold-back and gets no line.
+# at the end of this file, because JSON carries no comments, and its line names that manifest;
+# a specifier that already admits the latest release is not a hold-back and gets no line.
 # Every external dependency declared by two or more workspace importers (the root
-# included) is defined once here; each manifest references it with `catalog:`.
+# included) is defined once here; each manifest references it with `catalog:`. Entries are
+# ranges and `pnpm-lock.yaml` pins the versions (docs/agents/package-managers.md). The
+# `@orpc/*` family is catalogued whole, single-importer members included, so the coupled
+# set `packages/contract/AGENTS.md` names moves as one range.
 # `catalogMode: strict` rejects a `pnpm add`/`pnpm update` that asks for a version
 # outside the entry, so the drift this consolidates cannot come back through the CLI.
 catalog:
-  "@cloudflare/vitest-pool-workers": "^0.22.0"
-  "@cloudflare/workers-types": "5.20260916.1"
+  "@cloudflare/vitest-pool-workers": "^0.23.0"
+  "@cloudflare/workers-types": "^5.20261120.1"
   "@earendil-works/chord": "0.87.1"
   "@earendil-works/pi-agent-core": "0.87.1"
   "@earendil-works/pi-ai": "0.87.1"
-  "@modelcontextprotocol/sdk": "1.30.0"
-  "@neondatabase/serverless": "^1.1.0"
-  "@orpc/client": "1.15.1"
-  "@orpc/contract": "1.15.1"
-  "@orpc/openapi": "1.15.1"
-  "@orpc/openapi-client": "1.15.1"
-  "@orpc/server": "1.15.1"
-  "@playwright/test": "^1.63.0"
-  "@prisma/cli-engine": "0.3.0"
-  # hold-back: @prisma/orm-postgres@8.0.0-rc.9 -> 8.0.0-rc.11 fails `pnpm install` (ERR_PNPM_UNUSED_PATCH: the rc.9 @prisma/orm-target-postgres patch matches no package) — #1741
-  "@prisma/orm-postgres": "8.0.0-rc.9"
+  "@modelcontextprotocol/sdk": "^1.32.2"
+  "@neondatabase/serverless": "^1.2.0"
+  "@orpc/client": "^1.16.2"
+  "@orpc/contract": "^1.16.2"
+  "@orpc/json-schema": "^1.16.2"
+  "@orpc/openapi": "^1.16.2"
+  "@orpc/openapi-client": "^1.16.2"
+  "@orpc/server": "^1.16.2"
+  "@orpc/tanstack-query": "^1.16.2"
+  "@orpc/zod": "^1.16.2"
+  "@playwright/test": "^1.65.0"
+  "@prisma/cli-engine": "0.10.0"
+  "@prisma/orm-postgres": "8.0.0-rc.24"
+  "@prisma/orm-toolchain": "8.0.0-rc.24"
   # TanStack ships the router/start family from one monorepo and pins the
   # packages to each other EXACTLY (router-generator@1.167.36 pins
   # router-core 1.171.30; everything from the same release event pins
-  # 1.171.32), so a caret here lets one lockfile carry two router-cores from
-  # different release events — an unsupported mix that broke the web build
-  # (`makeSerovalPlugin` missing from router-core's ssr/client.js). Every
-  # entry is therefore exact, at the newest release event in which the whole
-  # family published together (2026-09-16T21:53–21:57Z):
-  #   react-start 1.168.56 · react-router 1.170.38 · router-generator 1.167.38
-  #   router-core/start-plugin-core/start-server-core/start-client-core et al.
-  #   resolve transitively to that same event.
-  "@tanstack/nitro-v2-vite-plugin": "1.155.2"
-  "@tanstack/react-query": "5.103.1"
-  "@tanstack/react-router": "1.170.38"
-  "@tanstack/react-router-with-query": "1.130.17"
-  "@tanstack/react-start": "1.168.56"
-  "@tanstack/router-generator": "1.167.38"
-  "@types/node": ^26.6.1
+  # 1.171.32), so one lockfile can carry two router-cores from different
+  # release events — an unsupported mix that broke the web build
+  # (`makeSerovalPlugin` missing from router-core's ssr/client.js). The
+  # family's three entries are carets, and the lockfile holds them where
+  # every member pins router-core 1.171.39: react-start 1.169.5 and
+  # router-generator 1.168.0 (both 2026-11-08), and react-router 1.170.46,
+  # the version react-start 1.169.5 pins. Move the three together;
+  # `test/repo-config/pnpm-lock-one-version.test.rb` fails on a lockfile that
+  # resolves more than one @tanstack/router-core.
+  "@tanstack/nitro-v2-vite-plugin": "^1.155.2"
+  "@tanstack/react-query": "^5.107.1"
+  "@tanstack/react-router": "^1.170.46"
+  "@tanstack/react-router-with-query": "^1.130.17"
+  "@tanstack/react-start": "^1.169.5"
+  "@tanstack/router-generator": "^1.168.0"
+  "@types/node": ^26.6.6
   "@types/pg": "^8.23.1"
-  # hold-back: @vitest/coverage-istanbul@4.1.11 -> 5.0.1 fails workers/users test:worker (the provider throws "coverageFilesDirectory is required" under vitest 4, so coverage stays 0%) — #1742
-  "@vitest/coverage-istanbul": "4.1.11"
+  # hold-back: @vitest/coverage-istanbul@^4.1.12 -> 5.0.1 fails workers/users test:worker (the provider throws "coverageFilesDirectory is required" under vitest 4, so coverage stays 0%) — #1742, expires 2027-02-26
+  "@vitest/coverage-istanbul": "^4.1.12"
   "ai": ^7.0.102
-  "esbuild": "0.28.2"
+  "esbuild": "^0.28.2"
   "hono": "^4.13.7"
-  "jose": "^6.2.12"
-  # hold-back: miniflare@4.20260722.0 -> 5.20260915.0-alpha fails workers/migrator typecheck and test:integration (miniflare 5 has no `createFetchMock` and takes `workers` instead of `modules`) — #1742
-  "miniflare": "4.20260722.0"
-  "pg": "^8.23.0"
-  # hold-back: prisma@8.0.0-rc.13 -> 8.0.0-rc.15 fails `pnpm install` (kept level with @prisma/orm-postgres rc.9: the same ERR_PNPM_UNUSED_PATCH) — #1741
-  "prisma": "8.0.0-rc.13"
-  "smol-toml": "1.8.0"
-  "testcontainers": "^12.1.0"
-  "tsx": "^4.23.13"
-  "typebox": 1.3.32
+  "jose": "^6.2.17"
+  # Not a hold-back: npm's `latest` for miniflare is 4.20260730.0, which the caret admits; 5 now
+  # ships on the `beta` tag. When 5 reaches `latest` this caret will hold it back, because
+  # miniflare 5 has no `createFetchMock` and takes `workers` instead of `modules`, which
+  # workers/migrator's typecheck and test:integration need (#1742).
+  "miniflare": "^4.20260730.0"
+  "neonctl": "^9.5.2"
+  "pg": "^8.23.1"
+  "prisma": "8.0.0-rc.34"
+  "smol-toml": "^1.9.1"
+  "testcontainers": "^12.2.1"
+  "tsx": "^4.23.15"
+  "typebox": "^1.4.7"
   "typescript": "^7.0.2"
-  "vite": "^8.3.0"
-  # hold-back: vitest@^4.1.11 -> 5.0.1 fails workers/users test:worker (@cloudflare/vitest-pool-workers supports only vitest ^4.1.0, so the pool loads 0 tests) — #1742
+  "vite": "^8.3.8"
+  # hold-back: vitest@^4.1.11 -> 5.0.1 fails workers/users test:worker (@cloudflare/vitest-pool-workers supports only vitest ^4.1.0, so the pool loads 0 tests) — #1742, expires 2027-02-26
   "vitest": "^4.1.11"
-  "wrangler": "4.132.0"
+  "wrangler": "^4.165.0"
   "yaml": "^2.9.1"
-  "zod": "4.6.5"
+  "zod": "^4.6.7"
 
 overrides:
   postcss: ">=8.5.23"
-  ws: ">=8.21.0"
-  qs: ">=6.15.2"
-  fast-uri: ">=4.1.5"
-  hono: ">=4.13.7"
+  ws: ">=8.23.0"
+  qs: ">=6.16.1"
+  fast-uri: ">=4.2.3"
+  hono: ">=4.13.16"
   esbuild: "0.28.2"
-  "@vitest/expect": "4.1.11"
-  "@vitest/spy": "4.1.11"
+  "@vitest/expect": "^4.1.12"
+  "@vitest/spy": "^4.1.12"
   uuid: ">=11.1.1"
-  sharp: ">=0.35.3"
+  sharp: ">=0.35.5"
   valibot: ">=1.4.2"
   brace-expansion: ">=5.0.12"
-  "@hono/node-server": ">=2.0.5"
-  minimatch: ">=10.2.6"
+  "@hono/node-server": ">=2.1.6"
+  minimatch: ">=11.0.8"
   nanoid: "3.3.18"
-  "testcontainers>undici": "8.10.2"
-  "miniflare>undici": "7.29.1"
-  "jsdom@29>undici": "7.29.1"
-  "jsdom@30>undici": "8.10.2"
-  "@ai-sdk/provider-utils>undici": "7.29.1"
-  "alchemy>undici": "7.29.1"
-  "node-gyp>undici": "6.28.1"
+  "testcontainers>undici": "8.12.3"
+  "miniflare>undici": "7.30.1"
+  "jsdom@29>undici": "7.30.1"
+  "jsdom@30>undici": "8.12.3"
+  "@ai-sdk/provider-utils>undici": "7.30.1"
+  "alchemy>undici": "7.30.1"
+  "node-gyp>undici": "6.29.1"
+  # osv: transitive floors, all inside the ranges their parents declare.
+  # `<8` keeps cross-spawn on the 7.x line every parent declares; 8.0.0 is
+  # outside those ranges.
+  cross-spawn: ">=7.1.0 <8"
+  node-forge: ">=1.4.4"
+  terser: ">=5.51.3"
+  # neon (neonctl's CLI) pins diff 5.2.0 exactly, which GHSA-73rr-hh4g-fpgx covers; 5.2.2 fixes
+  # it. Scoped to neon's 5.2.0 spec, so the 8.x and 9.x consumers stay put, and it stops applying
+  # by itself once neon's diff range no longer admits 5.2.0.
+  "neon>diff@5.2.0": "5.2.2"
+  # @mapbox/node-pre-gyp 2.0.3 (the latest stable; 2.0.4-pre.0 still declares
+  # tar ^7.4.0) loads tar only when its own CLI commands run — install unpacks
+  # a prebuilt binary through a stream, package/testpackage write or read one —
+  # and none of them ever runs here: every allowBuilds entry is false, CI
+  # installs with --ignore-scripts, and @vercel/nft, the only consumer,
+  # requires node-pre-gyp's `find` path (pre-binding, versioning, napi), never
+  # those commands. tar 8.0.2 fixes the advisories but no longer supports the
+  # stream and callback APIs 2.0.3's install and package use, so scope the
+  # override to this parent's own tar spec: it stops applying once
+  # node-pre-gyp's tar range no longer overlaps ^7.4.0.
+  "@mapbox/node-pre-gyp>tar@^7.4.0": "8.0.2"
+  # 14.0.6 is the fixed release; `<15` keeps this advisory-only change on the
+  # glob 14 the lockfile already carries.
+  glob: ">=14.0.6 <15"
   tmp: ">=0.2.6"
-  ip-address: ">=10.5.1"
+  ip-address: ">=10.7.4"
   browserslist: ">=4.28.7"
   "@grpc/grpc-js": ">=1.14.5"
+  postcss-selector-parser: ">=7.1.6"
+  "@cloudflare/vitest-pool-workers>zod": "^4.6.6"
+  "@neondatabase/auth>better-auth": "^1.7.7"
+  "@neondatabase/auth>@better-auth/core": "^1.7.7"
+  "@neondatabase/auth>@better-auth/oauth-provider": "^1.7.7"
+  "@neondatabase/auth>better-call": "^1.4.5"
+  "@neondatabase/auth>@better-fetch/fetch": "^1.3.3"
+  "@neondatabase/auth>zod": "^4.6.6"
+  "@neondatabase/auth-ui>better-auth": "^1.7.7"
+  "@neondatabase/auth-ui>@better-auth/passkey": "^1.7.7"
+  "@neondatabase/auth-ui>better-call": "^1.4.5"
+  "@neondatabase/auth-ui>zod": "^4.6.6"
   # `@prisma/orm-postgres` and `@opentelemetry/instrumentation-pg` pin
   # `@types/pg` to exact versions. Without this the tree carries three copies,
   # and `Pool` becomes three unrelated types: `packages/prisma-geography` fails
   # TS2769 importing the repo's own `pg` and prisma's. Types only, so one copy.
   "@types/pg": "8.23.1"
+  # The Prisma family declares `arktype` ^2.2.2 and `@prisma/cli-engine` ^2.2.7; pnpm resolved them
+  # to 2.2.3 and 2.2.10, and the two `@ark/util` copies each declare the global `ArkEnv`, so every
+  # package that typechecks against Prisma's types fails TS2320/TS2300 (Prisma rc.16 names the same
+  # split as an emit failure). One range for every edge keeps one copy.
+  arktype: "^2.2.10"
   lodash: ">=4.18.1 <5"
   # `vite` is an optional peer of the `@prisma/orm-*` family, and pnpm keys each
-  # copy of a package by its resolved peers. `workers/edge` never declares vite,
+  # copy of a package by its resolved peers. `workers/api` never declares vite,
   # so its graph kept an older auto-installed one and got its own
   # `@prisma/orm-postgres`; `param()` from `@animichi/pi-session-neon`'s copy is
   # then a foreign value to the edge runtime's `sql` (RAW_SQL_UNSUPPORTED_
@@ -156,7 +210,7 @@ overrides:
 # `allowBuilds` replaces pnpm 10's `onlyBuiltDependencies` family. Under
 # `strictDepBuilds: true` every dependency that declares an install script must
 # appear here or the install fails, so this map is the complete set pnpm named in
-# `ERR_PNPM_IGNORED_BUILDS`, not a sample. All twelve are `false`: none of them
+# `ERR_PNPM_IGNORED_BUILDS`, not a sample. All eleven are `false`: none of them
 # has ever run here. pnpm 10 blocked dependency build scripts by default and CI
 # installs with `--ignore-scripts`, and `esbuild/bin/esbuild` and
 # `workerd/bin/workerd` under `node_modules/.pnpm/` are still the JS shims — proof
@@ -169,8 +223,7 @@ overrides:
 #   msw, protobufjs,
 #   @google/genai         — postinstall prints a notice or patches a sibling
 #                           package's metadata; no artifact depends on it.
-#   cpu-features, ssh2,
-#   msgpackr-extract      — native accelerators reached through optional edges;
+#   cpu-features, ssh2    — native accelerators reached through optional edges;
 #                           their prebuilt platform packages are installed.
 allowBuilds:
   "@google/genai": false
@@ -179,17 +232,14 @@ allowBuilds:
   core-js-pure: false
   cpu-features: false
   esbuild: false
-  msgpackr-extract: false
   msw: false
   protobufjs: false
   ssh2: false
   workerd: false
-patchedDependencies:
-  "@prisma/orm-target-postgres@8.0.0-rc.9": packages/pi-session-neon/patches/@prisma__orm-target-postgres@8.0.0-rc.9.patch
-
 # Manifest pins: a `package.json` cannot carry a comment, so the register lines for the pins
-# declared there live in this block, in the same shape as the lines beside the catalog
-# entries above. Each line's gate is the gate that fails when the bump is attempted.
-# hold-back: @prisma/orm-family-sql@8.0.0-rc.9 -> 8.0.0-rc.11 fails `pnpm install` (kept level with the rest of the rc.9 family: one version of the family per tree, and the rc.9 @prisma/orm-target-postgres patch matches no package) — #1741
-# hold-back: @prisma/orm-toolchain@8.0.0-rc.9 -> 8.0.0-rc.11 fails `pnpm install` (the rc.9 @prisma/orm-target-postgres patch matches no package, and the stored migration snapshots are rc.9-shaped) — #1741
-# hold-back: h3@^1.15.11 -> 2.0.1-rc.32 fails apps/web test:integration (h3 2 splits nitro 2.13.4's build: the nitro virtual modules resolve the app's h3 2 while nitropack's runtime keeps 1.15, and the built Worker answers 500 to every SSR request) — #1744
+# declared there live in this block, infra/database-access's included, in the same shape as the
+# lines beside the catalog entries above, with the manifest named in parentheses after the
+# declared range: two manifests can hold one package at one range, and each pin has its own line.
+# Each line's gate is the gate that fails when the bump is attempted.
+# hold-back: h3@^1.15.11 (apps/web/package.json) -> 2.0.1-rc.32 fails apps/web test:integration (h3 2 splits nitro 2.13.4's build: the nitro virtual modules resolve the app's h3 2 while nitropack's runtime keeps 1.15, and the built Worker answers 500 to every SSR request) — #1744, expires 2027-01-15
+# hold-back: typescript@^5.0.0 (infra/database-access/package.json) -> 7.0.2 fails @pulumi/pulumi's TypeScript support (its optional peer is typescript ">= 3.8.3 < 7" through 3.279.0, and its function serialization, runtime/closure/parseFunction.js through typescript-shim.js, calls createSourceFile, which TypeScript 7.0.2 does not export; tracked upstream in https://github.com/pulumi/pulumi/issues/21518) — #2154, expires 2027-03-04

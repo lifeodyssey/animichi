@@ -166,7 +166,7 @@ Related API surface (in `@neon/sdk`, mostly unwrapped by CLI): `updateNeonAuthEm
 
 Status: **hard cut, committed 2026-08-11** (`0ed18d1c` + `6addec65`). The dual-issuer era is over.
 
-**What the edge verifies today:** the edge Worker (`workers/edge/src/identity/auth.ts`) verifies
+**What the edge verifies today:** the edge Worker (`workers/api/src/identity/auth.ts`) verifies
 Neon Auth EdDSA JWTs against **one** source of truth — `NEON_AUTH_JWKS_URL` — and nothing else.
 The `NEON_AUTH_ENABLED` activation flag and the split `NEON_AUTH_ISSUER` var are deleted;
 issuer/audience are **derived from the JWKS URL** (`issuerFromJwksUrl`, the same derivation the
@@ -191,15 +191,18 @@ by that script's own `node --env-file-if-exists` and optional, #1813; PR CI repo
 it as `NOT RUN`, see above), and it is the strongest local evidence available without a deploy.
 
 **IaC declarations (no pulumi run yet):** the staging issuer/JWKS derivation and QA login creds are
-declared in `infra/src/neon-auth.ts` (pure derivation, pinned by `topology-neon-auth.test.ts`),
+declared in `infra/src/neon-auth.ts` (pure derivation: the JWKS address's one definition, plus a
+copy of the API Worker's issuer in `packages/contract/src/neon-auth.ts`; both are pinned by
+`packages/contract/test/neon-auth.test.ts`),
 exported from `infra/index.ts` (`neonAuthJwksUrl`, `neonAuthIssuer`, `qaNeonUser*`), and provisioned
-as Cloudflare Secrets Store secrets in `infra/database-access` — all config-gated, so stacks apply
+as Cloudflare Secrets Store secrets in `infra/database-access`, which imports the same
+`infra/src/neon-auth.ts` — all config-gated, so stacks apply
 unchanged until an operator sets `neonAuthBaseUrl` / `qaNeonUser*`.
 
 **Production:** `NEON_AUTH_JWKS_URL` is **not set for the edge Worker** (wrangler vars leave it
 empty) — the production edge fails closed on any bearer until its Neon Auth branch is provisioned.
 Provisioning the prod Neon Auth branch and setting the JWKS is an owner-sequenced step (tests in
-`workers/edge/test/auth-config.test.ts` pin the unset state). CI still uploads a
+`workers/api/test/auth-config.test.ts` pin the unset state). CI still uploads a
 `NEON_AUTH_JWKS_URL` secret to the **users** Worker (staging + prod); that upload is now a dead
 binding — users trusts only the edge-forwarded identity and no longer reads it (AUTH-2 #950), so it
 can be dropped from `worker_secrets` at the next deploy-touch.

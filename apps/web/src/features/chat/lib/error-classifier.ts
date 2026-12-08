@@ -1,15 +1,16 @@
-import { ANON_BUDGET_EXHAUSTED_CODE, ANON_QUOTA_EXHAUSTED_CODE } from "@animichi/contract";
+import { ANON_BUDGET_EXHAUSTED_CODE, ANON_QUOTA_EXHAUSTED_CODE, USER_BUDGET_EXHAUSTED_CODE, USER_QUOTA_EXHAUSTED_CODE } from "@animichi/contract";
 import type { ChatDataPart } from "@animichi/contract";
 
 /**
  * D1-D9 fallback states from spec-chat-page-states.md §D (issue #272 S1.6),
  * plus D10 (the edge rate limiter asked us to slow down) and D11 (the
- * anonymous daily budget is spent) from issue #274 S1.8, and D12 (this
- * visitor's own daily message quota is spent) from issue #282 S1.10.
+ * anonymous daily budget is spent) from issue #274 S1.8, D12 (this
+ * visitor's own daily message quota is spent) from issue #282 S1.10, and the
+ * signed-in twins D19/D20 (per-user quota / shared signed-in budget).
  */
 export type ChatErrorState =
   | "D1" | "D2" | "D3" | "D4" | "D5" | "D6" | "D7" | "D8" | "D9" | "D10" | "D11" | "D12"
-  | "D13" | "D14" | "D15" | "D16" | "D17" | "D18";
+  | "D13" | "D14" | "D15" | "D16" | "D17" | "D18" | "D19" | "D20";
 
 export type ImageSurface = "map" | "scene";
 
@@ -28,7 +29,7 @@ export type FailureSignal =
 const ROUTE_MINIMUM_POINTS = 3;
 const D1_CODE_MARKERS = ["not_found", "no_bangumi", "invalid_station"];
 
-/** The armed edge gate's retryable rejection (`workers/edge/protect/turnstile.ts`, #447). */
+/** The armed edge gate's retryable rejection (`workers/api/protect/turnstile.ts`, #447). */
 export const TURNSTILE_REQUIRED_CODE = "turnstile_required";
 
 /**
@@ -55,14 +56,18 @@ export const BYOK_CREDENTIAL_REJECTED_CODE = "byok_credential_rejected";
  * Every 403 the edge and container can send, and the state it earns. A bare
  * 403 stays D8; each coded one is a visitor who never had a session to expire:
  * D11 the whole anonymous surface spent its dollar ceiling, D12 this visitor
- * spent their own message allowance, and the Turnstile gate a challenge whose
- * recovery is the widget — when one is on the page ChatPage suppresses the
- * strip entirely, and when it is not, D18's honest-generic retry is the
- * fallback, never the login banner and never the disconnect copy.
+ * spent their own message allowance, D19 this SIGNED-IN user spent the day's
+ * per-user allowance, D20 the shared signed-in dollar ceiling is spent — and
+ * the Turnstile gate a challenge whose recovery is the widget — when one is
+ * on the page ChatPage suppresses the strip entirely, and when it is not,
+ * D18's honest-generic retry is the fallback, never the login banner and
+ * never the disconnect copy.
  */
 const FORBIDDEN_STATES: Readonly<Record<string, ChatErrorState>> = {
   [ANON_QUOTA_EXHAUSTED_CODE]: "D12",
   [ANON_BUDGET_EXHAUSTED_CODE]: "D11",
+  [USER_QUOTA_EXHAUSTED_CODE]: "D19",
+  [USER_BUDGET_EXHAUSTED_CODE]: "D20",
   [TURNSTILE_REQUIRED_CODE]: "D18",
   [BYOK_REQUIRES_LOGIN_CODE]: "D13",
   [BYOK_CREDENTIAL_REJECTED_CODE]: "D14",

@@ -1,7 +1,7 @@
 # SUT: pr-verification.yml selected-package gates and the workflow-wide Postgres
 # image tag, which every build step sources from packages/test-postgres/postgres-image.env.
 require "minitest/autorun"
-require "psych"
+require_relative "repository-yaml"
 
 class PrVerificationAffectedTest < Minitest::Test
   ROOT = ENV.fetch("TEST_REPOSITORY_ROOT", File.expand_path("../..", __dir__))
@@ -10,15 +10,16 @@ class PrVerificationAffectedTest < Minitest::Test
   MATRIX_TOOLCHAINS = [
     ["catalog", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/agent", "docker build -f packages/test-postgres/Dockerfile"],
-    ["edge-worker", "docker build -f packages/test-postgres/Dockerfile"],
+    ["api", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/test-postgres", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/pi-session-neon", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/prisma-geography", "docker build -f packages/test-postgres/Dockerfile"],
     ["users", "docker build -f packages/test-postgres/Dockerfile"],
+    ["anitabi-egress", "docker build -f apps/anitabi-egress/Dockerfile"],
     ["infra", "pulumi/actions"]
   ].freeze
   def setup
-    @ci = Psych.safe_load(File.read(CI_FILE), aliases: true)
+    @ci = RepositoryYaml.load_file(CI_FILE)
   end
 
   def test_matrix_guard
@@ -93,6 +94,17 @@ class PrVerificationAffectedTest < Minitest::Test
                        "pr-verification.yml: `#{package}` needs a matrix step providing #{tool}")
     end
   end
+
+  EGRESS_BOOT_CHECK = "| grep -i '^x-egress-refusal: no-such-operation' || { docker logs egress; exit 1; }"
+
+  # The answer is the one line whose loss is silent: without the container
+  # nothing answers, so the check fails the step by itself.
+  def test_matrix_checks_that_the_egress_image_answers
+    step = @ci.dig("jobs", "affected", "steps").find { |candidate| provisions?(candidate, "anitabi-egress", "docker build") }
+    refute_nil step, "pr-verification.yml: no matrix step builds the egress image"
+    assert_includes step["run"].lines.map(&:strip), EGRESS_BOOT_CHECK,
+                    "pr-verification.yml: the egress image must boot and answer, not only build"
+  end
 end
 
 class PrVerificationPostgresImageTest < Minitest::Test
@@ -103,7 +115,7 @@ class PrVerificationPostgresImageTest < Minitest::Test
   DECLARED_IMAGE = File.read(File.join(ROOT, IMAGE_DECLARATION))[/^TEST_POSTGRES_IMAGE=(.+)$/, 1].to_s.strip
 
   def setup
-    @ci = Psych.safe_load(File.read(File.join(ROOT, ".github/workflows/pr-verification.yml")), aliases: true)
+    @ci = RepositoryYaml.load_file(File.join(ROOT, ".github/workflows/pr-verification.yml"))
   end
 
   def image_build_runs

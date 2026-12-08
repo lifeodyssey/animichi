@@ -8,7 +8,7 @@ and rotation impact, see [`secrets.md`](./secrets.md).
 
 ## Delivery architecture
 
-There are three workflow responsibilities:
+There are five workflow responsibilities:
 
 - `pr-verification.yml` verifies pull requests and merge groups, and — on a `push` to `main` — the
   merged commit itself (#1715). A normal squash merge already produces the tree its pull-request run
@@ -25,6 +25,13 @@ There are three workflow responsibilities:
 - The main-only `cd.yml` controller deploys the selected existing artifact ID to staging, then
   promotes that same release after the actual production job's environment approval. A manual
   dispatch still selects any other eligible artifact, such as an older release or a re-deploy.
+- The main-only `production-topology.yml`, which only the owner dispatches, applies one existing
+  snapshot's topology program to the prod stack and nothing else, after its own production approval
+  ([Production topology without a full promotion](#production-topology-without-a-full-promotion),
+  [ADR 0010](../adr/0010-production-topology-without-promotion.md)).
+- `egress-deploy.yml` deploys the Fly egress service after a merge that changes it and its own
+  production approval ([`anitabi-egress.md`](./anitabi-egress.md),
+  [ADR 0011](../adr/0011-egress-deployment.md)).
 
 There is no tag-triggered or local deploy path. The protected branch still requires `PR Verification`
 and `Security`, resolved review threads and the repository's review discipline.
@@ -52,11 +59,12 @@ becomes one `affected` matrix leg running that package's own `lint`, `typecheck`
 `test:integration`. There is no component manifest and no second router: a package's lane is its
 own `package.json`, which is also what `pre-push` runs.
 
-Three paths sit outside the package graph and are routed by `dorny/paths-filter` instead:
-`apps/web/**` and `e2e/**` (the browser job), `packages/pi-session-neon/migrations/**` (the schema job), and the root dependency files, whose change
-means "every package" because pnpm answers a root-lockfile change with the root project alone.
-The six security jobs are never path-gated. `PR Verification` and `Security` each aggregate their
-dependencies with `always()` and fail on any failed or cancelled one.
+The rest of the routing is `dorny/paths-filter`, in the same `plan` job: each filter selects a job,
+or adds a package pnpm would not select. The filters and what each selects are listed once, in the
+testing strategy's [Affected PR CI](../testing-strategy.md#affected-pr-ci).
+
+The security jobs behind `Security` are never path-gated. `PR Verification` and `Security` each
+aggregate their dependencies with `always()` and fail on any failed or cancelled one.
 
 ### Build once, select an immutable artifact
 
@@ -75,7 +83,7 @@ Consumers re-resolve these properties before credentials, including after produc
 The action downloads by ID/run/repository and treats a digest mismatch as an error. An unavailable
 artifact causes refusal; the controller never rebuilds it or substitutes another release.
 
-The immutable tar contains all five Worker deployments: web output/assets, catalog, users, edge
+The immutable tar contains all five Worker deployments: web output/assets, catalog, users, api
 and migrator bundles/configurations; the native Prisma contract and complete migration graph,
 carried inside the migrator bundle by `workers/migrator/scripts/prepare-migrations.ts`; and all
 tracked Pulumi sources with the generated pinned Neon SDK.
@@ -95,7 +103,10 @@ smoke and receipt. One `promote-production` job holds `cd-production` and owns `
 production`. Its approval does not hold staging's lock. Both set `cancel-in-progress: false`; GitHub
 retains its native single pending selection, so a pending selection may be replaced — including by
 the next push's own snapshot. Active chains finish coherently. There is no workflow-wide lock,
-commit-order queue or `queue: max` exception.
+commit-order queue or `queue: max` exception. The topology-only production run holds its own
+`production-topology` group instead of `cd-production`; it refuses while `cd.yml`'s production job
+is running (`in_progress`, `queued` or `requested`), and a full promotion does not check for it in
+return (ADR 0010).
 
 Before any Pulumi apply, both jobs read actual migration compatibility from the migrator's
 authenticated `/preflight`.
@@ -134,7 +145,8 @@ criterion satisfied while either binding fails.
 
 Native Minitest tests under `.github/test/` cover admission, source closure, archives, configurations,
 remote identity validation, receipt validation and workflow order. The real Wrangler bundling test
-also executes in CI's unconditional contracts job. The
+also executes in CI's `delivery-toolchain` job, which runs after a successful `plan` when its
+`delivery` or `deps` output is true, and skips a draft pull request. The
 [assertion map](../iterations/production-readiness-2026-08/SELECTED-ARTIFACT-ASSERTION-MAP.md)
 traces every replaced CD contract. See [ADR 0007](../adr/0007-selected-release-artifacts.md) for the
 activation prerequisites: deployed ledger preflight, same-lock revalidation, runtime secrets,
@@ -168,7 +180,7 @@ The environment-scoped CD job performs retirement in this order:
    failures fail closed.
 3. Deploy the selected migrator bundle and its `deleted_classes` migration, then wait for the native
    graph and continue the normal database and service chain.
-4. Publish the selected services — the edge bundle among them — so the edge's class deletion is
+4. Publish the selected services — the `api` bundle among them — so its class deletion is
    deployed only after its application is gone.
 
 This order is deliberate. Cloudflare's
@@ -181,10 +193,10 @@ transactional. The
 [Wrangler container commands](https://developers.cloudflare.com/workers/wrangler/commands/containers/)
 define `containers delete` as application deletion, while image deletion is a separate command.
 Wrangler's `deployContainers` path — 4.114.0 when this was measured; re-check it against the
-current pin, which #1703 raised to 4.132.0 — only creates or updates applications that remain
-in configuration, so omission does not establish application deletion; `deleteCommand` invokes
-`ApplicationsService.deleteApplication` explicitly. Its generated application-list client uses
-`GET /containers/dash/applications`, sends `page_token`, and returns
+version `pnpm-lock.yaml` resolves for the catalog's wrangler range — only creates or updates
+applications that remain in configuration, so omission does not establish application deletion;
+`deleteCommand` invokes `ApplicationsService.deleteApplication` explicitly. Its generated
+application-list client uses `GET /containers/dash/applications`, sends `page_token`, and returns
 `result_info.next_page_token`; the JSON CLI path consumes only one such page. The CD helper uses the
 same pinned API contract with the existing account and bearer-token authority, following each
 non-empty cursor to a bounded exhaustion before it can prove absence. CD therefore deletes each old
@@ -217,10 +229,10 @@ Browser
 ```
 
 The hybrid topology runs the edge Worker plus the catalog and users Workers. The main `seichijunrei` Worker
-(`workers/edge/src/entry.ts`) routes `/catalog/*` to the separate `catalog` Worker
+(`workers/api/src/entry.ts`) routes `/catalog/*` to the separate `catalog` Worker
 (`workers/catalog/wrangler.toml`) via a wrangler service binding (`env.CATALOG.fetch`), and the
 native agent tier reaches the catalog through that same binding
-(`workers/edge/src/agent/host/native-bootstrap.ts`). Deploy order: catalog Worker first (so
+(`workers/api/src/agent/host/native-bootstrap.ts`). Deploy order: catalog Worker first (so
 `service = "catalog"` resolves), then the main Worker.
 
 Catalog and users Workers query Neon as Prisma 8 builder plans over the contract the migration
@@ -244,7 +256,7 @@ forwarded to the `USERS` service binding with that same identity.
 
 ## Auth Flow
 
-Worker auth is implemented in `workers/edge/src/identity/auth.ts`:
+Worker auth is implemented in `workers/api/src/identity/auth.ts`:
 
 - JWT flow: `authenticate()` verifies the token signature locally against the branch's Neon Auth JWKS (jose `createRemoteJWKSet`, cached per isolate) — no per-request round-trip to the auth origin. AUTH-2 #950 hard cut: `NEON_AUTH_JWKS_URL` is the edge's ONLY identity source; issuer/audience are derived from it (EdDSA), and the injected `X-User-Id` is the token `sub`.
 - Production JWKS is unset — the production edge Worker fails closed on any bearer until its Neon Auth branch is provisioned.
@@ -265,7 +277,7 @@ Required at deploy time:
 
 - `NEON_AUTH_JWKS_URL` (staging; production unset — fails closed until its Neon Auth branch is provisioned)
 - `AGENT_SVC_DATABASE_URL` — the `agent_svc` role Neon DSN, bound from the Cloudflare Secrets
-  Store (`[[env.<env>.secrets_store_secrets]]` in `workers/edge/wrangler.toml`) and resolved by
+  Store (`[[env.<env>.secrets_store_secrets]]` in `workers/api/wrangler.toml`) and resolved by
   the native agent host directly. The `SUPABASE_DB_URL` name has no consumer; see
   `docs/ops/prod-dsn-cutover.md`.
 - `MIMO_API_KEY` for the primary `mimo-v2.6-flash` model — the runtime is MiMo-only (owner decision
@@ -282,23 +294,40 @@ besides the bindings above:
 - `APP_ENV` — the deployed environment's own name, from `wrangler.toml`'s per-environment `[vars]`
   block (`development` / `staging` / `production`), NOT a GitHub secret.
 
-- `EDGE_SHOWCASE_MODE` — edge-only `[vars]`, the worker-side half of "prod is a landing-only
-  showcase" (GOAL C): `"true"` (production) makes every functional route (`/v1/*`, `/v1/users/*`,
-  the public catalog read) answer 403 `showcase_denied` before any binding is touched, while
-  `/healthz`, `/img/*`, `/tiles/*` stay reachable. Strict boolean like `VITE_SHOWCASE_MODE`: only
-  the literal `"false"` opens the backend — unset/empty/malformed values fail closed (deny) with a
-  one-per-isolate warning. Pinned by `workers/edge/test/showcase.test.ts`. CD's `smoke` job is
-  automatic but does not probe this: it asks staging for `/healthz` and the SSR shell, both of which
-  stay reachable in showcase mode by design. Production's 403 is the owner's own check after a
-  promotion.
+- `EDGE_SHOWCASE_MODE` — retired (2026-10-03, #1975): no Worker reads a showcase
+  flag anymore. Production's functional routes simply open at the next release
+  promotion — that promotion's approval is the only gate left: once the
+  production release is approved, the public catalog read is open, and the
+  login-required routes still answer 401 until the production login is
+  provisioned (`NEON_AUTH_JWKS_URL` is production-unset and fails closed until
+  then). The former owner-side check "production answers 403 after a promotion"
+  no longer applies: a promoted production serves the public routes it ships,
+  and its login-required routes answer 401 until the production login is
+  provisioned — that 401 is the expected fail-closed state, not a broken
+  promotion. Before the retirement this was the worker-side half of "prod is a
+  landing-only showcase" (GOAL C):
+  `"true"` (production) made every functional route (`/v1/*`, `/v1/users/*`, the
+  public catalog read) answer 403 `showcase_denied` before any binding was
+  touched, and unset/empty/malformed values failed closed.
 - `ANON_RATE_LIMIT` / `ANON_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_RATE_LIMIT` /
   `AUTH_RATE_LIMIT_WINDOW_SECONDS` — the burst windows; the layered rollback procedure is
   `docs/ops/rate-limit-rollback.md`
 - `ANON_DAILY_COST_BUDGET_USD` (optional — the global anonymous daily-dollar circuit breaker,
-  X4/#274; `0` disables it)
+  X4/#274; unset means 5, and `0` refuses every guest turn rather than lifting the limit)
 - `ANON_DAILY_MESSAGE_QUOTA` (optional — the per-identity anonymous daily message quota,
-  S1.10/#282, a fairness/UX mechanism rather than a defense line; `0` or unset disables it, same
-  convention as the budget ceiling above)
+  S1.10/#282, a fairness/UX mechanism rather than a defense line; `0` or unset disables it, unlike
+  the budget above)
+- `AUTH_DAILY_MESSAGE_QUOTA` (optional — the per-user signed-in daily message quota, metered
+  against `user_daily_message_count`; `0` or unset disables it, same convention as the anonymous
+  quota)
+- `AUTH_DAILY_COST_BUDGET_USD` (optional — the shared daily-dollar ceiling across every
+  platform-paid signed-in turn, checked once, at admission; unset means 10, and `0` refuses every
+  such turn rather than lifting the limit, so to relax it, raise it. BYOK turns never touch either
+  signed-in ceiling)
+- `AUTH_TURN_COST_RESERVE_USD` (optional — what a signed-in turn counts against that ceiling from
+  admission until it settles and its real cost is known, for ten minutes at most; unset means 0.1.
+  The budget divided by it is roughly how many such turns can be in flight at once on a fresh day:
+  100 at 10 and 0.1. `0` holds nothing back, so a burst can overspend the ceiling)
 
 **There is a second, unrelated `APP_ENV`** — `apps/web/wrangler.jsonc`'s per-env `vars`, read by
 `apps/web/src/server/noindex-plugin.ts`. Same name, same meaning, **opposite behaviour when
@@ -313,8 +342,9 @@ The remaining Python-era declarations in `wrangler.toml` — `CORS_ALLOWED_ORIGI
 `ZEN_GO_API_KEY`, `OPENAI_COMPAT_*` — have no deployed consumer. The Python tree they served is
 gone (#1607); retiring each declaration, with the preflight and infra checks that name it, is
 separate work. Do not treat them as live configuration. (The Python-era `DEFAULT_AGENT_MODEL` and
-`FALLBACK_AGENT_MODEL` staging vars left with #1934; the same-named GitHub Actions variables are
-a separate inventory, pinned by `.github/test/workflow-variables.test.rb`.)
+`FALLBACK_AGENT_MODEL` staging vars left with #1934; the same-named GitHub Actions variables were
+deleted on 2026-11-23, and `.github/test/workflow-variables.test.rb` pins the two repository
+variables that remain.)
 
 ## Cloudflare Workers Path
 
@@ -391,10 +421,13 @@ with no pending migrations. Staging receipt verification compares that marker wi
 the same selected artifact. SQL and secret failures return stable codes, never internal exception
 messages.
 
-CD's staging job rebuilds staging once, for the Prisma flip (#1625). Before the migrator's preview,
-`infra/database-access/reset-staging-baseline.sh` reads the staging branch and acts only when there
-is no `prisma_contract.marker` `app` row and `public` still holds tables the retired Atlas chain
-left. It prints every `public` table with its row count, refuses by name if a table other than an
+CD's staging job rebuilds staging only when its schema is stranded on a retired chain and the
+owner's committed records approve what the rebuild drops. That happened once, for the Prisma flip
+(#1625). A regenerated Prisma chain, which leaves staging's marker outside the repository's
+migration graph, is refused by name until the owner records a rebuild. Before the migrator's preview,
+`infra/database-access/reset-staging-baseline.sh` reads the staging branch. For the flip it acts
+when there is no `prisma_contract.marker` `app` row and `public` still holds tables the retired
+Atlas chain left. It prints every `public` table with its row count, refuses by name if a table other than an
 extension's or the Atlas ledger holds a row and is not named in
 `infra/database-access/reset-staging-baseline.approved-rows` (the owner's dated approval, #1781),
 takes the `staging-before-prisma-baseline` branch, and drops and recreates `public` in one
@@ -411,7 +444,46 @@ rolls the migrator's transaction back, and a reused backup older than the schema
 refuses. If the owner's transaction fails after the migrator's has committed, the next run
 finishes the rebuild: with no marker schema left, it takes the leftovers path, whose reset is the
 owner's transaction alone. Every
-later run against a completed reset is a named no-op. The migrator
+later run against a completed reset is a named no-op.
+
+An `app` marker with no Atlas ledger is the Prisma chain's, and the script leaves it to the
+migrator while the repository's migration graph carries it, as it does today. The graph is read the
+way Prisma's planner builds it: every `packages/pi-session-neon/migrations/app/*/migration.json` is
+one edge, and its `from` and `to` are nodes. The marker's `core_hash` must equal one of them exactly.
+A graph directory with no manifest, or a manifest that is not exactly one JSON value with string
+hashes (an empty or blank file, two values, a file that does not parse), is a refusal by name, never
+a missing edge. A marker that is no node is an old chain's.
+Regenerating the chain changes every hash, which the Prisma 8 upgrade the owner decided on
+2026-11-21 does, and the migrator's Prisma then refuses the marker as `MIGRATION.MARKER_MISMATCH`
+before any DDL. The script refuses that state by name. Its output ends with one line for each
+marker row (`prisma_contract.marker space=… updated_at=… core_hash=…`) and one for each table in
+`public` (`public.<table> <n> rows`). The rebuild also drops the rest of the `prisma_contract`
+schema, its `ledger` and `contract` tables: the refusal's text names them without listing their
+rows, and the rebuild's `pre-state:` lines count them. The owner's
+dated decision to rebuild is a committed record, `infra/database-access/reset-staging-baseline.approved-old-chain`.
+It names every printed marker and table line exactly, beside comments; another count, instant, hash or table,
+or a line that is not one of them, refuses. With the record, the rebuild takes a backup branch named
+after the marker it replaces, `staging-before-rebuild-<first 12 hex of the hash>`: the Atlas
+rebuild's branch, or an earlier old chain's, predates the marker schema's last write and would
+refuse forever. It then drops the marker schema as `migrator` and rebuilds `public` as
+`neondb_owner`, in the same two transactions, and the Atlas path's approved rows play no part. A row
+count that changes before the CD run that reads the record (a cron, QA traffic) makes that run
+refuse again and print the current lines, which the record must name instead. If the owner's
+transaction fails after the migrator's, the next run finds no marker schema and finishes the rebuild
+when `public` is still exactly what the record's `public.` lines name. If `public` has changed, the
+record no longer stands for its rows, and the run falls through to the Atlas path's approved rows.
+It refuses, naming `reset-staging-baseline.approved-rows`, when a table holding rows is not one of
+that file's seven; otherwise it proceeds under that approval with the Atlas path's backup,
+`staging-before-prisma-baseline`, reusing the Atlas rebuild's branch if it still stands. To re-sign, replace
+the record's `public.` lines with that run's `pre-state:` lines, each without its `pre-state: `
+prefix, and keep the record's marker line, which names the backup. Once rebuilt, every run
+is a named no-op, and once the migrator has applied the chain, the marker is a node again. The
+record approves nothing that can recur; delete it after the rebuild. It is for a rebuild the owner
+decided: a migration that applied on staging and was then reverted leaves the marker outside the
+graph too, and draws the same refusal, but its remedy is still a forward fix or a PITR
+(`docs/agents/database-and-migrations.md`).
+
+The migrator
 refuses a database still carrying the Atlas ledger as `atlas_leftovers_present` on `/preflight` and
 `/migrate`, before any DDL, so a rebuild that did not happen fails by name rather than with 42710
 inside the apply; the preflight step's log then points back at the rebuild step's own account. Production has no such step: a missing, empty or native-baseline production
@@ -473,7 +545,10 @@ Local code and database tests do not replace the pending live bootstrap observat
    `gh workflow run cd.yml --ref main -f artifact_id=<existing-id>`. The workflow verifies provenance
    and the complete snapshot before opening environment credentials.
 3. Staging publishes the complete selected snapshot, smokes the edge and web workers.dev surfaces,
-   and uploads an immutable receipt. Failure stops promotion.
+   times catalog's first database request right after the smoke (one cold and one warm request,
+   each logged with the `Server-Timing` catalog answers it with,
+   `.github/scripts/catalog-first-request.sh`), and uploads an immutable receipt. Failure stops
+   promotion.
 4. Inspect that release's receipt before approving the actual `production` environment job, and first
    check for an open failure alert on the revision it names: `is:issue is:open in:title "Failure
    alert:"` lists them, and an alert on the receipt's `source_sha` means that revision's own CI
@@ -486,6 +561,81 @@ Rejecting production affects that run only. It does not block another staging se
 uses the same selected artifact; if its artifact or receipt expired, select an available eligible
 release explicitly. A new main push deploys its own correction to staging and still needs its own
 production approval.
+
+### Production topology without a full promotion
+
+`.github/workflows/production-topology.yml` applies a snapshot's `release/foundation/infra` program
+to the prod stack and nothing else: no Worker, migration, database access, service publication,
+production receipt, or production's current baseline and ledger. It is how the domain opens before
+the production upgrade: the owner chose a topology-only production path on 2026-11-25, and its
+design, accepted with its pull request, is [ADR 0010](../adr/0010-production-topology-without-promotion.md).
+**Only the owner dispatches it**; agents never dispatch a production workflow.
+
+Before run 0 the owner confirms:
+
+- **"Prevent self-review" is off** on the `production` environment. With it on, the person who starts
+  a deployment cannot approve it ([deployments and environments](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments)),
+  so the owner could not approve the run the owner dispatched, and nobody else dispatches it.
+- **`show_diff` stays `false` until** every sensitive value in the prod stack's config and in the
+  `lifeodyssey/animichi/prod` ESC environment is confirmed marked secret. The default preview names
+  each resource's operation and, for an update, the changed properties, but prints no values, so a
+  deletion still shows; neither Pulumi step prints stack outputs. `show_diff: true` prints the full
+  property diff, values included, into a log any signed-in GitHub account can read.
+- The zone is active, and the plan allows the apex Custom Domain, the four-issuer CAA set and the one
+  rate-limit rule `infra/src/hardening.ts` declares.
+- The history: 251 production deployments since 2026-08-24, none successful, and no production job
+  since 2026-09-23. Nobody knows what the prod stack's last apply left.
+- The prompt to approve is **"Production topology / apply"**. A waiting `CD / production` is the
+  full promotion, not this run. **Don't approve a `CD / production` while a topology run is in
+  progress.**
+
+One run:
+
+1. The configuration step merges as its own pull request. Its release build's summary names the
+   snapshot's artifact ID, and the CD run it dispatches publishes `staging-receipt-<run>-<attempt>`
+   in that run's artifacts.
+2. The owner dispatches `Production topology` on `main` with that `artifact_id`, that receipt's
+   artifact ID as `staging_receipt_id`, and `apply` and `show_diff` left `false`. The `select` job
+   refuses while a `CD / production` job is running, then verifies the snapshot and the receipt
+   (`verify-staged-receipt.rb`) before any prompt appears.
+3. After the approval, `apply-topology` repeats that verification bound to the digests `select` saw,
+   logs into Pulumi, previews the program on `lifeodyssey/prod` into the job summary and stops.
+4. The owner reads the preview. A run dispatched with `apply: true` previews the same way, checks for
+   a promotion once more right before `pulumi up`, and applies.
+
+**Run 0 is preview only.** The first dispatch leaves `apply` and `show_diff` false, and the owner reads
+that preview before any run with `apply: true`. **If the preview shows any deletion, stop** and decide
+it separately; the default preview shows deletions without printing values. The preview diffs against
+the stack's recorded state and does not refresh from Cloudflare, and no saved plan binds the apply to
+it: Pulumi documents update plans as experimental. The log is public, which is why `show_diff` waits
+for the precondition above.
+
+The staged configuration is three steps, each one pull request to `infra/Pulumi.prod.yaml` and one run:
+`cloudflareZoneId` (DNSSEC, the `/v1/*` rate limit and HSTS, all zone-wide), then `webDomain` with
+`wwwDomain` (the apex CAA records; `wwwDomain` is read only once the flag flips), then
+`webRoutesEnabled`, the launch. Before the launch the owner checks, with Cloudflare access, that
+production's `animichi-web` and `animichi` Worker scripts exist and what they serve: the launch binds
+the apex to them and this workflow never deploys them. No promotion has succeeded, but a failed one
+may have published them, because publication comes before its smoke.
+
+A `CD / production` job waiting at its approval prompt or pending behind the `cd-production` group
+does not stop a topology run: neither can run until the owner approves it, and a pending job, once
+the group frees, stops at the prompt first. There is usually one of each, the promotion parked at the
+prompt holding the group and the latest merge's promotion queued behind it. If a `CD / production`
+job is running or queued at dispatch (`in_progress`, `queued` or `requested`), `select` must fail and
+name it; if `select` passes then, the check is not reading the runs, and the owner rejects the
+topology run's prompt. The reverse is not enforced: `cd.yml` is unchanged and does not check for a
+topology run, so don't approve a `CD / production` while one is in progress. Three more things stand
+against that overlap: the two prompts have different names; Pulumi Cloud lets only one update hold a
+stack at a time, so the later topology update fails rather than interleaving; and today a promotion
+stops at its first step, because the production migrator URL is absent.
+
+Rollback is a revert of the key, which needs a new snapshot, its staging receipt and another approved
+run, or a dispatch of an older snapshot that still has an unexpired staging receipt. Both paths need a
+snapshot with a staging receipt, and both artifacts expire after 14 days. **Accepted risk: a red
+staging leaves no rollback path.** Browsers keep the HSTS header for its `max-age` (180 days in
+`infra/src/hardening.ts`). For DNSSEC, the usual order is to remove the registrar's DS record before
+signing stops; this repository has not verified that step.
 
 ### Activation evidence required for #1564
 
@@ -516,6 +666,8 @@ It does not read repository/environment GitHub secrets. The selected controller 
 | --- | --- | --- | --- |
 | Staging chain | `staging` | `lifeodyssey/animichi/staging` | `lifeodyssey/staging` in both projects |
 | Production chain | `production` | `lifeodyssey/animichi/prod` | `lifeodyssey/prod` in both projects |
+| Production topology run | `production` | `lifeodyssey/animichi/prod` | `lifeodyssey/prod` in `seichijunrei-infra` only |
+| Egress service deploy | `production` | `lifeodyssey/animichi/egress` | none |
 
 `pulumi/auth-actions` retains the existing personal token type and `scope: user:lifeodyssey`.
 That account model does not prove per-role authorization. #1565 requires provider-side boundaries
@@ -529,14 +681,18 @@ belong in Secrets Store through Pulumi, subject to #1370's required provisioning
 copied into artifact or job outputs.
 
 Each ESC opening is followed by a nonempty-value check because the action otherwise only warns.
-Its Pulumi CLI version is explicitly pinned. `CLOUDFLARE_ACCOUNT_ID` is a repository variable, not
-a secret.
+The action installs no Pulumi CLI; `pulumi/actions` installs the version `.pulumi.version` pins.
+`CLOUDFLARE_ACCOUNT_ID` is a repository variable, not a secret.
 
 Applies stay organization-qualified and use the sealed foundation sources/dependencies.
 `PULUMI_BACKEND_URL`, passphrase and R2 state keys are absent from the delivery lane. The old state
 migration below is historical owner work and is not a step of selected-artifact deployment.
 
 #### One-time migration (owner, once per stack)
+
+This section is a historical record: the GitHub copies of the four values it needs —
+`PULUMI_BACKEND_URL`, `PULUMI_CONFIG_PASSPHRASE`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY` —
+were deleted on 2026-11-23 (`docs/ops/secrets.md`).
 
 Agents do not run this — it needs the passphrase and an interactive Pulumi Cloud login. Run it once
 per stack, from the project directory, with the campaign paused (no `main` push mid-flight).
@@ -587,12 +743,12 @@ each `secure:` value is replaced by Pulumi Cloud ciphertext. Commit those four f
 reviewed change. `infra/database-access/Pulumi.prod.yaml` has no encrypted material today, so its
 `change-secrets-provider` is a no-op; run it anyway so all four stacks end on the same provider.
 
-Until every stack is imported, the rollback path is the old one: re-point `PULUMI_BACKEND_URL` at
-R2 and restore the export taken in step 1. After the cutover, rollback is Pulumi Cloud history.
-Deleting the GitHub secrets themselves is tracked as #1367, taken after one green staging deploy
-on the ESC path — the nightly that used to be the second witness was deleted with the Python agent
-(#1607). Deleting `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` is what closes this rollback window
-for good; `docs/ops/secrets.md` records which copies each name still has.
+Until every stack was imported, the rollback path was the old one: re-point `PULUMI_BACKEND_URL`
+at R2 and restore the export taken in step 1. After the cutover, rollback is Pulumi Cloud history.
+On 2026-11-23 the owner had the GitHub secrets deleted, all but five GitHub copies of four vendor
+runtime keys that no workflow reads. Deleting `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` closed
+this rollback window for good, and the owner accepted that; `docs/ops/secrets.md` records which
+copies remain and why.
 
 ## Staging access (Cloudflare Access, D3 #1369)
 
@@ -651,9 +807,11 @@ none of this: it has a real login, and `infra/topology-prod.test.ts` pins that n
 policy or token is built there.
 
 Every automated caller sends the pair when both variables are set, and refuses when exactly one
-is: the CD smoke probe (`.github/scripts/staging-smoke-check.sh`), the Playwright suite
+is: the CD smoke probe (`.github/scripts/staging-smoke-check.sh`), the CD probe of catalog's first
+database request (`.github/scripts/catalog-first-request.sh`, which runs only in CD and so also
+refuses when neither is set), the Playwright suite
 (`e2e/playwright.config.ts`, `use.extraHTTPHeaders`), the staging lanes
-(`workers/edge/api-test/lane-origin.ts`). The retired HTTP Eval launcher no longer uses this door;
+(`workers/api/api-test/lane-origin.ts`). The retired HTTP Eval launcher no longer uses this door;
 the native Eval task runs in process. The names and the refusal live once, in
 `packages/contract/src/access-service-token.ts`. Access answers a
 request carrying one header exactly as it answers one carrying neither — a 302 to the login page
@@ -669,10 +827,11 @@ headers answering 302 or 403.
 **What this replaced.** A WAF custom rule blocking traffic without an allowlisted source IP, the
 `animichi_staging` cookie or the `x-staging-key` header, plus a hand-written OIDC exchange in the
 edge Worker. Both are deleted (#1369): `infra/src/staging.ts`'s ruleset,
-`workers/edge/src/staging-gate/**`, `scripts/setup-staging-gate.sh`, `e2e/global-setup.ts`, the
-`stagingGate*` / `stagingAllowedIps` stack config and the `STAGING_GATE_TOKEN` GitHub secret. A
-WAF rule can only see hostnames on the zone, and its credential was a static string that had to
-stay in sync across a stack config and a GitHub secret. `infra/src/staging.ts` keeps only
+`workers/api/src/staging-gate/**`, `scripts/setup-staging-gate.sh`, `e2e/global-setup.ts` and the
+`stagingGate*` / `stagingAllowedIps` stack config. The `STAGING_GATE_TOKEN` GitHub secret outlived
+them on the `staging` environment until its deletion on 2026-11-23. A WAF rule can only see
+hostnames on the zone, and its credential was a static string that had to stay in sync across a
+stack config and a GitHub secret. `infra/src/staging.ts` keeps only
 `staging-http-config-settings`, which turns the Browser Integrity Check and the security-level
 challenge off for the staging hostname so CI is not challenged ahead of Access.
 
@@ -718,7 +877,7 @@ Planned env design:
 - `CLOUDFLARE_AI_GATEWAY_URL` as an optional edge Worker var
 
 Important: this is a documentation target only right now. Before enabling it, the native model
-composition (`workers/edge/src/agent/host/native-models.ts`) must support a provider base-URL
+composition (`workers/api/src/agent/host/native-models.ts`) must support a provider base-URL
 override through configuration rather than assuming the provider default.
 
 ## Rollback
@@ -735,11 +894,11 @@ workflow and no agent runs it — `CD` only ever moves forward (spec §二).
 | catalog | `catalog-staging` | `catalog` |
 | users | `users-staging` | `users` |
 | migrator | `migrator-staging` | added by #1365 (`workers/migrator/wrangler.toml` has no `[env.production]` before it) |
-| edge | `animichi-staging` | `animichi` |
+| api | `animichi-staging` | `animichi` |
 | web (SSR) | `animichi-web-staging` | `animichi-web` |
 
 The names are `[env.<stage>].name` in `workers/catalog/wrangler.toml`, `workers/users/wrangler.toml`,
-`workers/migrator/wrangler.toml`, `workers/edge/wrangler.toml` and `apps/web/wrangler.jsonc`.
+`workers/migrator/wrangler.toml`, `workers/api/wrangler.toml` and `apps/web/wrangler.jsonc`.
 `wrangler rollback` addresses the deployed Worker by name, so always pass `--name` rather than
 relying on a config file and `--env`.
 

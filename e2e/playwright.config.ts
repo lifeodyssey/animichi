@@ -12,9 +12,9 @@ import { CLAIMED_PORT_ENV, claimedPort, emittedWorkerPort } from "./lane-port";
 // The Playwright MCP test server (the agent tool surface) runs as
 // `npx playwright run-test-mcp-server`; every other invocation is the plain
 // test runner. The "seed" project exists only in the MCP server process so the
-// agents can resolve seed.spec.ts while default CLI runs stay at 113 cases in
-// 21 files — 81 in 18 for `chromium`, 32 in 3 for `visual`, seed in neither
-// (`playwright test --list`, 2026-09-05; see generated/README.md).
+// agents can resolve seed.spec.ts while default CLI runs never collect it: it
+// appears in neither the `chromium` nor the `visual` project of
+// `playwright test --list` (see generated/README.md).
 //
 // Worker processes re-require this config file with a different argv, so the
 // detection is propagated through the environment: the controller (whose argv
@@ -98,7 +98,6 @@ const emittedWorkerRuntimeConfig = JSON.stringify({
   api: { agentUrl: "http://127.0.0.1:9001", siteOrigin: emittedWorkerOrigin },
   neonAuthBaseUrl: appNeonAuthBaseUrl,
   turnstileSiteKey: turnstileTestSiteKey,
-  showcaseMode: "false",
   featureFlags: {},
 });
 // Each spec resolves its own `test.use` base from E2E_WEB_BASE_URL, so the
@@ -159,7 +158,7 @@ function otherConfiguredOrigins(targetHost: string): readonly string[] {
 // `global-setup.ts`, whose whole job was launching a browser before the run to
 // write the retired WAF gate's `animichi_staging` cookie into a storage state.
 //
-// It is scoped to the TARGET, the same asymmetry `workers/edge/api-test/lane-origin.ts`
+// It is scoped to the TARGET, the same asymmetry `workers/api/api-test/lane-origin.ts`
 // applies: a local `wrangler dev` or `make dev-local` is behind no Access
 // application, and `extraHTTPHeaders` is unconditional, so a config that spread
 // the pair regardless would put staging's real service token on every request
@@ -227,8 +226,10 @@ export default defineConfig({
           timeout: 300_000,
           env: {
             VITE_TURNSTILE_SITE_KEY: turnstileTestSiteKey,
-            VITE_SHOWCASE_MODE: "false",
             VITE_NEON_AUTH_BASE_URL: appNeonAuthBaseUrl,
+            CLOUDFLARE_CF_FETCH_ENABLED: "false",
+            // Without it, Wrangler's banner asks the npm registry for Wrangler's latest version.
+            WRANGLER_HIDE_BANNER: "true",
           },
         },
       }
@@ -246,12 +247,13 @@ export default defineConfig({
     // seed.spec.ts is a zero-assertion scaffold the generator agents seed from
     // (see generated/README.md). It must stay at the e2e/ root — the Playwright
     // MCP test server (npx playwright run-test-mcp-server) locates seeds there —
-    // but it must never count as a case in the always-run suite: a silent
-    // 113 -> 114 drift is exactly what the promotion gate exists to prevent.
+    // but it must never count as a case in the always-run suite: a seed that
+    // silently joins the default run is exactly what the promotion gate exists
+    // to prevent.
     //
     // Playwright runs every project in the config by default, so the seed gets
     // its own project that exists ONLY in the MCP server process. The CLI test
-    // runner therefore collects nothing but the 113 real cases in 21 files,
+    // runner therefore collects only the committed suite's real cases,
     // while the agents' server resolves the seed project (it sits first, and
     // the MCP server seeds from the first top-level project).
     ...(seedProjectEnabled

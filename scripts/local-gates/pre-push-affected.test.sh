@@ -44,7 +44,7 @@ ok "a root manifest selects every package once, without the closure prefix"
 # 4. Whitelisted paths need no package; the docs bucket still runs its checks.
 #    The contracts' three families left this case in #1883 for pre-push-affected-contracts.test.sh.
 new_repo
-commit_change feature docs/a.md .gitignore Gemfile Gemfile.lock .ruby-version
+commit_change feature docs/a.md .gitignore Gemfile Gemfile.lock .ruby-version .nvmrc
 run_gate < /dev/null
 expect_status "docs" 0 "$STATUS"
 expect "docs" "packages: (none)" "$OUT"
@@ -202,17 +202,18 @@ refute "deleted file in package" "no gate covers" "$OUT"
 ok "a deleted file inside a surviving package still selects that package"
 
 # 17. The retired stack's stragglers: the root analyzer configs name CI-side
-#     scanners with no local gate, and supabase/ is the archived historical
-#     migration dir (#1000), not a live surface — whitelisted, so a later
-#     touch of any of the three cannot block a push either (#1607).
+#     scanners with no local gate (osv-scanner.toml is read only by the osv
+#     lane), and supabase/ is the archived historical migration dir (#1000),
+#     not a live surface — whitelisted, so a later touch of any of them cannot
+#     block a push either (#1607).
 new_repo
-commit_change feature .codacy.yml .sonarcloud.properties supabase/README.md
+commit_change feature .codacy.yml .sonarcloud.properties osv-scanner.toml supabase/migrations/0001_init.sql
 run_gate < /dev/null
 expect_status "analyzer configs" 0 "$STATUS"
 expect "analyzer configs" "packages: (none)" "$OUT"
 refute "analyzer configs" "no gate covers" "$OUT"
 refute "analyzer configs" "--filter" "$RECORDED"
-ok "root analyzer configs and the archived supabase/ doc need no gate"
+ok "root analyzer configs and the archived supabase/ migration need no gate"
 
 # 18. Waiving deletions must not waive the living: an unowned path that still
 #     exists stops the push exactly as before.

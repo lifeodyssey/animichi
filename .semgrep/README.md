@@ -48,9 +48,8 @@ scans clean.
   write, neither of which the builder's surface can state).
 - `workers/users/src/db/` — the same for the users worker.
 
-The previous ruleset excluded single files
-(`workers/catalog/src/db/expressions.ts`), which stops holding the moment a file
-is renamed. A directory exclusion survives a rename inside it and does not
+The previous ruleset excluded single files, which stops holding the moment a
+file is renamed. A directory exclusion survives a rename inside it and does not
 extend to a new file outside it — `scripts/semgrep-raw-sql-test.sh` proves the
 second half by scanning the real seam modules from the seam path.
 
@@ -87,5 +86,5 @@ It fails closed and asserts each gate:
 
 `semgrep --test` is not used directly because the ruleset lives under `.semgrep/`
 (a dot-directory, which Semgrep's test-mode config discovery excludes by design);
-the mirror-scan script above is the equivalent fail-closed check and the one the
-CI/pre-commit wiring invokes.
+the mirror-scan script above is the equivalent fail-closed check, and CI's `semgrep`
+job runs it after its scan. The pre-commit hook runs the scan alone, not this script.

@@ -1,9 +1,12 @@
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import type { FetchHandleResult } from "@orpc/server/fetch";
 import { Hono, type Context, type MiddlewareHandler, type Next } from "hono";
-import { IDEMPOTENCY_KEY_HEADER, IDEMPOTENCY_KEY_MAX_LENGTH } from "@animichi/contract";
-import { AUTHORIZATION_HEADER, USER_IDENTITY_HEADER, USER_TYPE_HEADER } from "@animichi/contract/internal-binding";
-import { acquireUsersRuntime, usersPrisma, type UsersPrisma } from "./db/prisma";
-import { USERS_ERRORS } from "./lib/errors";
+import { IDEMPOTENCY_KEY_HEADER, IDEMPOTENCY_KEY_MAX_LENGTH, USERS_ERROR_DEFS } from "@animichi/contract";
+import {
+  AUTHORIZATION_HEADER, REQUEST_ID_HEADER, USER_IDENTITY_HEADER, USER_TYPE_HEADER, acceptedRequestId,
+} from "@animichi/contract/internal-binding";
+import type { UsersPrisma } from "./db/prisma";
+import { connectedUsersRouter, type UsersRequestContext } from "./request-connection";
 import { usersRouter, type UsersContext } from "./router";
 
 /** Users Worker bindings. Secrets are supplied outside wrangler vars. */
@@ -30,10 +33,13 @@ const unauthorized = {
   error: { code: "unauthorized", message: "Valid credentials required." },
 };
 
-/** Typed 400 envelope for an over-long Idempotency-Key (abuse-bounded #1011). */
+const KEY_INVALID = USERS_ERROR_DEFS.IDEMPOTENCY_KEY_INVALID;
+
+/** Typed 400 envelope for an over-long Idempotency-Key (abuse-bounded #1011),
+ * with the status and message the contract's registry gives the code. */
 const idempotencyKeyInvalid = {
-  defined: true, code: "IDEMPOTENCY_KEY_INVALID", status: 400,
-  message: USERS_ERRORS.IDEMPOTENCY_KEY_INVALID.message, data: {},
+  defined: true, code: "IDEMPOTENCY_KEY_INVALID", status: KEY_INVALID.status,
+  message: KEY_INVALID.message, data: {},
 };
 
 function isResponse(value: unknown): value is Response {
@@ -48,7 +54,7 @@ function healthz(c: Context<{ Bindings: Env }>): Response {
  * The internal-identity boundary (AUTH-2 #950): the users service trusts ONLY
  * the edge's verified identity, which arrives over the USERS service binding
  * as `X-User-Id` (the edge stripped `Authorization` and any caller-supplied
- * identity headers first — see workers/edge/gateway/forward.ts forwardUsers).
+ * identity headers first — see workers/api/gateway/forward.ts forwardUsers).
  *
  * A request that still carries `Authorization` is raw bearer access: it did not
  * come from the edge (which deletes the header), so the token is unverified and
@@ -62,8 +68,8 @@ function edgeIdentity(c: Context<{ Bindings: Env }>): string | null {
   return typeof userId === "string" && userId.length > 0 ? userId : null;
 }
 
-/** The identity and retry-safe key this request is admitted with. */
-interface Admission { userId: string; idempotencyKey?: string }
+/** The identity, retry-safe key and gateway request ID this request is admitted with. */
+interface Admission { userId: string; idempotencyKey?: string; requestId?: string }
 
 /** Admission, or the Response that refuses the request before any work. */
 function admit(c: Context<{ Bindings: Env }>): Admission | Response {
@@ -74,24 +80,26 @@ function admit(c: Context<{ Bindings: Env }>): Admission | Response {
   // here, before dispatch, so the ledger never sees an unbounded PK key value.
   const idempotencyKey = c.req.header(IDEMPOTENCY_KEY_HEADER);
   if (idempotencyKey !== undefined && idempotencyKey.length > IDEMPOTENCY_KEY_MAX_LENGTH) {
-    return c.json(idempotencyKeyInvalid, 400);
+    return c.json(idempotencyKeyInvalid, KEY_INVALID.status);
   }
-  return idempotencyKey === undefined ? { userId } : { userId, idempotencyKey };
+  // The gateway's request ID rides the same binding as the identity above.
+  const admitted = { userId, requestId: acceptedRequestId(c.req.header(REQUEST_ID_HEADER)) };
+  return idempotencyKey === undefined ? admitted : { ...admitted, idempotencyKey };
 }
 
-async function handleMatched(
-  c: Context<{ Bindings: Env }>,
-  next: Next,
-  apiHandler: OpenAPIHandler<UsersContext>,
-  context: UsersContext,
+/** The matched procedure's response; a path no procedure serves falls through to Hono's 404. */
+async function respond(
+  c: Context<{ Bindings: Env }>, next: Next, handled: FetchHandleResult,
 ): Promise<Response | undefined> {
-  const { matched, response } = await apiHandler.handle(c.req.raw, { context });
-  if (matched) return c.newResponse(response.body, response);
+  if (handled.matched) return c.newResponse(handled.response.body, handled.response);
   await next();
 }
 
 interface UsersV1Service {
-  apiHandler: OpenAPIHandler<UsersContext>;
+  /** Opens each request's connection once the input has passed validation (`./request-connection`). */
+  apiHandler: OpenAPIHandler<UsersRequestContext>;
+  /** Serves the Prisma a test injects through `deps.makePrisma`, which needs no connection. */
+  injectedHandler: OpenAPIHandler<UsersContext>;
   deps: UsersAppDeps;
 }
 
@@ -104,24 +112,19 @@ async function guardUsersV1(
   const admission = admit(c);
   if (isResponse(admission)) return admission;
   const injected = service.deps.makePrisma?.(connStr);
-  if (injected !== undefined) {
-    return handleMatched(c, next, service.apiHandler, { prisma: injected, ...admission });
-  }
-  // Each request acquires its own Prisma runtime and gives it back when this
-  // scope exits — never a connection cached across requests (spec §4.2). The
-  // await is load-bearing: `await using` disposes on scope exit, so returning
-  // the handler's promise unawaited would hand back the connection while the
-  // request is still using it.
-  await using runtime = await acquireUsersRuntime(connStr);
-  return await handleMatched(c, next, service.apiHandler, { prisma: usersPrisma(runtime), ...admission });
+  const handled = injected === undefined
+    ? await service.apiHandler.handle(c.req.raw, { context: { databaseUrl: connStr, ...admission } })
+    : await service.injectedHandler.handle(c.req.raw, { context: { prisma: injected, ...admission } });
+  return respond(c, next, handled);
 }
 
 /** Create an independently injectable Users Hono application. */
 export function createUsersApp(deps: UsersAppDeps = {}): Hono<{ Bindings: Env }> {
   const app = new Hono<{ Bindings: Env }>();
-  const apiHandler = new OpenAPIHandler(usersRouter);
+  const apiHandler = new OpenAPIHandler(connectedUsersRouter);
+  const injectedHandler = new OpenAPIHandler(usersRouter);
   const usersV1Guard: MiddlewareHandler<{ Bindings: Env }, "/v1/users/*"> = async (c, next) =>
-    guardUsersV1({ apiHandler, deps }, c, next);
+    guardUsersV1({ apiHandler, injectedHandler, deps }, c, next);
   app.get("/healthz", healthz);
   app.use("/v1/users/*", usersV1Guard);
   return app;

@@ -18,22 +18,25 @@ disposable container has no Pulumi to create them (#1625).
 - `pnpm run test` — `node --test` over `test/*.test.ts` (Node's native TS type stripping; no bundler,
   no Docker, no clock).
 - `pnpm run test:integration` — `node --test` over `test/integration/*.test.ts`: the shared
-  container's own contracts. This one needs Docker and the local image.
-- `pnpm run typecheck` — TypeScript 7.0.2 `tsc --noEmit`.
+  container's own contracts, plus the three unfinished-seed cases, which each boot a container of
+  their own (`startOwnedPostgresCluster`) so the template they leave unprotected is never the
+  shared one's. This one needs Docker and the local image.
+- `pnpm run typecheck` — TypeScript 7 `tsc --noEmit`.
 - `pnpm run lint:oxlint` — type-aware oxlint, warnings denied.
 - Pre-push runs all four when a changed file lands in this package
   (`scripts/local-gates/pre-push-affected.sh`), which is also how CI's affected matrix runs them.
 
 `test` stays Docker-free on purpose (the #1473 rule): the container contracts live in
 `test:integration`, alongside the arms that boot it in their own gates —
-`pnpm --filter catalog run test:integration` and `pnpm --filter edge-worker run test:agent-db`.
+`pnpm --filter catalog run test:integration` and `pnpm --filter api run test:agent-db`.
 
 ## The API
 
 | Export | Is |
 |---|---|
-| `startTestPostgresCluster({ budget })` | the cluster alone: reuse or boot → wait → five service roles → `{ adminDsn }`. No database, no chain, nothing to stop — for an arm that creates every database it reads (#1783) |
+| `startTestPostgresCluster({ budget })` | the cluster alone: reuse or boot → wait → five service roles → `{ adminDsn, networkAddress }`. No database, no chain, nothing to stop — for an arm that creates every database it reads (#1783). `networkAddress` is the server's IP on its Docker network, read off the started container, for a second container to dial at port 5432 |
 | `startTestPostgres({ database, budget })` | the whole recipe: that cluster → clone from the migrated template (#1769) → `{ dsn, stop }`, for an arm that reads the data plane's schema |
+| `startOwnedPostgresCluster({ budget })` | a cluster of the caller's own: boot a container shared with nobody → wait → `{ adminDsn, networkAddress, stop }`. No service roles, so a role on it afterwards is one the caller's code created — the from-nothing start the migrator's service-role proof boots (#1915). The caller stops it; a failed wait stops it and rethrows the readiness failure |
 | `createMigratedDatabase(adminDsn, name)` | clone `name` from the container's one Prisma-migrated template; the seed applies the chain once per identity and holds the cluster turn, the clone does not |
 | `SetupBudget` · `SPIKE_SETUP_BUDGET` · `AGENT_DB_SETUP_BUDGET` · `hookTimeoutMs` | the wall-clock allowance one arm may spend, one instance per arm |
 | `SetupDeadline` | what is LEFT of that allowance, and what a phase may spend of it (#1318) |
@@ -88,7 +91,7 @@ offered `remainingMs()`, and each wait converts what survives into attempts.
 
 `SetupBudget` is the allowance; the two arms differ in exactly one number, and deliberately:
 
-| | catalog spike | edge agent-db |
+| | catalog spike | api agent-db |
 |---|---|---|
 | containers | one shared per host | one shared per host |
 | `deadlineMs` | 240 s | 240 s |
@@ -105,7 +108,7 @@ simply `await`s the setup with no timeout wrapper (checked in `node_modules/vite
 So `vitest.integration.config.ts`'s `hookTimeout` is unrelated to the data plane, and `deadlineMs` is
 the catalog arm's only bound. Do not wire one to the other.
 
-`test/setup-budget.test.ts` pins every number and checks the edge arm still derives
+`test/setup-budget.test.ts` pins every number and checks the api arm still derives
 `SETUP_DEADLINE_MS` / `SETUP_HOOK_TIMEOUT_MS` from the budget; `test/setup-deadline.test.ts` is
 #1318's own arithmetic, on a fake clock.
 
@@ -133,12 +136,12 @@ and fails any build step that does not source it first and tag from `$TEST_POSTG
 
 ## Pitfalls
 
-- **Node's type stripping, not a bundler.** `workers/edge`'s lane loads this package through
+- **Node's type stripping, not a bundler.** `workers/api`'s lane loads this package through
   `node --test`, which strips types rather than compiling them: no constructor parameter properties,
   no enums, no namespaces, and intra-package imports carry the `.ts` extension.
 - **The startup wait never swallows a failure that is not a startup symptom.** It retries `57P03`,
   `ECONNREFUSED` and `ECONNRESET`; anything else — a wrong password, a missing database — rethrows on
-  the first attempt. The pre-#1326 edge fixture retried everything for 60 s and then reported a
+  the first attempt. The pre-#1326 api fixture retried everything for 60 s and then reported a
   generic timeout; that is the behaviour that changed, on purpose.
 - **No chain is applied to the image's own database.** The image pre-initialises it with its own
   extension set — postgis, vector, documentdb and the objects those bring — so it is never the
@@ -166,11 +169,22 @@ and fails any build step that does not source it first and tag from `$TEST_POSTG
   same rows, so role creation and the one-time template seed run inside a session-level
   `pg_advisory_lock` on the admin connection (#1663): two callers that reach the role block together
   — two calls in one process, two arms, two worktrees — would otherwise both read an empty
-  `pg_roles` and the second would die on `pg_authid_rolname_index`, which is how CI's edge lane
+  `pg_roles` and the second would die on `pg_authid_rolname_index`, which is how CI's api lane
   failed. Cloning a database from the template does not take that lock. The cluster creates and
   asserts the roles in one turn; `startTestPostgres` clones after that turn has committed them. An
   arm that applies a chain of its own still takes the same turn (`ChainApplyTurn`) on the cluster's
   admin database.
+- **The migrated template is ready when it is protected, not when it exists.** The seed creates
+  the database, applies the chain and protects it last (`ALLOW_CONNECTIONS false`, then
+  `IS_TEMPLATE true`), so existence is also true of a template still being migrated, or left half
+  done by a seed that died — and treating existence as readiness handed out clones of exactly
+  that. Half protected is unprotected too: a seed that died between those two statements leaves a
+  migrated template that refuses connections but is not marked as one. A caller that finds it
+  unprotected waits for the cluster turn and checks again there; a template still unprotected
+  under the turn has no live seed, so it is dropped and seeded again.
+  `test/integration/migrated-template-unfinished-seed.test.ts` reproduces each of those states —
+  a seed still running, one that died before protecting, one that died between the two statements
+  — on a container of its own, never on the shared one's template.
 - **Ask for the cluster unless a test reads the schema `startTestPostgres` builds.** An arm that
   only creates databases of its own paid a whole chain apply (~3.5 s locally) on a database nothing
   read, and queued on the turn for it (#1783). The cluster hands back no `dsn`, so a caller that

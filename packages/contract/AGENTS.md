@@ -13,7 +13,7 @@ Worker keeps a deliberate hand-mirror where bundling requires it. Root guide: `.
   default options and reports 10 false `no-unnecessary-condition` findings (indexed reads and `?.`
   that `noUncheckedIndexedAccess` makes necessary). Bringing the tests into the **typecheck** program
   stays a separate outcome — `tsc` reports 67 findings under them today.
-- `pnpm run typecheck` — TypeScript 7.0.2 `tsc --noEmit`.
+- `pnpm run typecheck` — TypeScript 7 `tsc --noEmit`.
 - `pnpm test` — vitest, then the compat gate (`vet:baseline`) and the OpenAPI drift check
   (`test:openapi-drift`). One command, the same one CI runs (#1358).
 - `pnpm run emit:openapi` — regenerate `openapi.json`, `users-openapi.json`, and `agent-openapi.json`.
@@ -65,9 +65,11 @@ fallback (#1005 AC3) was deleted in #1347 once every branch was post-cut.
 ## Conventions
 
 - Zod schemas and oRPC contracts live in `src/`; export public types through `src/index.ts`.
-- `zod@4.6.5` and `@orpc/*@1.15.1` are one coupled exact-pin set across this package,
-  `workers/catalog`, `workers/users`, and `apps/web` (the catalog entries in `pnpm-workspace.yaml`,
-  which `test/repo-config/contract-pin-set.test.rb` holds to this line). Change them together.
+- `zod@^4.6.7` and `@orpc/*@^1.16.2` are one coupled pin set across this package,
+  `workers/catalog`, `workers/users`, and `apps/web`: ranges in the catalog of
+  `pnpm-workspace.yaml`, every `@orpc/*` package under the one range (`@orpc/zod` and
+  `@orpc/tanstack-query` included), with `pnpm-lock.yaml` pinning the versions.
+  `test/repo-config/contract-pin-set.test.rb` holds the catalog to this line. Change them together.
 - Catalog internals use type-only hand-mirrors so Zod stays out of the Worker bundle.
 - Semantic contract freeze is the red line: do not change wire meaning without an approved story.
   Formatting churn is acceptable only when the OpenAPI drift check stays green.
@@ -80,12 +82,12 @@ fallback (#1005 AC3) was deleted in #1347 once every branch was post-cut.
   `src/public-catalog.ts` — the ONE anonymous catalog surface: the path matcher and the
   query-parameter allowlist, read by BOTH the edge gateway and the catalog Worker's public
   middleware (#1691), pinned to `catalogContract` by `test/public-catalog.test.ts` ·
-  `test/import-free-modules.test.ts` — the gate over all three. `workers/edge` reads these
+  `test/import-free-modules.test.ts` — the gate over all three. `workers/api` reads these
   documents at RUNTIME, so they are declared apart from the zod modules that give them meaning
   (`agent-contract.ts`, `identity-contract.ts`), which do NOT re-export them: a value import from
-  a zod module pulls all 79 of zod's files into the Worker bundle (#1285, measured by
-  `workers/edge/bundle-smoke/entry-bundle.test.ts`). Nothing is generated and nothing is mirrored
-  — each is the one declaration, and the emitters, the edge and the drift tests all read it there.
+  a zod module pulls all 79 of zod's files into the Worker bundle (#1285). Nothing is generated and
+  nothing is mirrored — each is the one declaration, and the emitters, the edge and the drift tests
+  all read it there.
 - `src/agent-tool-parameters.ts` — the agent's catalog tool parameters, the two web tools' and the
   `respond` answer tool's, in zod (not a wire type: no oRPC procedure and no OpenAPI document references them) ·
   `src/agent-tool-schemas.ts` — their generated JSON Schema · `scripts/emit-tool-schemas.ts` — the
@@ -94,12 +96,18 @@ fallback (#1005 AC3) was deleted in #1347 once every branch was post-cut.
 - `src/access-service-token.ts` — the Cloudflare Access service token every automated
   caller presents at staging (D3 #1369): the two variable names, the two header names,
   and the fail-closed reader that refuses a HALF-declared token. Import-free because its consumers are a Playwright config
-  (`e2e/playwright.config.ts`), a Node lane door (`workers/edge/api-test/lane-origin.ts`)
+  (`e2e/playwright.config.ts`), a Node lane door (`workers/api/api-test/lane-origin.ts`)
   neither of which should load zod to learn two
   header names. `test/access-service-token.test.ts` holds it; the values come from the
   `infra` stack output, never from anything checked in.
+- `src/neon-auth.ts` — the issuer of a Neon Auth JWKS address, which the API Worker's verifier
+  reads at runtime (import-free, in the gate above). The address itself is derived only in
+  `infra/src/neon-auth.ts`, which both sealed Pulumi programs import; infra also keeps a copy of
+  the issuer, since those programs cannot depend on this package. `test/neon-auth.test.ts` pins
+  the address and binds both issuers to literal outputs, and also runs in infra's lane as
+  `test:neon-auth-parity`.
 - `src/agent-step-origin.ts` — who asked for a step: native
-  `workers/edge/src/agent/views/selection-response.ts` writes `serverStepOrigin()` onto
+  `workers/api/src/agent/views/selection-response.ts` writes `serverStepOrigin()` onto
   deterministic selection's `tool-input-start` and `tool-input-available` frames.
   `stepOriginOf()` reads that public metadata; the retired Eval transcript shaper is no longer
   a consumer. This import-free module carries the SD-9 frame exception from rewrite spec
@@ -128,6 +136,6 @@ fallback (#1005 AC3) was deleted in #1347 once every branch was post-cut.
 ## Pitfalls
 
 - Catalog errors move in two-mirror lockstep:
-  `src/errors.ts` ↔ `workers/catalog/src/lib/errors.ts`.
+  `src/errors.ts` ↔ `workers/catalog/src/adapters/inbound/errors.ts`.
 - Extend `workers/catalog/test/contract-parity.worker.test.ts` with any mirror change; do not rely on OpenAPI generation alone.
 - Do not introduce runtime value imports into the catalog's type mirror.

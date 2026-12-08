@@ -1,20 +1,25 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
+import { SmartCoercionPlugin } from "@orpc/json-schema";
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
+import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import { unexpectedPublicCatalogQueryParam } from "@animichi/contract/public-catalog";
-import { catalogRouter } from "./router";
+import { REQUEST_ID_HEADER, acceptedRequestId } from "@animichi/contract/internal-binding";
+import { GetProcedureCoercion } from "./get-procedure-coercion";
+import { connectedCatalogRouter } from "./request-connection";
 import { catalogIngestBangumi } from "./ingest/ingest-bangumi";
 import type { IngestResult } from "./ingest/ingest-bangumi";
 import { serveImage } from "./media/img";
 import { parseAnitabiImagePlan } from "@animichi/contract/anitabi-display";
-import { mountSnapshotRoutes } from "./api/snapshot";
+import { mountSnapshotRoutes } from "./adapters/inbound/snapshot";
 import { r2SnapshotSource, type SnapshotReadService, type SnapshotSource } from "./import/snapshot-source";
 import { r2ObjectStore, type ObjectStore } from "./publish/object-store";
 import { mountAdminRoutes, type AdminConnection } from "./import/admin-routes";
 import { connectionString } from "./db/connections";
-import { acquireCatalogRuntime, catalogPrisma } from "./db/prisma";
+import { prismaAccess } from "./db/prisma-first-use";
 import { createScheduledHandler } from "./scheduled/ingest-schedule";
 import { egressSigningKeyFromEnv } from "./ingest/anitabi-egress";
+import { segmentTimer, serverTiming } from "./server-timing";
 
 export interface Env {
   ENVIRONMENT?: string;
@@ -24,8 +29,12 @@ export interface Env {
   MEDIA_BUCKET?: R2Bucket;
   /** R2 bucket for immutable public catalog snapshots (issue #1012, see publish/). */
   SNAPSHOT_BUCKET?: R2Bucket;
-  /** Operational secret guarding POST /catalog/snapshot/rollback (401 when wrong). */
-  SNAPSHOT_ADMIN_TOKEN?: string;
+  /**
+   * Operational secret guarding POST /catalog/snapshot/rollback: 503 while unset,
+   * 401 when a request's token is missing or wrong. A plain string (tests/local
+   * dev) or a Secrets Store binding, resolved as CATALOG_ADMIN_TOKEN is.
+   */
+  SNAPSHOT_ADMIN_TOKEN?: string | SecretsStoreSecret;
   /**
    * Private read-only binding to PRODUCTION's catalog Worker (staging import, AC2).
    * The wrangler binding MUST pin `entrypoint = "SnapshotReadEntrypoint"` (asserted by
@@ -35,8 +44,9 @@ export interface Env {
    */
   PROD_SNAPSHOT?: SnapshotReadService;
   /**
-   * Operational secret guarding POST /catalog/admin/* commands (AC5, 401 when
-   * wrong). Provisioned by the infra/database-access Pulumi stack as a
+   * Operational secret guarding POST /catalog/admin/* commands (AC5): 401 while
+   * unset, and when a request's token is missing or wrong. Provisioned by the
+   * infra/database-access Pulumi stack as a
    * Secrets Store binding (system-health-audit 2026-08-26 §2.4, #1217); the
    * plain-string form remains for tests/local dev, same as DATABASE_URL above.
    */
@@ -75,15 +85,20 @@ app.get("/healthz", (c) =>
   c.json({ status: "ok", service: "catalog", env: c.env.ENVIRONMENT ?? "unknown" }),
 );
 
-// Public catalog reads are anonymous and change only on republish — let the edge
-// cache them (5 min browser, 1 h edge). Runs before the /catalog/* oRPC handler,
-// tagging its response on the way back out.
+// Public catalog reads are anonymous and change only on republish: the header lets
+// a browser keep them 5 min and a shared cache 1 h, and none sits in front today.
+// Runs before the /catalog/* oRPC handler, tagging its response on the way back out.
 //
 // Only the parameters the route's own contract declares get through (`limit` on
 // the popularity ranking); the rest answer 400 here, before any handler or
 // database work, so the cache key stays the route's own bounded query surface
 // rather than whatever a caller invents. The allowlist is the ONE declaration
 // the edge gateway reads too (#1691).
+//
+// The `limit` value itself is not normalized (`?limit=8`, `?limit=08` and
+// `?limit=8.0` are three URLs and three database reads), which is safe only while
+// no shared cache keyed on the URL sits in front of this route; if one is ever
+// added, tighten `limit` first.
 const PUBLIC_CACHE_CONTROL = "public, max-age=300, s-maxage=3600";
 app.use("/catalog/public/*", async (c, next) => {
   const url = new URL(c.req.url);
@@ -94,18 +109,16 @@ app.use("/catalog/public/*", async (c, next) => {
   if (c.res.ok) c.res.headers.set("Cache-Control", PUBLIC_CACHE_CONTROL);
 });
 
-const apiHandler = new OpenAPIHandler(catalogRouter);
+// Staging's popular read answers `Server-Timing` (`./server-timing`). Mounted after the public guard,
+// so its total is the read's own: the secret reads, the connect, the query and the answer.
+app.use("/catalog/public/popular", serverTiming);
 
-function waitUntilFor(
-  c: { executionCtx: { waitUntil: (p: Promise<unknown>) => void } },
-): ((p: Promise<unknown>) => void) | undefined {
-  try {
-    const ctx = c.executionCtx;
-    return ctx.waitUntil.bind(ctx);
-  } catch {
-    return undefined;
-  }
-}
+// A GET procedure's query arrives as text, so `?limit=8` would reach the contract's `z.number()`
+// as a string. The official coercion types it from the procedure's input schema, for GET
+// procedures only: a POST body keeps the types it was sent with (`./get-procedure-coercion`).
+const apiHandler = new OpenAPIHandler(connectedCatalogRouter, {
+  plugins: [new GetProcedureCoercion(new SmartCoercionPlugin({ schemaConverters: [new ZodToJsonSchemaConverter()] }))],
+});
 
 app.get("/catalog/img/:pointId", async (c) => {
   const plan = parseAnitabiImagePlan(c.req.query("plan"));
@@ -118,26 +131,30 @@ app.get("/catalog/img/:pointId", async (c) => {
   // The image path acquires and disposes its own runtime, like `/catalog/*`
   // below: the bytes are already in memory when `serveImage` resolves, so the
   // response survives the scope that gave the connection back.
+  const { acquireCatalogRuntime, catalogPrisma } = await prismaAccess();
   await using runtime = await acquireCatalogRuntime(connStr);
   return await serveImage(
-    { query: catalogPrisma(runtime), bucket, fetchImpl: fetch }, c.req.param("pointId"), plan,
+    { query: catalogPrisma(runtime), bucket, fetchImpl: fetch, signal: c.req.raw.signal }, c.req.param("pointId"), plan,
   );
 });
 
-app.use("/catalog/*", async (c, next) => {
+app.use("/catalog/*", async (c: Context<{ Bindings: Env }, "/catalog/*">, next) => {
   const connStr = await connectionString(c.env);
   if (!connStr) {
     return c.json({ error: "catalog database not configured" }, 503);
   }
-  // Each catalog request acquires its own Prisma runtime and gives it back when
-  // this scope exits — never a connection cached across requests (spec §4.2).
-  await using runtime = await acquireCatalogRuntime(connStr);
+  // The request's connection opens inside oRPC once the route matched and the
+  // input validated (`./request-connection`). A request that routing or input
+  // validation answers (an unknown path, invalid input) never opens one; a
+  // check inside a handler runs after it opens (`workers/catalog/AGENTS.md`).
   const { matched, response } = await apiHandler.handle(c.req.raw, {
     context: {
-      prisma: catalogPrisma(runtime),
+      databaseUrl: connStr,
       fetchImpl: fetch,
       egressSigningKey: await egressSigningKeyFromEnv(c.env),
-      waitUntil: waitUntilFor(c),
+      // Catalog has no public host, so this header came over the API Worker's binding.
+      requestId: acceptedRequestId(c.req.header(REQUEST_ID_HEADER)),
+      timing: segmentTimer(c),
     },
   });
   if (matched) {
@@ -153,6 +170,7 @@ export class IngestEntrypoint extends WorkerEntrypoint<Env> {
     if (!connStr) throw new Error("catalog database not configured");
     // One runtime for this invocation, given back when the entrypoint returns
     // — the same per-request shape the `/catalog/*` boundary uses (spec §4.2).
+    const { acquireCatalogRuntime, catalogPrisma } = await prismaAccess();
     await using runtime = await acquireCatalogRuntime(connStr);
     return await catalogIngestBangumi(catalogPrisma(runtime), await egressSigningKeyFromEnv(this.env)).ingest(bangumiId);
   }

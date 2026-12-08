@@ -12,12 +12,12 @@ export default defineConfig({
     globalSetup: ["tests/setup/generate-route-tree.ts"],
     setupFiles: [
       "tests/setup/dom-cleanup.ts",
+      "tests/setup/query-error-text.ts",
       "tests/setup/viewport-hermetic.ts",
       "tests/setup/runtime-config.ts",
       "tests/setup/auth-hermetic.ts",
       "tests/setup/neon-auth-sdk.ts",
       "tests/setup/turnstile-hermetic.ts",
-      "tests/setup/showcase-hermetic.ts",
       "tests/setup/msw-lifecycle.ts",
     ],
     environmentOptions: { jsdom: { url: "http://localhost:3000" } },

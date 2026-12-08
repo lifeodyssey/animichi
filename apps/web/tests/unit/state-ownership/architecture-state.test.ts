@@ -51,9 +51,9 @@ describe("AC4: query results are never copied into local state", () => {
     expect(localCopyViolations(SRC)).toEqual([]);
   });
 
-  it("computed derivation stays on the query hook (use-continue-from)", () => {
-    const source = readFileSync(`${SRC}/api/hooks/use-continue-from.ts`, "utf8");
-    expect(source).toMatch(/pickContinueFrom\(query\.data\.saved_routes\)/);
+  it("computed derivation stays on the query hook (use-my-routes)", () => {
+    const source = readFileSync(`${SRC}/features/my-routes/hooks.ts`, "utf8");
+    expect(source).toMatch(/orderSavedRoutes\(query\.data\?\.saved_routes \?\? \[\]\)/);
     expect(source).not.toMatch(/useState/);
   });
 

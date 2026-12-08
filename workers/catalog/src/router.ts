@@ -5,61 +5,63 @@ import { planItinerary as planItineraryUseCase, type ItineraryObserverPort } fro
 import { bangumiTitleSearch } from "./adapters/outbound/bangumi-search";
 import { titleAlias } from "./adapters/outbound/title-alias";
 import { pointsForRoute } from "./adapters/outbound/route-points";
-import { search as searchHandler, searchDb } from "./api/search";
-import { pointsByBangumiId, workPointsDb } from "./api/work-points";
-import { nearby as nearbyHandler } from "./api/nearby";
-import { geocode as geocodeHandler } from "./api/geocode";
-import { spots as spotsHandler, SpotNotFoundError } from "./api/spots";
+import { pointsByBangumiId, workPointsDb } from "./adapters/inbound/work-points";
+import { nearby as nearbyHandler } from "./adapters/inbound/nearby";
+import { geocode as geocodeHandler } from "./adapters/inbound/geocode";
 import { overviewPointsDb } from "./adapters/outbound/overview-points";
 import { popularBangumiDb } from "./adapters/outbound/popular-bangumi";
 import { AnimeOverviewNotFoundError, getBangumiOverview } from "./application/get-bangumi-overview";
 import type { CatalogPrisma } from "./db/prisma";
-import { routeTooManyPoints, workNotFound } from "./lib/errors";
-import type { Origin } from "./types";
+import { routeTooManyPoints, workNotFound } from "./adapters/inbound/errors";
 
-/** Per-request dependencies injected by the Hono boundary in `index.ts`. */
+/**
+ * Per-request dependencies: what the Hono boundary in `index.ts` hands in, and the request's Prisma
+ * access, which `request-connection.ts` opens once the input has passed validation.
+ */
 export interface CatalogContext {
   /** This request's Prisma data-plane seam (builder + runtime); see `db/prisma.ts`. */
   prisma: CatalogPrisma;
   fetchImpl?: typeof fetch;
   /** The anitabi egress signing key (#1792); anitabi fetches refuse without it. */
   egressSigningKey?: string;
-  waitUntil?: (promise: Promise<unknown>) => void;
+  /** The gateway's request ID, for this request's lines; absent when none came. */
+  requestId?: string;
 }
 
 /**
  * Implement the shared contract value directly. Its routes, Zod validators,
  * error maps, and output schemas are the Worker boundary's source of truth.
+ *
+ * oRPC hands each handler the incoming request's `signal`; the two handlers
+ * that call upstream bind it into the adapters they build, so a caller that
+ * gives up (the edge's per-attempt timeout, a closed client) aborts the
+ * upstream request in flight. Workers fire that signal on a disconnect only
+ * under `enable_request_signal` (`wrangler.toml`).
+ *
+ * Input validation runs before every middleware, including one a router-level
+ * `.use()` adds later, as oRPC's "Middlewares Order" configuration documents:
+ * the boundary's connection (`request-connection.ts`) opens only for input that
+ * passed.
  */
-const os = implement(catalogContract).$context<CatalogContext>();
+const os = implement(catalogContract)
+  .$config({ initialInputValidationIndex: Number.NEGATIVE_INFINITY })
+  .$context<CatalogContext>();
 
-const search = os.search.handler(async ({ input, context }) =>
-  searchHandler(searchDb(context.prisma, context.egressSigningKey), input, {
-    fetchImpl: context.fetchImpl,
-    egressSigningKey: context.egressSigningKey,
-    waitUntil: context.waitUntil,
+const resolve = os.resolve.handler(async ({ input, context, signal }) =>
+  resolveBangumi(titleAlias(context.prisma), bangumiTitleSearch({ fetchImpl: context.fetchImpl, signal }), input, {
+    observer: resolveObserver(context.requestId),
   }),
 );
 
-const resolve = os.resolve.handler(async ({ input, context }) =>
-  resolveBangumi(titleAlias(context.prisma), bangumiTitleSearch({ fetchImpl: context.fetchImpl }), input, {
-    observer: resolveObserver(),
-  }),
-);
-
-const pointsById = os.pointsByBangumiId.handler(async ({ input, context }) =>
-  pointsByBangumiId(workPointsDb(context.prisma, context.egressSigningKey), input.bangumi_id, {
+const pointsById = os.pointsByBangumiId.handler(async ({ input, context, signal }) =>
+  pointsByBangumiId(workPointsDb(context.prisma, context.egressSigningKey, signal), input.bangumi_id, {
     fetchImpl: context.fetchImpl,
     egressSigningKey: context.egressSigningKey,
   }),
-);
-
-const spots = os.spots.handler(async ({ input, context }) =>
-  callSpots(context.prisma, input),
 );
 
 const nearby = os.nearby.handler(async ({ input, context }) =>
-  nearbyHandler(context.prisma, input),
+  nearbyHandler(context.prisma, input, context.requestId),
 );
 
 const geocode = os.geocode.handler(async ({ input, context }) =>
@@ -79,7 +81,7 @@ function assertItineraryPointIdCap(count: number): Promise<void> {
 const planItinerary = os.planItinerary.handler(async ({ input, context }) => {
   await assertItineraryPointIdCap(input.point_ids.length);
   return planItineraryUseCase(pointsForRoute(context.prisma), input, {
-    observer: itineraryObserver(),
+    observer: itineraryObserver(context.requestId),
   });
 });
 
@@ -102,16 +104,6 @@ const popular = os.popular.handler(async ({ input, context }) => {
   };
 });
 
-/** Run `spots`, translating a no-points work into an oRPC 404 (else 500). */
-async function callSpots(prisma: CatalogPrisma, input: { bangumi_id: string; origin?: Origin }) {
-  try {
-    return await spotsHandler(prisma, input);
-  } catch (err) {
-    if (err instanceof SpotNotFoundError) throw workNotFound(err.bangumiId);
-    throw err;
-  }
-}
-
 /** Run anime overview, translating only an absent anime into the typed 404. */
 async function callAnimeOverview(prisma: CatalogPrisma, input: { bangumi_id: string }) {
   try {
@@ -122,33 +114,35 @@ async function callAnimeOverview(prisma: CatalogPrisma, input: { bangumi_id: str
   }
 }
 
-/** Redacted resolve observability: outcome, candidate count, source class, duration. */
-function resolveObserver(): ResolveObserverPort {
+/** Redacted resolve observability: outcome, candidate count, source class,
+ * duration and the gateway's request ID (`-` when none came). */
+function resolveObserver(requestId: string | undefined): ResolveObserverPort {
   return {
     record: (o) => {
       console.info(
-        `resolve outcome=${o.outcome} candidates=${String(o.candidate_count)} source=${o.source_class} duration_ms=${String(o.duration_ms)}`,
+        `resolve outcome=${o.outcome} candidates=${String(o.candidate_count)} source=${o.source_class} duration_ms=${String(o.duration_ms)}`
+        + ` request_id=${requestId ?? "-"}`,
       );
     },
   };
 }
 
-/** Redacted itinerary observability: outcome, counts, truncation, duration. Never coordinates/titles. */
-function itineraryObserver(): ItineraryObserverPort {
+/** Redacted itinerary observability: outcome, counts, truncation, duration and
+ * the gateway's request ID (`-` when none came). Never coordinates/titles. */
+function itineraryObserver(requestId: string | undefined): ItineraryObserverPort {
   return {
     record: (o) => {
       console.info(
-        `plan-itinerary outcome=${o.outcome} point_count=${String(o.point_count)} cluster_count=${String(o.cluster_count)} truncated=${String(o.truncated)} duration_ms=${String(o.duration_ms)}`,
+        `plan-itinerary outcome=${o.outcome} point_count=${String(o.point_count)} cluster_count=${String(o.cluster_count)} truncated=${String(o.truncated)} duration_ms=${String(o.duration_ms)}`
+        + ` request_id=${requestId ?? "-"}`,
       );
     },
   };
 }
 
 export const catalogRouter = {
-  search,
   resolve,
   pointsByBangumiId: pointsById,
-  spots,
   nearby,
   geocode,
   planItinerary,

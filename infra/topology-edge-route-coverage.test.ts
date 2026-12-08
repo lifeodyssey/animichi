@@ -5,7 +5,7 @@
  * gateway serves `/catalog/public/*` (iter-5 S5.4, `docs/ops/deployment.md`),
  * and the zone route table declared neither — so the apex answered the catalog
  * path with the web Worker's 404 while every suite stayed green, because
- * `apps/web` mocks the path in MSW and the edge tests call the Worker object
+ * `apps/web` mocks the path in MSW and the API Worker's tests call the Worker object
  * directly. Nothing asked the deployed origin's own question.
  *
  * This test asks it against what Pulumi would actually send: the
@@ -19,7 +19,7 @@
  *                                oRPC catalog client from) by
  *                                `packages/contract/test/public-catalog.test.ts`.
  *
- * The private catalog procedures (`POST /catalog/search`, `/catalog/itinerary`,
+ * The private catalog procedures (`POST /catalog/resolve`, `/catalog/itinerary`,
  * …) are deliberately NOT in that set: they have no public door (iter-5 S5.4's
  * security AC) and are reachable only over the container's CATALOG binding, so
  * they are not paths the edge can route. A web call to one is a different
