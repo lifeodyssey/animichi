@@ -291,15 +291,21 @@ besides the bindings above:
 - `APP_ENV` — the deployed environment's own name, from `wrangler.toml`'s per-environment `[vars]`
   block (`development` / `staging` / `production`), NOT a GitHub secret.
 
-- `EDGE_SHOWCASE_MODE` — edge-only `[vars]`, the worker-side half of "prod is a landing-only
-  showcase" (GOAL C): `"true"` (production) makes every functional route (`/v1/*`, `/v1/users/*`,
-  the public catalog read) answer 403 `showcase_denied` before any binding is touched, while
-  `/healthz`, `/img/*`, `/tiles/*` stay reachable. Strict boolean like `VITE_SHOWCASE_MODE`: only
-  the literal `"false"` opens the backend — unset/empty/malformed values fail closed (deny) with a
-  one-per-isolate warning. Pinned by `workers/api/test/showcase.test.ts`. CD's `smoke` job is
-  automatic but does not probe this: it asks staging for `/healthz` and the SSR shell, both of which
-  stay reachable in showcase mode by design. Production's 403 is the owner's own check after a
-  promotion.
+- `EDGE_SHOWCASE_MODE` — retired (2026-10-03, #1975): no Worker reads a showcase
+  flag anymore. Production's functional routes simply open at the next release
+  promotion — that promotion's approval is the only gate left: once the
+  production release is approved, the public catalog read is open, and the
+  login-required routes still answer 401 until the production login is
+  provisioned (`NEON_AUTH_JWKS_URL` is production-unset and fails closed until
+  then). The former owner-side check "production answers 403 after a promotion"
+  no longer applies: a promoted production serves the public routes it ships,
+  and its login-required routes answer 401 until the production login is
+  provisioned — that 401 is the expected fail-closed state, not a broken
+  promotion. Before the retirement this was the worker-side half of "prod is a
+  landing-only showcase" (GOAL C):
+  `"true"` (production) made every functional route (`/v1/*`, `/v1/users/*`, the
+  public catalog read) answer 403 `showcase_denied` before any binding was
+  touched, and unset/empty/malformed values failed closed.
 - `ANON_RATE_LIMIT` / `ANON_RATE_LIMIT_WINDOW_SECONDS`, `AUTH_RATE_LIMIT` /
   `AUTH_RATE_LIMIT_WINDOW_SECONDS` — the burst windows; the layered rollback procedure is
   `docs/ops/rate-limit-rollback.md`

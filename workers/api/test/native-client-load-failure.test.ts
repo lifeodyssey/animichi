@@ -30,7 +30,7 @@ async function answer(path: string, init: RequestInit, env: Record<string, unkno
   return { status: response.status, body: await response.json<unknown>() };
 }
 
-const READER_ENV = { EDGE_SHOWCASE_MODE: "false" };
+const READER_ENV = {};
 const ROUTES = [
   { name: "the conversation list", path: "/v1/conversations", init: {}, env: READER_ENV },
   { name: "a transcript read", path: `/v1/conversations/${SESSION}/messages`, init: {}, env: READER_ENV },
