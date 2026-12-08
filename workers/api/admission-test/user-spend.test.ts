@@ -31,12 +31,13 @@ function settleEverything() {
   return pool.query("UPDATE agent_admissions SET state = 'settled' WHERE state IN ('pending', 'accepted')");
 }
 
-function minutesAgo(minutes: number) {
-  return new Date(Date.now() - minutes * 60_000).toISOString();
+/** Moves every turn's registration back by the database's own clock, the one the gate reads. */
+function registerMinutesAgo(minutes: number) {
+  return pool.query("UPDATE agent_admissions SET created_at = now() - make_interval(mins => $1)", [minutes]);
 }
 
 /** Three turns of one sort, each in a conversation of its own: more than the budget holds, if they counted. */
-async function seedThree(row: object) {
+async function seedThree(row: object = {}) {
   for (const operationId of ["first", "second", "third"]) {
     await database.orm.public.AgentAdmission.create({ ...inFlight, sessionId: await openSession(), operationId, ...row });
   }
@@ -62,12 +63,18 @@ void test("eight conversations asking at once never get more turns than the budg
 });
 
 void test("a turn registered nine minutes ago still holds its reserve", async () => {
-  await seedThree({ createdAt: minutesAgo(9) });
+  await seedThree();
+  await registerMinutesAgo(9);
   assert.equal(await ask(), "user_budget_exhausted");
 });
 
+void test("turns registered over ten minutes ago hold none of the budget", async () => {
+  await seedThree();
+  await registerMinutesAgo(11);
+  assert.deepEqual([await ask(), await ask(), await ask()], ["admitted", "admitted", "user_budget_exhausted"]);
+});
+
 for (const [sort, row] of [
-  ["registered over ten minutes ago", { createdAt: minutesAgo(11) }],
   ["paid with the member's own key", { payer: "byok" }],
   ["of guests", { payer: "anon", identityId: IDENTITY }],
   ["that only place a selection", { kind: "selection", operationId: null, selectionRequest: { of: "points", pointIds: [], origin: null, locale: "ja" } }],

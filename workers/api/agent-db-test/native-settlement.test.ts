@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AgentHarness, MemorySessionRepo } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
-import { createModels, fauxAssistantMessage, fauxProvider } from "@earendil-works/pi-ai";
+import { createModels, fauxProvider } from "@earendil-works/pi-ai";
 import { prepareOperationSettlement, settleModelOperation } from "../src/agent/settlement/native-settlement.ts";
 import { acceptOperation, dailyUsage, SETTLED_AT, settlementHarness } from "./settlement-harness.ts";
 import { db, SESSION } from "./settlement-fixture.ts";
+import { settlementModels } from "./settlement-models.ts";
 
 void test("a durable refusal refunds the reserved UTC day exactly once after native cancellation", async () => {
   const repo = new MemorySessionRepo({ now: () => 1_789_000_000_000 });
@@ -35,13 +36,13 @@ void test("a durable refusal refunds the reserved UTC day exactly once after nat
 });
 
 void test("a timed-out round banks its recorded usage and keeps the count it reserved", async (test) => {
-  const { session, lane } = await settlementHarness(test, [fauxAssistantMessage("done")]);
+  const { session, lane } = await settlementHarness(test, [], undefined, settlementModels());
   await acceptOperation(session, lane, "anon-timed-out", "anon");
   await db.orm.public.AgentAdmission.where({ operationId: "anon-timed-out" }).update({ rejectionReason: "deadline_exceeded", quotaUsageDate: "2026-09-10", quotaReservedAt: "2026-09-10T00:30:00Z" });
   await db.runtime().execute(db.raw.sql`INSERT INTO anon_daily_message_count (usage_date, anon_id, message_count) VALUES ('2026-09-10', 'identity', 1) ON CONFLICT (usage_date, anon_id) DO UPDATE SET message_count = 1`.affectedCount().build());
   assert.equal((await lane.drive({ operationId: "anon-timed-out", waitForRetry: false }, context)).ok, true);
   await settleModelOperation(db, session, lane, "anon-timed-out", context, SETTLED_AT);
-  assert.ok((await dailyUsage()).some((row) => row.scope === "anon" && row.requests >= 1), "A timed-out round's recorded model usage must still be metered");
+  assert.deepEqual(await dailyUsage(), [{ scope: "anon", requests: 1, input_tokens: 10, output_tokens: 20, cost_usd: "0.300000" }], "A timed-out round's recorded model usage must still be metered");
   const admission = await db.orm.public.AgentAdmission.where({ operationId: "anon-timed-out" }).first();
   assert.ok(admission);
   assert.equal(admission.state, "settled");
@@ -51,14 +52,14 @@ void test("a timed-out round banks its recorded usage and keeps the count it res
 });
 
 void test("an errored round banks its recorded usage and refunds the signed-in counter it reserved", async (test) => {
-  const { session, lane } = await settlementHarness(test, [fauxAssistantMessage("done")]);
+  const { session, lane } = await settlementHarness(test, [], undefined, settlementModels());
   await db.runtime().execute(db.raw.sql`DELETE FROM user_daily_message_count`.affectedCount().build());
   await acceptOperation(session, lane, "user-errored", "user");
   await db.orm.public.AgentAdmission.where({ operationId: "user-errored" }).update({ rejectionReason: "identity_revoked", quotaUsageDate: "2026-09-10", quotaReservedAt: "2026-09-10T00:30:00Z" });
   await db.runtime().execute(db.raw.sql`INSERT INTO user_daily_message_count (usage_date, user_id, message_count) VALUES ('2026-09-10', 'identity', 1) ON CONFLICT (usage_date, user_id) DO UPDATE SET message_count = 1`.affectedCount().build());
   assert.equal((await lane.drive({ operationId: "user-errored", waitForRetry: false }, context)).ok, true);
   await settleModelOperation(db, session, lane, "user-errored", context, SETTLED_AT);
-  assert.ok((await dailyUsage()).some((row) => row.scope === "user" && row.requests >= 1), "An errored round's recorded model usage must still be metered");
+  assert.deepEqual(await dailyUsage(), [{ scope: "user", requests: 1, input_tokens: 10, output_tokens: 20, cost_usd: "0.300000" }], "An errored round's recorded model usage must still be metered");
   const admission = await db.orm.public.AgentAdmission.where({ operationId: "user-errored" }).first();
   assert.ok(admission);
   assert.ok(admission.quotaRefundedAt, "An errored round still refunds the count it reserved");

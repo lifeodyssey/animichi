@@ -30,7 +30,7 @@ async function spentUserBudget() {
 }
 
 function rejectedReason(outcome: Awaited<ReturnType<typeof admitModelRequest>>) {
-  if (outcome.kind !== "rejected") assert.fail(`expected a rejection, got ${outcome.kind}`);
+  assert.ok(outcome.kind === "rejected", `expected a rejection, got ${outcome.kind}`);
   return outcome.reason;
 }
 
