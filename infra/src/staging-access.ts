@@ -135,10 +135,10 @@ function publicDestinations(): { type: string; uri: string }[] {
  *
  * Config because the list changes for reasons that have nothing to do with the
  * code — somebody joins, somebody's address changes — and a stack value is the
- * one place an operator can edit it without a deploy of the program. Not a
- * secret: these addresses identify who may sign in, they do not authenticate
- * anybody, and `secure:` here would only make the allowlist unreadable in
- * review.
+ * one place an operator can edit it without a deploy of the program. Encrypted,
+ * because the addresses are private and this repository, like the log CD applies
+ * it in, is public. A refusal is printed in that log, so it names an entry by
+ * position and never quotes one.
  *
  * Empty is refused rather than applied. An `allow` policy with no include rules
  * is an application no human can open, and the first person to find that out is
@@ -153,15 +153,31 @@ export function validateAccessAllowedEmails(emails: string[]): string[] {
   if (emails.length === 0) {
     throw new Error("stagingAccessAllowedEmails is empty: no human could sign in to staging");
   }
-  const invalid = emails.find((email) => !COMPLETE_ADDRESS.test(email));
-  if (invalid !== undefined) {
-    throw new Error(`stagingAccessAllowedEmails entry "${invalid}" is not an email address`);
+  const invalid = emails.findIndex((email) => !COMPLETE_ADDRESS.test(email));
+  if (invalid !== -1) {
+    throw new Error(`stagingAccessAllowedEmails[${invalid}] is not an email address`);
   }
   return emails;
 }
 
-function allowedEmails(): string[] {
-  return validateAccessAllowedEmails(config.requireObject<string[]>("stagingAccessAllowedEmails"));
+/**
+ * The stored list, parsed here rather than by `requireSecretObject`: on a value
+ * that is not JSON — one address set without `--path` — that reader throws a
+ * `ConfigTypeError` quoting it. The parser's own error is dropped for the same
+ * reason.
+ */
+function parseAccessAllowedEmails(stored: string): string[] {
+  try {
+    return JSON.parse(stored) as string[];
+  } catch {
+    throw new Error("stagingAccessAllowedEmails is not a list: set one entry at a time, with --path");
+  }
+}
+
+function allowedEmails(): pulumi.Output<string[]> {
+  return config
+    .requireSecret("stagingAccessAllowedEmails")
+    .apply((stored) => validateAccessAllowedEmails(parseAccessAllowedEmails(stored)));
 }
 
 /**
@@ -209,7 +225,7 @@ function ownerSignInPolicy(): cloudflare.ZeroTrustAccessPolicy {
     accountId,
     name: "staging owners",
     decision: "allow",
-    includes: allowedEmails().map((email) => ({ email: { email } })),
+    includes: allowedEmails().apply((emails) => emails.map((email) => ({ email: { email } }))),
   });
 }
 
