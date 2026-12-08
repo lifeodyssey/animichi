@@ -353,6 +353,13 @@ Work in this order; the first two are free and rule out most of it.
 5. **Did the upstream change its terms?** Their API document is the source of truth for which
    endpoints and image sizes are allowed; it also forbids requesting the main domain in any
    scenario.
+6. **Did the upstream change the shape of its points?** `no_coordinates` on an `ingest_jobs` row
+   means the answer held points and not one carried a usable coordinate: nothing was stored and the
+   work rests a day. Read the `raw_anitabi` payload kept for that work before requesting anything
+   yourself. The alarm's own line names the episode — `ingest.upstream_refused` for a refusal,
+   `ingest.upstream_no_coordinates` for this one — once per source per episode: the hourly drain
+   writes it when its park is the episode's first record, the 06:00 run when no live drain record
+   stands.
 
 ## What this service must never have
 

@@ -56,6 +56,10 @@ export const DURABLE_BYOK: RatePolicy = Object.freeze({ cost: "high", limiter: "
  * silently merges into the per-user cell. */
 const SERVICE_CREDENTIAL: RatePolicy = Object.freeze({ cost: "high", limiter: "durable" } satisfies RatePolicy);
 export const DURABLE_USER_MUTATION: RatePolicy = Object.freeze({ cost: "low", limiter: "durable" } satisfies RatePolicy);
+/** Itinerary planning loads and clusters up to a saved route's points per
+ * request, so it is a high-cost durable class: the burst limiter fails closed on
+ * an outage rather than let an unmetered caller reach the catalog. */
+export const DURABLE_PLANNING: RatePolicy = Object.freeze({ cost: "high", limiter: "durable" } satisfies RatePolicy);
 export const DURABLE_ADOPT: RatePolicy = Object.freeze({ cost: "low", limiter: "durable" } satisfies RatePolicy);
 
 /** The identity-key prefix for a SERVICE credential — separate from users

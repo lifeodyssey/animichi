@@ -6,7 +6,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { listSavedRoutesOptions, liveRouteDetailPort } from "../../../src/features/route-detail/hooks";
 import { getRouter } from "../../../src/router";
-import { catalogPlanItineraryHandler } from "../../msw/catalog-itinerary";
+import { routePlanningItineraryHandler } from "../../msw/route-planning-itinerary";
 import { server } from "../../msw/node";
 import {
   COMPLETED_ROUTE_ID,
@@ -60,7 +60,7 @@ describe("/routes/$routeId loader", () => {
 
 describe("liveRouteDetailPort (wire read port)", () => {
   it("reads owned routes and plans the itinerary over the wire", async () => {
-    server.use(catalogPlanItineraryHandler);
+    server.use(routePlanningItineraryHandler);
     const saved = await liveRouteDetailPort.listOwned();
     expect(saved.saved_routes.map((route) => route.id)).toContain(SAVED_ROUTE_ID);
     const itinerary = await liveRouteDetailPort.planItinerary(["p1"]);

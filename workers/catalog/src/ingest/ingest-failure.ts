@@ -3,7 +3,7 @@
  * failure a parked `ingest_jobs` row records, and what the person reading it
  * should do.
  *
- * Five kinds, one per distinct response:
+ * Six kinds, one per distinct response:
  *   - `not_found`        — the upstream has no data for the work. Nobody acts.
  *   - `upstream_refused` — the upstream refused this client (401/403). Time does
  *                          not fix it; a person must establish access.
@@ -15,6 +15,11 @@
  *                          the upstream — do NOT contact the upstream about it.
  *                          The ceiling clears within the hour, so the park is
  *                          short; auth/configuration need a fix on our side.
+ *   - `no_coordinates`   — the upstream answered with points and not one of
+ *                          them carried a usable coordinate, so nothing could
+ *                          be stored. Time does not fix it either, and it is
+ *                          not one work's bad luck: a person must look at what
+ *                          the source now sends.
  *   - `ingest_error`     — our pipeline could not use what came back (a payload
  *                          shape it does not know, an enrich/publish failure).
  *                          The fix is in our code.
@@ -37,6 +42,7 @@ export const IngestErrorCode = {
   UpstreamRefused: "upstream_refused",
   UpstreamFault: "upstream_fault",
   EgressRefused: "egress_refused",
+  NoCoordinates: "no_coordinates",
   IngestError: "ingest_error",
 } as const;
 
@@ -49,6 +55,10 @@ const OPERATOR_ACTION: Record<IngestErrorCode, string> = {
   egress_refused:
     "our own anitabi egress service refused; do NOT contact the upstream — a ceiling refusal clears "
     + "within the hour, an auth/configuration refusal needs the key or deploy fixed on our side",
+  no_coordinates:
+    "the upstream sent points and not one had a usable coordinate; nothing was stored — read the "
+    + "raw_anitabi we kept for the work rather than requesting the upstream yourself, and ask the "
+    + "upstream's authors whether the shape really moved; then clear negative_cached_until on these rows",
   ingest_error: "our pipeline could not use what came back; read the cause and fix the code",
 };
 
@@ -73,6 +83,20 @@ export function classifyIngestFailure(err: unknown): IngestFailure {
 /** The row text a person reads: the cause, then what to do about this kind. */
 export function operatorRecord(failure: IngestFailure): string {
   return `${failure.cause} — ${OPERATOR_ACTION[failure.code]}`;
+}
+
+/**
+ * The cause of a coordinate-less answer: the count is what tells the reader
+ * whether the source answered at all, and it is the same text the parked row
+ * and the daily run's report carry.
+ */
+export function noCoordinatesCause(pointCount: number): string {
+  return `the upstream sent ${String(pointCount)} points and not one carried a usable coordinate`;
+}
+
+/** The failure an answer with points but no usable coordinates records. */
+export function noCoordinatesFailure(pointCount: number): IngestFailure {
+  return { code: IngestErrorCode.NoCoordinates, cause: noCoordinatesCause(pointCount), upstream: "anitabi" };
 }
 
 /** The pipeline stage the failure stopped at, when it was an upstream fetch. */

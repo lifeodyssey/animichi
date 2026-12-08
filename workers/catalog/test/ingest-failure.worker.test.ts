@@ -3,11 +3,11 @@
  * its own kind, separately from an upstream fault, and neither is retried the
  * way the other is. Every upstream answer comes from a fetch double
  * (`./ingest-failure-doubles`); the alarm a parked refusal raises is
- * `refusal-alarm.worker.test.ts`'s subject.
+ * `upstream-alarm.worker.test.ts`'s subject.
  */
 import { describe, expect, it } from "vitest";
 import { DEFAULT_INGEST_TTL } from "../src/ingest/ingest-bangumi";
-import type { UpstreamRefusal } from "../src/ingest/refusal-alarm";
+import type { UpstreamReport } from "../src/ingest/upstream-alarm";
 import type { FetchLike } from "../src/ingest/sources";
 import { ANITABI_EGRESS_BASE_URL } from "../src/ingest/anitabi-egress";
 import {
@@ -92,7 +92,7 @@ describe("our egress refusing is its own kind, never an upstream answer", () => 
         },
         json: () => Promise.resolve({ reason: "auth" }),
       });
-    const raised: UpstreamRefusal[] = [];
+    const raised: UpstreamReport[] = [];
     const failure = await ingestParkedAgainst(anitabiAnsweringWith(authFetch), parkedStore(), raised);
 
     expect(raised).toEqual([]);

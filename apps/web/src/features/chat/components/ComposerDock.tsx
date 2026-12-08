@@ -1,5 +1,6 @@
 import type { ChatDict } from "../i18n";
 import { ChatInput } from "./ChatInput";
+import { CHAT_COLUMN_CLASS } from "./chat-column";
 
 /** What the composer is allowed to do this render (spec group G): A5 and the
  * A3 history gate take the field away, a running turn only takes the send key,
@@ -16,9 +17,7 @@ type Props = Readonly<{
 /** Mockup `.dock`: the composer region at the panel's foot — the pill, then
  * the hint line. */
 const DOCK_CLASS = "px-7 pb-[var(--chat-gutter)] max-lg:px-4 max-lg:pb-4";
-/** Mockup caps the composer at 860px and centers it inside the panel, like
- * the cold-start column above it. */
-const STACK_CLASS = "mx-auto grid w-full max-w-[860px] gap-3";
+const STACK_CLASS = `${CHAT_COLUMN_CLASS} grid gap-3`;
 const HINT_CLASS = "flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-3 text-sm font-medium leading-5 text-ground-ink";
 
 function EnterGlyph() {
