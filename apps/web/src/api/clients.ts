@@ -5,13 +5,16 @@ import type { JsonifiedClient } from "@orpc/openapi-client";
 import type { ContractRouterClient } from "@orpc/contract";
 import {
   type CatalogContract,
+  type RoutePlanningContract,
   type UsersContract,
   catalogContract,
+  routePlanningContract,
   usersContract,
 } from "@animichi/contract";
 import type { ApiClientContext } from "./context";
 
 export type CatalogClient = JsonifiedClient<ContractRouterClient<CatalogContract, ApiClientContext>>;
+export type RoutePlanningClient = JsonifiedClient<ContractRouterClient<RoutePlanningContract, ApiClientContext>>;
 export type UsersClient = JsonifiedClient<ContractRouterClient<UsersContract, ApiClientContext>>;
 
 type HeaderSource =
@@ -49,4 +52,13 @@ export function createUsersClient(config: ClientFactoryOptions): UsersClient {
     headers: (options: ClientOptions<ApiClientContext>) => mergeHeaders(config.headers, options.context),
   });
   return createORPCClient<UsersClient>(link);
+}
+
+/** The signed-in itinerary door on the gateway (`POST /v1/itinerary`). */
+export function createRoutePlanningClient(config: ClientFactoryOptions): RoutePlanningClient {
+  const link = new OpenAPILink<ApiClientContext>(routePlanningContract, {
+    url: config.url,
+    headers: (options: ClientOptions<ApiClientContext>) => mergeHeaders(config.headers, options.context),
+  });
+  return createORPCClient<RoutePlanningClient>(link);
 }

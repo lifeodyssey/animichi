@@ -23,10 +23,12 @@ function adoptedLocale(): Locale {
   return readStoredLocale() ?? detectLocale();
 }
 
-/** The language in force, plus the setter that also records the choice. */
-function useLocaleChoice(): Pick<I18nValue, "locale" | "setLocale"> {
-  const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
-  useEffect(() => { setLocale(adoptedLocale()); }, []);
+/** The language in force, plus the setter that also records the choice. A
+ * `pinned` language (a page's own `?hl=`) is in force instead of the adopted one,
+ * and follows the page when it changes. */
+function useLocaleChoice(pinned?: Locale): Pick<I18nValue, "locale" | "setLocale"> {
+  const [locale, setLocale] = useState<Locale>(pinned ?? DEFAULT_LOCALE);
+  useEffect(() => { setLocale(pinned ?? adoptedLocale()); }, [pinned]);
   const choose = useCallback((next: Locale) => {
     writeStoredLocale(next);
     setLocale(next);
@@ -34,8 +36,8 @@ function useLocaleChoice(): Pick<I18nValue, "locale" | "setLocale"> {
   return { locale, setLocale: choose };
 }
 
-export function LocaleProvider({ children }: { children: ReactNode }) {
-  const { locale, setLocale } = useLocaleChoice();
+export function LocaleProvider({ children, pinned }: { children: ReactNode; pinned?: Locale }) {
+  const { locale, setLocale } = useLocaleChoice(pinned);
   useHtmlLang(locale);
   const value = useMemo<I18nValue>(() => ({ dict: dictFor(locale), locale, setLocale }), [locale, setLocale]);
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;

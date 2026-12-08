@@ -55,3 +55,9 @@ export const userSavedRoutesHandler: HttpHandler = http.get(USER_SAVED_ROUTES_UR
 export const userSavedRoutesOutageHandler: HttpHandler = http.get(USER_SAVED_ROUTES_URL, () =>
   orpcErrorResponse({ code: "INTERNAL_SERVER_ERROR", status: 500, message: "users unavailable" }),
 );
+
+/** What the gateway answers a visitor with no signed-in session: its own 401
+ * envelope, not an oRPC error body. */
+export const userSavedRoutesUnauthorizedHandler: HttpHandler = http.get(USER_SAVED_ROUTES_URL, () =>
+  HttpResponse.json({ error: { code: "unauthorized", message: "Valid credentials required." } }, { status: 401 }),
+);

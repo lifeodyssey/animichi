@@ -82,7 +82,7 @@ export const jaByok: ChatByokDict = {
   upsellCostLabel: "料金",
   upsellCost: "利用料はAIサービスのアカウントに請求されるよ。",
   upsellPrivacyLabel: "キー",
-  upsellPrivacy: "このブラウザのセッション中に保存し、リクエスト時に送信するよ。サーバーには保存しないよ。",
+  upsellPrivacy: "このブラウザのセッション中に保存するよ。チャットのときは、Animichiのサーバーを経由してAIサービスに送られるよ。データベースや会話の履歴には保存しないよ。",
   upsellAccount: "ログイン後、APIキー設定へ進むよ。",
   openSettings: "キー設定を見直す",
 };
@@ -122,7 +122,7 @@ export const zhByok: ChatByokDict = {
   upsellCostLabel: "费用",
   upsellCost: "由你的模型服务商账户计费。",
   upsellPrivacyLabel: "密钥",
-  upsellPrivacy: "在本次浏览器会话中保存；随请求传递，不在服务器保存。",
+  upsellPrivacy: "在本次浏览器会话中保存。聊天时，它会经过我们的服务器转给模型服务；我们不会把它存进数据库或聊天记录。",
   upsellAccount: "登录后前往密钥设置。",
   openSettings: "修改密钥",
 };
@@ -162,7 +162,7 @@ export const enByok: ChatByokDict = {
   upsellCostLabel: "Cost",
   upsellCost: "Usage is billed to your provider account.",
   upsellPrivacyLabel: "Key",
-  upsellPrivacy: "Saved for this browser session and sent with requests; never stored on our server.",
+  upsellPrivacy: "Saved in your browser for this session. When you chat, it passes through our servers to the model service; we don't save it in our database or in chat history.",
   upsellAccount: "Sign in to go to API key settings.",
   openSettings: "Review key settings",
 };

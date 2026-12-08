@@ -82,7 +82,7 @@ test.describe("AC4 empty states (no animation dependence)", () => {
         },
       }),
     );
-    await page.route("**/catalog/itinerary", (route) => {
+    await page.route("**/v1/itinerary", (route) => {
       if (route.request().method() !== "POST") return route.fallback();
       return route.fulfill({
         json: { ordered_points: [], point_count: 0,

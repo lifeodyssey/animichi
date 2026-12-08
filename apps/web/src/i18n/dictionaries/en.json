@@ -25,7 +25,7 @@
     "preferencesTitle": "Display and language",
     "preferencesDescription": "Choose how Animichi looks and reads in this browser.",
     "apiKeyTitle": "API key",
-    "apiKeyDescription": "Connect your own provider. Your key stays in this browser.",
+    "apiKeyDescription": "Connect your own provider. Your key is saved in your browser. When you chat, it passes through our servers to the model service; we do not save it in our database or in chat history.",
     "nightMode": "Night mode",
     "nightModeDescription": "Use a palette designed for low-light viewing.",
     "language": "Language",
@@ -80,17 +80,20 @@
     "callback_adoption_retry": "Try again",
     "callback_adoption_skip": "Continue anyway"
   },
+  "legal": {
+    "back_home": "Back to Animichi"
+  },
   "privacy": {
     "title": "Privacy policy",
-    "updated": "Last updated: 2 August 2026",
-    "version": "Policy version: 2026-08-02 (recorded when data is collected)",
+    "updated": "Last updated: 8 December 2026",
+    "version": "Policy version: 2026-12-08 (recorded when data is collected)",
     "intro": "Animichi is an anime pilgrimage guide. This short notice explains what the rebuilt web app needs to provide search, route planning, and sign-in.",
     "account_heading": "Account and sign-in",
     "account_body": "When you request a magic link, your email address is sent to Neon Auth (Better Auth) so it can send and manage your sign-in session. Animichi receives the resulting authentication token and uses it only for your account and user-data requests.",
     "product_heading": "Searches and saved work",
     "product_body": "Queries, selected spots, saved routes, and chat history are sent to the Animichi services needed to answer your request or keep your account in sync. Do not enter secrets or sensitive personal information into a route query.",
     "browser_heading": "Your browser",
-    "browser_body": "The app stores preferences such as the day/night theme in your browser. BYOK credentials, when enabled, stay in this browser and are sent only with the request you start; they are not stored by Animichi servers.",
+    "browser_body": "The app stores preferences such as the day/night theme in your browser. With BYOK enabled, your key is also saved in your browser. When you chat, it passes through our servers to the model service; we do not save it in our database or in chat history.",
     "improvement_heading": "Evaluation and service improvement",
     "improvement_body": "Conversations, tool results, uploaded images, and location data in them may be selected for evaluation and service improvement. The maximum retention period is 365 days, and the active policy version is recorded when data is collected.",
     "security_heading": "Credential and payload safeguards",
@@ -100,10 +103,8 @@
     "sharing_heading": "Sharing and third parties",
     "sharing_body": "A shared route is public to anyone who has its share link. Hosting, authentication, and data services may process the minimum data needed to operate the product; their own terms and privacy notices also apply.",
     "choices_heading": "Your choices",
-    "choices_body": "You can stop using the app, clear browser storage, or request account-data help through the project repository. We will not ask for a password through a magic-link email.",
-    "contact": "Privacy questions or deletion requests",
-    "contact_link": "Open an issue on GitHub",
-    "back_home": "Back to Animichi"
+    "choices_body": "You can stop using the app, clear browser storage, or email {email} for help with your account data. We will not ask for a password through a magic-link email.",
+    "contact": "Privacy questions or deletion requests"
   },
   "landing": {
     "eyebrow": "FROM SCREEN TO STREET",
@@ -119,6 +120,7 @@
     "comparison_real_alt": "Photo of the real railway crossing with cherry blossoms",
     "comparison_aria": "Slider comparing the anime frame with the real location",
     "privacy": "Privacy policy",
+    "terms": "Terms of service",
     "github": "GitHub",
     "lead": "Find the real-life locations of your favorite anime, compare scenes side by side, and get a walking route to experience them for yourself.",
     "examples": [
