@@ -24,15 +24,15 @@ async function openRoute() {
 /**
  * SUT: the `/routes/$routeId` loader's answer to a visitor with no signed-in
  * session. The route is its owner's, so the saved-routes read is refused (401);
- * the page says it is available after sign-in and offers the login, not the error
+ * the page asks them to sign in to see it and offers the login, not the error
  * page, and shows the route itself once the read succeeds.
  */
 describe("/routes/$routeId by session", () => {
-  it("says the route is available after sign-in and offers the login, not an error", async () => {
+  it("asks the visitor to sign in to see the route and offers the login, not an error", async () => {
     server.use(userSavedRoutesUnauthorizedHandler);
     await openRoute();
-    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("ログイン後に使えます");
-    expect(screen.getByRole("button", { name: "ログインして続ける" })).toBeTruthy();
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("ログインするとこのルートを見られます");
+    expect(screen.getByRole("button", { name: "ログイン" })).toBeTruthy();
     expect(screen.queryByText("エラーが発生しました")).toBeNull();
   });
 

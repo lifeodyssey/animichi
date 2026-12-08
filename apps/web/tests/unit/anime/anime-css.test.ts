@@ -79,9 +79,9 @@ describe("§4.6 motion", () => {
 });
 
 describe("error state layout", () => {
-  it("pulls the 100vh rows together instead of letting them stretch apart", () => {
-    expect(ruleDeclaration(css, ".anime-error", "align-content")).toBe("center");
+  it("keeps a slightly wider row gap than the compact hero, and leaves centring to the shared hero", () => {
     expect(ruleDeclaration(css, ".anime-error", "gap")).toBe("18px");
+    expect(ruleDeclaration(css, ".anime-error", "align-content")).toBeNull();
   });
 
   it("keeps both recovery actions on one centred row", () => {

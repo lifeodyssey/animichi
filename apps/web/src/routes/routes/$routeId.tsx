@@ -31,7 +31,8 @@ export const Route = createFileRoute("/routes/$routeId")({
 function RouteDetailRoute() {
   const { locale, now, signedIn } = Route.useLoaderData();
   const { routeId } = Route.useParams();
-  if (!signedIn) return <RouteSignInRequired routeId={routeId} locale={locale} />;
+  const { hl } = Route.useSearch();
+  if (!signedIn) return <RouteSignInRequired routeId={routeId} hl={hl} />;
   return <SignedInRouteDetail routeId={routeId} locale={locale} now={now} />;
 }
 

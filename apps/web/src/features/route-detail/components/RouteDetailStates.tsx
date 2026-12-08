@@ -3,7 +3,7 @@ import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { Button } from "animal-island-ui-tailwind/button";
 import { useEffect, useState } from "react";
-import { LocaleProvider } from "../../../i18n/LocaleProvider";
+import { LocaleProvider, useLocale } from "../../../i18n/LocaleProvider";
 import { LoginModal } from "../../auth/ui/LoginModal";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "../../../i18n/locales";
 import { routeDetailCopyFor, type RouteDetailCopy } from "../lib/copy";
@@ -69,19 +69,25 @@ export function RouteDetailPendingState() {
   );
 }
 
-/** Where the magic link lands after login: this very route, in this language. */
-function routeReturnTarget(routeId: string, locale: Locale): string {
-  return `/routes/${encodeURIComponent(routeId)}?hl=${locale}`;
+/** Where the magic link lands after login: this very route, in the language the
+ * link named (a visitor who named none returns to the route alone). */
+function routeReturnTarget(routeId: string, hl: Locale | undefined): string {
+  const route = `/routes/${encodeURIComponent(routeId)}`;
+  return hl === undefined ? route : `${route}?hl=${hl}`;
 }
 
 interface SignInRequiredProps {
   readonly routeId: string;
-  readonly locale: Locale;
+  /** The `?hl=` the route was opened with, if any. */
+  readonly hl: Locale | undefined;
 }
 
 /** Teal, the page's interaction colour, as the saved-route card's step button wears it:
  * two custom properties are the whole retint, the press shadow stays the library's. */
 const SIGN_IN_CTA = "[--animal-bg-color:var(--color-primary)] [--animal-text-color:var(--color-primary-ink)]";
+
+/** The shared hero's display size is a landing-page size; a sentence this long reads at a page-title size. */
+const SIGN_IN_TITLE = "[font-size:1.75rem] [line-height:1.3] min-[720px]:[font-size:2.25rem]";
 
 function SignInActions({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readonly onSignIn: () => void }) {
   return (
@@ -96,23 +102,33 @@ function SignInPage({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readon
   return (
     <main className="app-shell hero compact" aria-labelledby="route-sign-in-title">
       <p className="eyebrow">Animichi</p>
-      <h1 id="route-sign-in-title">{copy.signInTitle}</h1>
+      <h1 id="route-sign-in-title" className={SIGN_IN_TITLE}>{copy.signInTitle}</h1>
       <SignInActions copy={copy} onSignIn={onSignIn} />
     </main>
   );
 }
 
-/**
- * A route is its owner's: a visitor with no signed-in session cannot read it, so
- * the page says the route is available after sign-in and offers the login, in
- * place of the error page. The login returns to this route.
- */
-export function RouteSignInRequired({ routeId, locale }: SignInRequiredProps) {
+/** The page and its login dialog read one language, the provider's. */
+function SignInFlow({ routeId, hl }: SignInRequiredProps) {
   const [open, setOpen] = useState(false);
   return (
-    <LocaleProvider>
-      <SignInPage copy={routeDetailCopyFor(locale)} onSignIn={() => { setOpen(true); }} />
-      <LoginModal open={open} onClose={() => { setOpen(false); }} returnTarget={routeReturnTarget(routeId, locale)} />
+    <>
+      <SignInPage copy={routeDetailCopyFor(useLocale())} onSignIn={() => { setOpen(true); }} />
+      <LoginModal open={open} onClose={() => { setOpen(false); }} returnTarget={routeReturnTarget(routeId, hl)} />
+    </>
+  );
+}
+
+/**
+ * A route is its owner's: a visitor with no signed-in session cannot read it, so
+ * the page asks them to sign in to see it, with the login at hand, in place of
+ * the error page. Page, `<html lang>` and dialog share one language: the route's
+ * `?hl=` when it has one, else the visitor's own choice.
+ */
+export function RouteSignInRequired(props: SignInRequiredProps) {
+  return (
+    <LocaleProvider pinned={props.hl}>
+      <SignInFlow {...props} />
     </LocaleProvider>
   );
 }
