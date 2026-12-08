@@ -24,6 +24,8 @@ export interface RouteDetailCopy {
   readonly errorBody: string;
   readonly errorRetry: string;
   readonly errorHome: string;
+  readonly signInTitle: string;
+  readonly signInCta: string;
 }
 
 const ja: RouteDetailCopy = {
@@ -45,6 +47,8 @@ const ja: RouteDetailCopy = {
   errorBody: "ルート情報を読み込めませんでした。もう一度お試しください。",
   errorRetry: "もう一度試す",
   errorHome: "ホームに戻る",
+  signInTitle: "ログインするとこのルートを見られます",
+  signInCta: "ログイン",
 };
 
 const zh: RouteDetailCopy = {
@@ -66,6 +70,8 @@ const zh: RouteDetailCopy = {
   errorBody: "暂时无法加载该路线,请重试。",
   errorRetry: "重试",
   errorHome: "返回首页",
+  signInTitle: "登录后就能看这条路线",
+  signInCta: "登录",
 };
 
 const en: RouteDetailCopy = {
@@ -87,6 +93,8 @@ const en: RouteDetailCopy = {
   errorBody: "We could not load this route right now. Please try again.",
   errorRetry: "Try again",
   errorHome: "Return home",
+  signInTitle: "Sign in to see this route",
+  signInCta: "Sign in",
 };
 
 const COPY: Record<Locale, RouteDetailCopy> = { ja, zh, en };

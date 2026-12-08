@@ -1,13 +1,15 @@
 import { AGENT_PATHS } from "@animichi/contract/agent-paths";
 import { TURNSTILE_VERIFY_PATH } from "@animichi/contract/constants";
 import { USERS_BINDING_PREFIX } from "@animichi/contract/internal-binding";
+import { ROUTE_PLANNING_PATH } from "@animichi/contract/route-planning";
 import { isPublicCatalogPath, PUBLIC_CATALOG_ROUTES, type PublicCatalogRoute } from "@animichi/contract/public-catalog";
 import type { Env, WorkerExecutionContext } from "../env.ts";
 import { SESSION_ADOPT_PATH } from "../identity/session-adopt.ts";
 import { isDocsNameVariant } from "../proxy/image-proxy.ts";
+import { itineraryResponse } from "./itinerary-route.ts";
 import { agentTierResponse, sessionTierResponse } from "./agent-tier-route.ts";
 import {
-  DURABLE_ADOPT, DURABLE_BYOK, DURABLE_HIGH_COST, DURABLE_USER_MUTATION, NATIVE_PUBLIC_READ, UNMANAGED_READ, type RatePolicy,
+  DURABLE_ADOPT, DURABLE_BYOK, DURABLE_HIGH_COST, DURABLE_PLANNING, DURABLE_USER_MUTATION, NATIVE_PUBLIC_READ, UNMANAGED_READ, type RatePolicy,
 } from "./rate-policy.ts";
 import type { RequestClass } from "./request-record.ts";
 import { notFoundResponse } from "./responses.ts";
@@ -122,6 +124,7 @@ export const GATEWAY_ROUTES: readonly GatewayRoute[] = [
   { method: "ALL", template: USERS_NAMESPACE, requestClass: "users", rate: DURABLE_USER_MUTATION, serve: usersResponse },
   { method: "ALL", template: SESSION_ADOPT_PATH, requestClass: "adopt", rate: DURABLE_ADOPT, serve: adoptResponse },
   { method: "ALL", template: TURNSTILE_VERIFY_PATH, requestClass: "v1", rate: UNMANAGED_READ, serve: turnstileVerifyResponse },
+  { method: "POST", template: inventoryPath(ROUTE_PLANNING_PATH), requestClass: "v1", rate: DURABLE_PLANNING, serve: itineraryResponse },
   ...AGENT_TIER_ROUTES,
   // #1605: a `/v1` path nothing above serves — a method mismatch on a tier
   // route (`GET /v1/chat`) or a path no document advertises — is the shared

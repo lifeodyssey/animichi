@@ -10,7 +10,7 @@ before it is enabled for production traffic.
   may be sampled for evaluation and service improvement, with a maximum retention of
   365 days.
 - The active policy version is recorded at collection time. The current S0.6 copy is
-  `2026-08-02` in all three dictionaries.
+  `2026-12-08` in all three dictionaries.
 - A thumbs-up or thumbs-down action is product feedback; it is never treated as
   consent to use private content.
 

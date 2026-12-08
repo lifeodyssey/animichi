@@ -61,6 +61,8 @@ const CLASSIFIED: readonly Classified[] = [
   ["POST", "/v1/sessions/adopt", "a verified caller", "durable", 200, WRITE],
   ["POST", "/v1/turnstile/verify", "a verified caller", "none", 204, ["auth u1"]],
   ["POST", "/v1/turnstile/verify", "a visitor with a solved token", "none", 204, ["auth absent", "turnstile solved-token"]],
+  // An empty body is refused after the limiter has been charged: the body is read only past both gates.
+  ["POST", "/v1/itinerary", "a verified caller", "durable", 400, WRITE],
   ["POST", "/v1/chat", "a verified caller", "durable", 200, [...WRITE, "tier chat u1 human -"]],
   ["POST", "/v1/byok/probe", "a verified caller", "durable", 200, [...WRITE, "tier probe u1 human -"]],
   ["GET", "/v1/conversations", "a verified caller", "none", 200, ["auth u1", "tier list u1 human -"]],

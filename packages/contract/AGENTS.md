@@ -88,6 +88,10 @@ fallback (#1005 AC3) was deleted in #1347 once every branch was post-cut.
   a zod module pulls all 79 of zod's files into the Worker bundle (#1285). Nothing is generated and
   nothing is mirrored — each is the one declaration, and the emitters, the edge and the drift tests
   all read it there.
+- `src/route-planning.ts` — the signed-in itinerary door `POST /v1/itinerary`: its bounded request
+  schema (`RoutePlanningInput`, the caps of a saved route), its byte ceiling and the oRPC contract
+  `apps/web` builds its client from. The edge validates with it and forwards to the catalog's
+  private `planItinerary` (`CATALOG_ITINERARY_PATH`, `src/internal-binding.ts`).
 - `src/agent-tool-parameters.ts` — the agent's catalog tool parameters, the two web tools' and the
   `respond` answer tool's, in zod (not a wire type: no oRPC procedure and no OpenAPI document references them) ·
   `src/agent-tool-schemas.ts` — their generated JSON Schema · `scripts/emit-tool-schemas.ts` — the

@@ -112,13 +112,13 @@ const EXECUTION = {
 export interface EntrySeam {
   /** Every collaborator call the case's requests made, in order. */
   readonly log: string[];
-  send(method: string, path: string, headers?: RequestHeaders): Promise<Response>;
+  send(method: string, path: string, headers?: RequestHeaders, body?: BodyInit): Promise<Response>;
 }
 
 function seamOver(app: WorkerApp, env: Partial<Env>, log: string[]): EntrySeam {
   return {
     log,
-    send: (method, path, headers = {}) => Promise.resolve(app.request(`${ORIGIN}${path}`, { method, headers }, env, EXECUTION)),
+    send: (method, path, headers = {}, body) => Promise.resolve(app.request(`${ORIGIN}${path}`, { method, headers, body, duplex: "half" } as RequestInit, env, EXECUTION)),
   };
 }
 

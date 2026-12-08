@@ -179,7 +179,7 @@ test.describe("WCAG 2.2 AA axe scan of route journeys", () => {
         },
       }),
     );
-    await page.route("**/catalog/itinerary", (route) => {
+    await page.route("**/v1/itinerary", (route) => {
       if (route.request().method() !== "POST") return route.fallback();
       return route.fulfill({
         json: {
