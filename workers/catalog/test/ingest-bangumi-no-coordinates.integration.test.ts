@@ -1,7 +1,8 @@
 /**
  * A source that sends points and not one coordinate: the 2026-12-08 test
  * environment fetched 86 points, stored none, and the cron logged
- * `ingested=1`, so the work was never tried again. Over the real drain and
+ * `ingested=1`, so nothing was stored while the cron reported a success and
+ * every reader request queued the same fetch again. Over the real drain and
  * real Postgres, such an answer parks the work failed for a day, its reason
  * names the points it was told about, the source raises one alarm line however
  * many works answer that way, and the points a work already published stay.

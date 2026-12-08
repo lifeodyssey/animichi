@@ -159,13 +159,16 @@ function pointIdOf(point: AnitabiPoint): string | null {
  *
  * A publish that stored nothing is one of those failures, and it says how many
  * points the upstream sent: recording it as ingested would mark the work
- * published and stop the run from ever looking again, while the reader sees an
- * empty work.
+ * published for this run, so the day's own retry would skip it, while the
+ * reader sees an empty work. The count travels on as `noCoordinates` because
+ * the run's alarm speaks once for the whole batch (./run-alarm).
  */
 async function publish(query: CatalogPrisma, bangumiId: string, listed: number): Promise<RunWorkOutcome> {
   try {
     const enriched = await enrichWork(query, bangumiId);
-    if (enriched.pointCount === 0) return { outcome: "pipelineFailed", stage: "enrich", reason: noCoordinatesCause(listed) };
+    if (enriched.pointCount === 0) {
+      return { outcome: "pipelineFailed", stage: "enrich", reason: noCoordinatesCause(listed), noCoordinates: listed };
+    }
     return { outcome: "ingested" };
   } catch (err) {
     return { outcome: "pipelineFailed", stage: "enrich", reason: message(err) };

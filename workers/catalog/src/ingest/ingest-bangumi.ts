@@ -6,9 +6,10 @@
  *   publish -> completion, with every failure parked behind the negative cache.
  *
  * The publish reports how many points it stored, and a work whose answer held
- * points but stored none is a failure, not a completion: the drain would
- * otherwise log `ingested=1` over an empty catalog row and never look again
- * until the work's payload went stale.
+ * points but stored none is a failure, not a completion: otherwise the drain
+ * logs `ingested=1` over an empty catalog row — the work is recorded done with
+ * nothing published, so every reader request queues the same fetch again, and
+ * the day's run records a success for a work it published nothing for.
  *
  * It composes three outbound ports — `source`, `store`, `publisher` — so the
  * pipeline is testable with in-memory fakes and the workerd/Neon adapters stay
@@ -271,8 +272,7 @@ export function catalogIngestBangumi(
       ensurePending: (bangumiId) => jobs.ensurePending(bangumiId),
       markDone: (claim) => jobs.markDone(claim),
       markFailed: (claim, opts) => jobs.markFailed(claim, opts),
-      hasLiveRefusal: (upstream) => jobs.hasLiveRefusal(upstream),
-      hasLiveNoCoordinates: (upstream) => jobs.hasLiveNoCoordinates(upstream),
+      hasLiveFailure: (code, upstream) => jobs.hasLiveFailure(code, upstream),
       saveRawBangumi: (bangumiId, payload) => writeRawBangumi(query, bangumiId, payload),
       saveRawAnitabi: (bangumiId, payload) => writeRawAnitabi(query, bangumiId, payload),
     },

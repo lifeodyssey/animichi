@@ -56,9 +56,9 @@ const OPERATOR_ACTION: Record<IngestErrorCode, string> = {
     "our own anitabi egress service refused; do NOT contact the upstream — a ceiling refusal clears "
     + "within the hour, an auth/configuration refusal needs the key or deploy fixed on our side",
   no_coordinates:
-    "the upstream sent points and not one had a usable coordinate; nothing was stored — a person "
-    + "must look at the shape the source now sends (its clients' field for the coordinates) before "
-    + "clearing negative_cached_until on these rows",
+    "the upstream sent points and not one had a usable coordinate; nothing was stored — read the "
+    + "raw_anitabi we kept for the work rather than requesting the upstream yourself, and ask the "
+    + "upstream's authors whether the shape really moved; then clear negative_cached_until on these rows",
   ingest_error: "our pipeline could not use what came back; read the cause and fix the code",
 };
 

@@ -9,8 +9,8 @@ import { describe, expect, it, vi } from "vitest";
 import { IngestErrorCode } from "../src/ingest/ingest-failure";
 import { consoleUpstreamAlarm, type UpstreamReport } from "../src/ingest/upstream-alarm";
 import {
-  anitabiAnswering, anitabiWithMixedCoordinates, anitabiWithoutCoordinates, ingestAgainst, ingestStoring,
-  parkedStore, WORK,
+  anitabiAnswering, anitabiWithMixedCoordinates, anitabiWithoutCoordinates, ingestAgainst, ingestOutcome, ingestStoring,
+  parkedStore, publishing, WORK,
 } from "./ingest-failure-doubles";
 
 describe("the refusal alarm", () => {
@@ -85,6 +85,28 @@ describe("the coordinate-less alarm", () => {
 
     expect(raised).toHaveLength(1);
     expect(raised[0]?.code).toBe(IngestErrorCode.NoCoordinates);
+  });
+});
+
+describe("a run that lost its claim", () => {
+  it("raises no refusal alarm: the park it could not write is not an episode", async () => {
+    const raised: UpstreamReport[] = [];
+
+    const result = await ingestOutcome(anitabiAnswering(403), parkedStore({ claimLost: true }), raised);
+
+    expect(result).toMatchObject({ status: "claim_lost" });
+    expect(raised).toEqual([]);
+  });
+
+  it("raises no coordinate-less alarm for the same reason", async () => {
+    const raised: UpstreamReport[] = [];
+
+    const result = await ingestOutcome(
+      anitabiWithoutCoordinates(3), parkedStore({ claimLost: true }), raised, publishing(0),
+    );
+
+    expect(result).toMatchObject({ status: "claim_lost" });
+    expect(raised).toEqual([]);
   });
 });
 

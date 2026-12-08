@@ -5,7 +5,7 @@
  * A source that cannot be used cannot be used for any job, so the alarm is
  * keyed on the source AND the kind, not the job: it is raised only when no live
  * row of the same kind for the same source is already on record
- * (`hasLiveRefusal` / `hasLiveNoCoordinates` in `jobs.ts`). The parked rows are
+ * (`hasLiveFailure` in `jobs.ts`). The parked rows are
  * the ledger — nothing else is stored. One alarm speaks for the source as long
  * as any of its rows of that kind stays live, re-parked by each recheck; only
  * after every one has lapsed does the next answer of that kind start a new

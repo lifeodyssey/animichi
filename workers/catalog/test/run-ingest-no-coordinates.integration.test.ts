@@ -2,7 +2,7 @@
  * The daily run's per-work ingest over the real schema: a work whose fetched
  * points carry no coordinates is a pipeline failure that names them, never an
  * ingested work. The 06:00 run would otherwise record a success for a work it
- * published nothing for, and its next look at the work would be a week later.
+ * published nothing for — and skip the same day's retry of it.
  */
 import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { Budget } from "../src/ingest/budgets";

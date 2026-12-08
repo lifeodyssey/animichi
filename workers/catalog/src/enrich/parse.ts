@@ -135,7 +135,7 @@ export function parseAnitabiPoints(bangumiId: string, payload: unknown): PointRo
 }
 
 /** Narrow the Anitabi payload to its point-object list (legacy or official). */
-function pointItems(payload: unknown): Record<string, unknown>[] {
+export function pointItems(payload: unknown): Record<string, unknown>[] {
   const list = Array.isArray(payload) ? payload : nestedList(payload);
   return list.filter(isObject);
 }

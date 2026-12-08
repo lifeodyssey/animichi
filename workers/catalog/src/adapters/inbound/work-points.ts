@@ -11,6 +11,7 @@ import type { CatalogPrisma } from "../../db/prisma";
 import { catalogIngestBangumi, type IngestGuard } from "../../ingest/ingest-bangumi";
 import type { FetchLike } from "../../ingest/sources";
 import { previewForWork, type MissPreview } from "./preview";
+import { storedPreview } from "./stored-preview";
 
 interface PendingIngest {
   guard(bangumiId: string): Promise<IngestGuard>;
@@ -27,6 +28,8 @@ export interface WorkPointsOptions {
 export interface WorkPointsPort {
   pointsForBangumi(bangumiId: string): Promise<PublishedPointRow[]>;
   previewForWork(bangumiId: string, fetchImpl?: FetchLike, egressSigningKey?: string): Promise<MissPreview>;
+  /** The preview out of the work's own stored answer, for a work the upstream cannot serve today. */
+  storedPreview(bangumiId: string): Promise<MissPreview>;
   ingest: PendingIngest;
 }
 
@@ -46,20 +49,28 @@ export async function pointsByBangumiId(
  *
  * A work whose upstream answered with points but with no usable coordinate is
  * resting a day with nothing published; its answer still holds points, so it
- * serves the same L1 preview any uncovered work previews instead of a bare
- * "syncing" — the drain retrying it tomorrow must not cost readers today's
- * first ten points. Empty and otherwise parked works report a sync only, and
- * neither asks the upstream's whole payload.
+ * serves the first ten of them from the raw zone instead of a bare "syncing",
+ * and asks the upstream nothing — the drain retrying it tomorrow must not cost
+ * readers today's points, and the preview's own request would spend the ceiling
+ * a hundred readers share. An empty work answers with nothing; any other parked
+ * work reports a sync. None of them asks for the upstream's whole payload.
  */
 async function uncoveredWork(
   db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
 ): Promise<PointsByBangumiResult> {
   const guard = await db.ingest.guard(bangumiId);
   if (guard === "empty") return emptyResult();
-  if (guard === "ready") await db.ingest.ensurePending(bangumiId);
-  else if (guard !== "no_coordinates") return syncingResult();
-  const preview = await db.previewForWork(bangumiId, options.fetchImpl, options.egressSigningKey);
-  return previewResult(preview);
+  if (guard === "ready") return pendingPreview(db, bangumiId, options);
+  if (guard === "no_coordinates") return previewResult(await db.storedPreview(bangumiId));
+  return syncingResult();
+}
+
+/** Queue the work's first ingest, then answer with the upstream's fast preview. */
+async function pendingPreview(
+  db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
+): Promise<PointsByBangumiResult> {
+  await db.ingest.ensurePending(bangumiId);
+  return previewResult(await db.previewForWork(bangumiId, options.fetchImpl, options.egressSigningKey));
 }
 
 function previewResult(preview: MissPreview): PointsByBangumiResult {
@@ -90,6 +101,7 @@ export function workPointsDb(
   return {
     pointsForBangumi: (bangumiId) => points.pointsForBangumi(bangumiId),
     previewForWork: (bangumiId, fetchImpl) => previewForWork(bangumiId, { fetchImpl, egressSigningKey, signal }),
+    storedPreview: (bangumiId) => storedPreview(query, bangumiId),
     ingest: catalogIngestBangumi(query, egressSigningKey),
   };
 }

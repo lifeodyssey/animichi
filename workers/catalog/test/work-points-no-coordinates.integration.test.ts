@@ -1,9 +1,10 @@
 /**
- * The read path for a work resting behind a coordinate-less park: it still
- * serves the work's first points from the L1 preview, and it never asks the
- * upstream for the whole payload — that request could only come back the same
- * way, and the park says not to spend it. The work stays parked: reading it
- * claims nothing and writes nothing.
+ * The read path for a work resting behind a coordinate-less park: it serves the
+ * work's first ten points out of the answer already on record, and it asks the
+ * upstream nothing at all. The park says the answer cannot change today, and
+ * the preview's own request shares the hourly ceiling with the full fetches, so
+ * a hundred readers would spend it and leave everyone with nothing. The work
+ * stays parked: reading it claims nothing and writes nothing.
  */
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } from "vitest";
@@ -20,49 +21,36 @@ const EGRESS_HOST = ANITABI_EGRESS_BASE_URL;
 const RELAYED = { get: (name: string) => (name === "x-egress-response" ? "relayed-upstream" : null) };
 const BANGUMI = { id: 276, name: "響け！ユーフォニアム" };
 
-/** What the full-payload route answers: points, and not one coordinate. */
-const COORDLESS = [
-  { id: "p1", name: "大吉山", ep: 1, s: 60 },
-  { id: "p2", name: "宇治橋", ep: 1, s: 120 },
-  { id: "p3", name: "平等院", ep: 3, s: 240 },
-];
-
-/** The L1 preview: the first ten points, with their coordinates. */
-const LITE_POINTS = Array.from({ length: 10 }, (_, index) => ({
+/** What the full-payload route answers: twelve points, and not one coordinate. */
+const COORDLESS = Array.from({ length: 12 }, (_, index) => ({
   id: `p${String(index + 1)}`,
-  name: `spot ${String(index + 1)}`,
+  name: `点${String(index + 1)}`,
   image: `/p${String(index + 1)}.jpg`,
   ep: index + 1,
   s: 60 * (index + 1),
-  geo: [34.85 + index / 1000, 135.8 + index / 1000],
 }));
+
+/** The ten the read path serves: the first ten of that answer, in its order. */
+const SERVED = COORDLESS.slice(0, 10).map((point) => point.id);
 
 let pool: pg.Pool;
 let query: CatalogPrisma;
 let seams: PlaneSeams;
 let errors: MockInstance;
-let fullPayloadRequests = 0;
+let requested: string[] = [];
 
-/** Bangumi answers; the lite route answers the preview; the full route is counted and answered coordless. */
-const readFetch: FetchLike = (url) => {
+/** Bangumi answers; every other route is recorded, and answers the coordinate-less list. */
+const countingFetch: FetchLike = (url) => {
+  requested.push(url);
   if (!url.startsWith(EGRESS_HOST)) {
     return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(BANGUMI) });
   }
-  if (url.includes("/anitabi/lite/")) {
-    return Promise.resolve({
-      ok: true,
-      status: 200,
-      headers: RELAYED,
-      json: () => Promise.resolve({ litePoints: LITE_POINTS, pointsLength: 86 }),
-    });
-  }
-  fullPayloadRequests += 1;
   return Promise.resolve({ ok: true, status: 200, headers: RELAYED, json: () => Promise.resolve(COORDLESS) });
 };
 
 /** Park the work the way the drain does: one ingest, answered without coordinates. */
 async function parkWork(): Promise<void> {
-  await catalogIngestBangumi(query, stubEgressSigningKey()).ingest(WORK, { fetchImpl: readFetch });
+  await catalogIngestBangumi(query, stubEgressSigningKey()).ingest(WORK, { fetchImpl: countingFetch });
 }
 
 interface JobRow {
@@ -88,10 +76,9 @@ beforeAll(async () => {
 
 beforeEach(async () => {
   await truncateCatalogPool(pool);
-  fullPayloadRequests = 0;
   errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
   await parkWork();
-  fullPayloadRequests = 0;
+  requested = [];
 });
 
 afterEach(() => {
@@ -103,28 +90,28 @@ afterAll(async () => {
 });
 
 databaseDescribe("reading a work parked behind a coordinate-less answer", () => {
-  it("serves its first ten points from the preview", async () => {
+  it("serves the first ten points of the answer it already holds", async () => {
     const port = workPointsDb(query, stubEgressSigningKey());
 
-    const result = await pointsByBangumiId(port, WORK, { fetchImpl: readFetch });
+    const result = await pointsByBangumiId(port, WORK, { fetchImpl: countingFetch });
 
     expect(result.partial).toBe(true);
-    expect(result.rows.map((row) => row.id)).toEqual(LITE_POINTS.map((point) => point.id));
+    expect(result.rows.map((row) => row.id)).toEqual(SERVED);
   });
 
-  it("never asks the upstream for the whole payload", async () => {
+  it("asks the upstream nothing, however often the work is read", async () => {
     const port = workPointsDb(query, stubEgressSigningKey());
 
-    await pointsByBangumiId(port, WORK, { fetchImpl: readFetch });
+    for (let read = 0; read < 3; read++) await pointsByBangumiId(port, WORK, { fetchImpl: countingFetch });
 
-    expect(fullPayloadRequests).toBe(0);
+    expect(requested).toEqual([]);
   });
 
   it("leaves the park exactly as the drain recorded it", async () => {
     const parked = await jobRow();
     const port = workPointsDb(query, stubEgressSigningKey());
 
-    await pointsByBangumiId(port, WORK, { fetchImpl: readFetch });
+    await pointsByBangumiId(port, WORK, { fetchImpl: countingFetch });
 
     expect(await jobRow()).toEqual(parked);
     expect(parked).toMatchObject({ status: "failed", error_code: "no_coordinates" });

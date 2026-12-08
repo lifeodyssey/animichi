@@ -26,10 +26,8 @@ export interface IngestTtl {
 /** The store writes a park needs; the ingest lifecycle's store port is this plus the rest. */
 export interface ParkSink {
   markFailed(claim: JobClaim, opts: FailureOptions): Promise<ClaimWrite>;
-  /** Whether a refusal from `upstream` is already parked behind a live negative cache. */
-  hasLiveRefusal(upstream: UpstreamName): Promise<boolean>;
-  /** Whether a coordinate-less answer from `upstream` is already parked behind a live negative cache. */
-  hasLiveNoCoordinates(upstream: UpstreamName): Promise<boolean>;
+  /** Whether a live parked row of `code` for `upstream` is on record: the alarm's ledger. */
+  hasLiveFailure(code: IngestErrorCode, upstream: UpstreamName): Promise<boolean>;
 }
 
 /** The row `failure` parks as under `ttl`. */
@@ -58,7 +56,7 @@ export async function parkFailure(
 ): Promise<ClaimWrite> {
   const episode = await alarmEpisode(sink, failure);
   const write = await sink.markFailed(claim, parkedFailure(ttl, failure));
-  if (episode !== null) alarm.upstreamAlarm({ ...episode, workId: claim.workId });
+  if (write === "recorded" && episode !== null) alarm.upstreamAlarm({ ...episode, workId: claim.workId });
   return write;
 }
 
@@ -66,9 +64,7 @@ export async function parkFailure(
 async function alarmEpisode(sink: ParkSink, failure: IngestFailure): Promise<Omit<UpstreamReport, "workId"> | null> {
   const upstream = failure.upstream;
   if (upstream === null || !isAlarming(failure.code)) return null;
-  const live = failure.code === IngestErrorCode.UpstreamRefused
-    ? await sink.hasLiveRefusal(upstream)
-    : await sink.hasLiveNoCoordinates(upstream);
+  const live = await sink.hasLiveFailure(failure.code, upstream);
   return live ? null : { code: failure.code, upstream, detail: operatorRecord(failure) };
 }
 

@@ -103,18 +103,8 @@ export class JobStore {
     return fencedOutcome(await this.query.executor.query(markFailedPlan(this.query, claim, opts)));
   }
 
-  /** Whether `upstream` already has a refusal parked behind a live negative cache. */
-  async hasLiveRefusal(upstream: UpstreamName): Promise<boolean> {
-    return this.hasLiveFailure(IngestErrorCode.UpstreamRefused, upstream);
-  }
-
-  /** Whether `upstream` already has a coordinate-less answer parked behind a live negative cache. */
-  async hasLiveNoCoordinates(upstream: UpstreamName): Promise<boolean> {
-    return this.hasLiveFailure(IngestErrorCode.NoCoordinates, upstream);
-  }
-
   /** Whether any live parked row of `code` for this source is on record: the alarm's ledger. */
-  private async hasLiveFailure(code: IngestErrorCode, upstream: UpstreamName): Promise<boolean> {
+  async hasLiveFailure(code: IngestErrorCode, upstream: UpstreamName): Promise<boolean> {
     const rows = await this.query.executor.query(liveFailurePlan(this.query, code, upstream));
     return rows.length > 0;
   }

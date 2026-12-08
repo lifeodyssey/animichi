@@ -1,11 +1,10 @@
 /**
  * The doubles an ingest failure is driven through in the worker pool: an
  * Anitabi upstream answering through the egress, a store that records what a
- * failure parks, and the ingest run over the two. Three suites build them, so
+ * failure parks, and the ingest run over the two. Two suites build them, so
  * they are named here once, for what they construct
  * (`.claude/rules/naming-ownership.md`): `ingest-failure.worker.test.ts` holds
- * the failure taxonomy, `upstream-alarm.worker.test.ts` the alarms, and
- * `no-coordinate-ingest.worker.test.ts` the alert a coordinate-less answer
+ * the failure taxonomy, `upstream-alarm.worker.test.ts` the alarms a park
  * raises.
  */
 import { expect } from "vitest";
@@ -17,6 +16,7 @@ import {
   type IngestSource,
   type IngestStore,
 } from "../src/ingest/ingest-bangumi";
+import { IngestErrorCode } from "../src/ingest/ingest-failure";
 import type { FailureOptions } from "../src/ingest/jobs";
 import type { UpstreamReport } from "../src/ingest/upstream-alarm";
 import { fetchAnitabiPoints, type FetchLike } from "../src/ingest/sources";
@@ -89,7 +89,12 @@ export interface Parked {
   liveCoordinateLess: Set<string>;
 }
 
-export function parkedStore(): Parked {
+/** What the store does with a park: record it, or answer that the claim moved on. */
+export interface ParkOptions {
+  claimLost?: boolean;
+}
+
+export function parkedStore(options: ParkOptions = {}): Parked {
   const failures: FailureOptions[] = [];
   const liveRefusals = new Set<string>();
   const liveCoordinateLess = new Set<string>();
@@ -98,13 +103,24 @@ export function parkedStore(): Parked {
     guard: () => Promise.resolve("ready"),
     ensurePending: () => Promise.resolve(),
     markDone: () => Promise.resolve("recorded"),
-    markFailed: (_claim, opts) => { failures.push(opts); return Promise.resolve("recorded"); },
-    hasLiveRefusal: (upstream) => Promise.resolve(liveRefusals.has(upstream)),
-    hasLiveNoCoordinates: (upstream) => Promise.resolve(liveCoordinateLess.has(upstream)),
+    markFailed: (_claim, opts) => park(options, failures, opts),
+    hasLiveFailure: (code, upstream) => Promise.resolve(liveOf(code, liveRefusals, liveCoordinateLess).has(upstream)),
     saveRawBangumi: () => Promise.resolve(),
     saveRawAnitabi: () => Promise.resolve(),
   };
   return { store, failures, liveRefusals, liveCoordinateLess };
+}
+
+/** Record the park, unless the store answers that another run took the claim over. */
+function park(options: ParkOptions, failures: FailureOptions[], opts: FailureOptions): Promise<"recorded" | "claim_lost"> {
+  if (options.claimLost === true) return Promise.resolve("claim_lost");
+  failures.push(opts);
+  return Promise.resolve("recorded");
+}
+
+/** The live episodes the store holds of one kind: a refusal and a coordinate-less answer are told apart. */
+function liveOf(code: IngestErrorCode, refusals: Set<string>, coordinateLess: Set<string>): Set<string> {
+  return code === IngestErrorCode.UpstreamRefused ? refusals : coordinateLess;
 }
 
 const unusedPublisher: IngestPublisher = { publish: () => Promise.reject(new Error("must not publish")) };
@@ -138,7 +154,14 @@ export async function ingestParkedAgainst(upstream: Upstream, parked: Parked, ra
 export function ingestStoring(
   upstream: Upstream, parked: Parked, pointCount: number, raised: UpstreamReport[] = [],
 ): Promise<IngestResult> {
-  return boundIngest(upstream, parked, raised, publishing(pointCount)).ingest(WORK);
+  return ingestOutcome(upstream, parked, raised, publishing(pointCount));
+}
+
+/** The ingest's own result, for a run whose fenced writes answer that the claim moved on. */
+export function ingestOutcome(
+  upstream: Upstream, parked: Parked, raised: UpstreamReport[] = [], publisher: IngestPublisher = unusedPublisher,
+): Promise<IngestResult> {
+  return boundIngest(upstream, parked, raised, publisher).ingest(WORK);
 }
 
 function boundIngest(
