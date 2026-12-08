@@ -101,6 +101,34 @@ void test("a spent allowance is a 403 with the contract's code and reset instant
   });
 });
 
+void test("a spent signed-in allowance is a 403 naming the shared recovery instant", async () => {
+  const refusal = modelAdmissionResponse({ kind: "rejected", operationId: "user-quota", reason: "user_quota_exhausted" }, "session", Date.UTC(2026, 8, 2));
+  assert.ok(refusal);
+  assert.equal(refusal.status, 403);
+  assert.deepEqual(await body(refusal), {
+    error: {
+      code: "user_quota_exhausted",
+      message: "今日はここまで。利用枠が回復したらまた話せるよ。",
+      action: "byok",
+      data: { quota_resets_at: "2026-09-03T00:00:00Z" },
+    },
+  });
+});
+
+void test("the shared signed-in cost breaker is a 403 that also names the reset instant", async () => {
+  const refusal = modelAdmissionResponse({ kind: "rejected", operationId: "user-budget", reason: "user_budget_exhausted" }, "session", Date.UTC(2026, 8, 2));
+  assert.ok(refusal);
+  assert.equal(refusal.status, 403);
+  assert.deepEqual(await body(refusal), {
+    error: {
+      code: "user_budget_exhausted",
+      message: "今日はここまで。自分のAPIキーを設定すると続けられるよ。",
+      action: "byok",
+      data: { quota_resets_at: "2026-09-03T00:00:00Z" },
+    },
+  });
+});
+
 void test("a session that already has a running turn is a 409, never a second run", async () => {
   const refusal = modelAdmissionResponse({ kind: "blocked", operationId: null }, "session");
   assert.ok(refusal);

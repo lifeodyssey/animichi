@@ -25,8 +25,15 @@ export async function lockSettlement(db: SettlementDatabase, tx: Transaction, se
 export async function refundOperation(db: SettlementDatabase, tx: Transaction, admission: Admission, at: string) {
   if (admission.quotaReservedAt === null || admission.quotaRefundedAt !== null) return;
   if (admission.quotaUsageDate === null) throw new Error("Reserved quota has no original usage day");
-  await tx.execute(db.raw.sql`UPDATE anon_daily_message_count SET message_count = greatest(message_count - 1, 0), updated_at = now()
-    WHERE usage_date = ${admission.quotaUsageDate}::date AND anon_id = ${admission.identityId}`.affectedCount().build());
+  // The payer names the counter its reservation sat in; greatest() keeps a refund at 0
+  // even if two refunds race, and the count floors at zero.
+  const counter = admission.payer === "user" ? "user_daily_message_count" : "anon_daily_message_count";
+  const plan = counter === "user_daily_message_count"
+    ? db.raw.sql`UPDATE user_daily_message_count SET message_count = greatest(message_count - 1, 0), updated_at = now()
+      WHERE usage_date = ${admission.quotaUsageDate}::date AND user_id = ${admission.identityId}`.affectedCount().build()
+    : db.raw.sql`UPDATE anon_daily_message_count SET message_count = greatest(message_count - 1, 0), updated_at = now()
+      WHERE usage_date = ${admission.quotaUsageDate}::date AND anon_id = ${admission.identityId}`.affectedCount().build();
+  await tx.execute(plan);
   await tx.orm.public.AgentAdmission.where({ id: admission.id }).update({ quotaRefundedAt: at });
 }
 
@@ -45,7 +52,9 @@ export async function readOperationCharges(storage: Storage, payer: string, from
   }
 }
 
-/** Successful operations meter native call costs; failed/refused operations retain the existing refund-only policy. */
+/** Every settled operation meters the native call costs its ledger recorded, whatever the
+ * ending — an unsuccessful round has still spent them, and the count is the only thing a
+ * refusal returns (except `deadline_exceeded`, which keeps it). */
 export async function bankOperationUsage(db: SettlementDatabase, tx: Transaction, charges: ReturnType<typeof chargeUsage>[], at: string) {
   const [first, ...rest] = charges.map((charge) => db.raw.sql`SELECT ${charge.scope} AS scope, ${charge.requests}::bigint AS requests,
     ${charge.inputTokens}::bigint AS input_tokens, ${charge.outputTokens}::bigint AS output_tokens, ${charge.costUsd} AS cost_usd`.returnsRow(CHARGE_COLUMNS));

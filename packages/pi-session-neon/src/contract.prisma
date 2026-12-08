@@ -84,7 +84,7 @@ model AgentAdmission {
   @@check(expression: sql`(kind = 'selection') = (selection_request IS NOT NULL)`, name: "agent_admissions_selection_input")
   @@check(expression: sql`(kind = 'model') = (operation_id IS NOT NULL)`, name: "agent_admissions_operation")
   @@check(expression: sql`(quota_usage_date IS NULL) = (quota_reserved_at IS NULL)`, name: "agent_admissions_reservation")
-  @@check(expression: sql`quota_reserved_at IS NULL OR (payer = 'anon' AND kind = 'model')`, name: "agent_admissions_anon_reservation")
+  @@check(expression: sql`quota_reserved_at IS NULL OR (payer IN ('anon', 'user') AND kind = 'model')`, name: "agent_admissions_reservation_payer")
   @@check(expression: sql`quota_refunded_at IS NULL OR quota_reserved_at IS NOT NULL`, name: "agent_admissions_refund")
   @@index([kind, createdAt], where: sql`state IN ('pending', 'accepted')`, name: "agent_admissions_unresolved")
   @@map("agent_admissions")

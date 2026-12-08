@@ -44,8 +44,8 @@ Animichi-owned persistent entity primary key to `uuid DEFAULT uuidv7()` (native 
   `anon_*` / Neon Auth subject), `bangumi.id`, `points.id`, `locations.id`,
   `media_assets.point_id` (Anitabi point id), `ingest_jobs.work_id`, `raw_anitabi.work_id`,
   `raw_bangumi.work_id`, memory operation/ledger ids, and composite keys
-  (`daily_usage`, `anon_daily_message_count`, `leg_cache`, `location_aliases`,
-  `saved_route_anime`, `series_edges`, `agent_memory.path`).
+  (`daily_usage`, `anon_daily_message_count`, `user_daily_message_count`, `leg_cache`,
+  `location_aliases`, `saved_route_anime`, `series_edges`, `agent_memory.path`).
 
 After this cutover, the normal append-only policy resumes for every shared environment.
 
@@ -167,7 +167,7 @@ Owner service = BC that may **write** the table under greenfield. Reads may be b
 | `agent_memory`, `agent_memory_operations`, `agent_memory_metadata` | **agent** | **Retired** with the Python agent (#1607) |
 | `photo_offers` | **agent** | **Retired**: #1604 deleted the photo search API and the namespace never gained a reader |
 | `turn_reservations` | **agent** | The turn ledger; the adoption route writes its markers by constraint name |
-| `daily_usage`, `anon_daily_message_count` | **agent** (write) | Quota / metering |
+| `daily_usage`, `anon_daily_message_count`, `user_daily_message_count` | **agent** (write) | Quota / metering |
 | `pi_sessions`, `pi_records`, `pi_scalar_values`, `pi_list_values` | **agent** | Native Pi session storage |
 | `agent_admissions`, `agent_open_operations`, `agent_settlements` | **agent** | Admission, recovery and settlement obligations |
 | `request_log`, `feedback`, `api_keys` | **agent** / platform | **Retired**: `api_keys` with AUTH-1 (#945), the other two with the Python agent (#1607) |

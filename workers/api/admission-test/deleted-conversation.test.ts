@@ -12,7 +12,7 @@ void test("recovery preserves pending obligations without resurrecting a deleted
     loseNextCommit(native.session);
     await assert.rejects(admitModelRequest(database, native.lane, context,
       { sessionId: SESSION_ID, identityId: IDENTITY, payer: "anon", locale: "ja", clientMessageId: "deleted", text: "Find a place" },
-      { anonymousAllowance: 1, now: NOW }));
+      { anonymousAllowance: 1, userAllowance: 0, now: NOW }));
     const row = await database.orm.public.AgentAdmission.first();
     assert.ok(row?.operationId);
     await pool.query("DELETE FROM sessions WHERE id = $1", [SESSION_ID]);

@@ -24,7 +24,7 @@ before(async () => {
 });
 
 beforeEach(async () => {
-  await pool.query("TRUNCATE pi_sessions CASCADE; DELETE FROM anon_daily_message_count; DELETE FROM daily_usage");
+  await pool.query("TRUNCATE pi_sessions CASCADE; DELETE FROM anon_daily_message_count; DELETE FROM user_daily_message_count; DELETE FROM daily_usage");
   await pool.query("DELETE FROM sessions WHERE id = $1", [SESSION]);
 });
 

@@ -18,6 +18,7 @@ operator-triggered action with a recorded outcome.
 | Native burst | Cloudflare `ratelimit` binding (`workers/api/wrangler.toml` `[[ratelimit]]`, `env.RATE_LIMITER`) | best-effort per-key burst for the cacheable public catalog reads (`/catalog/public/anime-overview/{id}`, `/catalog/public/popular`) + the coarse outer wall | false 429s (over-tight native-cell limits on a cacheable read), or silently letting floods through |
 | Durable exact | `EDGE_GUARD` DO (`workers/api/src/protect/rate-limiter.ts`, `edge-guard.ts`) | exact per-identity high-cost/write windows (chat, BYOK, session adoption, users mutations); fails closed on outage | stuck 503 `rate_limit_unavailable`, wrong identity key, a burst window that never resets |
 | Daily quota | $EDGE_GUARD budget latch + native admission (`daily_usage` / `anon_daily_message_count`) | anonymous daily cost/message ceilings | early budget lockout (403 `anon_budget_exhausted`) |
+| Signed-in daily quota | native admission (`daily_usage` plus turns in flight in `agent_admissions` / `user_daily_message_count`) | all members' shared daily cost, each member's daily messages; BYOK turns are exempt | members refused too early (403 `user_budget_exhausted` / `user_quota_exhausted`) |
 
 Every tier's limiter selection and failure mode is decided by ONE route policy:
 each route in the gateway's route table (`workers/api/src/gateway/route-table.ts`)
@@ -48,6 +49,12 @@ an immediate stop without a code change, the per-identity coarse and durable
 windows are env-configurable in `wrangler.toml` `[vars]`:
 - `ANON_RATE_LIMIT` / `ANON_RATE_LIMIT_WINDOW_SECONDS` — anonymous coarse burst.
 - `AUTH_RATE_LIMIT` / `AUTH_RATE_LIMIT_WINDOW_SECONDS` — authenticated high-cost burst.
+- `AUTH_DAILY_MESSAGE_QUOTA` — members wrongly refused with `user_quota_exhausted`: raise it; `0`
+  lifts this ceiling.
+- `AUTH_DAILY_COST_BUDGET_USD` — members wrongly refused with `user_budget_exhausted`: raise it.
+  Never set it to `0`, which refuses every platform-paid member.
+- `AUTH_TURN_COST_RESERVE_USD` — the same refusal while `daily_usage` is well under the budget
+  means turns in flight hold the rest: lower this.
 - `ANON_ACCESS_ENABLED = "false"` — hard-global anonymous off (Turnstile + burst +
   budget all stop for anonymous callers; 401 instead of any anonymous service).
   This lever covers ANONYMOUS abuse specifically: it answers every anonymous

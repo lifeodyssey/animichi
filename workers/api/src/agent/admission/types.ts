@@ -1,6 +1,7 @@
 import type { LatLng } from "@animichi/contract";
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
 import type { Contract } from "@animichi/pi-session-neon/types";
+import type { UserSpend } from "./user-spend.ts";
 
 export type AdmissionDatabase = PostgresClient<Contract>;
 export type AdmissionTransaction = Parameters<Parameters<AdmissionDatabase["transaction"]>[0]>[0];
@@ -19,8 +20,10 @@ export interface ModelAdmissionRequest {
 
 export interface AdmissionOptions {
   readonly anonymousAllowance: number;
+  readonly userAllowance: number;
   readonly now: number;
   readonly anonymousDailyBudget?: number;
+  readonly userSpend?: UserSpend;
 }
 
 export type ModelAdmissionOutcome =
