@@ -44,8 +44,11 @@ case "$args" in
     echo catalog-schema >> "${CALL_LOG:?}"
     bearer="${args#*Authorization: Bearer }"; echo "${bearer%% *}" >> "${BEARER_LOG:?}"
     out="${args#*-o }"; out="${out%% *}"
+    n="$(cat "$STUB_STATE/n" 2>/dev/null || echo 0)"; echo $((n + 1)) > "$STUB_STATE/n"
+    code="$(awk -v i="$n" '{ print (i + 1 <= NF) ? $(i + 1) : $NF }' <<< "${STUB_CODE:?}")"
     printf '%s' "${STUB_BODY:?}" > "$out"
-    printf '%s' "${STUB_CODE:?}"
+    [ "$code" != 503 ] || [ -z "${STUB_BODY_503:-}" ] || printf '%s' "$STUB_BODY_503" > "$out"
+    printf '%s' "$code"
     ;;
   *) echo "curl stub: an unexpected call: $args" >&2; exit 1 ;;
 esac
@@ -55,10 +58,12 @@ STUB
 
 setup() {
   WORKSPACE="$(mktemp -d)"
-  mkdir -p "$WORKSPACE/bin"
+  mkdir -p "$WORKSPACE/bin" "$WORKSPACE/state"
   make_curl_stub
   export PATH="$WORKSPACE/bin:$PATH"
-  export CALL_LOG="$WORKSPACE/calls" RUNNER_TEMP="$WORKSPACE"
+  export CALL_LOG="$WORKSPACE/calls" RUNNER_TEMP="$WORKSPACE" STUB_STATE="$WORKSPACE/state"
+  export IDENTITY_RETRY_SECONDS=0
+  export STUB_BODY_503=""
   export MIGRATOR_URL="https://127.0.0.1:1"
   export MIGRATOR_OIDC_TOKEN="$TOKEN" BEARER_LOG="$WORKSPACE/bearers"
   export STUB_CODE=200 STUB_BODY='{"status":"ok","tables":{"bangumi":true,"points":true,"ingest_jobs":true},"missing":[]}'
@@ -121,6 +126,37 @@ case_reports_a_refusal_code() {
   run_script > "$WORKSPACE/out" && fail "an unavailable probe must fail the release"
   grep -q "migrator answered HTTP 503" "$WORKSPACE/out" || fail "must name the status: $(cat "$WORKSPACE/out")"
   grep -q "schema_probe_unavailable" "$WORKSPACE/out" || fail "must carry the stable code: $(cat "$WORKSPACE/out")"
+  [ "$(calls)" = "catalog-schema " ] || fail "a 503 that is not the identity outage must not be retried: $(calls)"
+  teardown
+}
+
+# The migrator answers 503 identity_unavailable when it could not fetch GitHub's signing keys. That
+# says nothing about the catalog, so the read is repeated, within a cap, instead of failing the release.
+case_waits_out_an_identity_outage() {
+  setup
+  STUB_CODE="503 503 200" STUB_BODY_503='{"error":"identity_unavailable"}'
+  run_script > "$WORKSPACE/out" || fail "an outage that ends within three tries must not fail the release"
+  grep -q "identity_unavailable; retrying (2/3)" "$WORKSPACE/out" || fail "must say it is retrying: $(cat "$WORKSPACE/out")"
+  [ "$(calls)" = "catalog-schema catalog-schema catalog-schema " ] || fail "wrong calls: $(calls)"
+  teardown
+}
+
+case_gives_up_after_three_identity_outages() {
+  setup
+  STUB_CODE=503 STUB_BODY_503='{"error":"identity_unavailable"}'
+  run_script > "$WORKSPACE/out" && fail "an endless outage must fail the release"
+  grep -q "migrator answered HTTP 503" "$WORKSPACE/out" || fail "must name the status: $(cat "$WORKSPACE/out")"
+  [ "$(calls)" = "catalog-schema catalog-schema catalog-schema " ] || fail "must stop at three attempts: $(calls)"
+  teardown
+}
+
+# A 403 is the migrator's verdict on the token: asking again would only repeat it.
+case_never_retries_a_403() {
+  setup
+  STUB_CODE="403 200" STUB_BODY='{"error":"forbidden"}'
+  run_script > "$WORKSPACE/out" && fail "a 403 must fail the release"
+  grep -q "migrator answered HTTP 403" "$WORKSPACE/out" || fail "must name the status: $(cat "$WORKSPACE/out")"
+  [ "$(calls)" = "catalog-schema " ] || fail "a 403 must not be retried: $(calls)"
   teardown
 }
 
@@ -183,6 +219,9 @@ for test_case in \
   case_names_a_table_the_migrator_never_reports \
   case_fails_on_an_unreadable_answer \
   case_reports_a_refusal_code \
+  case_waits_out_an_identity_outage \
+  case_gives_up_after_three_identity_outages \
+  case_never_retries_a_403 \
   case_ignores_an_ok_status_over_an_incomplete_map \
   case_refuses_an_unknown_environment \
   case_refuses_a_plaintext_migrator_url \

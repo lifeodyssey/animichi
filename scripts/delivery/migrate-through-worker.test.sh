@@ -59,6 +59,8 @@ case "$args" in
     code="$(pick "${STUB_CODES:?}" "$(count_of "$STUB_STATE/migrate")")"
     printf '{"success":true,"prisma":{"markerHash":"%s","migrationsApplied":0}}\n' "${STUB_MARKER:?}" > "$out"
     [ "$code" != 409 ] || printf '{"error":"stale_prisma_bundle"}\n' > "$out"
+    [ "$code" != 403 ] || printf '{"error":"forbidden"}\n' > "$out"
+    [ "$code" != 503 ] || printf '{"error":"%s"}\n' "${STUB_503_ERROR:-identity_unavailable}" > "$out"
     printf '%s' "$code"
     ;;
   *) echo "curl stub: an unexpected call: $args" >&2; exit 1 ;;
@@ -79,7 +81,9 @@ setup() {
   export RUNNER_TEMP="$WORKSPACE" MIGRATOR_URL="https://127.0.0.1:1"
   export MIGRATOR_OIDC_TOKEN="$TOKEN"
   export BUNDLE_POLL_ATTEMPTS=3 BUNDLE_POLL_SECONDS=0 STALE_BUNDLE_ATTEMPTS=2
+  export IDENTITY_RETRY_SECONDS=0
   export STUB_TARGETS="$SEALED_REF" STUB_CODES="200" STUB_MARKER="$SEALED_REF"
+  unset STUB_503_ERROR
   : > "$CALL_LOG"
 }
 
@@ -149,6 +153,49 @@ case_fails_on_any_other_status() {
   teardown
 }
 
+migrate_calls() { grep -c '^migrate$' "$CALL_LOG" || true; }
+
+# The migrator answers 503 identity_unavailable when it cannot fetch GitHub's signing keys. That
+# answer comes before any apply, so the release waits it out instead of reading it as a refusal.
+case_retries_an_identity_outage_then_applies() {
+  setup
+  STUB_CODES="503 503 200"
+  run_script > "$WORKSPACE/out" || fail "an identity outage that ends within three tries must not fail the release"
+  grep -q "identity_unavailable; retrying (2/3)" "$WORKSPACE/out" || fail "must say it is retrying: $(cat "$WORKSPACE/out")"
+  [ "$(migrate_calls)" = 3 ] || fail "wrong number of attempts: $(calls)"
+  teardown
+}
+
+case_gives_up_after_three_identity_outages() {
+  setup
+  STUB_CODES="503"
+  run_script > "$WORKSPACE/out" && fail "an endless identity outage must fail the release"
+  grep -q "could not verify the caller's identity after 3 attempts" "$WORKSPACE/out" || fail "wrong message: $(cat "$WORKSPACE/out")"
+  [ "$(migrate_calls)" = 3 ] || fail "must stop at three attempts: $(calls)"
+  teardown
+}
+
+# A 403 is the migrator's verdict on the token: a second request would only repeat it.
+case_never_retries_a_403() {
+  setup
+  STUB_CODES="403 200"
+  run_script > "$WORKSPACE/out" && fail "a 403 must fail the release"
+  grep -q "migrator returned HTTP 403" "$WORKSPACE/out" || fail "wrong message: $(cat "$WORKSPACE/out")"
+  [ "$(migrate_calls)" = 1 ] || fail "a 403 must not be retried: $(calls)"
+  teardown
+}
+
+# Only the identity outage is known to precede any apply; another 503 is not retried.
+case_never_retries_another_503() {
+  setup
+  STUB_CODES="503 200"
+  export STUB_503_ERROR="migrator database not configured"
+  run_script > "$WORKSPACE/out" && fail "another 503 must fail the release"
+  grep -q "migrator returned HTTP 503" "$WORKSPACE/out" || fail "wrong message: $(cat "$WORKSPACE/out")"
+  [ "$(migrate_calls)" = 1 ] || fail "another 503 must not be retried: $(calls)"
+  teardown
+}
+
 # CWE-319 (CodeRabbit on #1471): the token rides the POST, so a plain-http
 # migrator must stop the release instead of being dialled; the refusal is the
 # SHIPPED curl's own.
@@ -169,6 +216,10 @@ for test_case in \
   case_gives_up_on_an_endless_409 \
   case_refuses_a_receipt_for_another_identity \
   case_fails_on_any_other_status \
+  case_retries_an_identity_outage_then_applies \
+  case_gives_up_after_three_identity_outages \
+  case_never_retries_a_403 \
+  case_never_retries_another_503 \
   case_refuses_a_plaintext_migrator_url; do
   "$test_case"
 done
