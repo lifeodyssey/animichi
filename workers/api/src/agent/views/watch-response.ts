@@ -13,6 +13,10 @@ type WriteChunk = (chunk: UIMessageChunk) => void;
 /** Why the watched operation did not complete, when there is a reason the browser may read. */
 export type FailureReasonReader = () => Promise<RunFailureReason | undefined>;
 
+/** How long an ending waits for its reason: far above a healthy one-row read, and short enough that a stuck one
+ * is not taken for a reply still in progress. Heartbeats keep the stream open meanwhile, so no other limit ends it. */
+export const FAILURE_REASON_TIMEOUT_MS = 2_000;
+
 const noRecordedReason: FailureReasonReader = () => Promise.resolve(undefined);
 
 /** Where one view's chunks go, and the two ways it closes: with the operation's ending, or without one. */
@@ -81,10 +85,19 @@ function watchInto(watch: WatchHandle<LaneSnapshot>, sessionId: string, operatio
   });
 }
 
-/** A reason that cannot be read must not cost the viewer the ending itself. */
+/** The reason, unless it cannot be read in time: that must not cost the viewer the ending itself. The race stays
+ * subscribed to a read that loses it, so a late answer or a late failure goes nowhere. */
+async function reasonInTime(failureReason: FailureReasonReader): Promise<RunFailureReason | undefined> {
+  const expired = Promise.withResolvers<undefined>();
+  const timer = setTimeout(() => { expired.resolve(undefined); }, FAILURE_REASON_TIMEOUT_MS);
+  try { return await Promise.race([failureReason(), expired.promise]); }
+  catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
 async function endingChunks(status: string, failureReason: FailureReasonReader): Promise<UIMessageChunk[]> {
   if (status === "completed") return finishChunks(status);
-  return finishChunks(status, await failureReason().catch(() => undefined));
+  return finishChunks(status, await reasonInTime(failureReason));
 }
 
 /** Native watch owns snapshot/live pairing. No application replay buffer or execution loop exists. */

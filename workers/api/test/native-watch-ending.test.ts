@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
+import { setImmediate } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
 import { fauxAssistantMessage } from "@earendil-works/pi-ai";
 import { fixture, harnessFor } from "../../../packages/agent/test/native-tool-fixture.ts";
 import { SecretScrub } from "../src/agent/egress/secret-scrub.ts";
 import { SAFE_FAILURE } from "../src/agent/views/public-content.ts";
-import { nativeWatchResponse, type FailureReasonReader } from "../src/agent/views/watch-response.ts";
+import { FAILURE_REASON_TIMEOUT_MS, nativeWatchResponse, type FailureReasonReader } from "../src/agent/views/watch-response.ts";
 
 // SUT: how the native watch ends a turn on the wire. A turn that did not
 // complete names its recorded reason when there is a public one, both to the
@@ -28,6 +29,18 @@ async function abortedTurn(t: TestContext) {
   const turn = await acceptedTurn(t);
   assert.equal((await turn.lane.requestAbort(OPERATION, context)).ok, true);
   return { ...turn, finish: () => turn.lane.drive({ operationId: OPERATION }, context) };
+}
+
+/** An ended turn whose reason is being read on a stopped clock; `answer` settles that read. */
+async function endingOnHold(t: TestContext) {
+  const turn = await abortedTurn(t);
+  await turn.finish();
+  t.mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
+  const asked = Promise.withResolvers<undefined>();
+  const answer = Promise.withResolvers<"deadline_exceeded">();
+  const wire = turn.view(() => { asked.resolve(undefined); return answer.promise; });
+  await asked.promise;
+  return { wire, answer };
 }
 
 function errorTexts(wire: string): string[] {
@@ -85,4 +98,34 @@ void test("the watch is released before the reason is read, so nothing can follo
   await turn.finish();
   await live;
   assert.equal(await releasedFirst.promise, true);
+});
+
+void test("a reason that never comes ends the turn at the limit", { timeout: 10_000 }, async (t) => {
+  const { wire } = await endingOnHold(t);
+  t.mock.timers.tick(FAILURE_REASON_TIMEOUT_MS);
+  assert.deepEqual(errorTexts(await wire), [SAFE_FAILURE]);
+  assert.match(await wire, /"type":"finish","finishReason":"error"/);
+});
+
+void test("a slow reason inside the limit is still told", { timeout: 10_000 }, async (t) => {
+  const { wire, answer } = await endingOnHold(t);
+  t.mock.timers.tick(FAILURE_REASON_TIMEOUT_MS - 1);
+  answer.resolve("deadline_exceeded");
+  assert.deepEqual(errorTexts(await wire), ["deadline_exceeded"]);
+});
+
+void test("a reason that comes after the limit changes nothing", { timeout: 10_000 }, async (t) => {
+  const { wire, answer } = await endingOnHold(t);
+  t.mock.timers.tick(FAILURE_REASON_TIMEOUT_MS);
+  answer.resolve("deadline_exceeded");
+  assert.deepEqual(errorTexts(await wire), [SAFE_FAILURE]);
+});
+
+void test("a read that fails after the limit surfaces nowhere", { timeout: 10_000 }, async (t) => {
+  const { wire, answer } = await endingOnHold(t);
+  t.mock.timers.tick(FAILURE_REASON_TIMEOUT_MS);
+  assert.deepEqual(errorTexts(await wire), [SAFE_FAILURE]);
+  answer.reject(new Error("Connection terminated"));
+  // Node reports an unhandled rejection before the next macrotask, and fails this test on one.
+  await setImmediate();
 });
