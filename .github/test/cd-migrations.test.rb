@@ -70,6 +70,7 @@ class CdMigrationsTest < Minitest::Test
   # Staging's eighth is the rebuild of a schema stranded on the Atlas chain.
   MUTATIONS = { "stage" => 8, "promote-production" => 7 }.freeze
   STAGING_REBUILD = "bash infra/database-access/reset-staging-baseline.sh"
+  DATABASE_ACCESS = "release/foundation/infra/database-access"
   SNAPSHOT_VERIFICATION = "$/.github/actions/hydrate-release"
 
   def test_snapshot_verification_precedes_every_actual_mutation
@@ -116,9 +117,17 @@ class CdMigrationsTest < Minitest::Test
       refute_nil preview
       retirements.each { |retirement| assert_operator retirement, :<, publish }
       assert_operator publish, :<, preview
-      rebuild = steps.index { |step| step['run'] == STAGING_REBUILD }
-      later_mutations = steps.each_index.select { |i| mutates?(steps[i]) } - (retirements + [publish, rebuild])
+      before_preview = retirements + [publish, earlier_mutation(job)]
+      later_mutations = steps.each_index.select { |i| mutates?(steps[i]) } - before_preview
       later_mutations.each { |i| assert_operator preview, :<, i }
+    end
+  end
+
+  # The one other mutation each job makes before its preview: staging's rebuild, and production's
+  # database access, which its migrator cannot be published without (cd-production-release).
+  def earlier_mutation(job)
+    @cd.dig('jobs', job, 'steps').index do |step|
+      job == 'stage' ? step['run'] == STAGING_REBUILD : step.dig('with', 'work-dir') == DATABASE_ACCESS
     end
   end
 

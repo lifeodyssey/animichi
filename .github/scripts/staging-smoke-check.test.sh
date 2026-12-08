@@ -46,6 +46,7 @@ case "$mode" in
   http500) printf '%s\n%s\n' 'unavailable' 500 ;;
   bad-status) printf '%s\n%s\n' '{"status":"degraded"}' 200 ;;
   no-marker) printf '%s\n%s\n' '<html></html>' 200 ;;
+  challenge) printf '%s\n%s\n' 'Just a moment...' '403 challenge' ;;
   *)
     if [ "$name" = healthz ]; then
       printf '%s\n%s\n' '{"status":"ok","service":"animichi-runtime"}' 200
@@ -108,6 +109,8 @@ run "a non-200 SSR shell fails closed" 1 \
   SMOKE_ATTEMPTS=1 SMOKE_RETRY_DELAY=0 STUB_ROOT_MODE=http500
 run "an SSR shell missing the app-splash marker fails closed" 1 \
   SMOKE_ATTEMPTS=1 SMOKE_RETRY_DELAY=0 STUB_ROOT_MODE=no-marker
+run "a Cloudflare challenge fails staging, under its own exit code" 3 \
+  SMOKE_ATTEMPTS=1 SMOKE_RETRY_DELAY=0 STUB_HEALTHZ_MODE=challenge
 
 echo
 echo "=== retries cover deploy propagation, then give up ==="

@@ -319,21 +319,6 @@ jobs:
           for key in CLOUDFLARE_API_TOKEN; do
             [ -n "${!key:-}" ] || { echo "::error::$key is missing"; exit 1; }
           done
-      - name: Retire the migrator container application
-        run: bash scripts/delivery/retire-migrator-container.sh production
-      - name: Retire the edge container application
-        run: bash scripts/delivery/retire-edge-container.sh production
-      - name: Publish the selected migrator
-        env: {SOURCE_SHA: "${{ needs.select.outputs.source_sha }}"}
-        run: pnpm exec wrangler deploy --no-bundle --config release/migrator/wrangler.json --env production --tag "sha-$SOURCE_SHA"
-      # Every call to the migrator goes through the call-migrator action, as in
-      # the staging job.
-      - name: Preview the selected native migration graph
-        uses: $/.github/actions/call-migrator
-        with:
-          environment: production
-          migrator-url: ${{ vars.MIGRATOR_PRODUCTION_URL }}
-          client: schema-preflight
       # The generated provider SDKs do not travel in git (#1865): the directory's
       # `.gitignore` excludes `sdks/` and reproduces them from Pulumi.yaml's pinned
       # `packages:` with `pulumi install` — the CLI is already on PATH from the
@@ -349,12 +334,32 @@ jobs:
         run: |
           pnpm install --dir release/foundation --frozen-lockfile --ignore-scripts
           pnpm install --dir release/foundation/infra/database-access --frozen-lockfile
+      # First of the changes, ahead of the migrator's publication and its preview (staging keeps the
+      # preview first). The migrator binds four secrets this apply creates, and wrangler refuses to
+      # publish a Worker bound to a secret that does not exist: the other way round, a first release
+      # stops at that publication however often it is run. It needs nothing from the database: it
+      # creates the `migrator` role and the stored credentials, and reads no table.
       - name: Apply database access
         uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
         with:
           command: up
           stack-name: lifeodyssey/prod
           work-dir: release/foundation/infra/database-access
+      - name: Retire the migrator container application
+        run: bash scripts/delivery/retire-migrator-container.sh production
+      - name: Retire the edge container application
+        run: bash scripts/delivery/retire-edge-container.sh production
+      - name: Publish the selected migrator
+        env: {SOURCE_SHA: "${{ needs.select.outputs.source_sha }}"}
+        run: pnpm exec wrangler deploy --no-bundle --config release/migrator/wrangler.json --env production --tag "sha-$SOURCE_SHA"
+      # Every call to the migrator goes through the call-migrator action, as in
+      # the staging job.
+      - name: Preview the selected native migration graph
+        uses: $/.github/actions/call-migrator
+        with:
+          environment: production
+          migrator-url: ${{ vars.MIGRATOR_PRODUCTION_URL }}
+          client: schema-preflight
       - name: Apply topology
         uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
         with:
@@ -380,10 +385,11 @@ jobs:
         env: {SOURCE_SHA: "${{ needs.select.outputs.source_sha }}"}
         run: bash .github/scripts/release/publish-services.sh production
       - name: Smoke the release
+        id: smoke
         env:
           SMOKE_ATTEMPTS: "8"
           SMOKE_RETRY_DELAY: "15"
-        run: bash .github/scripts/staging-smoke-check.sh https://animichi.com https://animichi.com
+        run: bash .github/scripts/production-smoke.sh https://animichi.com release/foundation/infra/Pulumi.prod.yaml
       - name: Read the migrator's schema view for the receipt
         uses: $/.github/actions/call-migrator
         with:
@@ -395,6 +401,7 @@ jobs:
           CONTAINER_ATTEMPTS: "12"
           CONTAINER_RETRY_DELAY: "15"
           CONTAINER_READ_TIMEOUT: "30"
+          SMOKE_RESULT: ${{ steps.smoke.outputs.result }}
         run: node .github/scripts/release/record-receipt.mjs production
       - name: Publish the immutable production receipt
         id: receipt

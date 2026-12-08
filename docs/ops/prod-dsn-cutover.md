@@ -105,8 +105,9 @@ operator rather than committed. Steps:
    the sealed main-SHA payload, snapshots state, then runs `pulumi up`; since #1915 the stack
    provisions only credentials — the three runtime roles belong to the migrator's SQL step, and
    production holds none of them yet — and DSNs are composed against the
-   **main-branch endpoint**. How the production side of #1915's split sequences — which run
-   carries the first production `/migrate` — is an open owner decision, recorded on #1637.
+   **main-branch endpoint**. The production job applies this stack before it publishes the migrator
+   that binds its secrets, so one run carries both and the first production `/migrate`
+   ([First production release](deployment.md#first-production-release)).
 4. **Wire prod consumers** — **landed by W4-1 (#1314)**, taking the *fallback* store
    strategy above: one shared store, prod DSNs `_PROD`-suffixed. The edge Worker's
    `[[env.production.secrets_store_secrets]]` binds `AGENT_SVC_DATABASE_URL` to the store
