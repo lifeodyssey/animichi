@@ -1,13 +1,13 @@
 import "../../../styles/route-detail.css";
-import { QueryClientContext, useQueryErrorResetBoundary } from "@tanstack/react-query";
+import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { Link, useParams, useRouter, useSearch } from "@tanstack/react-router";
 import { Button } from "animal-island-ui-tailwind/button";
-import { useContext, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { isUnauthorized } from "../../../api/unauthorized";
-import { routePlanning, users } from "../../../api/orpc";
 import { LocaleProvider, useLocale } from "../../../i18n/LocaleProvider";
 import { LoginModal } from "../../auth/ui/LoginModal";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "../../../i18n/locales";
+import { useForgetSignedInReads } from "../hooks";
 import { routeDetailCopyFor, type RouteDetailCopy } from "../lib/copy";
 
 /**
@@ -122,16 +122,6 @@ function SignInPage({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readon
       <SignInActions copy={copy} onSignIn={onSignIn} />
     </main>
   );
-}
-
-/** A visitor the gateway no longer knows must read their routes again after the login: the
- * cached list and plans were fetched under the session that is gone. */
-function useForgetSignedInReads(): void {
-  const client = useContext(QueryClientContext);
-  useEffect(() => {
-    client?.removeQueries({ queryKey: users().listSavedRoutes.key() });
-    client?.removeQueries({ queryKey: routePlanning().planItinerary.key() });
-  }, [client]);
 }
 
 /** The page and its login dialog read one language, the provider's. */

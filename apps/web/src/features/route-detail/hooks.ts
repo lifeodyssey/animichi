@@ -1,5 +1,5 @@
-import { useSuspenseQuery } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { QueryClientContext, useSuspenseQuery } from "@tanstack/react-query";
+import { useContext, useEffect, useState } from "react";
 import type { Itinerary, SavedRoute } from "@animichi/contract";
 import { routePlanning, users } from "../../api/orpc";
 import { projectRouteDetail, selectSavedRoute } from "./load-route-detail";
@@ -30,7 +30,17 @@ export function useRouteDetail(routeId: string): RouteDetail {
   return projectRouteDetail(route, itinerary);
 }
 
-/** Live read port bound to the Users + Catalog clients (test seams use a fake). */
+/** A visitor the gateway no longer knows must read their routes again after the login: the
+ * cached list and plans were fetched under the session that is gone. */
+export function useForgetSignedInReads(): void {
+  const client = useContext(QueryClientContext);
+  useEffect(() => {
+    client?.removeQueries({ queryKey: users().listSavedRoutes.key() });
+    client?.removeQueries({ queryKey: routePlanning().planItinerary.key() });
+  }, [client]);
+}
+
+/** Live read port bound to the Users and RoutePlanning clients (test seams use a fake). */
 export const liveRouteDetailPort = {
   listOwned: async (): Promise<{ readonly saved_routes: readonly SavedRoute[] }> => users().listSavedRoutes.call(),
   planItinerary: async (pointIds: readonly string[]): Promise<Itinerary> => routePlanning().planItinerary.call({ point_ids: [...pointIds] }),
