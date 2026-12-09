@@ -118,10 +118,10 @@ review 包, owner-accepted); the visible-UI rules are in `docs/agents/frontend.m
 ## Review rounds: what does and does not consume one (owner, 2026-09-18; cap raised 2026-12-05)
 
 The cap is eight rounds per card, in this repository and in zdev, which run one pipeline (owner,
-2026-12-05).
-It is stated in `docs/agents/tool-routing.md`, `docs/ops/orca-card-delivery.md` and the
-coordinator skill. If round eight still fails, the card goes to the owner with the must-fix list
-and the evidence. Opening a PR does not reset the count. The owner's refinement from 2026-09-18,
+2026-12-05). This repository states it in `docs/agents/tool-routing.md` and
+`docs/ops/orca-card-delivery.md`, and zdev states it in its own decision records. If round eight
+still fails, the card goes to the owner with the must-fix list and the evidence. Opening a PR
+does not reset the count. The owner's refinement from 2026-09-18,
 the list of post-PR changes that do not spend a round, is in `docs/ops/orca-card-delivery.md` and
 is unchanged. The push gates and CI cover those, and the last APPROVE stands for the head they
 produce; any other post-PR change needs a fresh review within the budget. Round-one briefs ask
@@ -136,9 +136,9 @@ when the owner granted it for that card ("1915特批第四轮", 2026-09-24); it 
 named for it: the round the owner granted for one card fixed three listed items, re-checked only those
 and declined the rest as outside the round (2026-10-09, the controller's practice under the
 owner's grant). Findings that arrived after round three were fixed only when they were major or
-security-related ("第三轮之后还有新的发现，只修复major和与security相关的", 2026-09-19). The
-eight-round cap replaces these three-round rules; the later-findings filter now applies after
-round eight, and only if the owner continues the card past it.
+security-related ("第三轮之后还有新的发现，只修复major和与security相关的", 2026-09-19), which was
+part of the three-round policy. The eight-round cap replaced these three-round rules; what
+happens after round eight is the owner's decision, taken for that card.
 
 ## PR mechanics measured on this repository
 
