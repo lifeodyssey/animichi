@@ -58,6 +58,9 @@ the topology-only production run, `.github/workflows/production-topology.yml`,
 behind the GitHub `production` environment approval; its first run is preview
 only (ADR 0010).
 
+Forwarding the support address adds one key to each of steps 1 and 2; the comment
+in `infra/Pulumi.prod.yaml` lists them and what the owner does around them.
+
 From `infra/`:
 
 ```bash

@@ -10,13 +10,25 @@ config:
   #
   # Activation order: three steps, each one pull request that commits its keys
   # here, applied by the owner-dispatched production topology workflow
-  # (.github/workflows/production-topology.yml, ADR 0010):
+  # (.github/workflows/production-topology.yml, ADR 0010). Forwarding the support
+  # address (src/support-mail.ts) rides on steps 1 and 2, so it needs no approval
+  # of its own:
   #
-  #   # step 1
+  #   # before step 1: give the Cloudflare API token in the production ESC
+  #   #   environment Email Routing Rules Write (zone) and Email Routing Addresses
+  #   #   Write (account), or step 1 fails half-way
+  #   # before step 1: check that the private mailbox the mail should reach is not
+  #   #   already in Cloudflare under Email Routing > Destination Addresses; if it
+  #   #   is, stop, because step 1 would register it again
+  #   # step 1: supportMailbox is private, so the CLI asks for it
   #   pulumi config set cloudflareZoneId 44fdcc54545c1152a8e730137b671be4 --stack prod
+  #   pulumi config set --secret supportMailbox                           --stack prod
+  #   # before step 2: open the mail Cloudflare sent the mailbox and click Verify
   #   # step 2: wwwDomain rides with webDomain; it is read only once step 3 flips the flag
   #   pulumi config set webDomain animichi.com                            --stack prod
   #   pulumi config set wwwDomain www.animichi.com                        --stack prod
+  #   pulumi config set supportMailboxVerified true                       --stack prod
+  #   # before step 3: mail the support address from another account and see it arrive
   #   # step 3, the launch
   #   pulumi config set webRoutesEnabled true                             --stack prod
   #
