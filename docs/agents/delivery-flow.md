@@ -92,9 +92,10 @@ candidate has approved its head, and the body carries `Review: APPROVE at <sha>`
 An update by merge changes the head, so the line must name the new head (2026-11-23). Confirm that
 the PR's diff against `main` has the same patch-id as the reviewed one
 (`git diff <merge-base> <reviewed> | git patch-id --stable` against
-`git diff origin/main HEAD | git patch-id --stable`). The review seat then re-approves the merge
-head; nobody but the seat writes the line's SHA. When `main` has moved before the review, merge it
-in first.
+`git diff origin/main HEAD | git patch-id --stable`), and that every binary file in it has the
+same blob (`git rev-parse <reviewed>:<path>` against `git rev-parse HEAD:<path>`). The review
+seat then re-approves the merge head; nobody but the seat writes the line's SHA. When `main` has
+moved before the review, merge it in first.
 
 ## Four kinds of card the owner reviews before merge (owner, 2026-10-09)
 

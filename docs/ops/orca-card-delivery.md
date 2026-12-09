@@ -194,7 +194,8 @@ restack conflict resolution reported hunk by hunk. (The stack step retired 2026-
 ADR 0009; restack conflicts no longer arise.) The list waives a review-seat
 round only; it does not waive the coordinator's own verification of a code change
 before merge. Merging `main` into an approved head is not on this list: confirm
-the diff against `main` has the same patch-id as the reviewed one, then the
+the diff against `main` has the same patch-id as the reviewed one and that each
+binary file in it has the same blob (`git rev-parse <commit>:<path>`), then the
 review seat re-approves the merge head, and nobody but the seat writes the SHA
 in `Review: APPROVE at <sha>`
 ([Review before the PR opens](../agents/delivery-flow.md#review-before-the-pr-opens-owner-2026-09-24),

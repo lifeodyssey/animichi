@@ -313,10 +313,11 @@ byte for byte (the blob in the PR equalled `git hash-object` of the original), a
 the PR merge.
 
 The same day the review lead's own untested belief, that patch-id cannot see a changed binary
-file, nearly went into this guide; a short reproduction on git 2.54 refuted it. A binary file's
-patch-id comes from the object names on the diff's `index` line, so a swapped image changes it,
-and `--full-index` gives another value, so compare only patch-ids computed the same way. To prove
-a binary file did not change, compare its blobs (`git rev-parse <commit>:<path>`).
+file, nearly went into this guide; a short reproduction on git 2.54 refuted it: swapping a PNG's
+bytes in a commit changes `git diff main...HEAD | git patch-id`, because a binary diff's patch-id
+includes the object names on its `index` line. `--full-index` gives a different value for the
+same trees, so compare only patch-ids computed the same way; to prove a binary file did not
+change, compare its blobs (`git rev-parse <commit>:<path>`).
 
 - A fact written into a frozen spec carries evidence someone else can reproduce: the command and
   its output, or the original it was read from. Until then a writer's sentence is a claim, and a
