@@ -117,7 +117,8 @@ review 包, owner-accepted); the visible-UI rules are in `docs/agents/frontend.m
 
 ## Review rounds: what does and does not consume one (owner, 2026-09-18; cap raised 2026-12-05)
 
-The cap is eight rounds per card, for both projects, which run one pipeline (owner, 2026-12-05).
+The cap is eight rounds per card, in this repository and in zdev, which run one pipeline (owner,
+2026-12-05).
 It is stated in `docs/agents/tool-routing.md`, `docs/ops/orca-card-delivery.md` and the
 coordinator skill. If round eight still fails, the card goes to the owner with the must-fix list
 and the evidence. Opening a PR does not reset the count. The owner's refinement from 2026-09-18,

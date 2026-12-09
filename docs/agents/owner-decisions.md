@@ -190,5 +190,5 @@ start.
 ## Review round cap: eight, one pipeline for both projects (owner, 2026-12-05)
 
 A card gets at most eight review rounds; if round eight still fails, the evidence goes back to
-the owner. Both projects run the same pipeline and the same rules. This replaced the September
-limit of three (history in `docs/agents/delivery-flow.md`).
+the owner. This repository and zdev run one pipeline and one set of rules. This replaced the
+September limit of three (history in `docs/agents/delivery-flow.md`).
