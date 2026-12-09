@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
 import { MemorySessionRepo, type Session } from "@earendil-works/pi-agent-core/harness/session";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import { createCatalogClient } from "@animichi/agent/tools";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
@@ -13,11 +13,12 @@ import { readHistoryStorage } from "../src/agent/views/history.ts";
 const QUESTION = "Where is it set?", OTHER = "Who made it?";
 const respond = (message: string) => fauxAssistantMessage(fauxToolCall("respond", { kind: "qa", message }), { stopReason: "toolUse" });
 const failure = fauxAssistantMessage([], { stopReason: "error", errorMessage: "the model went away" });
-const lookup = fauxAssistantMessage(fauxToolCall("plan_route", { search_result_ref: "result-ref-7f3a" }, { id: "call-plan" }), { stopReason: "toolUse" });
+/** A run that says something and calls a tool; the response after it decides how the run ends. */
+const lookup = fauxAssistantMessage([fauxText("Looking it up"), fauxToolCall("plan_route", { search_result_ref: "result-ref-7f3a" }, { id: "call-plan" })], { stopReason: "toolUse" });
 
-/** A lane answering with these responses, in order. */
-async function lane(t: TestContext, responses: FauxResponseStep[]) {
-  const session = await new MemorySessionRepo({ now: () => 0 }).create({ id: "history-retries" }, context);
+/** A lane answering with these responses, in order, on a new session or on the one given. */
+async function lane(t: TestContext, responses: FauxResponseStep[], given?: Session) {
+  const session = given ?? await new MemorySessionRepo({ now: () => 0 }).create({ id: "history-retries" }, context);
   const provider = fauxProvider(), models = createModels();
   provider.setResponses(responses);
   models.setProvider(provider.provider);
@@ -44,6 +45,19 @@ async function pages(session: Session, limit: number) {
 void test("a question asked again after it failed shows once, with its answer", async (t) => {
   const session = await conversation(t, [QUESTION, QUESTION, QUESTION], [failure, lookup, failure, respond("It is set in Uji.")]);
   assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
+});
+
+void test("a question that failed after saying something shows once, with the answer it was asked again for", async (t) => {
+  const session = await conversation(t, [QUESTION, QUESTION], [lookup, failure, respond("It is set in Uji.")]);
+  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
+});
+
+void test("a failed question followed by words from outside its run, then asked again, shows both times", async (t) => {
+  const first = await lane(t, [failure]);
+  await first.lane.prompt(QUESTION, undefined, context);
+  await (await first.session.branch("main", context))?.appendMessage(fauxAssistantMessage("The catalog is back."), context);
+  await (await lane(t, [respond("It is set in Uji.")], first.session)).lane.prompt(QUESTION, undefined, context);
+  assert.deepEqual((await pages(first.session, 100)).rows, [`user: ${QUESTION}`, "assistant: The catalog is back.", `user: ${QUESTION}`, "assistant: It is set in Uji."]);
 });
 
 void test("a question asked twice and answered both times shows twice", async (t) => {

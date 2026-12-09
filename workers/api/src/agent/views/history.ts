@@ -81,11 +81,17 @@ function newestAnswers(items: HistoryItem[]): HistoryItem[] {
   const newest = new Map(items.filter(isToolAnswer).map((item) => [item.message.operation_id, item]));
   return items.filter((item) => !isToolAnswer(item) || item.message.operation_id === undefined || newest.get(item.message.operation_id) === item);
 }
-/** "Try again" asks a question that ended unanswered once more, in the same words and straight after it; only the last
- * asking shows. A question answered, still running, or followed by anything else stays. */
+/** "Try again" asks a question that ended unfinished once more, in the same words; only the newest asking shows. An
+ * unfinished asking goes with what its run said before it ended, when nothing outside that run comes before the next
+ * question. A question answered, still running, or followed by another question stays. */
 function withoutRetriedQuestions(items: HistoryItem[], unfinished: ReadonlySet<string>): HistoryItem[] {
-  return items.filter(({ message }, index) => !(message.role === "user" && message.operation_id !== undefined && unfinished.has(message.operation_id)
-    && items[index + 1]?.message.role === "user" && items[index + 1]?.message.content === message.content));
+  const retried = new Set(items.flatMap((item, index) => isRetried(item, items.slice(index + 1), unfinished) ? [item.message.operation_id] : []));
+  return items.filter(({ message }) => message.operation_id === undefined || !retried.has(message.operation_id));
+}
+function isRetried({ message }: HistoryItem, after: readonly HistoryItem[], unfinished: ReadonlySet<string>): boolean {
+  if (message.role !== "user" || message.operation_id === undefined || !unfinished.has(message.operation_id)) return false;
+  const next = after.findIndex((item) => item.message.role === "user");
+  return after[next]?.message.content === message.content && after.slice(0, next).every((item) => item.message.operation_id === message.operation_id);
 }
 /** A tool result only becomes a history message when it carries an answer. */
 function isToolAnswer({ entry }: HistoryItem): boolean {
