@@ -7,6 +7,15 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { INDEXNOW_KEY, INDEXNOW_KEY_FILE } from "../../../src/features/seo/indexnow";
 import { CANONICAL_ORIGIN } from "../../../src/features/seo/site";
+import { cardPalette } from "./card-palette";
+import { decodePng } from "./png-pixels";
+
+/** Colours, each covering at least 0.05% of the card, below which it is not artwork. */
+const MIN_ARTWORK_COLOURS = 12;
+/** Hue families (20° of the wheel), each covering at least 1% of the card, below which it is one colour family. */
+const MIN_HUE_FAMILIES = 3;
+/** Lightness gap between the darkest and lightest 2% of the card, on a 0–1 scale. */
+const MIN_LIGHTNESS_SPREAD = 0.4;
 
 /**
  * Guards `apps/web/public/*` — the crawler-facing static files.
@@ -132,5 +141,34 @@ describe("og-image.png", () => {
   it("is the 1200x630 card the OG meta declares", () => {
     expect(bytes.readUInt32BE(16)).toBe(1200);
     expect(bytes.readUInt32BE(20)).toBe(630);
+  });
+});
+
+/**
+ * The card used to be one flat blue rectangle that every check above passed.
+ * A placeholder's anti-aliased lettering adds dozens of edge colours, but each
+ * covers a sliver of the card; a gradient from navy to sky blue covers it with
+ * many colours of one hue. Artwork has many colours, in several hue families,
+ * and both light and dark. A card is never transparent either: an app shows a
+ * transparent pixel on whatever ground it likes.
+ */
+describe("og-image.png artwork", () => {
+  const { rgba } = decodePng(readFileSync(publicPath("og-image.png")));
+  const palette = cardPalette(rgba);
+
+  it("has the colours of a picture, not of a placeholder", () => {
+    expect(palette.coveringColours).toBeGreaterThanOrEqual(MIN_ARTWORK_COLOURS);
+  });
+
+  it("has colours from several hue families, not shades of one", () => {
+    expect(palette.hueFamilies).toBeGreaterThanOrEqual(MIN_HUE_FAMILIES);
+  });
+
+  it("has dark lettering against a light ground", () => {
+    expect(palette.lightnessSpread).toBeGreaterThanOrEqual(MIN_LIGHTNESS_SPREAD);
+  });
+
+  it("is opaque everywhere", () => {
+    expect(rgba.filter(([, , , alpha]) => alpha < 255).length).toBe(0);
   });
 });
