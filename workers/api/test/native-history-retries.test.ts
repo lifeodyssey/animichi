@@ -103,7 +103,27 @@ for (const limit of [1, 2, 3, 100]) {
     const session = await conversation(t, [QUESTION, QUESTION, OTHER], [lookup, failure, respond("It is set in Uji."), respond("Kyoto Animation.")]);
     assert.deepEqual(await pages(session, limit), {
       rows: [`user: ${QUESTION}`, "assistant: It is set in Uji.", `user: ${OTHER}`, "assistant: Kyoto Animation."],
-      steps: ["plan_route", "respond", "respond"],
+      steps: ["respond", "respond"],
     });
   });
 }
+
+void test("a later question retried after it failed leaves its failed run's steps off the first page", async (t) => {
+  const session = await conversation(t, [OTHER, QUESTION, QUESTION], [respond("Kyoto Animation."), lookup, failure, respond("It is set in Uji.")]);
+  const first = await readHistoryStorage(session, { offset: 0, limit: 2 }, context);
+  assert.deepEqual(first.messages.map((message) => message.content), [OTHER, "Kyoto Animation."]);
+  assert.deepEqual(first.steps?.map((step) => [step.tool_name, step.run_id]), [["respond", first.messages[0]?.operation_id]]);
+});
+
+void test("a question stopped while it ran, asked again, shows once", async (t) => {
+  const reached = Promise.withResolvers<boolean>(), release = Promise.withResolvers<boolean>();
+  const { session, lane: asking } = await lane(t, [async () => { reached.resolve(true); await release.promise; return lookup; }, respond("It is set in Uji.")]);
+  const stopped = asking.prompt(QUESTION, undefined, context);
+  await reached.promise;
+  const { run } = await readHistoryStorage(session, { offset: 0, limit: 100 }, context);
+  await asking.requestAbort(run?.run_id ?? "", context);
+  release.resolve(true);
+  await stopped;
+  await asking.prompt(QUESTION, undefined, context);
+  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
+});
