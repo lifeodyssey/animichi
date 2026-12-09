@@ -13,13 +13,16 @@ describe("pointsByBangumiId tiered ingest", () => {
     expect(parked).toEqual(["115908"]);
   });
 
-  it("serves the stored answer instead of previewing, once the work has one", async () => {
-    const { db, previews, parked, stored } = fakeDb({ held: [PREVIEW] });
+  it("asks for no preview when the failed whole fetch left an answer on record that has no point to place", async () => {
+    const { db, previews, parked, wholeWorks } = fakeDb({ wholeWork: "failed" });
+    db.storedPreview = vi.fn<WorkPointsPort["storedPreview"]>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ bangumiId: "115908", points: [] });
 
     const result = await pointsByBangumiId(db, "115908");
 
-    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
-    expect([previews, stored, parked]).toEqual([[], ["115908"], ["115908"]]);
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect([wholeWorks, previews, parked]).toEqual([["115908"], [], ["115908"]]);
   });
 
   it("serves a resting work from its stored answer, without previewing or parking", async () => {

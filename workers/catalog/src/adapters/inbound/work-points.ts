@@ -126,13 +126,14 @@ async function publishedWork(
 }
 
 /**
- * Queue the work's first ingest, then answer from what is already on record.
- *
- * A work the 06:00 run fetched without a usable coordinate has its raw answer
- * stored and no park behind it, so it reaches this branch: the first ten points
- * of that answer it can place serve (none, when it can place none), and the
- * upstream is asked nothing. Only a work with no answer on record gets the
- * upstream's fast preview.
+ * The way out of a first ask whose whole fetch could not finish: queue the work,
+ * then answer from what is on record. That fetch may have just left an answer
+ * there (a whole answer with no usable coordinate is stored before it is
+ * refused), so the record is read after the fetch, not before: the first ten
+ * points it can place serve (none, when it can place none) and the upstream is
+ * asked nothing more. Only a work with no answer on record gets the upstream's
+ * fast preview. A work that already had an answer on record never gets here: it
+ * is answered by {@link firstAsk} before any fetch.
  */
 async function pendingPreview(
   db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
