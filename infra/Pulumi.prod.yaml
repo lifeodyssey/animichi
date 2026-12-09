@@ -16,7 +16,7 @@ config:
   #
   #   # before step 1: give the Cloudflare API token in the production ESC
   #   #   environment Email Routing Rules Write (zone), Zone Settings Write (zone,
-  #   #   for Email Routing DNS) and Email Sending Write (zone), or step 1 fails
+  #   #   for Email Routing DNS) and Email Sending Write (account), or step 1 fails
   #   #   half-way. It needs no Email Routing Addresses permission: the destination
   #   #   mailbox belongs to another stack, and this one never registers it.
   #   # step 1
@@ -24,7 +24,6 @@ config:
   #   # step 2: wwwDomain rides with webDomain; it is read only once step 3 flips the flag
   #   pulumi config set webDomain animichi.com                            --stack prod
   #   pulumi config set wwwDomain www.animichi.com                        --stack prod
-  #   # before step 3: mail the support address from another account and see it arrive
   #   # step 3, the launch
   #   pulumi config set webRoutesEnabled true                             --stack prod
   #
