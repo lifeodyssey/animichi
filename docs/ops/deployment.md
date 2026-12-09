@@ -510,7 +510,7 @@ needs something an earlier one made:
 
 | Step | What it needs | What gave it that |
 | --- | --- | --- |
-| Apply database access | the five runtime vendor keys in the ESC environment `lifeodyssey/animichi/prod` | the owner, before the run. It reads no table: it creates the `migrator` role and every stored secret |
+| Apply database access | the five runtime vendor keys in the ESC environment `lifeodyssey/animichi/prod`: `MIMO_API_KEY`, `ZEN_GO_API_KEY`, `GOOGLE_MAPS_API_KEY`, `LOGFIRE_TOKEN` and `INGEST_SIGNING_KEY` | the owner, before the run. It reads no table: it creates the `migrator` role and every stored secret |
 | Publish the selected migrator | its four secrets; wrangler refuses to publish a Worker bound to a missing one | Apply database access, which is why production runs that first |
 | Preview the native graph | the migrator, answering at `MIGRATOR_PRODUCTION_URL` | the publication; the repository variable, set before the run. An empty database previews as `empty` |
 | Apply topology | a Cloudflare token with the prod stack's permissions | the ESC environment. It creates the R2 buckets the Workers bind |
@@ -519,11 +519,16 @@ needs something an earlier one made:
 | Smoke the release | a public origin | nothing yet: the smoke records `domain-closed` |
 
 **The owner grants the migrator schema `public` once, before the run**, in the Neon SQL editor, on the
-production branch:
+production branch, in the database `neondb`, as its owner `neondb_owner`:
 
 ```sql
 GRANT USAGE, CREATE ON SCHEMA public TO neon_superuser WITH GRANT OPTION;
+SELECT current_database(), current_user, has_schema_privilege('neon_superuser', 'public', 'CREATE');
 ```
+
+The second line has to answer `neondb`, `neondb_owner` and `true`. Every database has its own schema
+`public`, so the grant succeeds in the wrong one too, and the mistake shows only when the chain
+creates its first table.
 
 PostgreSQL lets only the database's owner create tables there, and `migrator`, a member of Neon's
 `neon_superuser`, is not it. The grant names that group because `migrator` does not exist until the
@@ -587,12 +592,16 @@ Local code and database tests do not replace the pending live bootstrap observat
    check for an open failure alert on the revision it names: `is:issue is:open in:title "Failure
    alert:"` lists them, and an alert on the receipt's `source_sha` means that revision's own CI
    failed — do not approve. After approval the job re-downloads the same ID/digest, verifies the
-   receipt, and checks production's current baseline and ledger before any mutation.
+   receipt, applies database access and publishes the migrator, which then checks the selected
+   migrations against production's database before the job applies the topology or a migration, or
+   publishes a service.
    Production observes its own script-scoped version/deployment IDs and smokes `https://animichi.com`
    after publication. The receipt and the job summary say what that smoke established: `passed`;
    `domain-closed`, when the selected topology does not open the domain; or `challenged`, when
-   Cloudflare answered every probe with a challenge page (`cf-mitigated: challenge`), as the zone's
-   Bot Fight Mode does to GitHub's runners, and nothing was checked. Any other answer fails the job.
+   the check is incomplete because every attempt met a Cloudflare challenge page
+   (`cf-mitigated: challenge`) on one surface or both, as the zone's Bot Fight Mode gives GitHub's
+   runners. The summary then says which surface was checked, if either was. Any other answer fails
+   the job.
 
 Rejecting production affects that run only. It does not block another staging selection. Rerunning
 uses the same selected artifact; if its artifact or receipt expired, select an available eligible

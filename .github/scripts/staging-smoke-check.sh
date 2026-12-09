@@ -17,6 +17,8 @@ RETRY_DELAY="${SMOKE_RETRY_DELAY:-10}"
 # of passing it on: the release was neither seen to work nor seen to be broken. Staging fails on it
 # like on any other exit; production-smoke.sh tells it apart.
 readonly CHALLENGED=3
+# What the latest attempt to meet a challenge did check.
+CHECKED=""
 
 fail() { echo "::error title=staging smoke::$*"; exit 1; }
 
@@ -114,19 +116,28 @@ shell_ok() {
   grep -q 'app-splash' <<<"$body" || { echo "/ body is missing the app-splash SSR marker" >&2; return 1; }
 }
 
+what_was_checked() { # what_was_checked <healthz's verdict> <the shell's verdict>
+  if [ "$1" -eq 0 ]; then echo "only $BASE_URL/healthz was checked"; return; fi
+  if [ "$2" -eq 0 ]; then echo "only $WEB_URL/ was checked"; return; fi
+  echo "nothing was checked"
+}
+
 # Both surfaces every time: a challenge on one must not hide that the other is broken.
 run_checks() {
   local healthz=0 shell=0
   healthz_ok || healthz=$?
   shell_ok || shell=$?
   if [ "$healthz" -eq 1 ] || [ "$shell" -eq 1 ]; then return 1; fi
-  [ $((healthz + shell)) -eq 0 ] || return "$CHALLENGED"
+  if [ $((healthz + shell)) -eq 0 ]; then return; fi
+  CHECKED="$(what_was_checked "$healthz" "$shell")"
+  return "$CHALLENGED"
 }
 
 # A surface seen broken and never seen to recover is broken, whatever a later challenge hid.
 give_up() { # give_up <0 when every attempt met only challenges>
   [ "$1" -eq 0 ] || fail "staging smoke check failed after $ATTEMPTS attempts"
-  echo "Cloudflare challenged the smoke check on all $ATTEMPTS attempts" >&2
+  # On stdout: production-smoke.sh repeats it.
+  echo "Cloudflare challenged the smoke check on all $ATTEMPTS attempts, so it is incomplete: on the last one, $CHECKED."
   exit "$CHALLENGED"
 }
 

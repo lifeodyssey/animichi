@@ -7,8 +7,9 @@
 #                  probe. A first release is always this: opening the domain binds it to Workers,
 #                  and the first release is what publishes them. Read from the topology this job
 #                  applied, never from DNS, where an outage looks the same.
-#   challenged     Cloudflare challenged every probe. The zone's Bot Fight Mode challenges GitHub's
-#                  runners, so the probe never reached the release and learned nothing about it.
+#   challenged     the check is incomplete: on every attempt Cloudflare challenged one surface or
+#                  both, as the zone's Bot Fight Mode does to GitHub's runners. The summary says what
+#                  the last attempt did check. Nothing was seen broken.
 #
 # Anything else fails the release, and no result is recorded.
 #
@@ -33,13 +34,14 @@ conclude() { # conclude <result> <what it means>
 }
 
 probe() {
-  local verdict=0
-  bash "$SMOKE" "$ORIGIN" "$ORIGIN" || verdict=$?
+  local verdict=0 report
+  report="$(bash "$SMOKE" "$ORIGIN" "$ORIGIN")" || verdict=$?
+  echo "$report"
   case "$verdict" in
     0) conclude passed "$ORIGIN answered." ;;
     "$CHALLENGED")
-      echo "::warning title=production smoke::Cloudflare challenged every probe of $ORIGIN, so nothing was checked"
-      conclude challenged "Cloudflare challenged every probe of $ORIGIN, so nothing was checked. Open it in a browser." ;;
+      echo "::warning title=production smoke::$report"
+      conclude challenged "$report Open $ORIGIN in a browser." ;;
     *) exit "$verdict" ;;
   esac
 }

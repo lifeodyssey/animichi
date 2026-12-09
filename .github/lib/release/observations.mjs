@@ -33,8 +33,8 @@ export function appliedSchema(schema, prismaRef) {
 }
 
 // What the production job's smoke established (production-smoke.sh): the surfaces answered,
-// Cloudflare challenged every probe, or the domain is not open yet. A smoke that failed stopped
-// the job, so any other value is a result nobody observed.
+// a Cloudflare challenge left the check incomplete, or the domain is not open yet. A smoke that
+// failed stopped the job, so any other value is a result nobody observed.
 export function productionSmoke(result) {
   assert.ok(['passed', 'challenged', 'domain-closed'].includes(result), `production smoke ended in no known result: ${result}`);
   return result;
