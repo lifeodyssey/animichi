@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { unstable_readConfig } from 'wrangler';
-import { appliedSchema, deploymentIdentity, containerIdentity, awaitContainerImage, containerWaitBudgetMs, workerLabel } from '../../lib/release/observations.mjs';
+import { appliedSchema, deploymentIdentity, containerIdentity, awaitContainerImage, containerWaitBudgetMs, productionSmoke, workerLabel } from '../../lib/release/observations.mjs';
 
 // #1683: every staging CD failed because `containers info` was read once, before
 // the application's asynchronous rollout reported the selected image. The knobs
@@ -74,6 +74,8 @@ function observeWorker(unit, environment, manifest, applications) {
 
 const environment = process.argv[2];
 assert.ok(['staging', 'production'].includes(environment), 'unknown receipt environment');
+// Staging's smoke passes or stops the job.
+const smoke = environment === 'staging' ? 'passed' : productionSmoke(process.env.SMOKE_RESULT);
 const manifest = JSON.parse(readFileSync('release/release.json', 'utf8'));
 const prismaRef = JSON.parse(readFileSync('release/migrator/bundle/contract.json', 'utf8')).storage.storageHash;
 const schema = appliedSchema(JSON.parse(readFileSync('schema-preflight.json', 'utf8')), prismaRef);
@@ -81,5 +83,5 @@ const applications = wrangler('containers', 'list', '--json');
 const workers = ['migrator', 'catalog', 'users', 'api', 'web'].map((unit) => observeWorker(unit, environment, manifest, applications));
 const selection = JSON.parse(readFileSync('selection.json', 'utf8'));
 const receipt = { format: 1, environment, selection, controller_run_id: process.env.GITHUB_RUN_ID, controller_run_attempt: process.env.GITHUB_RUN_ATTEMPT,
-  workers, schema, images: manifest.images, smoke: 'passed', observed_at: new Date().toISOString() };
+  workers, schema, images: manifest.images, smoke, observed_at: new Date().toISOString() };
 writeFileSync('receipt.json', JSON.stringify(receipt, null, 2));

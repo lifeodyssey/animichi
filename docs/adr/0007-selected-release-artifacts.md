@@ -101,3 +101,17 @@ its only trigger, so manual dispatch still selects an older artifact, a re-deplo
 independent `cd-staging` / `cd-production` locks already removed the push-ordering problem that made
 staging manual: a superseding push replaces a pending staging selection, while an in-flight staging
 or production chain finishes under its own lock.
+
+## Amendment 2026-12-09: production applies database access before it publishes the migrator
+
+The decision above keeps every foundation apply behind the migration preview. In production that
+cannot start: the migrator binds secrets the database-access apply creates, wrangler refuses to
+publish a Worker bound to a secret that does not exist, and the preview asks the published migrator.
+So the production job applies database access first, then publishes the migrator and previews. The
+topology apply, DDL and service publication stay behind the preview, and staging keeps the original
+order: its secrets exist, and its preview is the one that refuses in practice.
+
+The cost is a release that both rotates a service role's password and has its preview refused: the
+stored credential is then the new one while the database still holds the old, until a `/migrate`
+succeeds. Between the two applies and the chain that window already existed; a refusal now leaves it
+open.

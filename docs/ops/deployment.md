@@ -108,13 +108,13 @@ commit-order queue or `queue: max` exception. The topology-only production run h
 is running (`in_progress`, `queued` or `requested`), and a full promotion does not check for it in
 return (ADR 0010).
 
-Before any Pulumi apply, both jobs read actual migration compatibility from the migrator's
-authenticated `/preflight`.
-What protects production is that job's own `production` environment approval, above. After
-that preflight, CD retires the legacy migrator container application when
+What protects production is that job's own `production` environment approval, above. CD retires the
+legacy migrator container application when
 the selected snapshot carries the class-deletion contract, publishes only the selected migrator, waits for its
-Prisma bundle identity, and runs native Prisma read-only preview. Application foundation,
-DDL and service publication remain gated behind that preview. Missing, empty, partially applied,
+Prisma bundle identity, and runs native Prisma read-only preview. The topology apply,
+DDL and service publication remain gated behind that preview, and in staging so does the
+database-access apply. Production applies database access first, before it publishes the migrator
+([First production release](#first-production-release)). Partially applied,
 divergent or newer database history fails closed. A Wrangler dry run or `/healthz` response does not
 prove the applied database state or registry availability.
 
@@ -406,8 +406,10 @@ selected contract's own `prismaTarget`, and a request naming any other identity 
 any database contact. Then CD calls `/preflight` with `expectedPrismaRef` read from the selected
 contract's `storageHash`. Public Prisma `executeMigrateShowPlan` reads the actual marker and graph
 without applying DDL. Its configured `contractHash` is not proof of the selected or installed
-target; the receipt uses the requested target, native path and live marker. Application foundation
-changes and service publication occur only after this preview succeeds.
+target; the receipt uses the requested target, native path and live marker. The topology apply and
+service publication occur only after this preview succeeds; the database-access apply does too in
+staging, and comes before the migrator's publication in production
+([First production release](#first-production-release)).
 
 `scripts/delivery/migrate-through-worker.sh <environment>` sends the same Prisma ref to `/migrate`
 using the existing `animichi:github-actions:migrator` OIDC audience. Under the fixed apply Durable
@@ -486,13 +488,12 @@ graph too, and draws the same refusal, but its remedy is still a forward fix or 
 The migrator
 refuses a database still carrying the Atlas ledger as `atlas_leftovers_present` on `/preflight` and
 `/migrate`, before any DDL, so a rebuild that did not happen fails by name rather than with 42710
-inside the apply; the preflight step's log then points back at the rebuild step's own account. Production has no such step: a missing, empty or native-baseline production
-database still requires an explicit bootstrap or recovery decision. **Production promotion is protected only by the `production`
+inside the apply; the preflight step's log then points back at the rebuild step's own account. Production has no such step: a production database left on
+another chain requires an explicit recovery decision. **Production promotion is protected only by the `production`
 GitHub environment's approval** — the artifact-level baseline gate was deleted rather than
 rehoused, and [#1621](https://github.com/lifeodyssey/animichi/issues/1621) records the residual
-risk and the conditions under which an artifact-level check comes back. The migrator binding,
-role and existing topology must be bootstrapped before selected
-executor publication; selected-artifact deployment does not provision its own access prerequisites.
+risk and the conditions under which an artifact-level check comes back. The migrator's role and the
+secrets it binds are the production job's own to create ([First production release](#first-production-release)).
 Staging and production retain separate DSN bindings and exact main-controller OIDC
 policies. CI receives no database credential and does not run direct database migrations; the
 staging rebuild above is the one step that reaches the database without the migrator, and it
@@ -501,6 +502,44 @@ applies no migration.
 Expand/contract remains necessary: schema is applied before its consumers, and a Worker rollback
 does not reverse migrations. Follow [migrations.md](migrations.md) and
 [neon-backup-rpo.md](neon-backup-rpo.md) for provisioning or recovery.
+
+### First production release
+
+Production starts with an empty database, no stored secret and no Worker, so each step of its job
+needs something an earlier one made:
+
+| Step | What it needs | What gave it that |
+| --- | --- | --- |
+| Apply database access | the five runtime vendor keys in the ESC environment `lifeodyssey/animichi/prod`: `MIMO_API_KEY`, `ZEN_GO_API_KEY`, `GOOGLE_MAPS_API_KEY`, `LOGFIRE_TOKEN` and `INGEST_SIGNING_KEY` | the owner, before the run. It reads no table: it creates the `migrator` role and every stored secret |
+| Publish the selected migrator | its four secrets; wrangler refuses to publish a Worker bound to a missing one | Apply database access, which is why production runs that first |
+| Preview the native graph | the migrator, answering at `MIGRATOR_PRODUCTION_URL` | the publication; the repository variable, set before the run. An empty database previews as `empty` |
+| Apply topology | a Cloudflare token with the prod stack's permissions | the ESC environment. It creates the R2 buckets the Workers bind |
+| Apply the migration chain | the right to create tables in schema `public` | the owner, before the run (below). The five service roles are the migrator's own to create |
+| Publish the selected services | their secrets and buckets; catalog and users before the API Worker that binds them | the two Pulumi applies; the order in `publish-services.sh` |
+| Smoke the release | a public origin | nothing yet: the smoke records `domain-closed` |
+
+**The owner grants the migrator schema `public` once, before the run**, in the Neon SQL editor, on the
+production branch, in the database `neondb`, as its owner `neondb_owner`:
+
+```sql
+GRANT USAGE, CREATE ON SCHEMA public TO neon_superuser WITH GRANT OPTION;
+SELECT current_database(), current_user, has_schema_privilege('neon_superuser', 'public', 'CREATE');
+```
+
+The second line has to answer `neondb`, `neondb_owner` and `true`. Every database has its own schema
+`public`, so the grant succeeds in the wrong one too, and the mistake shows only when the chain
+creates its first table.
+
+PostgreSQL lets only the database's owner create tables there, and `migrator`, a member of Neon's
+`neon_superuser`, is not it. The grant names that group because `migrator` does not exist until the
+run creates it. Without the grant, the chain stops at its first table with `permission denied for
+schema public` and changes nothing. Staging has the same right from `reset-staging-baseline.sql`.
+
+A run that stops part-way is continued with **Re-run failed jobs** and another approval: Pulumi keeps
+what it created, a publication repeats, and a failed chain rolls back whole. A newer run waiting for
+the same approval holds the `cd-production` group and has to be rejected first.
+
+The domain opens afterwards, in a topology run: it binds the apex to Workers this release publishes.
 
 ### Read-only migration preflight (#1575)
 
@@ -553,9 +592,16 @@ Local code and database tests do not replace the pending live bootstrap observat
    check for an open failure alert on the revision it names: `is:issue is:open in:title "Failure
    alert:"` lists them, and an alert on the receipt's `source_sha` means that revision's own CI
    failed — do not approve. After approval the job re-downloads the same ID/digest, verifies the
-   receipt, and checks production's current baseline and ledger before any mutation.
+   receipt, applies database access and publishes the migrator, which then checks the selected
+   migrations against production's database before the job applies the topology or a migration, or
+   publishes a service.
    Production observes its own script-scoped version/deployment IDs and smokes `https://animichi.com`
-   after publication.
+   after publication. The receipt and the job summary say what that smoke established: `passed`;
+   `domain-closed`, when the selected topology does not open the domain; or `challenged`, when
+   the check is incomplete because every attempt met a Cloudflare challenge page
+   (`cf-mitigated: challenge`) on one surface or both, as the zone's Bot Fight Mode gives GitHub's
+   runners. The summary then says which surface was checked, if either was. Any other answer fails
+   the job.
 
 Rejecting production affects that run only. It does not block another staging selection. Rerunning
 uses the same selected artifact; if its artifact or receipt expired, select an available eligible
@@ -657,8 +703,8 @@ The repository candidate is not platform readiness. Before enabling the new buil
 - Bootstrap #1575's read-only migrator endpoint through authorized CD on each target environment;
   observe a signed read-only response and wrong-environment refusal. Verify apply-lock revalidation.
 - Complete runtime-secret/foundation provisioning, approved production baseline cutover and
-  production hostname/routing readiness. The current committed production topology leaves apex
-  activation off, so the production smoke URL is an explicit readiness prerequisite.
+  production hostname/routing readiness. While the committed production topology leaves apex
+  activation off, the production smoke has no origin to probe and records `domain-closed`.
 - Run real harmless cross-run artifact/digest substitution probes, concurrent environment lock
   and approval probes, and record per-environment Worker/schema/smoke identities plus the expected
   empty container observation.

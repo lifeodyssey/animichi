@@ -32,6 +32,14 @@ export function appliedSchema(schema, prismaRef) {
   return schema;
 }
 
+// What the production job's smoke established (production-smoke.sh): the surfaces answered,
+// a Cloudflare challenge left the check incomplete, or the domain is not open yet. A smoke that
+// failed stopped the job, so any other value is a result nobody observed.
+export function productionSmoke(result) {
+  assert.ok(['passed', 'challenged', 'domain-closed'].includes(result), `production smoke ended in no known result: ${result}`);
+  return result;
+}
+
 export function containerIdentity(application, version, container, image, scriptName) {
   const binding = version.resources.bindings.find((item) => item.type === 'durable_object_namespace' && item.class_name === container.class_name && (!item.script_name || item.script_name === scriptName));
   assert.match(application.id, UUID, 'missing actual container application ID');

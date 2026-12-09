@@ -23,6 +23,7 @@
     "topology-legacy-redirect.test.ts",
     "topology-prod.test.ts",
     "topology-prod-database-access.test.ts",
+    "topology-production-release-secrets.test.ts",
     "topology-database-access-store-secrets.test.ts",
     "topology-database-access-store-secrets-prod.test.ts",
     "topology-database-access-neon-auth-unset.test.ts",
