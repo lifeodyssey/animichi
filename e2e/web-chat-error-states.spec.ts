@@ -99,8 +99,8 @@ test("D4 interruption before the first chunk shows a retry entry, not a stuck sp
   await expect(page.locator(".chat-message--user").getByText("ユーフォ", { exact: true })).toBeVisible();
 });
 
-test("D4 recovery reconnects to the session stream and preserves the conversation", async ({ page, anonymousVisitor }) => {
-  const reconnects: string[] = [];
+test("D4 recovery sends the lost question again and preserves the conversation", async ({ page, anonymousVisitor }) => {
+  const asked: string[] = [], reads: string[] = [];
   await routeChatStream(page, patchSessionId(chatStreamRecording("search"), "s-e2e"));
   await anonymousVisitor.enterChat();
   await send(page, "ユーフォ");
@@ -109,14 +109,19 @@ test("D4 recovery reconnects to the session stream and preserves the conversatio
   await send(page, "続きも教えて");
   await expect(page.getByText(states.d4Message)).toBeVisible();
   await page.route("**/v1/conversations/s-e2e/stream*", (route) => {
-    reconnects.push(route.request().method());
+    reads.push(route.request().url());
+    return fulfillSse(route, chatStreamRecording("search"));
+  });
+  await page.route("**/v1/chat", (route) => {
+    asked.push(route.request().postData() ?? "");
     return fulfillSse(route, recoveredReply);
   });
   await page.getByRole("button", { name: states.d4Retry }).click();
   await expect(page.getByText("つづきはこの2か所だよ。")).toBeVisible();
   await expect(page.getByText(states.d4Message)).toHaveCount(0);
-  await expect(page.getByText("宇治の聖地を2件、徒歩ルートにまとめました。")).toBeVisible();
-  expect(reconnects).toEqual(["GET"]);
+  await expect(page.getByText("宇治の聖地を2件、徒歩ルートにまとめました。")).toHaveCount(1);
+  expect(asked).toEqual([expect.stringContaining("続きも教えて")]);
+  expect(reads).toEqual([]);
 });
 
 test("D5 timeout swaps the stuck turn for the same-shape retry", async ({ page, anonymousVisitor }) => {

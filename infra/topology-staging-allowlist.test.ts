@@ -5,8 +5,8 @@
  * rather than through repeated `buildStack` calls: `index.ts` builds at import
  * time, and a module that throws during evaluation is cached in its errored
  * state, so a second build in one process replays the FIRST failure and every
- * later case passes vacuously. `topology-staging-empty-allowlist.test.ts` is the
- * one program-level case, in its own process for exactly that reason.
+ * later case passes vacuously. `topology-staging-refused-allowlist.test.ts` holds
+ * the program-level cases, each in its own process for exactly that reason.
  *
  * The stack is built first only so `index.ts` imports against mocks instead of
  * attempting a real engine RPC.
@@ -14,9 +14,9 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildStack } from "./testing/harness.ts";
+import { buildStack, ofType, unseal, type Built } from "./testing/harness.ts";
 
-await buildStack("staging", {
+const built: Built[] = await buildStack("staging", {
   cloudflareAccountId: "acct",
   cloudflareZoneId: "zone",
   webRoutesEnabled: "true",
@@ -26,19 +26,32 @@ await buildStack("staging", {
 
 const { validateAccessAllowedEmails } = await import("./index.ts");
 
+const POLICY = "cloudflare:index/zeroTrustAccessPolicy:ZeroTrustAccessPolicy";
+
+test("the allowlist reaches its policy sealed, and the other policy's rules do not", () => {
+  // Sealed as ONE value, because Pulumi's engine seals an output only where the
+  // input of the same name is itself a secret. The service-token policy is the
+  // control: were everything reported sealed, the owners' half would prove nothing.
+  const sealed = ofType(built, POLICY).map((p) => [p.name, unseal(p.inputs.includes).isSecret]);
+  assert.deepEqual(Object.fromEntries(sealed), {
+    "staging-ci-service-auth": false,
+    "staging-owner-sign-in": true,
+  });
+});
+
 test("an allowlist nobody is on is refused rather than applied", () => {
   // An `allow` policy with no include rules is an application no human can
   // open, and the first person to find that out is the owner, locked out.
   assert.throws(() => validateAccessAllowedEmails([]), /stagingAccessAllowedEmails is empty/);
 });
 
-test("the entry that is wrong is the one the error names", () => {
+test("the entry that is wrong is named by position, never by what it says", () => {
   // A list is edited one address at a time; an error that says only "invalid"
-  // sends the operator back to read all of them.
-  assert.throws(
-    () => validateAccessAllowedEmails(["owner@example.test", "not-an-address"]),
-    /stagingAccessAllowedEmails entry "not-an-address" is not an email address/,
-  );
+  // sends the operator back to read all of them. The position is the `--path`
+  // that fixes it. The text is a private address, and the log is public.
+  assert.throws(() => validateAccessAllowedEmails(["owner@example.test", "not-an-address"]), {
+    message: "stagingAccessAllowedEmails[1] is not an email address",
+  });
 });
 
 /** Every shape that is not a whole address (CodeRabbit on PR #1520).

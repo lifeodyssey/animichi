@@ -31,6 +31,24 @@ required() { [ -n "${!1:-}" ] || fail "$1 is required for $TARGET_ENVIRONMENT"; 
 # to TLS: curl refuses a plain-http URL — and a redirect that leaves https —
 # instead of sending a credential over it (CWE-319).
 https_only() { curl --proto '=https' --proto-redir '=https' "$@"; }
+# shellcheck source=scripts/delivery/identity-outage.sh
+source "$(dirname "${BASH_SOURCE[0]}")/identity-outage.sh"
+
+# The catalog read, repeated while the migrator reports it could not check the caller's identity
+# (bounded), so a transient outage is not read as a statement about the catalog.
+read_catalog() {
+  local attempt=1 code
+  while :; do
+    code="$(https_only -sS -o "$RESPONSE" -w '%{http_code}' --max-time 60 \
+      -H "Authorization: Bearer $MIGRATOR_OIDC_TOKEN" "${MIGRATOR_URL%/}/catalog-schema")"
+    if identity_unavailable_response "$code" "$RESPONSE" && await_identity_retry "$attempt"; then
+      attempt=$((attempt + 1))
+    else
+      break
+    fi
+  done
+  printf '%s' "$code"
+}
 
 # What the target lacks, per the migrator's answer; empty means the schema is
 # whole. An unreadable answer is "every table is unproven", never "none missing".
@@ -51,8 +69,7 @@ main() {
   # step before this one, for the migrator's audience alone, as the migration call's is.
   required MIGRATOR_OIDC_TOKEN
   local code missing
-  code="$(https_only -sS -o "$RESPONSE" -w '%{http_code}' --max-time 60 \
-    -H "Authorization: Bearer $MIGRATOR_OIDC_TOKEN" "${MIGRATOR_URL%/}/catalog-schema")"
+  code="$(read_catalog)"
   # 422 is this endpoint's "the schema is incomplete" answer, and its body names
   # what is missing; every other non-200 is a failure to answer at all, reported
   # with its own stable code rather than as a claim about the schema.

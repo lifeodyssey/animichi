@@ -63,8 +63,8 @@ export function snapshotChunks(snapshot: LaneSnapshot, sessionId: string, operat
   return chunks;
 }
 
-/** How the snapshot says this operation ended, if it has; an operation the snapshot does not hold has failed. */
+/** How the snapshot says this operation ended, if it has; one the snapshot does not hold is shown as a failure, and is no ending. */
 export function endedStatus(snapshot: LaneSnapshot, operationId: string): string | undefined {
   const { operation, result } = operationView(snapshot, operationId);
-  return result?.status ?? (operation ? undefined : "failed");
+  return result?.status ?? (operation ? undefined : "unheld");
 }

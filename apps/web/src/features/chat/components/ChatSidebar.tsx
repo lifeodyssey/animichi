@@ -50,19 +50,23 @@ const ROW_SUB_CLASS = "truncate text-xs font-bold opacity-70";
 /** `mt-auto` pins the identity card to the sidebar's foot; the RECENT nav is
  * `flex-1` when present, but anonymous renders no nav at all. */
 const ME_CLASS = "mt-auto flex items-center gap-2.5 border-t-2 border-dashed border-ground-ink/25 pt-3.5";
+/** A guest's line runs to both borders, so the fox above it has a closed corner. */
+const GUEST_ME_CLASS = `${ME_CLASS} -mx-[var(--chat-rhythm)] px-[var(--chat-rhythm)]`;
 
 function BrandLockup({ dict }: Readonly<{ dict: ChatDict }>) {
   const words = <div><div className={BRAND_NAME_CLASS}>{dict.appbar.brand}</div><div className={BRAND_TAG_CLASS}>{dict.brandTagline}</div></div>;
   return <div className={BRAND_CLASS}><img src="/images/landing/torii.svg" alt="" width={38} height={38} />{words}</div>;
 }
 
-/** The anonymous middle never sits empty: the peeking fox plus one quiet line
- * about what signing in brings back. Cream/green family only, no new colors. */
+/** The anonymous middle never sits empty: one quiet line about what signing in
+ * brings back, and the fox peeking from the corner. The fox's picture is cut
+ * along its right and bottom, so it sits against the sidebar's border and the
+ * line above the login button; it takes the height left over, up to its own. */
 function GuestGuide({ dict }: Readonly<{ dict: ChatDict }>) {
   return (
-    <div className="grid flex-1 content-center justify-items-center gap-3 py-6 text-center">
-      <img src="/images/mascot/fox-peek-192.webp" srcSet="/images/mascot/fox-peek-192.webp 153w, /images/mascot/fox-peek-512.webp 405w" sizes="120px" alt="" width={153} height={149} className="h-auto w-[120px]" />
-      <p className="m-0 max-w-[22ch] text-balance text-sm font-bold">{dict.sidebarGuestHint}</p>
+    <div className="-mr-[var(--chat-rhythm)] -mb-[var(--chat-rhythm)] flex flex-1 flex-col">
+      <div className="mr-[var(--chat-rhythm)] grid grow place-items-center py-4"><p className="m-0 max-w-[22ch] text-balance text-center text-sm font-bold">{dict.sidebarGuestHint}</p></div>
+      <div className="relative max-h-[149px] grow-[999] basis-0"><img src="/images/mascot/fox-peek-192.webp" srcSet="/images/mascot/fox-peek-192.webp 153w, /images/mascot/fox-peek-512.webp 405w" sizes="153px" alt="" width={153} height={149} className="absolute right-0 bottom-0 h-full w-auto" /></div>
     </div>
   );
 }
@@ -156,7 +160,7 @@ function AnonymousCard({ dict }: Readonly<{ dict: ChatDict }>) {
 function UserCard({ dict, status }: Readonly<{ dict: ChatDict; status: AuthStatus }>) {
   if (status === "pending") return <div className={ME_CLASS}><SettingsGear dict={dict} /></div>;
   const card = status === "authenticated" ? <SignedInCard dict={dict} /> : <AnonymousCard dict={dict} />;
-  return <div className={ME_CLASS}>{card}<SettingsGear dict={dict} /></div>;
+  return <div className={status === "anonymous" ? GUEST_ME_CLASS : ME_CLASS}>{card}<SettingsGear dict={dict} /></div>;
 }
 
 /** Direction-E `.side`: brand, the gold new-journey pill, the RECENT rows from

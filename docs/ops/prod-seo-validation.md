@@ -58,6 +58,12 @@ the topology-only production run, `.github/workflows/production-topology.yml`,
 behind the GitHub `production` environment approval; its first run is preview
 only (ADR 0010).
 
+Step 1 also turns on Email Routing and Email Sending for the support address. Its
+routing rule hands mail to an intake Worker and stays off behind
+`supportMailRoutingEnabled` until the owner confirms the Worker is deployed and its
+destination mailbox verified; that mailbox is not in this repository. The comment
+in `infra/Pulumi.prod.yaml` lists the keys and what the owner does around them.
+
 From `infra/`:
 
 ```bash

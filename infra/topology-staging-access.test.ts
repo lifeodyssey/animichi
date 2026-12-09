@@ -12,7 +12,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import * as pulumi from "@pulumi/pulumi";
-import { ACCOUNT_ONE_TIME_PIN, buildStack, only, ofType, type Built } from "./testing/harness.ts";
+import { ACCOUNT_ONE_TIME_PIN, buildStack, only, ofType, unseal, type Built } from "./testing/harness.ts";
 
 const built: Built[] = await buildStack("staging", {
   cloudflareAccountId: "acct",
@@ -126,7 +126,7 @@ test("automation is admitted by the service token, under Service Auth", () => {
 test("the humans in stack config are admitted, one include rule each", () => {
   const policy = policyNamed("staging-owner-sign-in");
   assert.equal(policy.inputs.decision, "allow");
-  const includes = policy.inputs.includes as { email?: { email: string } }[];
+  const includes = unseal(policy.inputs.includes).value as { email?: { email: string } }[];
   assert.deepEqual(includes.map((rule) => rule.email?.email), [
     "owner@example.test",
     "second@example.test",

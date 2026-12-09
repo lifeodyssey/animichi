@@ -46,6 +46,19 @@ void test("an identical same-turn search replays the committed result without re
   await repo.close(BACKGROUND_CONTEXT);
 });
 
+void test("native search keeps a sync in progress with no point yet as an empty, partial result", async () => {
+  const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ rows: [], partial: true, synced_at: "2026-09-10" })));
+  const ids: string[] = [];
+  toolContext.reserveToolUsage = (id) => { ids.push(id); return Promise.resolve(); };
+  const { harness } = await harnessFor(toolContext, [fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "123" }), { stopReason: "toolUse" }), fauxAssistantMessage("Still syncing.")], [searchBangumi]);
+  await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Search", undefined, BACKGROUND_CONTEXT);
+  const ref = ids[0];
+  assert.ok(ref);
+  assert.deepEqual(await readSearchResult(session, "main", ref, BACKGROUND_CONTEXT), { kind: "bangumi", anime_id: "123", rows: [], partial: true });
+  await harness.close(BACKGROUND_CONTEXT);
+  await repo.close(BACKGROUND_CONTEXT);
+});
+
 void test("a failed search attempt never blocks a real retry", async () => {
   let catalogAttempts = 0;
   const { repo, session, toolContext } = await fixture(() => {

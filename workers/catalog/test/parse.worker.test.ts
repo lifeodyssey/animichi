@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { previewPoints } from "../src/adapters/inbound/preview";
 import { parseAnitabiPoints } from "../src/enrich/parse";
 
 const BASE = {
@@ -32,5 +33,33 @@ describe("parseAnitabiPoints origin mapping", () => {
     const [row] = parseAnitabiPoints("10380", [BASE]);
     expect(row?.origin).toBeNull();
     expect(row?.origin_url).toBeNull();
+  });
+});
+
+describe("parseAnitabiPoints position handling", () => {
+  const UNPLACED = [
+    { id: "no-geo", name: "no position" },
+    { id: "blank", name: "blank", geo: ["", ""] },
+    { id: "north", name: "off the globe", geo: [91, 135.8] },
+    { id: "east", name: "off the globe", geo: [34.8, 181] },
+    { id: "zero-filled", name: "null island", geo: [0, 0] },
+  ];
+
+  it("skips every point that has no usable position, keeping the placed one", () => {
+    const rows = parseAnitabiPoints("10380", [...UNPLACED, BASE]);
+    expect(rows.map((row) => row.id)).toEqual([BASE.id]);
+  });
+
+  it("keeps a point whose latitude or longitude is 0", () => {
+    const rows = parseAnitabiPoints("10380", [{ ...BASE, geo: [0, 135.8] }, { ...BASE, id: "p2", geo: [34.8, "0"] }]);
+    expect(rows.map((row) => [row.latitude, row.longitude])).toEqual([[0, 135.8], [34.8, 0]]);
+  });
+
+  it("agrees with the previews on which points have a position, and where", () => {
+    const answer = [...UNPLACED, BASE, { ...BASE, id: "legacy", geo: undefined, lat: "35.1", lng: 139.2 }];
+    const ingested = parseAnitabiPoints("10380", answer).map((row) => [row.id, row.latitude, row.longitude]);
+    const previewed = previewPoints(answer, "10380").map((point) => [point.id, point.latitude, point.longitude]);
+    expect(previewed).toEqual(ingested);
+    expect(ingested).toHaveLength(2);
   });
 });
