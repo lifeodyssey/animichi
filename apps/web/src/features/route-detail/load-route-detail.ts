@@ -35,8 +35,7 @@ export function routeCoordinateOrder(route: SavedRoute, itinerary: Itinerary): r
 export function projectRouteDetail(route: SavedRoute, itinerary: Itinerary): RouteDetail {
   return {
     id: route.id, title: route.title, status: route.status,
-    pointCount: route.point_ids.length, scheduledDate: null,
-    itinerary: itinerary.timed_itinerary, checkins: [],
+    scheduledDate: null, itinerary, checkins: [],
   };
 }
 

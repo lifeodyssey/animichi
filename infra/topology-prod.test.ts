@@ -16,7 +16,6 @@ const built: Built[] = await buildStack("prod", {
   webRoutesEnabled: "true",
   webDomain: "animichi.com",
   wwwDomain: "www.animichi.com",
-  supportMailboxVerified: "true",
 });
 
 const CUSTOM_DOMAIN = "cloudflare:index/workersCustomDomain:WorkersCustomDomain";
@@ -183,8 +182,9 @@ test("production has no Cloudflare Access door and mints no token for one", () =
   assert.deepEqual(ofType(built, ACCESS_IDP), []);
 });
 
-test("an unset support mailbox, production's state, declares no mail forwarding", () => {
-  assert.deepEqual(built.filter((resource) => resource.type.includes("emailRouting")), []);
+test("a production state with the intake switch unset routes no mail", () => {
+  const types = built.map((resource) => resource.type);
+  assert.deepEqual(types.filter((type) => type.includes("emailRoutingRule") || type.includes("emailRoutingAddress")), []);
 });
 
 test("an unset Neon Auth base URL, production's state, derives no JWKS address or issuer", async () => {

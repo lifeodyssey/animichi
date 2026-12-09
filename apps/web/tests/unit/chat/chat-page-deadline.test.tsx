@@ -18,7 +18,7 @@ import { applyCpuContentionBudget } from "./cpu-contention-budget";
 applyCpuContentionBudget();
 
 const ja = chatDictFor("ja");
-const { d4Message, d5Message } = ja.errorStates;
+const { d4Message, d5Message, d18Title, d18Message } = ja.errorStates;
 
 beforeEach(() => { setLanguages(["ja"]); });
 
@@ -67,11 +67,20 @@ describe("a turn the host cut off at its deadline", () => {
 });
 
 describe("a turn the host ended for any other reason", () => {
-  it.each([null, "quota_exhausted", "byok_credentials_lost", "authorization_revoked"])("is not called a timeout on %s", async (recorded) => {
+  it.each([null, "quota_exhausted", "byok_credentials_lost", "authorization_revoked"])("is called unfinished on %s", async (recorded) => {
     await chatEndsFor(() => Promise.resolve(publicFailureReason(recorded)));
     renderChatPage();
     sendText("ユーフォ");
-    expect(await screen.findByText(d4Message)).toBeTruthy();
+    expect(await screen.findByText(d18Title)).toBeTruthy();
     expect(screen.queryByText(d5Message)).toBeNull();
+    expect(screen.queryByText(d4Message)).toBeNull();
+  });
+
+  it("is called unfinished when the reason cannot be read, and names no status of the healthy connection", async () => {
+    await chatEndsFor(() => Promise.reject(new Error("Business database unavailable")));
+    renderChatPage();
+    sendText("ユーフォ");
+    expect(await screen.findByText(d18Title)).toBeTruthy();
+    expect(screen.getByText(d18Message.replace("{code}", "cancelled"))).toBeTruthy();
   });
 });

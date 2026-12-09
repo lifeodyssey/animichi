@@ -10,27 +10,33 @@ config:
   #
   # Activation order: three steps, each one pull request that commits its keys
   # here, applied by the owner-dispatched production topology workflow
-  # (.github/workflows/production-topology.yml, ADR 0010). Forwarding the support
-  # address (src/support-mail.ts) rides on steps 1 and 2, so it needs no approval
-  # of its own:
+  # (.github/workflows/production-topology.yml, ADR 0010). Email Routing and Email
+  # Sending for the support address (src/support-mail.ts) ride on step 1, so they
+  # need no approval of their own:
   #
   #   # before step 1: give the Cloudflare API token in the production ESC
-  #   #   environment Email Routing Rules Write (zone) and Email Routing Addresses
-  #   #   Write (account), or step 1 fails half-way
-  #   # before step 1: check that the private mailbox the mail should reach is not
-  #   #   already in Cloudflare under Email Routing > Destination Addresses; if it
-  #   #   is, stop, because step 1 would register it again
-  #   # step 1: supportMailbox is private, so the CLI asks for it
+  #   #   environment Email Routing Rules Write (zone), Zone Settings Write (zone,
+  #   #   for Email Routing DNS) and Email Sending Write (account), or step 1 fails
+  #   #   half-way. It needs no Email Routing Addresses permission: the destination
+  #   #   mailbox belongs to another stack, and this one never registers it.
+  #   # step 1
   #   pulumi config set cloudflareZoneId 44fdcc54545c1152a8e730137b671be4 --stack prod
-  #   pulumi config set --secret supportMailbox                           --stack prod
-  #   # before step 2: open the mail Cloudflare sent the mailbox and click Verify
   #   # step 2: wwwDomain rides with webDomain; it is read only once step 3 flips the flag
   #   pulumi config set webDomain animichi.com                            --stack prod
   #   pulumi config set wwwDomain www.animichi.com                        --stack prod
-  #   pulumi config set supportMailboxVerified true                       --stack prod
-  #   # before step 3: mail the support address from another account and see it arrive
   #   # step 3, the launch
   #   pulumi config set webRoutesEnabled true                             --stack prod
+  #
+  #   # Support mail intake, any time after step 1 and only once BOTH are true: the
+  #   # intake Worker named below is deployed, and its destination mailbox is
+  #   # verified. Cloudflare refuses a rule that names a missing Worker, and mail
+  #   # routed early is bounced or lost. The name is neutral and never changes after
+  #   # the Worker is deployed, because a rename silently unbinds the rule. Until
+  #   # then Email Routing is on and support@ has no rule.
+  #   pulumi config set supportMailWorker mail-intake                     --stack prod
+  #   pulumi config set supportMailRoutingEnabled true                    --stack prod
+  #   # after it: mail the support address from another account and see it arrive;
+  #   #   only then add support@ as a "send mail as" address in the mail client
   #
   #   # Optional, one entry per legacy domain (each needs its own CF zone, #545):
   #   pulumi config set legacyRedirectZones '["<legacy zone id>"]'        --stack prod

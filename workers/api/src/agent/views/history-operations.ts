@@ -3,15 +3,19 @@ import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 
 type OperationRange = Pick<OperationResultRecord, "operationId" | "fromTipId" | "tipId">;
 
+/** Which run each entry belongs to, and the runs that ended without completing. */
+export interface HistoryOperations { byEntry: ReadonlyMap<string, string>; unfinished: ReadonlySet<string> }
+
 /** The SDK atomically replaces metadata with a result. Read metadata first so a finishing run cannot disappear between reads. */
-export async function historyOperations(storage: SessionReader, entries: readonly Entry[], context: Context) {
-  if (!entries.length) return new Map<string, string>();
+export async function historyOperations(storage: SessionReader, entries: readonly Entry[], context: Context): Promise<HistoryOperations> {
+  if (!entries.length) return { byEntry: new Map(), unfinished: new Set() };
   const active = await storage.scanValues(operationMeta(""), context);
-  const results = await storage.scanValues(operationResult(""), context);
+  const results = (await storage.scanValues(operationResult(""), context)).map(({ value }) => value).filter((value) => value.kind === "run");
   const operations = new Map<string, OperationRange>(active.filter(({ value }) => value.lane === "main" && value.intent.kind === "run")
     .map(({ value }) => [value.operationId, { operationId: value.operationId, fromTipId: value.sourceTipId, tipId: entries.at(-1)?.id ?? null }]));
-  for (const { value } of results) if (value.kind === "run") operations.set(value.operationId, value);
-  return identifyOperationEntries(storage, entries, [...operations.values()], context);
+  for (const value of results) operations.set(value.operationId, value);
+  const unfinished = new Set(results.filter((value) => value.status !== "completed").map((value) => value.operationId));
+  return { byEntry: await identifyOperationEntries(storage, entries, [...operations.values()], context), unfinished };
 }
 
 async function identifyOperationEntries(storage: SessionReader, entries: readonly Entry[], operations: readonly OperationRange[], context: Context) {

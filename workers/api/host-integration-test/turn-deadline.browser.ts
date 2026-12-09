@@ -1,11 +1,10 @@
-import { once } from "node:events";
-import { connect, createServer, type AddressInfo, type Socket } from "node:net";
 import test, { type TestContext } from "node:test";
 import { expect, type Page } from "@playwright/test";
 import { nativeWebServer } from "../../../apps/web/tests/native-server.ts";
 import { nativeRecoveryPage, submitNativeChat } from "../../../e2e/native-recovery-driver.ts";
 import { solveTurnstileEntry } from "../../../e2e/helpers/turnstile.ts";
 import { defaultWorker } from "./default-worker.ts";
+import { visitorLine } from "./visitor-line.ts";
 
 // SUT: what a visitor reads when their turn ends without an answer. The turn's
 // budget, its recorded reason, the stream and the page are all the real ones;
@@ -14,20 +13,6 @@ import { defaultWorker } from "./default-worker.ts";
 /** Long enough for the host to reach its first model request on a loaded runner, short enough not to wait out 100 s. */
 const DEADLINE_MS = 5_000;
 const ENDING_MS = 45_000;
-
-/** The visitor's line to the app; cutting it drops every open connection and refuses the next one. */
-async function visitorLine(context: TestContext, app: URL) {
-  const open = new Set<Socket>();
-  const line = createServer((visitor) => {
-    const server = connect(Number(app.port), app.hostname);
-    for (const socket of [visitor, server]) open.add(socket.on("error", () => { socket.destroy(); }));
-    visitor.pipe(server).pipe(visitor);
-  }).listen(0, "127.0.0.1");
-  const cut = () => { line.close(); open.forEach((socket) => { socket.destroy(); }); };
-  context.after(cut);
-  await once(line, "listening");
-  return { url: `http://127.0.0.1:${String((line.address() as AddressInfo).port)}/`, cut };
-}
 
 async function unansweredTurn(context: TestContext, bindings: Record<string, string> = {}) {
   const left = Promise.withResolvers<Response>();

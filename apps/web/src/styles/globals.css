@@ -29,7 +29,7 @@
   /* The strongest warm-brown text tone, for copy that sits on `--color-muted`.
    * `--color-fg` is Animal Island's `text-color-body` and clears AA there by
    * 4.645:1 — three percent of headroom, which any entrance-animation alpha
-   * spends: CI measured 4.43:1 on `.route-map__stage` and failed the axe gate.
+   * spends: CI measured 4.43:1 on a card mid-entrance and failed the axe gate.
    * This is the ramp's `text-color` (#794f27, their header tone), 5.272:1 on
    * muted, so the margin survives a frame mid-transition. */
   --color-fg-ink: #794f27;
@@ -140,15 +140,6 @@
    * arbitrary values (`gap-[var(--chat-gutter)]`), not `@theme`-registered. */
   --chat-gutter: 22px;
   --chat-rhythm: 18px;
-
-  /* Map furniture on the route sheet. Like the card plane's drop shadow these
-   * are a fixed deep brown rather than a theme token: a pin frame and the
-   * sheet's lift read as one depth cue across both palettes, and the map
-   * stage under them does not flip. Declared here so the route skin stops
-   * being the only place the literals live. */
-  --shadow-pin: 0 3px 0 rgb(122 95 61 / 32%);
-  --shadow-pin-ring: 0 0 0 3px rgb(240 180 41 / 45%);
-  --shadow-sheet: 0 -8px 28px rgb(122 95 61 / 20%);
   --app-font-display: "Zen Maru Gothic", "Zen Maru Gothic fallback", "Nunito", "Nunito fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --app-font-body: "Nunito", "Nunito fallback", "Zen Maru Gothic", "Zen Maru Gothic fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
   --app-font-mono: "IBM Plex Mono", "SFMono-Regular", monospace;

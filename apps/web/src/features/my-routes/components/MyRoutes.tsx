@@ -43,11 +43,13 @@ function RoutesUnavailable({ home, retry }: { readonly home: Dict["home"]; reado
   );
 }
 
+/** The fox's picture is cut along its right and bottom, so it sits in the card's
+ * corner, and the card's rounding trims it. */
 function RoutesEmpty({ home }: { readonly home: Dict["home"] }) {
   return (
-    <div className="flex items-center gap-3 rounded-2xl bg-card px-4 py-3">
-      <img alt="" className="h-16 w-auto shrink-0" height={149} src="/images/mascot/fox-peek-192.webp" width={153} />
-      <p className="m-0 text-fg">{home.my_routes_empty}</p>
+    <div className="flex items-center gap-3 overflow-hidden rounded-2xl bg-card pl-4">
+      <p className="m-0 flex-1 py-4 text-fg">{home.my_routes_empty}</p>
+      <img alt="" className="mt-2 h-20 w-auto shrink-0 self-end" height={149} src="/images/mascot/fox-peek-192.webp" width={153} />
     </div>
   );
 }

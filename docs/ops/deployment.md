@@ -613,8 +613,20 @@ for the precondition above.
 The staged configuration is three steps, each one pull request to `infra/Pulumi.prod.yaml` and one run:
 `cloudflareZoneId` (DNSSEC, the `/v1/*` rate limit and HSTS, all zone-wide), then `webDomain` with
 `wwwDomain` (the apex CAA records; `wwwDomain` is read only once the flag flips), then
-`webRoutesEnabled`, the launch. Forwarding the support address rides on the first two; the comment in
-`infra/Pulumi.prod.yaml` lists its keys and the owner's steps. Before the launch the owner checks,
+`webRoutesEnabled`, the launch. Email Routing and Email Sending for the support address ride on the
+first; the comment in `infra/Pulumi.prod.yaml` lists their keys and the owner's steps. Mail reaches
+the owner through an intake Worker deployed from elsewhere: the owner turns on
+`supportMailRoutingEnabled` only after that Worker is deployed and its destination mailbox is
+verified, and the destination mailbox is never registered or stored here.
+
+Answering as the support address uses Cloudflare's SMTP relay, and only its `smtp.mx.cloudflare.net`
+port 465 with implicit TLS; port 587 with STARTTLS does not work. Add the address as a "send mail as"
+identity in the mail client only after incoming mail to it works, because the client first sends a
+verification mail to that address. The SMTP token is created by hand in the Cloudflare dashboard by
+the owner, with the single permission Email Sending: Edit and an expiry date. It is not in Pulumi, not
+in this repository, and not handled by any agent.
+
+Before the launch the owner checks,
 with Cloudflare access, that production's `animichi-web` and `animichi` Worker scripts exist and what they serve: the launch binds
 the apex to them and this workflow never deploys them. No promotion has succeeded, but a failed one
 may have published them, because publication comes before its smoke.
