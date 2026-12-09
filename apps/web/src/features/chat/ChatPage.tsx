@@ -22,6 +22,7 @@ import { ClarifyPickProvider, useClarifyPickState } from "./selection/use-clarif
 import type { ClarifyPickTurn } from "./selection/use-clarify-pick";
 import { useRecomputeTurn } from "./selection/use-recompute-turn";
 import type { RecomputeTurn } from "./selection/use-recompute-turn";
+import { newestQuestion } from "./lib/newest-question";
 import { gatedTurnEntry, isTurnActive } from "./lib/turn-gate";
 import { journeyTitle } from "./lib/journey-title";
 import { lockedClarifyPick, lockedRecompute, useLockedActions } from "./quota-lock";
@@ -33,7 +34,7 @@ import { useBackendHealth } from "./use-backend-health";
 import type { BackendHealth } from "./use-backend-health";
 import type { ChatSession } from "./use-chat-session";
 import { useChatSession } from "./use-chat-session";
-import { snapshotOperationId, useConversationHistory, withoutSnapshotAssistant } from "./use-conversation-history";
+import { savedQuestion, snapshotOperationId, useConversationHistory, withoutOperation, withoutSnapshotAssistant } from "./use-conversation-history";
 import type { ConversationHistory } from "./use-conversation-history";
 import { maskRecomputeFailure, useTurnFailure } from "./use-turn-failure";
 import type { TurnFailureGate } from "./use-turn-failure";
@@ -100,7 +101,13 @@ function useChatState(hero: HeroSession) {
   const history = useConversationHistory(config.baseUrl, hero.minted ? undefined : entry.session);
   usePublishSessionId(entry, chat.sessionIdOf() ?? assignedSessionId(chat.messages));
   usePublishMintedSession(hero);
-  return { config, health, chat, history: withoutSnapshotAssistant(history, snapshotOperationId(chat.messages, chat.operationIdOf())) };
+  return { config, health, chat, history: shownHistory(history, chat) };
+}
+
+/** The saved conversation, less what the live half of the page already shows. */
+function shownHistory(history: ConversationHistory, chat: ChatSession): ConversationHistory {
+  const unanswered = withoutSnapshotAssistant(history, snapshotOperationId(chat.messages, chat.operationIdOf()));
+  return withoutOperation(unanswered, chat.replacedOperationIdOf());
 }
 
 /** A failed pick's resend, in the shape the recovery flow consumes. */
@@ -110,9 +117,9 @@ function useFailedPick(clarifyPick: ClarifyPickTurn) {
 }
 
 /** Tray state: the recompute + clarify-pick turns, their masked failure, and the spot store. */
-function useTrayState(chat: ChatSession, gate: TurnFailureGate, sessionKey: string | undefined) {
+function useTrayState(chat: ChatSession, gate: TurnFailureGate, sessionKey: string | undefined, saved: string | undefined) {
   const clarifyPick = useClarifyPickState(chat, sessionKey);
-  const turn = useTurnFailure(chat, gate, useFailedPick(clarifyPick));
+  const turn = useTurnFailure(chat, gate, { failedPick: useFailedPick(clarifyPick), saved });
   const recompute = useRecomputeTurn(chat, sessionKey);
   const failure = maskRecomputeFailure(recompute, turn.view);
   const selection = useSpotSelectionState(sessionKey);
@@ -128,8 +135,8 @@ function usePageSurfaces(actions: ChatActions) {
   return { dict, departure, locale };
 }
 
-function useGuardedTray(chat: ChatSession, auth: ReturnType<typeof useAuthStatus>, sessionKey: string | undefined) {
-  return useTrayState(chat, { challenged: false, auth }, sessionKey);
+function useGuardedTray(chat: ChatSession, auth: ReturnType<typeof useAuthStatus>, hero: HeroSession, history: ConversationHistory) {
+  return useTrayState(chat, { challenged: false, auth }, hero.entry.session, savedQuestion(history, chat.operationIdOf()));
 }
 
 /** The hero entry's two sends: the first fire and the reconnect-404 resend share one send. */
@@ -142,7 +149,7 @@ function useHeroSends(hero: HeroSession, chat: ChatSession, health: BackendHealt
 function useChatPage(hero: HeroSession) {
   const { config, health, chat, history } = useChatState(hero);
   const auth = useAuthStatus();
-  const tray = useGuardedTray(chat, auth, hero.entry.session);
+  const tray = useGuardedTray(chat, auth, hero, history);
   const actions = useLockedActions(useTurnActions(chat), tray.quota.locked);
   const surfaces = usePageSurfaces(actions);
   useHeroSends(hero, chat, health);
@@ -157,10 +164,12 @@ type PageState = ReturnType<typeof useChatPage>;
  * and a failed turn owes the visitor their words back. */
 function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, failure: TurnFailureView | undefined): ComposerGate {
   const historyBlocked = entry === "A3" && history.status !== "success";
+  const busy = isTurnActive(chat.status);
   return {
     locked: entry === "A5" || historyBlocked,
-    busy: chat.status === "submitted" || chat.status === "streaming",
+    busy,
     failed: failure !== undefined,
+    asking: busy ? newestQuestion(chat.messages) : undefined,
   };
 }
 

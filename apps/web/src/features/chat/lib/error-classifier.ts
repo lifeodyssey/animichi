@@ -1,5 +1,5 @@
 import { ANON_BUDGET_EXHAUSTED_CODE, ANON_QUOTA_EXHAUSTED_CODE, USER_BUDGET_EXHAUSTED_CODE, USER_QUOTA_EXHAUSTED_CODE } from "@animichi/contract";
-import type { ChatDataPart } from "@animichi/contract";
+import type { ChatDataPart, RunFailureReason } from "@animichi/contract";
 
 /**
  * D1-D9 fallback states from spec-chat-page-states.md §D (issue #272 S1.6),
@@ -22,6 +22,7 @@ export type ImageSurface = "map" | "scene";
 export type FailureSignal =
   | { readonly kind: "http"; readonly status: number; readonly code?: string }
   | { readonly kind: "stream-abort" }
+  | { readonly kind: "run-ended"; readonly reason: RunFailureReason }
   | { readonly kind: "timeout" }
   | { readonly kind: "envelope"; readonly part: ChatDataPart }
   | { readonly kind: "image"; readonly surface: ImageSurface };
@@ -43,6 +44,9 @@ export const TURNSTILE_REQUIRED_CODE = "turnstile_required";
  */
 export const BYOK_REQUIRES_LOGIN_CODE = "byok_requires_login";
 export const BYOK_CREDENTIAL_REJECTED_CODE = "byok_credential_rejected";
+
+/** The host has voided this turn's key (`workers/api/src/gateway/native-admission-response.ts`). */
+export const OPERATION_REFUSED_CODE = "operation_refused";
 
 /**
  * The two anonymous-limit wire codes are owned by `@animichi/contract`
@@ -71,6 +75,7 @@ const FORBIDDEN_STATES: Readonly<Record<string, ChatErrorState>> = {
   [TURNSTILE_REQUIRED_CODE]: "D18",
   [BYOK_REQUIRES_LOGIN_CODE]: "D13",
   [BYOK_CREDENTIAL_REJECTED_CODE]: "D14",
+  [OPERATION_REFUSED_CODE]: "D18",
 };
 
 function classifyForbidden(code: string | undefined): ChatErrorState {
@@ -171,6 +176,7 @@ function classifyEnvelope(part: ChatDataPart): ChatErrorState | undefined {
 export function classifyFailure(signal: FailureSignal): ChatErrorState | undefined {
   if (signal.kind === "http") return classifyHttpStatus(signal.status, signal.code);
   if (signal.kind === "stream-abort") return "D4";
+  if (signal.kind === "run-ended") return signal.reason === "deadline_exceeded" ? "D5" : "D18";
   if (signal.kind === "timeout") return "D5";
   if (signal.kind === "image") return signal.surface === "map" ? "D7" : "D9";
   return classifyEnvelope(signal.part);

@@ -17,9 +17,6 @@ const QUESTION = "看看《你的名字。》的取景地";
 const ROUTE_REQUEST = "帮我排一条路线";
 const SESSION = "s-notices";
 const RESETS_AT = "2099-01-01T00:00:00Z";
-/** What a turn that ended without a public reason says on the wire (`SAFE_FAILURE`). */
-const GENERIC_FAILURE = "Something went wrong. Please try again.";
-
 type Answer = (route: Route) => Promise<void>;
 
 const stream = (body: string): Answer => (route) => route.fulfill({ status: 200, headers: SSE_HEADERS, body });
@@ -103,7 +100,7 @@ export const CHAT_NOTICES: readonly ChatNotice[] = [
   { name: "waiting for a reply", stage: asked(silence), locate: (page, locale) => page.getByRole("status").filter({ hasText: waitingCopy(locale).label }) },
   { name: "departure question", stage: askedForRoute, locate: at(".chat-departure") },
   { name: "connection dropped", stage: asked((route) => route.abort("connectionreset")), locate: strip("D4") },
-  { name: "turn ended early", stage: asked(stream(endedTurn(GENERIC_FAILURE))), locate: strip("D4") },
+  { name: "turn ended early", stage: asked(stream(endedTurn("internal_error"))), locate: strip("D18") },
   { name: "timed out", stage: asked(stream(endedTurn("deadline_exceeded"))), locate: at(".chat-interruption") },
   { name: "session expired", stage: asked(refusal(401, "unauthorized")), locate: at(".chat-session-expired") },
   { name: "rate limited", stage: asked(refusal(429, "rate_limited")), locate: strip("D10") },

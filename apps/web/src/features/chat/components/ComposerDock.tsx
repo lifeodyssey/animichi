@@ -5,7 +5,11 @@ import { CHAT_COLUMN_CLASS } from "./chat-column";
 /** What the composer is allowed to do this render (spec group G): A5 and the
  * A3 history gate take the field away, a running turn only takes the send key,
  * and a failed turn owes the visitor their words back. */
-export type ComposerGate = Readonly<{ locked: boolean; busy: boolean; failed: boolean }>;
+export type ComposerGate = Readonly<{
+  locked: boolean; busy: boolean; failed: boolean;
+  /** The question being answered now. */
+  asking?: string;
+}>;
 
 type Props = Readonly<{
   dict: ChatDict;
@@ -30,7 +34,7 @@ function ComposerHint({ dict }: Readonly<{ dict: ChatDict }>) {
 
 /** The pill and the hint line under it. */
 function ComposerParts({ dict, gate, quotaLocked, onSend }: Props) {
-  return <><ChatInput dict={dict} disabled={gate.locked} busy={gate.busy} quotaLocked={quotaLocked} sendFailed={gate.failed} onSend={onSend} /><ComposerHint dict={dict} /></>;
+  return <><ChatInput dict={dict} disabled={gate.locked} busy={gate.busy} quotaLocked={quotaLocked} sendFailed={gate.failed} asking={gate.asking} onSend={onSend} /><ComposerHint dict={dict} /></>;
 }
 
 /** The direction-E composer: the gold send disc inside the pill and the hint
