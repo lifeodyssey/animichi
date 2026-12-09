@@ -108,7 +108,7 @@ sign-up POST for the password user against that branch's own base URL (`neonctl 
 ## 5. Cutover checklist (S0.6 / S0.8 — executed AUTH-2 #950)
 
 - [x] apps/web login UI on Better Auth client SDK pointed at `$NEON_AUTH_BASE_URL` (magic link + email OTP; Google/Apple/X once prod OAuth creds exist).
-- [x] Edge worker: **JWKS-only Neon verification** — fetch + cache `$NEON_AUTH_JWKS_URL`, verify EdDSA signature by `kid`, check `iss`/`aud` == auth base URL and `exp`; Supabase verification and the dual-issuer flag are **deleted** (AUTH-2 #950 hard cut). Production JWKS stays unset until its Neon Auth branch is provisioned — empty fails closed.
+- [x] Edge worker: **JWKS-only Neon verification** — fetch + cache `$NEON_AUTH_JWKS_URL`, verify EdDSA signature by `kid`, check `iss`/`aud` == auth base URL and `exp`; Supabase verification and the dual-issuer flag are **deleted** (AUTH-2 #950 hard cut). Staging and production each name their own branch's JWKS (production since 2026-12-09, §8) — empty fails closed.
 - [ ] `neonctl neon-auth domain add <prod-domain>` (trusted redirect origins; keep `allow-localhost` for dev).
 - [ ] Branded email decision: `email-provider update --type standard` with own SMTP **or** webhook `send.magic_link` → own sender function (successor of `send-auth-email`, #312 step 3).
 - [ ] CI: `QA_NEON_USER_EMAIL` var + `QA_NEON_USER_PASSWORD` secret — **not provisioned, and not

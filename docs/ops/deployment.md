@@ -259,7 +259,7 @@ forwarded to the `USERS` service binding with that same identity.
 Worker auth is implemented in `workers/api/src/identity/auth.ts`:
 
 - JWT flow: `authenticate()` verifies the token signature locally against the branch's Neon Auth JWKS (jose `createRemoteJWKSet`, cached per isolate) — no per-request round-trip to the auth origin. AUTH-2 #950 hard cut: `NEON_AUTH_JWKS_URL` is the edge's ONLY identity source; issuer/audience are derived from it (EdDSA), and the injected `X-User-Id` is the token `sub`.
-- Production JWKS is unset — the production edge Worker fails closed on any bearer until its Neon Auth branch is provisioned.
+- Staging and production each verify their own Neon Auth branch (`NEON_AUTH_JWKS_URL` in `workers/api/wrangler.toml`). An edge Worker without that address fails closed on any bearer.
 - `sk_*` API keys are gone (AUTH-1 #945): an `sk_*` Bearer token is rejected as invalid — there is no `api_keys` lookup and no "agent" identity class.
 - Forwarding flow: the Worker injects `X-User-Id` and `X-User-Type`, deletes `Authorization`, and hands the request to the native agent tier; `/v1/users/*` goes to the `USERS` service binding with the same identity headers (users trusts only the edge-forwarded identity).
 
@@ -750,8 +750,9 @@ copies remain and why.
 
 ## Staging access (Cloudflare Access, D3 #1369)
 
-Staging runs the same app as production **with anonymous access on**, so there is no login of
-its own keeping strangers out. Cloudflare Access is that login: humans sign in against an
+Staging runs the same app as production, **anonymous access included**, so nothing of its own
+keeps strangers out. Production is open to the public; staging is not, and Cloudflare Access is
+its login: humans sign in against an
 identity policy, automation presents a **service token**, and both are decided by Cloudflare
 before a request reaches the Worker.
 

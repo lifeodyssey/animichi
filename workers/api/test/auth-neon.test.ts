@@ -64,7 +64,7 @@ void test("an uppercase host with an explicit default port expects the normalise
   assert.deepEqual(r, { ok: true, userId: "fake-neon-user", userType: "human" });
 });
 
-// Production leaves the address unset; an empty or malformed one fails closed the same way.
+// A deployment without an address, an empty one and a malformed one all fail closed the same way.
 void test("an empty JWKS address fails closed without a fetch", async () => {
   const { token } = await fixture("https://neon-empty.example.test");
   const urls: string[] = [];
