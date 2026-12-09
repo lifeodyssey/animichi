@@ -63,6 +63,7 @@ const byteAt = (bytes: Buffer | undefined, at: number) => bytes?.[at] ?? 0;
 /** A `tRNS` chunk on a greyscale or truecolour image names one colour, in 16-bit samples, that is transparent. */
 function keyedAlpha(key: Buffer | undefined, samples: readonly number[]): number {
   if (key === undefined) return OPAQUE;
+  if (key.length < samples.length * 2) throw new Error(`Malformed PNG: a tRNS colour key needs ${String(samples.length * 2)} bytes, found ${String(key.length)}`);
   return samples.every((sample, i) => key.readUInt16BE(i * 2) === sample) ? 0 : OPAQUE;
 }
 
