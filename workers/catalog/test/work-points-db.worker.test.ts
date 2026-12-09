@@ -32,17 +32,25 @@ describe("workPointsDb production binding", () => {
     expect(counter.statements()).toBe(2);
   });
 
-  it("reads the stored preview from the work's own raw answer: its first ten points", async () => {
-    const answer = Array.from({ length: 12 }, (_, index) => ({ id: `p${String(index + 1)}`, name: "宇治橋" }));
-    const query = fakeCatalogPrisma([{ payload: answer }]);
+  it("reads the stored preview from the work's own raw answer: its first ten points it can place", async () => {
+    const placed = (index: number) => ({ id: `p${String(index)}`, name: "宇治橋", geo: [34.8 + index / 1000, 135.8] });
+    const answer = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map(placed);
+    const unplaced = { id: "unplaced", name: "平等院" };
+    const query = fakeCatalogPrisma([{ payload: [answer[0], unplaced, ...answer.slice(1)] }]);
 
     const preview = await workPointsDb(query).storedPreview("115908");
 
-    expect(preview.points.map((point) => point.id)).toEqual(answer.slice(0, 10).map((point) => point.id));
+    expect(preview?.points.map((point) => point.id)).toEqual(answer.slice(0, 10).map((point) => point.id));
   });
 
-  it("reads the stored preview as empty when no answer is on record", async () => {
+  it("reads the stored preview as none when no answer is on record", async () => {
     const query = fakeCatalogPrisma([]);
+
+    await expect(workPointsDb(query).storedPreview("115908")).resolves.toBeNull();
+  });
+
+  it("reads an answer whose every point lacks a position as an empty preview, not as none", async () => {
+    const query = fakeCatalogPrisma([{ payload: [{ id: "p1", name: "宇治橋" }, { id: "p2", name: "平等院", geo: ["", ""] }] }]);
 
     await expect(workPointsDb(query).storedPreview("115908")).resolves.toEqual({ bangumiId: "115908", points: [] });
   });

@@ -13,6 +13,12 @@ BASE_URL="${1:?staging edge base URL required}"
 WEB_URL="${2:-$BASE_URL}"
 ATTEMPTS="${SMOKE_ATTEMPTS:-3}"
 RETRY_DELAY="${SMOKE_RETRY_DELAY:-10}"
+# What a check returns, and what this script exits with, when Cloudflare challenged the probe instead
+# of passing it on: the release was neither seen to work nor seen to be broken. Staging fails on it
+# like on any other exit; production-smoke.sh tells it apart.
+readonly CHALLENGED=3
+# What the latest attempt to meet a challenge did check.
+CHECKED=""
 
 fail() { echo "::error title=staging smoke::$*"; exit 1; }
 
@@ -79,35 +85,71 @@ read_access_service_token() {
   if [ -n "$secret" ]; then fail "CF_ACCESS_CLIENT_ID is unset while CF_ACCESS_CLIENT_SECRET is set: Cloudflare Access takes both headers or neither"; fi
 }
 
-http_body_and_code() {
-  curl -sS --max-time 15 -w '\n%{http_code}' ${ACCESS_HEADERS[@]+"${ACCESS_HEADERS[@]}"} "$1"
+# The body, then a last line of the status and `cf-mitigated`, the header Cloudflare sets to
+# `challenge` on every challenge page and on nothing else
+# (developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response).
+http_exchange() {
+  curl -sS --max-time 15 -w '\n%{http_code} %header{cf-mitigated}' ${ACCESS_HEADERS[@]+"${ACCESS_HEADERS[@]}"} "$1"
+}
+
+# Fetch $1 into the caller's `code` and `body`.
+fetch() {
+  local response status
+  response="$(http_exchange "$1")" || return 1
+  status="${response##*$'\n'}"
+  body="${response%$'\n'*}"
+  code="${status%% *}"
+  [ "${status#* }" != challenge ] || { echo "$1 was answered by a Cloudflare challenge" >&2; return "$CHALLENGED"; }
 }
 
 healthz_ok() {
-  local response code body
-  response="$(http_body_and_code "$BASE_URL/healthz")" || return 1
-  code="${response##*$'\n'}"
-  body="${response%$'\n'*}"
+  local code body
+  fetch "$BASE_URL/healthz" || return
   [ "$code" = "200" ] || { echo "healthz returned HTTP $code: $body" >&2; return 1; }
   jq -e '.status == "ok"' <<<"$body" >/dev/null 2>&1 || { echo "healthz body missing status=ok: $body" >&2; return 1; }
 }
 
 shell_ok() {
-  local response code body
-  response="$(http_body_and_code "$WEB_URL/")" || return 1
-  code="${response##*$'\n'}"
-  body="${response%$'\n'*}"
+  local code body
+  fetch "$WEB_URL/" || return
   [ "$code" = "200" ] || { echo "/ returned HTTP $code" >&2; return 1; }
   grep -q 'app-splash' <<<"$body" || { echo "/ body is missing the app-splash SSR marker" >&2; return 1; }
 }
 
-run_checks() { healthz_ok && shell_ok; }
+what_was_checked() { # what_was_checked <healthz's verdict> <the shell's verdict>
+  if [ "$1" -eq 0 ]; then echo "only $BASE_URL/healthz was checked"; return; fi
+  if [ "$2" -eq 0 ]; then echo "only $WEB_URL/ was checked"; return; fi
+  echo "nothing was checked"
+}
+
+# Both surfaces every time: a challenge on one must not hide that the other is broken.
+run_checks() {
+  local healthz=0 shell=0
+  healthz_ok || healthz=$?
+  shell_ok || shell=$?
+  if [ "$healthz" -eq 1 ] || [ "$shell" -eq 1 ]; then return 1; fi
+  if [ $((healthz + shell)) -eq 0 ]; then return; fi
+  CHECKED="$(what_was_checked "$healthz" "$shell")"
+  return "$CHALLENGED"
+}
+
+# A surface seen broken and never seen to recover is broken, whatever a later challenge hid.
+give_up() { # give_up <0 when every attempt met only challenges>
+  [ "$1" -eq 0 ] || fail "staging smoke check failed after $ATTEMPTS attempts"
+  # On stdout: production-smoke.sh repeats it.
+  echo "Cloudflare challenged the smoke check on all $ATTEMPTS attempts, so it is incomplete: on the last one, $CHECKED."
+  exit "$CHALLENGED"
+}
 
 main() {
-  local attempt=1
+  local attempt=1 verdict broken=0
   read_access_service_token
-  while ! run_checks; do
-    [ "$attempt" -lt "$ATTEMPTS" ] || fail "staging smoke check failed after $ATTEMPTS attempts"
+  while :; do
+    verdict=0
+    run_checks || verdict=$?
+    [ "$verdict" -ne 0 ] || break
+    [ "$verdict" -eq "$CHALLENGED" ] || broken=1
+    [ "$attempt" -lt "$ATTEMPTS" ] || give_up "$broken"
     echo "staging smoke check attempt $attempt failed; retrying in ${RETRY_DELAY}s" >&2
     sleep "$RETRY_DELAY"
     attempt=$((attempt + 1))

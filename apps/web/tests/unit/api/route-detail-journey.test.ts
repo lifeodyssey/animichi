@@ -46,8 +46,8 @@ function port(overrides: Partial<RouteDetailReadPort> = {}): RouteDetailReadPort
 describe("LoadRouteDetail read journey", () => {
   it("selects the owned route then plans its itinerary in one journey", async () => {
     const planned = await loadRouteDetail(port(), ROUTE_ID);
-    expect(planned).toMatchObject({ id: ROUTE_ID, title: "Suga Shrine loop", pointCount: 3 });
-    expect(planned.itinerary?.stops.map((stop) => stop.cluster_id)).toEqual(["p1", "p2", "p3"]);
+    expect(planned).toMatchObject({ id: ROUTE_ID, title: "Suga Shrine loop" });
+    expect(planned.itinerary.timed_itinerary.stops.map((stop) => stop.cluster_id)).toEqual(["p1", "p2", "p3"]);
   });
 
   it("throws a router 404 for an unknown route id", async () => {
@@ -78,13 +78,19 @@ describe("projectRouteDetail (state projection)", () => {
     const detail = projectRouteDetail(route, itinerary);
     expect(detail).toMatchObject({
       id: ROUTE_ID, title: "Suga Shrine loop", status: "saved",
-      scheduledDate: null, checkins: [], pointCount: 3,
+      scheduledDate: null, checkins: [],
     });
-    expect(detail.itinerary?.stops).toHaveLength(3);
+    expect(detail.itinerary.timed_itinerary.stops).toHaveLength(3);
+  });
+
+  it("keeps each stop's own place, picture included", () => {
+    const point = { id: "p1", name: "A", bangumi_id: "1", screenshot_url: "/img/p1.png", latitude: 1, longitude: 1 };
+    const detail = projectRouteDetail(route, { ...itinerary, ordered_points: [point] });
+    expect(detail.itinerary.ordered_points).toEqual([point]);
   });
 
   it("keeps the itinerary in walking order through the projection", () => {
-    expect(projectRouteDetail(route, itinerary).itinerary?.stops.map((stop) => stop.cluster_id))
+    expect(projectRouteDetail(route, itinerary).itinerary.timed_itinerary.stops.map((stop) => stop.cluster_id))
       .toEqual(["p1", "p2", "p3"]);
   });
 });

@@ -4,7 +4,7 @@ import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import { Type, type Static } from "typebox";
 import { authorizeInvocation, type PilgrimageToolContext } from "./tool-context.ts";
 import { currentTurn } from "./current-turn.ts";
-import { searchesClosureAnswer } from "./partial-closure.ts";
+import { partialClosureAnswer, searchesClosureAnswer } from "./partial-closure.ts";
 import { projectPilgrimage, RouteDetails } from "./pilgrimage-projection.ts";
 import { committedSearches, SearchResultDetails } from "./search-result.ts";
 const parameters = Type.Object({ kind: Type.Union([Type.Literal("search"), Type.Literal("route"), Type.Literal("clarify"), Type.Literal("greeting"), Type.Literal("qa")]),
@@ -24,13 +24,14 @@ export const respond: AgentHarnessTool<PilgrimageToolContext, typeof parameters,
 function answer(params: Static<typeof parameters>, entries: Entry[], locale: string) {
   if (params.kind === "clarify") return clarify(params, entries);
   if (params.kind === "route") return route(params.message, currentTurn(entries), locale);
-  if (params.kind === "search") return search(params.message, currentTurn(entries));
+  if (params.kind === "search") return search(params.message, currentTurn(entries), locale);
   return { intent: params.kind === "qa" ? "general_qa" : "greet_user", message: params.message, data: {} };
 }
-function search(message: string, entries: Entry[]) {
+function search(message: string, entries: Entry[], locale: string) {
   const latest = entries.find((entry) => isToolResult(entry, ["search_bangumi", "search_nearby"]));
   const result = SearchResultDetails.safeParse(latest?.type === "message" && latest.message.role === "toolResult" ? latest.message.details : undefined);
   if (!result.success) throw new Error("search requires a successful search result in this turn");
+  if (result.data.partial && result.data.rows.length === 0) return partialClosureAnswer(locale, []);
   return { intent: result.data.kind === "nearby" ? "search_nearby" : "search_bangumi", message,
     data: { results: { kind: result.data.kind, rows: result.data.rows, row_count: result.data.rows.length } } };
 }

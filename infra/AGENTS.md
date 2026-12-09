@@ -72,6 +72,13 @@ bindings remain in Wrangler; route ownership stays here. Root guide: `../AGENTS.
   caller out with no red anywhere; `topology-staging-access.test.ts` pins both, along with the
   hostname list and both policies. Staging only: production has a real login, and
   `topology-prod.test.ts` pins that no application, policy or token is built there.
+- `src/support-mail.ts` — production's Email Routing and Email Sending for the published support
+  address. Routing hands its mail to an intake Worker named in `supportMailWorker`, behind the
+  default-off `supportMailRoutingEnabled` switch the owner turns on once that Worker is deployed and
+  its destination mailbox verified; there is no direct-forward path and no mailbox here (another
+  stack owns it). Sending is `EmailSendingSubdomain` on the apex with `previewEnabled: false`. Neither
+  declares the MX/SPF/DKIM/`cf-bounce` records: Cloudflare writes and locks them. Prod only, because
+  both are zone-wide.
 - `src/neon-auth.ts` — pure Neon Auth derivation (JWKS URL ↔ issuer base URL, env-var names).
   `jwksUrlFromAuthBaseUrl` is the JWKS address's one definition: only the two Pulumi programs
   derive the address, and `database-access/store-secrets.ts` imports it from here.

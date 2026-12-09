@@ -361,6 +361,7 @@ jobs:
           bundle exec ruby .github/test/cd-post-deploy-evidence.test.rb
           bundle exec ruby .github/test/cd-delivery-jobs.test.rb
           bundle exec ruby .github/test/cd-migrations.test.rb
+          bundle exec ruby .github/test/cd-production-release.test.rb
           bundle exec ruby .github/test/cd-publish.test.rb
           bundle exec ruby .github/test/cd-receipt.test.rb
           bundle exec ruby .github/test/cd-schema-verification.test.rb

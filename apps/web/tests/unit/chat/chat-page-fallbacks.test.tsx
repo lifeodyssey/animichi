@@ -8,6 +8,7 @@ import { beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { chatDictFor } from "../../../src/features/chat/i18n";
 import { setLanguages } from "../_i18n";
 import {
+  CHAT_URL,
   chatBudgetExhaustedHandler,
   chatCodelessErrorHandler,
   chatHttpErrorHandler,
@@ -16,6 +17,7 @@ import {
   conversationMessagesHandler,
 } from "../../msw/chat-handlers";
 import { server } from "../../msw/node";
+import { droppedMidway } from "../../msw/scripted-chat";
 import { chatSearch, renderChatPage } from "./_chat-page";
 import { applyCpuContentionBudget } from "./cpu-contention-budget";
 
@@ -35,7 +37,7 @@ function sendText(text: string) {
 
 const FINAL_ANSWER = "宇治の聖地を2件、徒歩ルートにまとめました。";
 
-async function completedSnapshot(seen: string[] = []) {
+async function completedSnapshot(seen: string[]) {
   const native = await completedNativeWatch(FINAL_ANSWER, "s-1");
   onTestFinished(native.close);
   server.use(http.get("*/v1/conversations/s-1/stream", ({ request }) => {
@@ -57,7 +59,7 @@ describe("D4 mid-stream interruption", () => {
 
   it("recovers the native snapshot and preserves the user's prompt", async () => {
     const seen: string[] = [];
-    server.use(conversationMessagesHandler("s-1", []), chatStreamDropHandler("search"));
+    server.use(conversationMessagesHandler("s-1", []), http.post(CHAT_URL, () => droppedMidway("op-native")("s-1")));
     renderChatPage(chatSearch({ session: "s-1" }));
     await waitFor(() => { expect(screen.getByRole("textbox").hasAttribute("disabled")).toBe(false); });
     sendText("ユーフォ");
@@ -101,13 +103,15 @@ describe("D8 session expiry", () => {
     expect(screen.queryByText(states.d11Message)).toBeNull();
   });
 
-  it("resumes in place with the session's final state after re-login", async () => {
+  it("asks the refused question again in place after re-login", async () => {
     server.use(conversationMessagesHandler("s-1", []), chatHttpErrorHandler(401));
     renderChatPage(chatSearch({ session: "s-1" }));
     await waitFor(() => { expect(screen.getByRole("textbox").hasAttribute("disabled")).toBe(false); });
     sendText("ユーフォ");
     await screen.findByText(states.d8Message);
-    await completedSnapshot();
+    const native = await completedNativeWatch(FINAL_ANSWER, "s-1");
+    onTestFinished(native.close);
+    server.use(http.post(CHAT_URL, () => native.response()));
     fireEvent.click(screen.getByRole("button", { name: states.d8Resume }));
     expect(await screen.findByText("宇治の聖地を2件、徒歩ルートにまとめました。")).toBeTruthy();
     expect(screen.queryByText(states.d8Message)).toBeNull();

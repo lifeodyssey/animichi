@@ -182,6 +182,11 @@ test("production has no Cloudflare Access door and mints no token for one", () =
   assert.deepEqual(ofType(built, ACCESS_IDP), []);
 });
 
+test("a production state with the intake switch unset routes no mail", () => {
+  const types = built.map((resource) => resource.type);
+  assert.deepEqual(types.filter((type) => type.includes("emailRoutingRule") || type.includes("emailRoutingAddress")), []);
+});
+
 test("an unset Neon Auth base URL, production's state, derives no JWKS address or issuer", async () => {
   const program = await import("./index.ts");
   assert.equal(program.neonAuthJwksUrl, undefined);

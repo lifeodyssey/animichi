@@ -24,6 +24,8 @@ export interface ChatRouteDict {
   readonly saveRetry: string;
   readonly timelineLabel: string;
   readonly mapLabel: string;
+  /** The button that shows whose map data the route map is drawn from. */
+  readonly mapCredits: string;
 }
 
 export const jaRoute: ChatRouteDict = {
@@ -44,6 +46,7 @@ export const jaRoute: ChatRouteDict = {
   saveRetry: "もう一度保存",
   timelineLabel: "ルートのタイムライン",
   mapLabel: "ルートマップ",
+  mapCredits: "地図の出典",
 };
 
 export const zhRoute: ChatRouteDict = {
@@ -64,6 +67,7 @@ export const zhRoute: ChatRouteDict = {
   saveRetry: "再保存一次",
   timelineLabel: "路线时间轴",
   mapLabel: "路线地图",
+  mapCredits: "地图来源",
 };
 
 export const enRoute: ChatRouteDict = {
@@ -84,4 +88,5 @@ export const enRoute: ChatRouteDict = {
   saveRetry: "Save again",
   timelineLabel: "Route timeline",
   mapLabel: "Route map",
+  mapCredits: "Map credits",
 };

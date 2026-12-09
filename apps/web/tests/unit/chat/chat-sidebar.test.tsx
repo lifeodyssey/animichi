@@ -135,9 +135,11 @@ describe("ChatSidebar identity card", () => {
     authHeaders.mockResolvedValue({});
     renderSidebar("authenticated");
     expect(screen.queryByText(ja.sidebarGuestHint)).toBeNull();
+    expect(document.querySelector('img[src*="fox-peek"]')).toBeNull();
     cleanup();
     renderSidebar("pending");
     expect(screen.queryByText(ja.sidebarGuestHint)).toBeNull();
+    expect(document.querySelector('img[src*="fox-peek"]')).toBeNull();
   });
 
   it("marks the signed-in visitor's card with the labelled avatar", () => {
