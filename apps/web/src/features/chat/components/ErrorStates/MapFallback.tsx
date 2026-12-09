@@ -2,7 +2,7 @@ import type { ChatDict } from "../../i18n";
 import { animalActionClass } from "../chat-button-classes";
 
 type Props = Readonly<{ dict: ChatDict; lat?: number; lng?: number; showMapsLink?: boolean }>;
-const LINK = animalActionClass({ appearance: "text", className: "chat-map-fallback__open [padding:8px_0]! [text-align:left] [--animal-text-color:var(--color-primary-strong)]" });
+const LINK = animalActionClass({ appearance: "text", className: "chat-map-fallback__open [padding:8px_0]! [text-align:left] [--animal-text-color:var(--color-primary-ink)]" });
 
 function mapAppUrl(lat: number | undefined, lng: number | undefined): string | undefined {
   if (lat === undefined || lng === undefined || !Number.isFinite(lat) || !Number.isFinite(lng)) return undefined;

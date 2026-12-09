@@ -14,6 +14,7 @@ export type MapLibreMountOptions = Readonly<{
   center?: MapOptions["center"];
   container: HTMLElement;
   interactive?: boolean;
+  locale?: MapOptions["locale"];
   fitBoundsOptions?: MapOptions["fitBoundsOptions"];
   onError: () => void;
   onLoad?: (context: MapLibreMountContext) => (() => void) | undefined;
@@ -73,6 +74,7 @@ const mapOptions = (options: MapLibreMountOptions): MapOptions => ({
   style: resolveStyleAssetUrls(options.style),
   ...cameraOptions(options),
   ...(options.interactive === undefined ? {} : { interactive: options.interactive }),
+  ...(options.locale === undefined ? {} : { locale: options.locale }),
   ...(options.attributionControl === undefined ? {} : { attributionControl: options.attributionControl }),
 });
 
