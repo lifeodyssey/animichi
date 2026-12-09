@@ -17,6 +17,8 @@
     "index.ts",
     "store-secrets.ts",
     "runtime-secrets.ts",
+    "logfire-export.ts",
+    "observability-destinations.ts",
     "../src/neon-auth.ts"
   ]
 }

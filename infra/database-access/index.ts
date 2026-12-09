@@ -11,6 +11,8 @@ import {
   type SecretsStorePlacement,
 } from "./store-secrets.ts";
 export { edgeRuntimeSecretNames } from "./runtime-secrets.ts";
+// Staging's Logfire export destinations, behind their default-off switch.
+import "./logfire-export.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Database access provisioning — ADR 0003 / #912 PR1, amended by #1915.
