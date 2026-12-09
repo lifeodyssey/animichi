@@ -8,7 +8,7 @@ Read before picking a skill, an MCP server or a dispatch channel for a task.
   quality → `/health` · brainstorm → `/office-hours`. TDD: `/frontend-tdd` (React).
 - **Orca card delivery** — backend/Infra/CI-CD Ready for Dev → merged PR follows
   `docs/ops/orca-card-delivery.md`: writers from the coordinator skill's roster, invoking `/implement`
-  when their Skill tool allows it, different-model Matt review workers, three review rounds maximum,
+  when their Skill tool allows it, different-model Matt review workers, eight review rounds maximum,
   all PR feedback resolved before merge. This scoped owner choice overrides the opencode
   executor route for those cards.
 - **Web browsing** → `/browse` (gstack). Never `mcp__claude-in-chrome__*`.

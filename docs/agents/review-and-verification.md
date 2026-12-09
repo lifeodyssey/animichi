@@ -299,6 +299,31 @@ code" is not "I verified the attribution".
   `git ls-files` cannot see them, and "does not exist" from it is wrong. Check the owner's Claude
   Code hook and settings files and the repository's `.claude/` directory, ignored files included.
 
+## A claim copied into a frozen spec is never checked again (2026-12-09)
+
+On 2026-12-09 the writer of a new share image (#2203) reported that it was pixel-identical to
+the candidate the owner had chosen ("framemd5 matches"); the evidence held no framemd5 output.
+The review lead copied that sentence into the frozen spec and added that the seats could not
+check the original and need not. Neither seat checked the claim, the first across four rounds,
+and both approved the shipped image. Before merging, the lead compared the two files: the
+shipped image was a 256-colour palette copy in which 44,343 of its 756,000 pixels (5.9%) differed
+in colour, by at most 25 per channel, with alpha identical; side by side the two looked the same.
+The original had been on the lead's machine all along. The writer then shipped the candidate
+byte for byte (the blob in the PR equalled `git hash-object` of the original), and only then did
+the PR merge.
+
+The same day the review lead's own untested belief, that patch-id cannot see a changed binary
+file, nearly went into this guide; a short reproduction on git 2.54 refuted it. A binary file's
+patch-id comes from the object names on the diff's `index` line, so a swapped image changes it,
+and `--full-index` gives another value, so compare only patch-ids computed the same way. To prove
+a binary file did not change, compare its blobs (`git rev-parse <commit>:<path>`).
+
+- A fact written into a frozen spec carries evidence someone else can reproduce: the command and
+  its output, or the original it was read from. Until then a writer's sentence is a claim, and a
+  claim in a frozen spec is treated as settled by every later round (替身 2026-12-09 代定).
+- Before writing "cannot be checked" or "no need to check" into a spec, look for the original
+  yourself (替身 2026-12-09 代定).
+
 ## What a review seat's verdict is worth
 
 - Two seats finding the same thing independently is the strongest signal there is. Two seats in
