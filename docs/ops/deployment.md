@@ -771,8 +771,9 @@ staging stack, and reads — never declares — the account's identity provider:
   Service Auth is the only decision that answers a service token; under a plain `allow` the CD
   probe is redirected to an identity provider and reads the login page as a broken deploy;
 - an `allow` policy with one include rule per address in the `stagingAccessAllowedEmails` stack
-  config (`infra/Pulumi.staging.yaml`) — plain config, because it says who may sign in, not how.
-  An empty list is refused at build time: it would be a door no human can open;
+  config (`infra/Pulumi.staging.yaml`) — each entry encrypted, because the addresses are private
+  and this repository is public. An empty list is refused at build time: it would be a door no
+  human can open;
 - the account's `onetimepin` identity provider, **read and named** on the application as its
   only `allowedIdps` entry — `infra/src/access-identity-provider.ts` looks it up with the
   `getZeroTrustAccessIdentityProviders` data source and refuses to build unless the account

@@ -119,7 +119,7 @@ export async function agentTierResponse(call: RouteCall, route: EdgeTierRoute): 
   if (auth.ok) return authenticatedTierResponse(call, auth, route);
   // Only an ABSENT credential may reach the anonymous pipeline below (#441,
   // #452): a rejected one and one we could not check are never demoted into it.
-  if (auth.reason !== "absent") return authenticationRejection(request, auth);
+  if (auth.reason !== "absent") return authenticationRejection(call.route.requestClass, auth);
   if (!admitsAnonymous(route)) return credentialsRequired();
   const anonymous = await handleAnonymousV1(
     env, request, Date.now(), gates.turnstileGate, call.route.rate,

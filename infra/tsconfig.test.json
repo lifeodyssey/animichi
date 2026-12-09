@@ -32,7 +32,8 @@
     "topology-staging.test.ts",
     "topology-staging-access.test.ts",
     "topology-staging-allowlist.test.ts",
-    "topology-staging-empty-allowlist.test.ts",
+    "topology-staging-allowlist-config.test.ts",
+    "topology-staging-refused-allowlist.test.ts",
     "topology-unknown-stack.test.ts"
   ]
 }

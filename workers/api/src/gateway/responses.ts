@@ -1,5 +1,6 @@
 import type { AuthFailure } from "../identity/auth.ts";
 import { withRequestId } from "./request-id.ts";
+import type { RequestClass } from "./request-record.ts";
 
 /**
  * The ONE envelope every edge rejection answers in (EG-05, issue #1343):
@@ -35,13 +36,17 @@ export function credentialsRequired(): Response {
  * #441 itself only surfaced through anomalous anonymous spend. Its inverse — a
  * 401 storm from a mis-issued or mis-refreshed token — must not be equally
  * invisible, so every `invalid` verdict is counted at the edge. The token, the
- * header and the identity are deliberately absent from the record. */
-function logInvalidCredential(pathname: string): void {
-  console.warn(JSON.stringify(withRequestId({ event: "edge_auth_invalid_credential", path: pathname })));
+ * header and the identity are deliberately absent from the record — and so is
+ * the request's path, which carries session ids; the route class it matched
+ * stands in for it so an outage stays separable by route. */
+function logInvalidCredential(requestClass: RequestClass): void {
+  console.warn(JSON.stringify(withRequestId({
+    event: "edge_auth_invalid_credential", class: requestClass, reason: "invalid",
+  })));
 }
 
-export function unauthorized(pathname: string): Response {
-  logInvalidCredential(pathname);
+export function unauthorized(requestClass: RequestClass): Response {
+  logInvalidCredential(requestClass);
   return credentialsRequired();
 }
 
@@ -58,9 +63,12 @@ const VERIFICATION_RETRY_AFTER_SECONDS = 30;
  * (issue #452). Its 401 sibling counts a 401 storm; this one exists so that the
  * other thing which produces one — the JWKS being unreachable — is not read as
  * the same event. `detail` says which acquisition failure it was, and no token,
- * header or identity is anywhere near it. */
-function logVerificationUnavailable(pathname: string, detail: string): void {
-  console.warn(JSON.stringify(withRequestId({ event: "edge_auth_verification_unavailable", path: pathname, detail })));
+ * header or identity is anywhere near it — nor is the request's path, which
+ * carries session ids; the route class it matched stands in for it. */
+function logVerificationUnavailable(requestClass: RequestClass, detail: string): void {
+  console.warn(JSON.stringify(withRequestId({
+    event: "edge_auth_verification_unavailable", class: requestClass, reason: "unverifiable", detail,
+  })));
 }
 
 /** The credential could not be CHECKED (issue #452): the key set the verdict
@@ -70,8 +78,8 @@ function logVerificationUnavailable(pathname: string, detail: string): void {
  * `WWW-Authenticate` challenge goes out: the credential was never shown to be
  * bad. Built beside `rateLimitedResponse` rather than through `gatewayRejection`
  * for the same reason — it extends the envelope with a header, not a field. */
-export function verificationUnavailable(pathname: string, detail: string): Response {
-  logVerificationUnavailable(pathname, detail);
+export function verificationUnavailable(requestClass: RequestClass, detail: string): Response {
+  logVerificationUnavailable(requestClass, detail);
   const error = { code: "verification_unavailable", message: VERIFICATION_UNAVAILABLE_MESSAGE };
   return new Response(JSON.stringify({ error }), {
     status: 503,
@@ -82,12 +90,11 @@ export function verificationUnavailable(pathname: string, detail: string): Respo
 /** The one branch every presented credential fails through (issues #441, #452):
  * a rejected credential logs the storm record, an absent one is a flat 401, and
  * one we could not check is the 503 the client retries rather than
- * re-authenticates. Shared by the gateway's three credential sites and the agent
+ * re-authenticates. Shared by the gateway's credential sites and the agent
  * tier's ladder so the three reasons cannot drift apart between them. */
-export function authenticationRejection(request: Request, auth: AuthFailure): Response {
-  const { pathname } = new URL(request.url);
-  if (auth.reason === "unverifiable") return verificationUnavailable(pathname, auth.detail);
-  return auth.reason === "invalid" ? unauthorized(pathname) : credentialsRequired();
+export function authenticationRejection(requestClass: RequestClass, auth: AuthFailure): Response {
+  if (auth.reason === "unverifiable") return verificationUnavailable(requestClass, auth.detail);
+  return auth.reason === "invalid" ? unauthorized(requestClass) : credentialsRequired();
 }
 
 const RATE_LIMIT_MESSAGE = "リクエストが多いみたい。少し待ってね。";
