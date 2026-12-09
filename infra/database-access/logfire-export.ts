@@ -18,7 +18,7 @@ import {
 // program declares nothing, sends nothing and reads neither the region nor a
 // token, so this module changes no apply until the switch is turned on. On, it
 // also requires `logfireRegion`: `us` or `eu`, the Logfire project's region.
-// Production never reads the switch; its export waits for an owner decision.
+// Production does not read the switch yet; a later change adds production's export.
 //
 // Each destination is a component whose output is the upsert's result, so the
 // engine waits for the requests and fails the update with their error. Nothing

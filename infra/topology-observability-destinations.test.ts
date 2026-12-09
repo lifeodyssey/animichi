@@ -92,6 +92,14 @@ test("a refused create names the preflight export and Cloudflare's reason, never
   });
 });
 
+test("a 200 whose envelope says success: false is a refusal, not a created destination", async () => {
+  serve([], { method: "POST", status: 200, messages: ["destination limit reached"] });
+  await assert.rejects(
+    upsertDestination(ACCESS, SPEC),
+    /Cloudflare refused to create destination animichi-staging-logfire-traces \(HTTP 200\).*destination limit reached/,
+  );
+});
+
 test("a list that keeps serving full pages stops at the page cap instead of looping", async () => {
   const api = serve(otherDestinations(1050));
   await assert.rejects(upsertDestination(ACCESS, SPEC), /more than 20 pages/);

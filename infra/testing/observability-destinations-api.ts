@@ -17,7 +17,8 @@ export interface ExistingDestination {
   dataset: string;
 }
 
-/** An answer the endpoint refuses `method` with. */
+/** An answer the endpoint refuses `method` with: `success: false` and these
+ * messages, whatever the status — Cloudflare's envelope can refuse under a 200. */
 export interface Refusal {
   method: string;
   status: number;
@@ -31,9 +32,9 @@ export interface RecordedRequest {
   body: unknown;
 }
 
-function envelope(status: number, result: unknown, messages: string[] = []): Response {
-  const errors = messages.map((message) => ({ message }));
-  const body = { success: status < 400, errors, messages: [], result };
+function envelope(status: number, result: unknown, refusedWith?: string[]): Response {
+  const errors = (refusedWith ?? []).map((message) => ({ message }));
+  const body = { success: refusedWith === undefined, errors, messages: [], result };
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 }
 

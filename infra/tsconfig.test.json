@@ -16,6 +16,7 @@
     "testing/observability-destinations-api.ts",
     "topology-logfire-export-switch.test.ts",
     "topology-logfire-export-staging.test.ts",
+    "topology-logfire-export-refused.test.ts",
     "topology-observability-destinations.test.ts",
     "topology-database-access-logfire-export.test.ts",
     "topology-runtime-secrets-staging.test.ts",
