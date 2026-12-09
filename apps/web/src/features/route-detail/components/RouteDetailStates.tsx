@@ -1,12 +1,13 @@
 import "../../../styles/route-detail.css";
 import { useQueryErrorResetBoundary } from "@tanstack/react-query";
-import { Link, useParams, useRouter, useSearch } from "@tanstack/react-router";
+import { Link, useParams, useRouter } from "@tanstack/react-router";
 import { Button } from "animal-island-ui-tailwind/button";
 import { useEffect, useState } from "react";
 import { isUnauthorized } from "../../../api/unauthorized";
 import { LocaleProvider, useLocale } from "../../../i18n/LocaleProvider";
+import type { Locale } from "../../../i18n/locales";
+import { PageLocaleProvider, useNamedLocale } from "../../../i18n/page-locale";
 import { LoginModal } from "../../auth/ui/LoginModal";
-import { DEFAULT_LOCALE, isLocale, type Locale } from "../../../i18n/locales";
 import { useForgetSignedInReads } from "../hooks";
 import { routeDetailCopyFor, type RouteDetailCopy } from "../lib/copy";
 
@@ -23,13 +24,6 @@ function useRetry(): () => void {
     boundary.reset();
   }, [boundary]);
   return () => void router.invalidate();
-}
-
-/** The `?hl=` the page was opened with, when it names a language. */
-function useNamedLocale(): Locale | undefined {
-  const search: Readonly<Record<string, unknown>> = useSearch({ strict: false });
-  const hl = search.hl;
-  return typeof hl === "string" && isLocale(hl) ? hl : undefined;
 }
 
 function RouteErrorActions({ copy, onRetry }: { readonly copy: RouteDetailCopy; readonly onRetry: () => void }) {
@@ -53,7 +47,7 @@ function RouteErrorHeading({ copy }: { readonly copy: RouteDetailCopy }) {
 
 function RouteLoadFailed() {
   const handleRetry = useRetry();
-  const copy = routeDetailCopyFor(useNamedLocale() ?? DEFAULT_LOCALE);
+  const copy = routeDetailCopyFor(useLocale());
   return (
     <main className="app-shell hero compact" aria-labelledby="route-error-title">
       <RouteErrorHeading copy={copy} />
@@ -72,17 +66,21 @@ export function RouteDetailErrorState({ error }: { readonly error?: unknown }) {
   const { routeId } = useParams({ strict: false });
   const hl = useNamedLocale();
   if (isUnauthorized(error) && routeId !== undefined) return <RouteSignInRequired routeId={routeId} hl={hl} />;
-  return <RouteLoadFailed />;
+  return <PageLocaleProvider><RouteLoadFailed /></PageLocaleProvider>;
 }
 
-export function RouteDetailPendingState() {
+function RouteSkeleton() {
+  const { loadingLabel } = routeDetailCopyFor(useLocale());
   return (
-    <main role="status" aria-label="Loading" className="route-detail">
+    <main role="status" aria-label={loadingLabel} className="route-detail">
       <div className="route-skeleton route-skeleton--hero" />
-      <div className="route-skeleton route-skeleton--map" />
       <div className="route-skeleton route-skeleton--panel" />
     </main>
   );
+}
+
+export function RouteDetailPendingState() {
+  return <PageLocaleProvider><RouteSkeleton /></PageLocaleProvider>;
 }
 
 /** Where the magic link lands after login: this very route, in the language the

@@ -1,7 +1,7 @@
-import { RunFailureReason } from "@animichi/contract";
 import { useCallback } from "react";
 import { TURNSTILE_REQUIRED_CODE, classifyFailure } from "./lib/error-classifier";
 import type { ChatErrorState, FailureSignal } from "./lib/error-classifier";
+import { runEnding } from "./lib/run-ending";
 import { isTurnActive } from "./lib/turn-gate";
 import type { AuthStatus } from "../../lib/auth/session";
 import type { TurnFailureView } from "./components/ErrorStates/TurnFailure";
@@ -10,17 +10,13 @@ import type { QuotaLock } from "./quota-lock";
 import type { RecomputeTurn } from "./selection/use-recompute-turn";
 import type { ChatSession } from "./use-chat-session";
 import { useStreamRecovery } from "./use-stream-recovery";
-import type { FailedStepResend } from "./use-stream-recovery";
+import type { RetrySources } from "./use-stream-recovery";
 import { useTurnTimeout } from "./use-turn-timeout";
 
-/** A turn the host ended says why in its stream error; a lost connection carries no such word. */
-function streamFailureSignal(error: Error): FailureSignal {
-  return { kind: error.message === RunFailureReason.enum.deadline_exceeded ? "timeout" : "stream-abort" };
-}
-
-function turnFailureSignal(lastStatus: number | undefined, code: string | undefined, error: Error): FailureSignal {
-  if (lastStatus !== undefined && lastStatus >= 400) return { kind: "http", status: lastStatus, code };
-  return streamFailureSignal(error);
+function turnFailureSignal(chat: FailingTurn): FailureSignal {
+  const status = chat.lastHttpStatus(), reason = runEnding(chat);
+  if (status !== undefined && status >= 400) return { kind: "http", status, code: chat.lastErrorCode() };
+  return reason === undefined ? { kind: "stream-abort" } : { kind: "run-ended", reason };
 }
 
 /** Only the four fields classification reads — so it is testable without a
@@ -43,9 +39,8 @@ export function turnFailureState(chat: FailingTurn, timedOut: boolean, challenge
   if (isTurnActive(chat.status)) return undefined;
   if (timedOut) return "D5";
   if (chat.error === undefined) return undefined;
-  const code = chat.lastErrorCode();
-  if (suppressedByChallenge(code, challenged)) return undefined;
-  return classifyFailure(turnFailureSignal(chat.lastHttpStatus(), code, chat.error));
+  if (suppressedByChallenge(chat.lastErrorCode(), challenged)) return undefined;
+  return classifyFailure(turnFailureSignal(chat));
 }
 
 /**
@@ -108,10 +103,10 @@ function useRecoveryHandlers(timeout: Timeout, recovery: Recovery, state: ChatEr
 
 type Handlers = ReturnType<typeof useRecoveryHandlers>;
 
-/** D18's honest copy names the failing code: the error code, else the bare status. */
+/** D18's honest copy names the failing code: the error code, the host's reason, else the bare status. */
 function failingCodeOf(chat: ChatSession): string | undefined {
   const status = chat.lastHttpStatus();
-  return chat.lastErrorCode() ?? (status === undefined ? undefined : String(status));
+  return chat.lastErrorCode() ?? runEnding(chat) ?? (status === undefined ? undefined : String(status));
 }
 
 function failureOf(
@@ -134,9 +129,9 @@ function resetsAtMsOf(state: ChatErrorState, quota: QuotaLock, resetsAtMs: numbe
 }
 
 /** Compose the D4-D18 view: watchdog + classification + per-state recovery. */
-export function useTurnFailure(chat: ChatSession, gate: TurnFailureGate, failedPick?: FailedStepResend): TurnFailure {
+export function useTurnFailure(chat: ChatSession, gate: TurnFailureGate, sources?: RetrySources): TurnFailure {
   const timeout = useTurnTimeout(chat.status, () => void chat.stop(), chat.streamActivity);
-  const recovery = useStreamRecovery(chat, chat.sessionIdOf, failedPick);
+  const recovery = useStreamRecovery(chat, sources);
   const classified = turnFailureState(chat, timeout.timedOut, gate.challenged);
   const quota = quotaLockOf(chat, classified, gate.auth);
   const handlers = useRecoveryHandlers(timeout, recovery, classified);

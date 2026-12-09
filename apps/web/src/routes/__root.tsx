@@ -18,6 +18,7 @@ import { currentRuntimeConfig, RUNTIME_CONFIG_GLOBAL_KEY } from "../lib/runtime-
 import { useFieldVitals } from "../features/telemetry/lib/use-field-vitals";
 import { SITE_ICON_LINKS, SITE_META } from "../features/seo/head";
 import { SITE_DESCRIPTION, SITE_TITLE } from "../features/seo/site";
+import { useDocumentLang } from "../i18n/document-lang";
 import { DEFAULT_LOCALE, LOCALES, type Locale } from "../i18n/locales";
 import globalsUrl from "../styles/globals.css?url";
 
@@ -184,7 +185,7 @@ function RootDocument({ children }: RootDocumentProps) {
   return (
     <html lang={lang}>
       <head><HeadContent /><ThemeColorMeta /></head>
-      <body><Splash hold={isIndexMatch(matches)} /><SkipLink lang={lang} /><RuntimeConfigSeed /><div id="main-content" tabIndex={-1}>{children}</div><Scripts /></body>
+      <body><Splash hold={isIndexMatch(matches)} /><SkipLink lang={useDocumentLang(lang)} /><RuntimeConfigSeed /><div id="main-content" tabIndex={-1}>{children}</div><Scripts /></body>
     </html>
   );
 }

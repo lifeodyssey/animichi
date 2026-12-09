@@ -1,12 +1,12 @@
-import { Link } from "@tanstack/react-router";
+import { useDict } from "../i18n/LocaleProvider";
+import { PageLocaleProvider } from "../i18n/page-locale";
+import { StandalonePage } from "./StandalonePage";
 
+function NotFoundPage() {
+  return <StandalonePage titleId="not-found-title" title="404" {...useDict().notFound} />;
+}
+
+/** The branded 404, in the language of its link or else the visitor's. */
 export function NotFound() {
-  return (
-    <main className="app-shell hero compact" aria-labelledby="not-found-title">
-      <p className="eyebrow">Animichi</p>
-      <h1 id="not-found-title">404</h1>
-      <p className="tagline">Page not found</p>
-      <Link className="home-link" to="/">Return home</Link>
-    </main>
-  );
+  return <PageLocaleProvider><NotFoundPage /></PageLocaleProvider>;
 }

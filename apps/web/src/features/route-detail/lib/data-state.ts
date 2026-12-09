@@ -1,4 +1,4 @@
-import type { SavedRouteStatus, TimedItinerary } from "@animichi/contract";
+import type { Itinerary, SavedRouteStatus } from "@animichi/contract";
 
 /**
  * The route detail page is one living document, not three patched-together
@@ -15,23 +15,26 @@ export type RouteDataState = "completed" | "today" | "weekday";
 
 /**
  * Composed route-detail view model: the contract itinerary plus the user
- * metadata the data-illuminated states read. `scheduledDate` and `itinerary`
- * are the S2.8 integration seam — null in the shell until the detail endpoint
- * enriches them; the components render skeleton slots meanwhile.
+ * metadata the data-illuminated states read. `scheduledDate` is the S2.8
+ * integration seam — null until the detail endpoint enriches it.
  */
 export interface RouteDetail {
   readonly id: string;
   readonly title: string;
   readonly status: SavedRouteStatus;
   readonly scheduledDate: string | null;
-  readonly itinerary: TimedItinerary | null;
+  readonly itinerary: Itinerary;
   readonly checkins: readonly string[];
-  readonly pointCount: number;
 }
 
-/** A route with zero saved points renders the empty state, not a skeleton. */
+/** The stops there are to draw: a saved place since taken down is not one. */
+function stopCount(detail: RouteDetail): number {
+  return detail.itinerary.timed_itinerary.stops.length;
+}
+
+/** A route with no stop to draw renders the empty state. */
 export function isRouteEmpty(detail: RouteDetail): boolean {
-  return detail.pointCount === 0;
+  return stopCount(detail) === 0;
 }
 
 function isSameCalendarDay(dateIso: string, now: Date): boolean {
@@ -53,12 +56,7 @@ export function deriveRouteDataState(detail: RouteDetail, now: Date): RouteDataS
   return "weekday";
 }
 
-/** A living document keeps history: a stop stays ✓ once checked in. */
-export function isStopCheckedIn(detail: RouteDetail, clusterId: string): boolean {
-  return detail.checkins.includes(clusterId);
-}
-
 /** Check-in count against the loaded itinerary's stop count (完走 N/total). */
 export function completedTotals(detail: RouteDetail): { readonly done: number; readonly total: number } {
-  return { done: detail.checkins.length, total: detail.itinerary?.stops.length ?? 0 };
+  return { done: detail.checkins.length, total: stopCount(detail) };
 }

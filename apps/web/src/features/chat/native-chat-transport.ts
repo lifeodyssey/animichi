@@ -8,9 +8,22 @@ import { sessionHeaders } from "./session-headers";
 import { turnKeyOf } from "./use-chat-session";
 import type { ChatUIMessage } from "./use-chat-session";
 
+/** The question this page last posted: what its request carried besides the
+ * messages, and the operation that took it, once the host has named one. */
+export interface PostedTurn {
+  readonly body: object | undefined;
+  operationId: string | undefined;
+}
+
 export interface SessionTracker {
   scope: string;
   id: string | undefined;
+  /** The id a new conversation is posted under, so a question sent twice lands
+   * in one conversation. It becomes `id` only when the host answers with it. */
+  draftId: string | undefined;
+  turn: PostedTurn | undefined;
+  /** The saved operation whose question this page has asked again. */
+  replacedOperationId: string | undefined;
   operationId: string | undefined;
   streamActivity: number;
   revision: number | undefined;
@@ -22,7 +35,8 @@ export interface SessionTracker {
 type SessionRef = RefObject<SessionTracker>;
 
 function offerOf(ref: SessionRef) {
-  return { sessionId: ref.current.id, revision: ref.current.revision, digest: ref.current.digest };
+  ref.current.draftId ??= crypto.randomUUID();
+  return { sessionId: ref.current.id ?? ref.current.draftId, revision: ref.current.revision, digest: ref.current.digest };
 }
 
 /** The rejection envelope's shape, as far as classification needs it. */
@@ -68,17 +82,19 @@ function recordRejection(ref: SessionRef, response: Response, rejection: Rejecti
 /** Record each chat response's status and rejection detail so failures classify. */
 function createTrackingFetch(ref: SessionRef, notify: () => void): typeof globalThis.fetch {
   return async (input, init) => {
-    const scope = ref.current.scope;
+    const sent = { scope: ref.current.scope, turn: init?.method === "POST" ? ref.current.turn : undefined };
     clearRejection(ref);
-    return trackedResponse(ref, scope, await globalThis.fetch(input, init), notify);
+    return trackedResponse(ref, sent, await globalThis.fetch(input, init), notify);
   };
 }
 
-async function trackedResponse(ref: SessionRef, scope: string, response: Response, notify: () => void) {
+type SentRequest = Readonly<{ scope: string; turn: PostedTurn | undefined }>;
+
+async function trackedResponse(ref: SessionRef, { scope, turn }: SentRequest, response: Response, notify: () => void) {
   const rejection = await readRejection(response);
   if (ref.current.scope !== scope) return response;
   recordRejection(ref, response, rejection);
-  captureNativeIdentity(ref, response);
+  captureNativeIdentity(ref, response, turn);
   return observedResponse(response, () => {
     if (ref.current.scope !== scope) return;
     ref.current.streamActivity = Date.now(); notify();
@@ -93,6 +109,7 @@ function headerEntries(headers: HeadersInit | undefined): Record<string, string>
 
 /** Rebuild the default request wire shape, adding the message-derived key. */
 async function prepareTurnRequest(ref: SessionRef, turn: OutgoingTurn) {
+  ref.current.turn = { body: turn.body, operationId: undefined };
   return {
     body: { ...turn.body, id: turn.id, messages: turn.messages, trigger: turn.trigger, messageId: turn.messageId },
     headers: {
@@ -112,12 +129,14 @@ export function createSessionTransport(chatUrl: string, ref: SessionRef, notify:
 }
 
 
-function captureNativeIdentity(ref: SessionRef, response: Response): void {
+function captureNativeIdentity(ref: SessionRef, response: Response, turn: PostedTurn | undefined): void {
   if (!response.ok) return;
   const sessionId = response.headers.get("x-session-id");
   const operationId = response.headers.get("x-operation-id");
   if (sessionId) ref.current.id = sessionId;
-  if (operationId) ref.current.operationId = operationId;
+  if (!operationId) return;
+  ref.current.operationId = operationId;
+  if (turn) turn.operationId = operationId;
 }
 
 /** Observe network activity without decoding, buffering or rewriting the SDK stream. */

@@ -57,9 +57,15 @@ export type GitHubOidcAllowlistResult =
   | { ok: true }
   | { ok: false; reason: string };
 
+/**
+ * `keysUnavailable` marks the one failure that says nothing about the caller: no usable signing
+ * key set could be obtained (timeout, connection failure, an unusable answer). It is transient and
+ * the caller may retry; every other failure is a verdict on the token and stays final. The reason
+ * of an unavailable result names what went wrong for the Worker's own log, never for a response.
+ */
 export type GitHubOidcVerificationResult =
   | { ok: true; claims: GitHubOidcClaims }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; keysUnavailable?: true };
 
 function isNonEmpty(value: unknown): value is string {
   return typeof value === "string" && value.length > 0;
@@ -153,6 +159,41 @@ const GITHUB_OIDC_TOKEN_CLAIMS = {
 } satisfies JWTClaimVerificationOptions;
 
 /**
+ * jose raises these two when a key set WAS obtained and none (or more than one) of its keys fits the
+ * token: that is a verdict on the token. Matched by `code`, not `instanceof`, because the key set
+ * the Worker injects may come from another copy of jose than this verifier's.
+ */
+const KEY_SET_VERDICT_CODES = ["ERR_JWKS_NO_MATCHING_KEY", "ERR_JWKS_MULTIPLE_MATCHING_KEYS"];
+
+class KeySetUnavailable extends Error {}
+
+function thrownCode(error: unknown): unknown {
+  return typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+}
+
+/**
+ * Whatever else a key lookup throws means no usable key set was obtained, and is reported as such
+ * instead of as a bad token. Both outcomes refuse the request; only the answer differs.
+ */
+function unavailableWhenNoKeySet(jwks: JWTVerifyGetKey): JWTVerifyGetKey {
+  return async (header, token) => {
+    try {
+      return await jwks(header, token);
+    } catch (error) {
+      if (KEY_SET_VERDICT_CODES.some((code) => code === thrownCode(error))) throw error;
+      throw new KeySetUnavailable(error instanceof Error ? error.name : "unknown error");
+    }
+  };
+}
+
+function verificationFailure(error: unknown): GitHubOidcVerificationResult {
+  if (error instanceof KeySetUnavailable) {
+    return { ok: false, reason: `OIDC signing keys unavailable (${error.message})`, keysUnavailable: true };
+  }
+  return { ok: false, reason: "OIDC token failed signature, claim or expiry validation" };
+}
+
+/**
  * Factory returning the OIDC verifier. `jwks` is the injected get-key
  * (tests pass a local JWKS; production passes GitHub's remote JWKS).
  */
@@ -164,14 +205,14 @@ export function createGitHubOidcVerifier(
     async verify(token: string): Promise<GitHubOidcVerificationResult> {
       let payload: JWTPayload;
       try {
-        ({ payload } = await jwtVerify(token, jwks, {
+        ({ payload } = await jwtVerify(token, unavailableWhenNoKeySet(jwks), {
           algorithms: ["RS256"],
           issuer: policy.issuer,
           audience: policy.audience,
           ...GITHUB_OIDC_TOKEN_CLAIMS,
         }));
-      } catch {
-        return { ok: false, reason: "OIDC token failed signature, claim or expiry validation" };
+      } catch (error) {
+        return verificationFailure(error);
       }
       const allowed = enforceGitHubOidcAllowlist(payload, policy);
       return allowed.ok ? { ok: true, claims: payload } : allowed;

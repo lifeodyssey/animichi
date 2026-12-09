@@ -25,7 +25,7 @@ test.use({
  * Conformance is a property of the settled page.
  *
  * While the splash is dismissing it composites over everything beneath it and axe
- * reads the blend: `.route-map__stage` measured 4.37:1 in CI against the 4.645:1 its
+ * reads the blend: one card measured 4.37:1 in CI against the 4.645:1 its
  * tokens actually specify. Individual cases already waited for this; owning it here
  * means none can forget. `toBeHidden` also passes when the splash never mounted, so
  * gate-only scans are unaffected.

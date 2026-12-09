@@ -6,6 +6,7 @@ import { useChatSession } from "../../../src/features/chat/use-chat-session";
 import { useStreamRecovery } from "../../../src/features/chat/use-stream-recovery";
 import { server } from "../../msw/node";
 import { CHAT_URL } from "../../msw/chat-handlers";
+import { answeredWith, refusedWith, scriptedChat } from "../../msw/scripted-chat";
 import { completedNativeWatch } from "./_native-watch";
 
 it("repeated native recovery converges on one assistant result with structured fields intact", async () => {
@@ -17,7 +18,7 @@ it("repeated native recovery converges on one assistant result with structured f
   }));
   const view = renderHook(() => {
     const chat = useChatSession(CHAT_URL, "session-native");
-    return { chat, recovery: useStreamRecovery(chat, chat.sessionIdOf) };
+    return { chat, recovery: useStreamRecovery(chat) };
   });
   await act(async () => { await view.result.current.chat.resumeStream(); });
   act(() => { view.result.current.recovery.recover(); });
@@ -49,4 +50,13 @@ it("a refused native read is surfaced without regenerating or clearing the failu
   expect(reads).toEqual(["GET"]);
   expect(view.result.current.messages).toEqual([]);
   expect(view.result.current.lastHttpStatus()).toBe(404);
+});
+
+it("a read of the conversation never claims the question that was just refused", async () => {
+  scriptedChat([refusedWith(500)], answeredWith("前の答え", "op-earlier"));
+  const view = renderHook(() => useChatSession(CHAT_URL, "session-native"));
+  await act(async () => { await view.result.current.sendMessage({ text: "新しい質問" }); });
+  await act(async () => { await view.result.current.resumeStream(); });
+  expect(view.result.current.operationIdOf()).toBe("op-earlier");
+  expect(view.result.current.postedTurn()?.operationId).toBeUndefined();
 });
