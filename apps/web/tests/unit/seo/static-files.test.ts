@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { INDEXNOW_KEY, INDEXNOW_KEY_FILE } from "../../../src/features/seo/indexnow";
 import { CANONICAL_ORIGIN } from "../../../src/features/seo/site";
+import { decodePng } from "./png-pixels";
+
+/** Distinct colours, at 16 levels a channel, below which the card is not artwork. */
+const MIN_ARTWORK_COLOURS = 24;
+/** Lightness gap between the darkest and lightest 2% of the card, on a 0–1 scale. */
+const MIN_LIGHTNESS_SPREAD = 0.5;
 
 /**
  * Guards `apps/web/public/*` — the crawler-facing static files.
@@ -132,5 +138,26 @@ describe("og-image.png", () => {
   it("is the 1200x630 card the OG meta declares", () => {
     expect(bytes.readUInt32BE(16)).toBe(1200);
     expect(bytes.readUInt32BE(20)).toBe(630);
+  });
+});
+
+/**
+ * The card used to be one flat blue rectangle that every check above passed.
+ * Artwork has many colours and both light and dark in it; a flat fill, or a
+ * gradient between two near colours, has neither.
+ */
+describe("og-image.png artwork", () => {
+  const { rgb } = decodePng(readFileSync(publicPath("og-image.png")));
+  /** 16 levels a channel: anti-aliasing and compression noise fold into their neighbours. */
+  const colours = new Set(rgb.map(([r, g, b]) => ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4)));
+  const lightness = rgb.map(([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255).sort((a, b) => a - b);
+  const percentile = (share: number) => lightness[Math.floor(share * (lightness.length - 1))] ?? 0;
+
+  it("has the colours of a picture, not of a placeholder", () => {
+    expect(colours.size).toBeGreaterThanOrEqual(MIN_ARTWORK_COLOURS);
+  });
+
+  it("has dark lettering against a light ground", () => {
+    expect(percentile(0.98) - percentile(0.02)).toBeGreaterThanOrEqual(MIN_LIGHTNESS_SPREAD);
   });
 });
