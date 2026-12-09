@@ -5,7 +5,7 @@
 Drawn as SVG over the site&#x27;s own assets in apps/web/public: the leaf tile, the peeking fox, Nunito and Zen Maru Gothic. No outside artwork. The fox&#x27;s picture is cut along its right and bottom, so it sits in the card&#x27;s bottom right corner.
 The words are the same for every reader: &quot;Animichi 聖地巡礼&quot; and the line every locale&#x27;s home page already carries, &quot;From screen to street&quot;. What matters stays inside the middle 630x630, because some apps crop the card square.
 To render it again, from the repository root: pnpm --filter animichi-e2e exec playwright screenshot --viewport-size=1200,630 --wait-for-timeout=500 &quot;file://$PWD/docs/design/share-card.svg&quot; apps/web/public/og-image.png
-The shipped file is that render shrunk to a 256-colour palette PNG with sharp: png({ palette: true, colours: 256, compressionLevel: 9 }).</desc>
+The shipped file is that render byte for byte, with no further compression, because the owner chose that file.</desc>
   <style>
 @font-face{font-family:Nunito;font-weight:800;src:url("../../apps/web/public/fonts/nunito-latin-800-normal.woff2")}
 @font-face{font-family:Nunito;font-weight:900;src:url("../../apps/web/public/fonts/nunito-latin-900-normal.woff2")}
