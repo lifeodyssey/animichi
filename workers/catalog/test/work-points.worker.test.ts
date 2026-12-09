@@ -13,13 +13,16 @@ describe("pointsByBangumiId tiered ingest", () => {
     expect(parked).toEqual(["115908"]);
   });
 
-  it("serves the stored answer instead of previewing, once the work has one", async () => {
-    const { db, previews, parked, stored } = fakeDb({ held: [PREVIEW] });
+  it("asks for no preview when the failed whole fetch left an answer on record that has no point to place", async () => {
+    const { db, previews, parked, wholeWorks } = fakeDb({ wholeWork: "failed" });
+    db.storedPreview = vi.fn<WorkPointsPort["storedPreview"]>()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ bangumiId: "115908", points: [] });
 
     const result = await pointsByBangumiId(db, "115908");
 
-    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
-    expect([previews, stored, parked]).toEqual([[], ["115908"], ["115908"]]);
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect([wholeWorks, previews, parked]).toEqual([["115908"], [], ["115908"]]);
   });
 
   it("serves a resting work from its stored answer, without previewing or parking", async () => {
@@ -50,6 +53,26 @@ describe("pointsByBangumiId tiered ingest", () => {
   it("serves a live-running marker without previewing or parking", async () => {
     const { db, previews, parked } = fakeDb({ guard: "in_progress" });
     const result = await pointsByBangumiId(db, "115908");
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect([previews, parked]).toEqual([[], []]);
+  });
+});
+
+describe("pointsByBangumiId for an answer with no point it can place", () => {
+  it("serves an answer on record with no point it can place as an empty preview, asking the upstream nothing", async () => {
+    const { db, previews, parked, stored, wholeWorks } = fakeDb({ held: [] });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect([previews, stored, parked, wholeWorks]).toEqual([[], ["115908"], ["115908"], []]);
+  });
+
+  it("serves a resting work with no answer on record as a sync in progress", async () => {
+    const { db, previews, parked } = fakeDb({ guard: "no_coordinates" });
+
+    const result = await pointsByBangumiId(db, "115908");
+
     expect(result).toMatchObject({ rows: [], partial: true });
     expect([previews, parked]).toEqual([[], []]);
   });
@@ -90,7 +113,7 @@ describe("pointsByBangumiId on the first ask when an answer is on record or the 
   it("serves an answer that appeared on record meanwhile, and asks for no preview, when the ceiling is spent", async () => {
     const { db, previews } = fakeDb({ wholeWork: "over_ceiling" });
     db.storedPreview = vi.fn<WorkPointsPort["storedPreview"]>()
-      .mockResolvedValueOnce({ bangumiId: "115908", points: [] })
+      .mockResolvedValueOnce(null)
       .mockResolvedValueOnce({ bangumiId: "115908", points: [PREVIEW] });
 
     const result = await pointsByBangumiId(db, "115908");

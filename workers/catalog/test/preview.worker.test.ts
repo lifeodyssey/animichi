@@ -10,11 +10,11 @@ import type { FetchLike, SourceConfig } from "../src/ingest/sources";
 /**
  * Unit tests for the fast Anitabi L1 preview mapping (adapters/inbound/preview.ts).
  *
- * Covers the whole `/lite` mapping chain — litePoint, liteBase, liteGeo,
- * liteImage, liteString, liteInt — through `previewForWork`, the preview
+ * Covers the whole `/lite` mapping chain — the point mapping, the position
+ * reading, the image and text fields — through `previewForWork`, the preview
  * points-by-bangumi-id serves for an unpublished work. The real fetch chain runs
  * against canned anitabi-lite bodies, so the field mapping is exercised (not
- * just the empty-preview paths).
+ * just the empty-preview paths). A point with no usable position is left out.
  *
  * A caller that cancels during the upstream call gets its own reason back,
  * never the upstream-unavailable error an outage gets.
@@ -87,21 +87,6 @@ describe("previewForWork (adapters/inbound/preview.ts)", () => {
     expect(preview).toEqual({ bangumiId: "10380", points: MAPPED_LITE_POINTS });
   });
 
-  it("normalizes geo to numbers, falling back to 0,0 on malformed entries", async () => {
-    const { fetch } = mockFetchSequence([
-      {
-        status: 200,
-        body: { pointsLength: 1, litePoints: [{ id: "p3", name: "bad", geo: "not-an-array" }] },
-      },
-    ]);
-
-    const preview = await previewForWork("10380", egressCall(fetch));
-
-    expect(preview.points).toEqual([
-      { id: "p3", name: "bad", bangumi_id: "10380", screenshot_url: "", latitude: 0, longitude: 0 },
-    ]);
-  });
-
   it("treats an Anitabi 404 as an empty preview, not an outage", async () => {
     const { fetch } = mockFetchSequence([{ status: 404, body: null }]);
     const preview = await previewForWork("10380", egressCall(fetch));
@@ -129,6 +114,50 @@ describe("previewForWork (adapters/inbound/preview.ts)", () => {
     const preview = await previewForWork("10380", egressCall(fetch));
 
     expect(preview.points[0]).toMatchObject({ episode: 3, time_seconds: 7 });
+  });
+});
+
+describe("previewForWork with points the upstream gave no position (adapters/inbound/preview.ts)", () => {
+  it("leaves out a point whose geo is not a usable position, and keeps the rest in order", async () => {
+    const { fetch } = mockFetchSequence([
+      {
+        status: 200,
+        body: {
+          pointsLength: 5,
+          litePoints: [
+            { id: "p3", name: "bad", geo: "not-an-array" },
+            LITE_POINTS[0],
+            { id: "p5", name: "off the globe", geo: [91, 135.8] },
+            { id: "p9", name: "zero-filled", geo: [0, 0] },
+            LITE_POINTS[1],
+          ],
+        },
+      },
+    ]);
+
+    const preview = await previewForWork("10380", egressCall(fetch));
+
+    expect(preview).toEqual({ bangumiId: "10380", points: MAPPED_LITE_POINTS });
+  });
+
+  it("keeps a point on the equator or the prime meridian: one degree of 0 is a place", async () => {
+    const { fetch } = mockFetchSequence([
+      { status: 200, body: { pointsLength: 2, litePoints: [{ id: "p6", name: "equator", geo: [0, 135.8] }, { id: "p7", name: "meridian", geo: [34.8, 0] }] } },
+    ]);
+
+    const preview = await previewForWork("10380", egressCall(fetch));
+
+    expect(preview.points).toMatchObject([{ id: "p6", latitude: 0, longitude: 135.8 }, { id: "p7", latitude: 34.8, longitude: 0 }]);
+  });
+
+  it("previews nothing when no point has a usable position", async () => {
+    const { fetch } = mockFetchSequence([
+      { status: 200, body: { pointsLength: 3, litePoints: [{ id: "p7", name: "no geo" }, { id: "p8", name: "blank", geo: ["", ""] }, { id: "p9", name: "zero-filled", geo: [0, 0] }] } },
+    ]);
+
+    const preview = await previewForWork("10380", egressCall(fetch));
+
+    expect(preview).toEqual({ bangumiId: "10380", points: [] });
   });
 });
 

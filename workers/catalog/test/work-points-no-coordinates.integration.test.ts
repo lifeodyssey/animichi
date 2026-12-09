@@ -1,6 +1,7 @@
 /**
  * The read path for a work resting behind a coordinate-less park: it serves the
- * work's first ten points out of the answer already on record, and it asks the
+ * first ten points it can place out of the answer already on record (a point
+ * with no position is left out, so this answer serves none), and it asks the
  * upstream nothing at all. The park says the answer cannot change today, and
  * the preview's own request shares the hourly ceiling with the full fetches, so
  * a hundred readers would spend it and leave everyone with nothing. The work
@@ -29,9 +30,6 @@ const COORDLESS = Array.from({ length: 12 }, (_, index) => ({
   ep: index + 1,
   s: 60 * (index + 1),
 }));
-
-/** The ten the read path serves: the first ten of that answer, in its order. */
-const SERVED = COORDLESS.slice(0, 10).map((point) => point.id);
 
 let pool: pg.Pool;
 let query: CatalogPrisma;
@@ -90,13 +88,12 @@ afterAll(async () => {
 });
 
 databaseDescribe("reading a work parked behind a coordinate-less answer", () => {
-  it("serves the first ten points of the answer it already holds", async () => {
+  it("serves a sync in progress: none of the answer's points has a position to put on a map", async () => {
     const port = workPointsDb(query, stubEgressSigningKey());
 
     const result = await pointsByBangumiId(port, WORK, { fetchImpl: countingFetch });
 
-    expect(result.partial).toBe(true);
-    expect(result.rows.map((row) => row.id)).toEqual(SERVED);
+    expect(result).toMatchObject({ rows: [], partial: true });
   });
 
   it("asks the upstream nothing, however often the work is read", async () => {
