@@ -12,7 +12,7 @@ import { decodePng } from "./png-pixels";
 
 /** Colours, each covering at least 0.05% of the card, below which it is not artwork. */
 const MIN_ARTWORK_COLOURS = 12;
-/** Hue families (15° of the wheel), each covering at least 1% of the card, below which it is one colour family. */
+/** Hue families (20° of the wheel), each covering at least 1% of the card, below which it is one colour family. */
 const MIN_HUE_FAMILIES = 3;
 /** Lightness gap between the darkest and lightest 2% of the card, on a 0–1 scale. */
 const MIN_LIGHTNESS_SPREAD = 0.4;
