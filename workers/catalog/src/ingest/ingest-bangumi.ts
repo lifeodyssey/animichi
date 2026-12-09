@@ -50,6 +50,7 @@
 import type { CatalogPrisma } from "../db/prisma";
 import { enrichWork, type EnrichResult } from "../enrich/enrich";
 import { upstreamUnavailable } from "../adapters/inbound/errors";
+import type { EgressRefusalReason } from "./egress-refusal";
 import {
   classifyIngestFailure, IngestErrorCode, noCoordinatesFailure, type IngestFailure,
 } from "./ingest-failure";
@@ -105,7 +106,7 @@ export type IngestResult =
   | { status: "ingested"; pointCount: number }
   | { status: "in_progress" }
   | { status: "empty"; reason: string }
-  | { status: "failed"; reason: string }
+  | { status: "failed"; reason: string; refusal?: EgressRefusalReason }
   | { status: "claim_lost" };
 
 /** Upstream source port: fetch the Bangumi subject + Anitabi points, under the run's fetch and signal. */
@@ -120,6 +121,8 @@ export interface IngestLifecycle {
   ensurePending(bangumiId: string): Promise<void>;
   claim(bangumiId: string): Promise<IngestClaim>;
   runClaimed(claim: JobClaim, opts?: IngestBangumiOptions): Promise<IngestResult>;
+  /** Give a claim back unparked, for a run that was stopped rather than failed. */
+  release(claim: JobClaim): Promise<ClaimWrite>;
 }
 
 /** Persistence store port: raw-zone writes + the ingest_jobs state machine. */
@@ -128,6 +131,7 @@ export interface IngestStore extends ParkSink {
   guard(bangumiId: string): Promise<IngestGuard>;
   ensurePending(bangumiId: string): Promise<void>;
   markDone(claim: JobClaim): Promise<ClaimWrite>;
+  release(claim: JobClaim): Promise<ClaimWrite>;
   saveRawBangumi(bangumiId: string, payload: RawPayload): Promise<void>;
   saveRawAnitabi(bangumiId: string, payload: RawPayload): Promise<void>;
 }
@@ -189,6 +193,10 @@ export class IngestBangumi {
     return runSafely(this.runtime, claim, opts);
   }
 
+  /** Give a claim back without parking it: the work is free to claim again at once. */
+  release(claim: JobClaim): Promise<ClaimWrite> {
+    return this.runtime.store.release(claim);
+  }
 }
 
 /** Negative-cache every failure and preserve typed upstream transport errors; a caller's stop is rethrown unrecorded. */
@@ -251,7 +259,7 @@ async function fail(runtime: IngestRuntime, claim: JobClaim, failure: IngestFail
   const parked = await parkFailure(runtime.store, runtime.ttl, runtime.alarm, claim, failure);
   if (parked === "claim_lost") return claimLost(claim);
   const status = failure.code === IngestErrorCode.NotFound ? "empty" : "failed";
-  return { status, reason: failure.cause };
+  return failure.refusal === undefined ? { status, reason: failure.cause } : { status, reason: failure.cause, refusal: failure.refusal };
 }
 
 /** The production `IngestBangumi` over this request's Prisma seam (#1792: egress required for anitabi). */
@@ -271,6 +279,7 @@ export function catalogIngestBangumi(
       guard: (bangumiId) => jobs.guard(bangumiId),
       ensurePending: (bangumiId) => jobs.ensurePending(bangumiId),
       markDone: (claim) => jobs.markDone(claim),
+      release: (claim) => jobs.release(claim),
       markFailed: (claim, opts) => jobs.markFailed(claim, opts),
       hasLiveFailure: (code, upstream) => jobs.hasLiveFailure(code, upstream),
       saveRawBangumi: (bangumiId, payload) => writeRawBangumi(query, bangumiId, payload),
