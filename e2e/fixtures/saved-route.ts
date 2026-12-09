@@ -65,9 +65,14 @@ function savedRoute(overrides: Partial<SavedRoute> = {}): SavedRoute {
   return { id: ROUTE_ID, title: "宇治めぐり", point_ids: ["p1", "p2", "p3"], status: "saved", saved_at: at, updated_at: at, ...overrides };
 }
 
-export async function openSavedRoute(page: Page, { places, route, search = "" }: SavedRouteVisit): Promise<void> {
+/** The frames the planned stops point at, and the one that has gone. */
+export async function stubPictures(page: Page): Promise<void> {
   await page.route("**/img/*.png*", (request) => request.fulfill({ body: SHOT_PNG, contentType: "image/png" }));
   await page.route("**/img/gone.png*", (request) => request.fulfill({ status: 404, body: "" }));
+}
+
+export async function openSavedRoute(page: Page, { places, route, search = "" }: SavedRouteVisit): Promise<void> {
+  await stubPictures(page);
   await page.route("**/v1/users/saved-routes", (request) => request.fulfill({ json: { saved_routes: [savedRoute(route)] } }));
   await page.route("**/v1/itinerary", (request) => request.fulfill({ json: plannedItinerary(places) }));
   await page.goto(`${ROUTE_PATH}${search}`);

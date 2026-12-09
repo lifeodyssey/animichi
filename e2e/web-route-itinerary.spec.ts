@@ -63,11 +63,11 @@ test.describe("the stops of a saved route", () => {
     await expect(page.getByRole("main")).not.toContainText(PLACEHOLDER);
   });
 
-  test("the stops have no serious accessibility violation", async ({ page }) => {
+  test("a route with every kind of stop has no serious accessibility violation", async ({ page }) => {
     await openSavedRoute(page, { places: UNEVEN_PLACES });
-    await expect(stops(page)).toHaveCount(UNEVEN_PLACES.length);
+    await expect(pins(page)).toHaveCount(UNEVEN_PLACES.length);
     await expect(page.locator(".app-splash")).toBeHidden();
-    const results = await new AxeBuilder({ page }).include(".chat-itinerary__timeline").withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    const results = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
     expect(results.violations.filter(({ impact }) => impact === "serious" || impact === "critical")).toEqual([]);
   });
 

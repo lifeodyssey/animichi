@@ -31,3 +31,23 @@ void test("respond in a mixed batch cannot terminate unfinished domain work", as
   await harness.close(BACKGROUND_CONTEXT);
   await repo.close(BACKGROUND_CONTEXT);
 });
+
+for (const scenario of [
+  { name: "a work still syncing with no spot yet", body: { rows: [], partial: true }, message: /still syncing/i },
+  { name: "a work with no spot at all", body: { rows: [] }, message: /No spots found here/ },
+]) {
+  void test(`respond to a search that found ${scenario.name} says so, never that the work has no spots unless it has none`, async () => {
+    const { repo, session, toolContext } = await fixture(() => Promise.resolve(Response.json({ ...scenario.body, synced_at: "2026-09-10" })));
+    const { harness } = await harnessFor(toolContext, [
+      fauxAssistantMessage(fauxToolCall("search_bangumi", { bangumi_id: "123" }), { stopReason: "toolUse" }),
+      fauxAssistantMessage(fauxToolCall("respond", { kind: "search", message: "No spots found here." }), { stopReason: "toolUse" }),
+    ], [respond, searchBangumi]);
+    await (await harness.lane("main", BACKGROUND_CONTEXT)).prompt("Find", undefined, BACKGROUND_CONTEXT);
+    const answer = (await session.findEntries({ type: "message" }, BACKGROUND_CONTEXT)).flatMap((entry) =>
+      entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "respond" ? [entry.message.details as { message: string }] : []);
+    assert.equal(answer.length, 1);
+    assert.match(answer[0]?.message ?? "", scenario.message);
+    await harness.close(BACKGROUND_CONTEXT);
+    await repo.close(BACKGROUND_CONTEXT);
+  });
+}

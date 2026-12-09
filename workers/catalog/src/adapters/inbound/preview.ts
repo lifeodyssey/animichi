@@ -7,6 +7,7 @@
 
 import { upstreamUnavailable } from "./errors";
 import { optional } from "../../application/optional";
+import { pointCoordinates, type PointCoordinates } from "../../enrich/point-coordinates";
 import {
   fetchAnitabiLite,
   UpstreamNotFoundError,
@@ -25,7 +26,7 @@ export interface MissPreview {
 /** Fetch a preview for an already-resolved bangumi id, including an empty preview. */
 export async function previewForWork(bangumiId: string, cfg: SourceConfig): Promise<MissPreview> {
   const lite = await fetchLitePreview(bangumiId, cfg);
-  return { bangumiId, points: lite.points.map((point) => previewPoint(point, bangumiId)) };
+  return { bangumiId, points: previewPoints(lite.points, bangumiId) };
 }
 
 /** Treat Anitabi 404 as a real empty preview and other failures as outages; a caller's cancel stays its own. */
@@ -39,11 +40,20 @@ async function fetchLitePreview(bangumiId: string, cfg: SourceConfig): Promise<A
   }
 }
 
-/** Map one raw Anitabi point to the public point contract, as the `/lite` preview does. */
-export function previewPoint(point: AnitabiPoint, bangumiId: string): Point {
-  const [latitude, longitude] = liteGeo(point.geo);
+/**
+ * Map raw Anitabi points to the public point contract, as the `/lite` preview does.
+ * A point with no usable position is left out, as the ingest leaves it out
+ * (`enrich/point-coordinates.ts`); the rest keep the upstream's order.
+ */
+export function previewPoints(raw: AnitabiPoint[], bangumiId: string): Point[] {
+  return raw.flatMap((point) => previewPoint(point, bangumiId) ?? []);
+}
+
+function previewPoint(point: AnitabiPoint, bangumiId: string): Point | null {
+  const coordinates = pointCoordinates(point);
+  if (coordinates === null) return null;
   return {
-    ...liteBase(point, bangumiId, latitude, longitude),
+    ...liteBase(point, bangumiId, coordinates),
     ...optional({
       episode: liteInt(point.ep), time_seconds: liteInt(point.s),
       origin: liteText(point.origin), origin_url: liteText(point.originURL ?? point.origin_url),
@@ -51,20 +61,14 @@ export function previewPoint(point: AnitabiPoint, bangumiId: string): Point {
   };
 }
 
-function liteBase(point: AnitabiPoint, bangumiId: string, latitude: number, longitude: number): Point {
+function liteBase(point: AnitabiPoint, bangumiId: string, coordinates: PointCoordinates): Point {
   return {
     id: liteString(point.id),
     name: liteString(point.name),
     bangumi_id: bangumiId,
     screenshot_url: liteImage(point.image),
-    latitude,
-    longitude,
+    ...coordinates,
   };
-}
-
-function liteGeo(raw: unknown): [number, number] {
-  if (!Array.isArray(raw) || raw.length < 2) return [0, 0];
-  return [Number(raw[0]) || 0, Number(raw[1]) || 0];
 }
 
 function liteImage(raw: unknown): string {

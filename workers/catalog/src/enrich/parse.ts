@@ -9,10 +9,13 @@
  *
  * This is the JSON trust boundary: every field is narrowed defensively from
  * `unknown` (object + isinstance-style guards, no `any`). A point lacking an id,
- * name, or coordinates is skipped. Two deliberate differences from Python:
+ * name, or usable coordinates (`point-coordinates.ts`) is skipped. Two deliberate differences from Python:
  * (a) name_cn is NOT back-filled from name (left null); (b) a legacy point missing
  * its screenshot is KEPT (image=null) rather than dropped.
  */
+
+import { asNum } from "./finite-number";
+import { pointCoordinates } from "./point-coordinates";
 
 const IMAGE_BASE = "https://image.anitabi.cn";
 
@@ -52,16 +55,6 @@ function isObject(value: unknown): value is Record<string, unknown> {
 function asStr(value: unknown): string | null {
   if (typeof value === "string") return value.trim() || null;
   if (typeof value === "number") return String(value);
-  return null;
-}
-
-/** Coerce an unknown JSON value to a finite number, or null. */
-function asNum(value: unknown): number | null {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim() !== "") {
-    const n = Number(value);
-    return Number.isFinite(n) ? n : null;
-  }
   return null;
 }
 
@@ -150,28 +143,10 @@ function nestedList(payload: unknown): unknown[] {
 /** Parse one point item, returning null if it lacks id/name/coords. */
 function tryParsePoint(bangumiId: string, item: Record<string, unknown>): PointRow | null {
   const id = asStr(item.id);
-  const coords = pointCoords(item);
+  const coords = pointCoordinates(item);
   const name = pickStr(item, ["name", "cn", "cn_name"]);
   if (!id || !coords || !name) return null;
   return buildPointRow(bangumiId, item, { id, name, ...coords });
-}
-
-/** Resolve [lat, lng] from the legacy lat/lng pair or the official geo array. */
-function pointCoords(item: Record<string, unknown>): { latitude: number; longitude: number } | null {
-  const geo = item.geo;
-  if (Array.isArray(geo) && geo.length >= 2) {
-    return numericCoords(asNum(geo[0]), asNum(geo[1]));
-  }
-  return numericCoords(asNum(item.lat), asNum(item.lng));
-}
-
-/** Combine a lat/lng pair into a coords object, or null if either is absent. */
-function numericCoords(
-  lat: number | null,
-  lng: number | null,
-): { latitude: number; longitude: number } | null {
-  if (lat === null || lng === null) return null;
-  return { latitude: lat, longitude: lng };
 }
 
 /** Assemble the `points` row from a narrowed point object. */

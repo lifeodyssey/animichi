@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import type { LocatedSpot, SpotCluster } from "../lib/spot-clusters";
 import { bubbleRadius, circlesMaxCount } from "../../bubble-map/bubble-geometry";
 import type { BubblePlacement, PointPlacement } from "../../bubble-map/bubble-geometry";
-import type { BasemapStatus, MountBasemapOptions } from "../../bubble-map/bubble-map-controller";
+import type { BasemapStatus, CloseReading, MountBasemapOptions } from "../../bubble-map/bubble-map-controller";
 import { clusterName, spotCountBadge } from "../search-copy";
 import type { ChatDict } from "../i18n";
 import { MapFallback } from "./ErrorStates/MapFallback";
@@ -19,16 +19,13 @@ export interface Basemap {
   readonly placements: readonly PointPlacement[];
 }
 
-type MapCallbacks = Pick<MountBasemapOptions, "onStatus" | "onProject">;
+type MapRequest = Required<Pick<MountBasemapOptions, "points" | "onStatus" | "onProject">> & Pick<MountBasemapOptions, "closeReading">;
 
-function attachTo(
-  container: HTMLDivElement | null, points: readonly LatLng[],
-  attach: AttachBasemap, callbacks: MapCallbacks,
-): (() => void) | undefined {
-  if (!container || points.length === 0) return undefined;
-  callbacks.onStatus("loading");
-  callbacks.onProject?.([]);
-  return attach({ container, points, ...callbacks, interactive: false });
+function attachTo(container: HTMLDivElement | null, attach: AttachBasemap, request: MapRequest): (() => void) | undefined {
+  if (!container || request.points.length === 0) return undefined;
+  request.onStatus("loading");
+  request.onProject([]);
+  return attach({ container, ...request, interactive: false });
 }
 
 function coordKey(points: readonly LatLng[]): string {
@@ -47,12 +44,12 @@ function useStablePoints(points: readonly LatLng[]): readonly LatLng[] {
   return held.current.points;
 }
 
-export function useBasemap(points: readonly LatLng[], attach: AttachBasemap): Basemap {
+export function useBasemap(points: readonly LatLng[], attach: AttachBasemap, closeReading?: CloseReading): Basemap {
   const ref = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<BasemapStatus>("loading");
   const [placements, setPlacements] = useState<readonly PointPlacement[]>([]);
   const stable = useStablePoints(points);
-  useEffect(() => attachTo(ref.current, stable, attach, { onStatus: setStatus, onProject: setPlacements }), [stable, attach]);
+  useEffect(() => attachTo(ref.current, attach, { points: stable, onStatus: setStatus, onProject: setPlacements, closeReading }), [stable, attach, closeReading]);
   return { ref, status, placements };
 }
 

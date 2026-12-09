@@ -36,7 +36,7 @@ export const PUBLISHED: PublishedPointRow = {
 
 interface RecorderState {
   rows?: PublishedPointRow[];
-  /** The points the work's stored answer holds: none until a suite says otherwise. */
+  /** The points the work's stored answer serves; no answer is on record until a suite says otherwise. */
   held?: Point[];
   guard: IngestGuard;
   /** What the first ask's whole-work fetch ends as; the work is not claimable by another asker until a suite says so. */
@@ -67,7 +67,7 @@ function fakeDbMethods(state: RecorderState): WorkPointsPort {
     },
     storedPreview: (bangumiId) => {
       state.stored.push(bangumiId);
-      return Promise.resolve({ bangumiId, points: state.held ?? [] });
+      return Promise.resolve(state.held === undefined ? null : { bangumiId, points: state.held });
     },
     ingest: {
       wholeWork: (bangumiId) => {
