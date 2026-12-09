@@ -4,12 +4,13 @@ import { readFileSync } from "node:fs";
 import { URL, fileURLToPath } from "node:url";
 
 // Pins the repository's wrangler.toml env blocks — the config surface the
-// edge worker actually deploys from. One contract lives here:
+// edge worker actually deploys from. Two contracts live here:
 //
 // 1. APP_ENV three-touchpoint check (feedback_env_var_three_touchpoints):
 //    each of the three environment blocks must set its own APP_ENV value,
 //    and they must not all collapse to the same (formerly hardcoded)
 //    "production" (issue #498).
+// 2. The ceilings on what production's visitors without an account may spend.
 //
 // test-type: unit (all cases parse a checked-in file; no network, no clock).
 
@@ -109,6 +110,12 @@ void test("wrangler.toml [vars] (default, wrangler dev) sets APP_ENV to developm
 
 void test("wrangler.toml [env.production.vars] sets APP_ENV to production", () => {
   assert.equal(appEnvInBlock("[env.production.vars]"), "production");
+});
+
+void test("production keeps the visitors' trial chat within 5 dollars a day in all and 20 messages each", () => {
+  // A missing or zero quota lifts the per-visitor ceiling without a word (owner decision of 2026-11-25).
+  assert.equal(valueInBlock("[env.production.vars]", "ANON_DAILY_COST_BUDGET_USD"), "5.0");
+  assert.equal(valueInBlock("[env.production.vars]", "ANON_DAILY_MESSAGE_QUOTA"), "20");
 });
 
 void test("wrangler.toml [env.staging.vars] sets APP_ENV to staging (the whole point of issue #498)", () => {

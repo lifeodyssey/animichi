@@ -4,10 +4,10 @@ import { accountId, config, stack } from "./config.ts"
 import { oneTimePinIdentityProviderId } from "./access-identity-provider.ts"
 
 // ── Staging: the Cloudflare Access front door (D3 #1369) ─────────────────────
-// Staging runs the same app as production *with anonymous access on*
+// Staging runs the same app as production, *anonymous access included*
 // (`ANON_ACCESS_ENABLED = "true"` in `workers/api/wrangler.toml`
-// `[env.staging.vars]`), so there is no login of its own keeping strangers out.
-// Access is that login: humans sign in against
+// `[env.staging.vars]`), so nothing of its own keeps strangers out. Production
+// is open to the public; staging is not, and Access is its login: humans sign in against
 // the identity policy below, automation presents the service token, and both
 // are decided by Cloudflare before a request is billed as a Worker invocation.
 //

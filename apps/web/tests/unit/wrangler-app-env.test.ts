@@ -63,11 +63,12 @@ describe("wrangler.jsonc APP_ENV declarations (AC5)", () => {
     expect(parseWranglerConfig().env[name]?.vars?.APP_ENV).toBe(name);
   });
 
-  it("staging RUNTIME_CONFIG carries neonAuthBaseUrl so Builds cannot ship the default", () => {
-    const raw = parseWranglerConfig().env.staging?.vars?.RUNTIME_CONFIG;
+  it.each(declaredEnvironments)("env.%s RUNTIME_CONFIG carries its sign-in and its Turnstile key, so neither ships unconfigured", (name) => {
+    const raw = parseWranglerConfig().env[name]?.vars?.RUNTIME_CONFIG;
     expect(typeof raw).toBe("string");
-    const payload = JSON.parse(String(raw)) as { neonAuthBaseUrl?: unknown };
-    expect(payload.neonAuthBaseUrl).toMatch(/^https:\/\/.+\.neon\.tech\//);
+    const config = parseRuntimeConfig(JSON.parse(String(raw)));
+    expect(config.neonAuthBaseUrl).toMatch(/^https:\/\/.+\.neon\.tech\//);
+    expect(config.turnstileSiteKey).toBeDefined();
   });
 
   // A `wrangler deploy` with no `--env` uses the top-level block. Its `name` is

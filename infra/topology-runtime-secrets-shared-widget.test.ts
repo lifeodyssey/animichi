@@ -2,8 +2,7 @@
  * widget, so only the owner stack may import it. A second stack that needs the
  * secret reads the same widget through the `getTurnstileWidget` data source.
  *
- * Production is that second stack the day anonymous access is enabled there;
- * its own file because a process can only install the mocks and load the
+ * Production is that second stack; its own file because a process can only install the mocks and load the
  * runtime-secrets program once.
  */
 import test from "node:test";

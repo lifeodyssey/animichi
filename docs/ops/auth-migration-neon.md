@@ -108,7 +108,7 @@ sign-up POST for the password user against that branch's own base URL (`neonctl 
 ## 5. Cutover checklist (S0.6 / S0.8 — executed AUTH-2 #950)
 
 - [x] apps/web login UI on Better Auth client SDK pointed at `$NEON_AUTH_BASE_URL` (magic link + email OTP; Google/Apple/X once prod OAuth creds exist).
-- [x] Edge worker: **JWKS-only Neon verification** — fetch + cache `$NEON_AUTH_JWKS_URL`, verify EdDSA signature by `kid`, check `iss`/`aud` == auth base URL and `exp`; Supabase verification and the dual-issuer flag are **deleted** (AUTH-2 #950 hard cut). Production JWKS stays unset until its Neon Auth branch is provisioned — empty fails closed.
+- [x] Edge worker: **JWKS-only Neon verification** — fetch + cache `$NEON_AUTH_JWKS_URL`, verify EdDSA signature by `kid`, check `iss`/`aud` == auth base URL and `exp`; Supabase verification and the dual-issuer flag are **deleted** (AUTH-2 #950 hard cut). Staging and production each name their own branch's JWKS (production since 2026-12-09, §8) — empty fails closed.
 - [ ] `neonctl neon-auth domain add <prod-domain>` (trusted redirect origins; keep `allow-localhost` for dev).
 - [ ] Branded email decision: `email-provider update --type standard` with own SMTP **or** webhook `send.magic_link` → own sender function (successor of `send-auth-email`, #312 step 3).
 - [ ] CI: `QA_NEON_USER_EMAIL` var + `QA_NEON_USER_PASSWORD` secret — **not provisioned, and not
@@ -199,10 +199,12 @@ as Cloudflare Secrets Store secrets in `infra/database-access`, which imports th
 `infra/src/neon-auth.ts` — all config-gated, so stacks apply
 unchanged until an operator sets `neonAuthBaseUrl` / `qaNeonUser*`.
 
-**Production:** `NEON_AUTH_JWKS_URL` is **not set for the edge Worker** (wrangler vars leave it
-empty) — the production edge fails closed on any bearer until its Neon Auth branch is provisioned.
-Provisioning the prod Neon Auth branch and setting the JWKS is an owner-sequenced step (tests in
-`workers/api/test/auth-config.test.ts` pin the unset state). CI still uploads a
+**Production:** `NEON_AUTH_JWKS_URL` in `workers/api/wrangler.toml` `[env.production.vars]` and
+`neonAuthBaseUrl` in `apps/web/wrangler.jsonc` name the production branch's Neon Auth (2026-12-09);
+`workers/api/test/auth-config.test.ts` pins them to each other and apart from staging's. They take
+effect at the next production release. Two choices for that launch are set in Neon, not here: members
+sign in with the link mailed to them and nothing else, with Google and password sign-in off, and the
+mail goes out from Neon's shared sender for now. CI still uploads a
 `NEON_AUTH_JWKS_URL` secret to the **users** Worker (staging + prod); that upload is now a dead
 binding — users trusts only the edge-forwarded identity and no longer reads it (AUTH-2 #950), so it
 can be dropped from `worker_secrets` at the next deploy-touch.

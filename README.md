@@ -89,8 +89,7 @@ order. Apply migrations in a dedicated deploy step, not at application startup.
 | `MIMO_API_KEY` | Primary model provider key |
 
 **Worker edge:** `NEON_AUTH_JWKS_URL` (the edge's ONLY identity source — AUTH-2 #950; verifies
-Neon Auth EdDSA JWTs against the branch JWKS; production stays unset/fails closed until its branch
-is provisioned). Catalog/users/jobs also need their Neon DSNs — see [`docs/ops/deployment.md`](docs/ops/deployment.md).
+Neon Auth EdDSA JWTs against the environment's own branch JWKS; unset fails closed). Catalog/users/jobs also need their Neon DSNs — see [`docs/ops/deployment.md`](docs/ops/deployment.md).
 
 **Web (`apps/web`):** `VITE_NEON_AUTH_BASE_URL` — the Better Auth client origin (login UI + JWT
 exchange); `VITE_TURNSTILE_SITE_KEY` — see [`apps/web/.env.example`](apps/web/.env.example).

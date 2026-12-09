@@ -2,8 +2,9 @@
  *
  * `storeNeonAuthDeclarations` (`database-access/store-secrets.ts`) writes each
  * Auth secret only when its key is set, so an unset `neonAuthBaseUrl` stores no
- * `NEON_AUTH_JWKS_URL` at all, and the API Worker then fails closed on every
- * bearer. The first test is the presence anchor `testing/harness.ts` asks of
+ * `NEON_AUTH_JWKS_URL` at all. Production must leave it unset: the name has no
+ * stack suffix, so it would overwrite staging's in the one shared store. The API
+ * Worker reads the address from its wrangler vars instead. The first test is the presence anchor `testing/harness.ts` asks of
  * an absence: a short read of the graph fails it instead of passing the second.
  */
 import test from "node:test";

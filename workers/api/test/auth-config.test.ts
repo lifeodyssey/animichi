@@ -17,7 +17,7 @@ process.stdout.write(String(config.name));
 const READ_RUNTIME_CONFIG_SCRIPT = `
 process.env.WRANGLER_WRITE_LOGS = "false";
 const { unstable_readConfig } = await import("wrangler");
-const config = unstable_readConfig({ config: process.argv[1], env: "staging" });
+const config = unstable_readConfig({ config: process.argv[1], env: process.argv[2] });
 process.stdout.write(String(config.vars?.RUNTIME_CONFIG ?? ""));
 `;
 
@@ -44,27 +44,28 @@ function parsedWorkerName(environment: string): string {
   );
 }
 
-function stagingAuthBaseUrl(): string {
+function webAuthBaseUrl(environment: string): string {
   const path = `${ROOT}apps/web/wrangler.jsonc`;
-  const raw = execFileSync(process.execPath, ["--input-type=module", "--eval", READ_RUNTIME_CONFIG_SCRIPT, path], { encoding: "utf8" });
+  const raw = execFileSync(process.execPath, ["--input-type=module", "--eval", READ_RUNTIME_CONFIG_SCRIPT, path, environment], { encoding: "utf8" });
   const config = JSON.parse(raw) as { neonAuthBaseUrl?: unknown };
-  if (typeof config.neonAuthBaseUrl !== "string") assert.fail("web staging config must declare its Neon Auth SDK endpoint");
+  if (typeof config.neonAuthBaseUrl !== "string") assert.fail(`web ${environment} config must declare its Neon Auth SDK endpoint`);
   return config.neonAuthBaseUrl;
 }
 
-// AUTH-2 #950 hard cut: the JWKS URL is the edge's ONLY identity source;
-// the activation flag and issuer slot are deleted. Production must not carry
-// a JWKS until its branch is provisioned (empty fails closed).
-void test("staging pins the Neon Auth JWKS as the only identity source", () => {
-  const staging = blockFor("[env.staging.vars]");
-  const expected = `${stagingAuthBaseUrl()}/.well-known/jwks.json`;
-  assert.equal(hasAssignment(staging, "NEON_AUTH_JWKS_URL", expected), true, "edge JWKS must match the web SDK endpoint");
-  assert.equal(staging.includes("REDACTED"), false, "staging auth must not deploy a placeholder endpoint");
-});
+// AUTH-2 #950 hard cut: the JWKS URL is the edge's ONLY identity source; the
+// activation flag and issuer slot are deleted. The browser signs in at the web
+// config's endpoint, so an edge that verifies another branch refuses every login.
+for (const environment of ["staging", "production"]) {
+  void test(`${environment} verifies the Neon Auth branch its web app signs in at`, () => {
+    const block = blockFor(`[env.${environment}.vars]`);
+    const expected = `${webAuthBaseUrl(environment)}/.well-known/jwks.json`;
+    assert.equal(hasAssignment(block, "NEON_AUTH_JWKS_URL", expected), true, "edge JWKS must match the web SDK endpoint");
+    assert.equal(block.includes("REDACTED"), false, `${environment} auth must not deploy a placeholder endpoint`);
+  });
+}
 
-void test("production has no JWKS yet — unprovisioned fails closed", () => {
-  const prod = blockFor("[env.production.vars]");
-  assert.equal(hasAssignment(prod, "NEON_AUTH_JWKS_URL", ""), false, "production JWKS must stay unset until the branch is provisioned");
+void test("production signs its members in at its own Neon Auth branch", () => {
+  assert.notEqual(webAuthBaseUrl("production"), webAuthBaseUrl("staging"));
 });
 
 void test("bare Wrangler deploy has no target, while named environments keep theirs", () => {
