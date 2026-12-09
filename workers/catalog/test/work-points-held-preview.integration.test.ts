@@ -7,8 +7,9 @@
  * record. Asked for points, the read would otherwise fetch a `/lite` preview
  * per request — a hundred readers spend the hourly ceiling the full fetches
  * share. What the run already stored answers instead. A work nobody has
- * fetched yet has nothing on record, and still gets the upstream's fast
- * preview.
+ * fetched yet has nothing on record: its first ask fetches the whole work, and
+ * asks for no preview when the egress's ceiling is spent, which refuses the
+ * preview as it refuses the full payload.
  */
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } from "vitest";
@@ -38,14 +39,6 @@ const COORDLESS = Array.from({ length: 12 }, (_, index) => ({
 /** The ten the read path serves out of that answer, in its order. */
 const HELD = COORDLESS.slice(0, 10).map((point) => point.id);
 
-/** What the upstream's fast preview answers for a work nothing has fetched. */
-const LITE = Array.from({ length: 10 }, (_, index) => ({
-  id: `lite${String(index + 1)}`,
-  name: `预览点${String(index + 1)}`,
-  image: `/lite${String(index + 1)}.jpg`,
-  geo: [34.85 + index / 1000, 135.8 + index / 1000],
-}));
-
 let pool: pg.Pool;
 let query: CatalogPrisma;
 let seams: PlaneSeams;
@@ -60,20 +53,25 @@ const heldFetch: FetchLike = (url) => {
   });
 };
 
-/** Records every URL the read path asks for, and answers a `/lite` preview. */
-const liteFetch: FetchLike = (url) => {
+/**
+ * Records every URL the read path asks for; the egress's ceiling is spent. The
+ * service counts every operation against one ceiling and decides before it
+ * relays (`apps/anitabi-egress/src/egress-service.ts`), so the full payload and
+ * the `/lite` preview are refused alike. Bangumi is not behind it.
+ */
+const spentCeilingFetch: FetchLike = (url) => {
   requested.push(url);
+  if (!url.startsWith(ANITABI_EGRESS_BASE_URL)) {
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(SUBJECT) });
+  }
   return Promise.resolve({
-    ok: true, status: 200, headers: relayedHeader(), json: () => Promise.resolve(liteBody()),
+    ok: false, status: 429, json: () => Promise.resolve(null),
+    headers: { get: (name) => ({ "x-egress-response": "refused-here", "x-egress-refusal": "ceiling" })[name] ?? null },
   });
 };
 
 function relayedHeader(): { get(name: string): string | null } {
   return { get: (name) => (name === "x-egress-response" ? "relayed-upstream" : null) };
-}
-
-function liteBody(): { litePoints: unknown[]; pointsLength: number } {
-  return { litePoints: LITE, pointsLength: LITE.length * 8 };
 }
 
 /** The 06:00 run's own fetch: the full payload for the work, the subject for Bangumi. */
@@ -140,12 +138,12 @@ databaseDescribe("reading a work whose raw answer is already on record", () => {
     expect(await jobStatus()).toBe("pending");
   });
 
-  it("asks the upstream for a preview when no answer is on record", async () => {
+  it("fetches the whole work, and asks for no preview, when nothing is on record and the egress's ceiling is spent", async () => {
     const port = workPointsDb(query, stubEgressSigningKey());
 
-    const result = await pointsByBangumiId(port, WORK, { fetchImpl: liteFetch });
+    const result = await pointsByBangumiId(port, WORK, { fetchImpl: spentCeilingFetch });
 
-    expect(requested).toEqual([`${ANITABI_EGRESS_BASE_URL}/anitabi/lite/${WORK}`]);
-    expect(result.rows.map((row) => row.id)).toEqual(LITE.map((point) => point.id));
+    expect(requested.filter((url) => url.startsWith(ANITABI_EGRESS_BASE_URL))).toEqual([`${ANITABI_EGRESS_BASE_URL}/anitabi/points/${WORK}`]);
+    expect(result).toMatchObject({ rows: [], partial: true });
   });
 });

@@ -154,6 +154,7 @@ app.use("/catalog/*", async (c: Context<{ Bindings: Env }, "/catalog/*">, next) 
       egressSigningKey: await egressSigningKeyFromEnv(c.env),
       // Catalog has no public host, so this header came over the API Worker's binding.
       requestId: acceptedRequestId(c.req.header(REQUEST_ID_HEADER)),
+      waitUntil: (run) => { c.executionCtx.waitUntil(run); },
       timing: segmentTimer(c),
     },
   });

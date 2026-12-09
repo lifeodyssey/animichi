@@ -97,6 +97,11 @@ export class JobStore {
     return fencedOutcome(await this.query.executor.query(markDonePlan(this.query, claim)));
   }
 
+  /** Give the claim back, unless the row no longer carries it: the work returns to pending for the next asker or the drain. */
+  async release(claim: JobClaim): Promise<ClaimWrite> {
+    return fencedOutcome(await this.query.executor.query(fencedUpdate(this.query, claim, PENDING)));
+  }
+
   /** Mark the claimed job failed and park it behind negative_cached_until = now()+ttl, unless the claim was lost. */
   async markFailed(claim: JobClaim, opts: FailureOptions): Promise<ClaimWrite> {
     if (opts.ttlSeconds <= 0) throw new Error("ttlSeconds must be > 0");

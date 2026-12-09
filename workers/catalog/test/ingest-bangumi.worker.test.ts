@@ -37,6 +37,7 @@ function makeStore(rec: Recorder): IngestStore {
     },
     guard: () => Promise.resolve(held ? "in_progress" : "ready"),
     ensurePending: () => Promise.resolve(),
+    release: () => Promise.resolve("recorded"),
     markDone: (claim) => {
       rec.calls.push(`done:${claim.workId}`);
       rec.done++;
