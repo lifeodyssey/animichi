@@ -48,7 +48,14 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
   }));
   const next = page.offset + page.limit;
   return { messages: all.slice(page.offset, next).map((item) => item.message), revision: entries.at(-1)?.seq ?? 0,
-    next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(entries, all.slice(page.offset, next).map((item) => item.entry)) };
+    next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(entries, pageEntries(entries, all, page)) };
+}
+
+/** Every entry is on one page, shown or not: a page runs from its first row to the next page's, so the steps of a call
+ * that said nothing are read with the rows around it. */
+function pageEntries(entries: readonly Entry[], rows: readonly HistoryItem[], { offset, limit }: HistoryPage): readonly Entry[] {
+  const positionOf = (row: HistoryItem | undefined) => row ? entries.indexOf(row.entry) : entries.length;
+  return entries.slice(positionOf(rows[offset]), positionOf(rows[offset + limit]));
 }
 
 async function historyRun(storage: Storage | Session, context: Context): Promise<SessionRunStatus | null> {
@@ -91,9 +98,9 @@ function historyMessage(entry: Entry): SessionHistoryMessage[] {
   return proseMessage(message, entry.timestamp);
 }
 
+/** What a person or the assistant said. The calls an assistant made are its own working, and a message that only makes
+ * them says nothing. */
 function proseMessage(message: Extract<import("@earendil-works/pi-agent-core").AgentMessage, { role: "user" | "assistant" }>, timestamp: number): SessionHistoryMessage[] {
-  const calls = message.role === "assistant" ? message.content.filter((part) => part.type === "toolCall") : [];
-  const text = scrub.text(messageText(message));
-  const content = calls.length ? JSON.stringify({ content: text, tool_calls: calls.map((call) => ({ id: call.id, type: "function", function: { name: call.name, arguments: scrub.text(JSON.stringify(call.arguments)) } })) }) : text;
+  const content = scrub.text(messageText(message));
   return content ? [{ role: message.role, content, created_at: new Date(timestamp).toISOString(), response_data: null }] : [];
 }

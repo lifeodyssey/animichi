@@ -121,6 +121,7 @@ case_reports_a_refusal_code() {
   run_script > "$WORKSPACE/out" && fail "an unavailable probe must fail the release"
   grep -q "migrator answered HTTP 503" "$WORKSPACE/out" || fail "must name the status: $(cat "$WORKSPACE/out")"
   grep -q "schema_probe_unavailable" "$WORKSPACE/out" || fail "must carry the stable code: $(cat "$WORKSPACE/out")"
+  [ "$(calls)" = "catalog-schema " ] || fail "a 503 that is not the identity outage must not be retried: $(calls)"
   teardown
 }
 

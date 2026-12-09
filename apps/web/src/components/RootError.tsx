@@ -1,4 +1,10 @@
-import { Link } from "@tanstack/react-router";
+import { useDict } from "../i18n/LocaleProvider";
+import { PageLocaleProvider } from "../i18n/page-locale";
+import { StandalonePage } from "./StandalonePage";
+
+function RootErrorPage() {
+  return <StandalonePage titleId="root-error-title" {...useDict().rootError} />;
+}
 
 /**
  * Branded root error boundary: the last-resort catch-all above every route.
@@ -6,12 +12,5 @@ import { Link } from "@tanstack/react-router";
  * (env vars, upstream messages, stack traces) must not reach the user.
  */
 export function RootError() {
-  return (
-    <main className="app-shell hero compact" aria-labelledby="root-error-title">
-      <p className="eyebrow">Animichi</p>
-      <h1 id="root-error-title">Something went wrong</h1>
-      <p className="tagline">Please try again later.</p>
-      <Link className="home-link" to="/">Return home</Link>
-    </main>
-  );
+  return <PageLocaleProvider><RootErrorPage /></PageLocaleProvider>;
 }

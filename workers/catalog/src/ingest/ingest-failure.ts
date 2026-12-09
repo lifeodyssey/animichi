@@ -33,7 +33,7 @@ import {
   UpstreamRefusedError,
   type UpstreamName,
 } from "./upstream-failures";
-import { EgressRefusedError } from "./egress-refusal";
+import { EgressRefusedError, type EgressRefusalReason } from "./egress-refusal";
 
 export type IngestErrorCode = (typeof IngestErrorCode)[keyof typeof IngestErrorCode];
 
@@ -67,13 +67,15 @@ export interface IngestFailure {
   readonly code: IngestErrorCode;
   readonly cause: string;
   readonly upstream: UpstreamName | null;
+  /** Why our own egress refused, when that is what failed: the egress's refusals are not the upstream's answers. */
+  readonly refusal?: EgressRefusalReason;
 }
 
 /** Classify a pipeline failure; the refusal is checked before its parent fault type. */
 export function classifyIngestFailure(err: unknown): IngestFailure {
   if (err instanceof UpstreamNotFoundError) return { code: IngestErrorCode.NotFound, cause: err.message, upstream: null };
   if (err instanceof EgressRefusedError) {
-    return { code: IngestErrorCode.EgressRefused, cause: err.message, upstream: null };
+    return { code: IngestErrorCode.EgressRefused, cause: err.message, upstream: null, refusal: err.reason };
   }
   if (err instanceof UpstreamRefusedError) return upstreamFailure(IngestErrorCode.UpstreamRefused, err);
   if (err instanceof UpstreamFetchError) return upstreamFailure(IngestErrorCode.UpstreamFault, err);

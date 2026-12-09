@@ -111,6 +111,9 @@ Root guide: `../../AGENTS.md`.
   `src/features/chat/lib/` — do NOT recreate a `chat` directory under `src/lib/`.
 - `route-detail` is single-homed too: `src/features/route-detail/` holds its components, hooks and
   `lib/` — do NOT recreate a `route-detail` directory under `src/lib/` or `src/components/`.
+- A saved route's plan (map and stops) is drawn by the chat route card's own parts
+  (`src/features/chat/components/SavedRoutePlan.tsx`). Neither feature imports the other: the route
+  file `src/routes/routes/$routeId.tsx` hands the plan to `RouteDetailView` as its children.
 
 ## Key files + entrypoints
 
@@ -118,7 +121,8 @@ Root guide: `../../AGENTS.md`.
 - `src/routes/index.tsx` → `src/features/seo/DoorwaySummary.tsx` — the served `/` body.
 - `src/routes/settings.tsx` + `src/components/settings/` — the dedicated settings page. It composes
   app preferences and BYOK with `animal-island-ui-tailwind` controls; chat only links to the route.
-- `src/components/NotFound.tsx` — branded 404.
+- `src/components/NotFound.tsx` — branded 404; with `RootError.tsx`, the outermost error page, it
+  stands outside every route and takes its language from `src/i18n/page-locale.tsx`.
 - `src/router.tsx` — TanStack router factory.
 - `vite.config.ts` — TanStack Start/Nitro/React build composition.
 - `wrangler.jsonc` — `.output/server/index.mjs` Worker entry + static asset binding.

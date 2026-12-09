@@ -11,8 +11,8 @@ import { deferred } from "./deferred";
 import { databaseDescribe, openPlaneSeams, truncateCatalogPool, type PlaneSeams } from "./integration-db";
 
 /**
- * SUT: the ingest claim's completion and failure writes (`JobStore.markDone` /
- * `markFailed`) and what `IngestBangumi` does when they find the claim gone.
+ * SUT: the ingest claim's completion, failure and release writes (`JobStore.markDone` /
+ * `markFailed` / `release`) and what `IngestBangumi` does when they find the claim gone.
  *
  * A claim that outlives RUNNING_TTL can be taken over by another invocation,
  * which restamps `started_at` and keeps the row `running`. The stalled holder
@@ -103,6 +103,15 @@ databaseDescribe("JobStore fenced writes after a takeover", () => {
     expect(await new JobStore(query).markDone(loser)).toBe("claim_lost");
     expect(await jobRow("lost-done")).toEqual(before);
     expect(await new JobStore(query).markDone(winner)).toBe("recorded");
+  });
+
+  it("refuses the stalled holder's release: the winner's claim is not given away", async () => {
+    const { loser, winner } = await takenOver("lost-release");
+    const before = await jobRow("lost-release");
+    expect(await new JobStore(query).release(loser)).toBe("claim_lost");
+    expect(await jobRow("lost-release")).toEqual(before);
+    expect(await new JobStore(query).release(winner)).toBe("recorded");
+    expect(await jobRow("lost-release")).toMatchObject({ status: "pending", started_at: null });
   });
 
   it("refuses the stalled holder's failure and parks nothing", async () => {

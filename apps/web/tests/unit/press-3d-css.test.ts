@@ -14,7 +14,6 @@ import { ruleDeclaration, sharedRuleDeclaration } from "./stylesheet-probe";
  */
 const MEMBERS = [
   ".anime-press",
-  ".route-press",
   ".route-goldbar",
 ];
 

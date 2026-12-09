@@ -22,6 +22,8 @@ TARGET_ENVIRONMENT="${1:?target environment required}"
 CONTRACT_FILE="${2:-release/migrator/bundle/contract.json}"
 # shellcheck source=scripts/delivery/migrator-bundle.sh
 source "$(dirname "${BASH_SOURCE[0]}")/migrator-bundle.sh"
+# shellcheck source=scripts/delivery/identity-outage.sh
+source "$(dirname "${BASH_SOURCE[0]}")/identity-outage.sh"
 RESPONSE="${RUNNER_TEMP:-/tmp}/migrate-$TARGET_ENVIRONMENT.json"
 # The propagation window: 12 × 5s covers the observed Cloudflare rollout, and
 # the tests shrink both so they assert the behaviour, not the wall clock.
@@ -50,11 +52,16 @@ stale_bundle_response() {
 
 # A bundle can change between the health check and POST; re-poll that race only.
 trigger() {
-  local body="$1" attempt=1 code
+  local body="$1" attempt=1 unavailable=1 code
   while [ "$attempt" -le "$STALE_ATTEMPTS" ]; do
     await_migrator_bundle "$PRISMA_REF" || fail "migrator never served schema identity $PRISMA_REF"
     code="$(post_migrate "$body")"
     [ "$code" = 200 ] && return 0
+    if identity_unavailable_response "$code" "$RESPONSE"; then
+      await_identity_retry "$unavailable" || report_failure "migrator could not verify the caller's identity after $IDENTITY_ATTEMPTS attempts"
+      unavailable=$((unavailable + 1))
+      continue
+    fi
     stale_bundle_response "$code" || report_failure "migrator returned HTTP $code"
     echo "migrator answered 409 $(jq -r .error "$RESPONSE"); re-polling ($attempt/$STALE_ATTEMPTS)"
     attempt=$((attempt + 1))
