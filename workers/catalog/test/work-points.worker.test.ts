@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { pointsByBangumiId } from "../src/adapters/inbound/work-points";
+import { describe, expect, it, vi } from "vitest";
+import { pointsByBangumiId, type WorkPointsPort } from "../src/adapters/inbound/work-points";
 import { PREVIEW, PUBLISHED, fakeDb } from "./work-points.fixtures";
 
 describe("pointsByBangumiId tiered ingest", () => {
@@ -52,6 +52,88 @@ describe("pointsByBangumiId tiered ingest", () => {
     const result = await pointsByBangumiId(db, "115908");
     expect(result).toMatchObject({ rows: [], partial: true });
     expect([previews, parked]).toEqual([[], []]);
+  });
+});
+
+describe("pointsByBangumiId on the first ask for a work nobody has fetched", () => {
+  it("answers the published points, not partial, once the whole work was fetched and stored", async () => {
+    const { db, previews, parked } = fakeDb({ wholeWork: "ingested", afterWholeWork: [PUBLISHED] });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result.rows.map((point) => point.id)).toEqual(["published-1"]);
+    expect(result.partial).toBeUndefined();
+    expect([previews, parked]).toEqual([[], []]);
+  });
+
+});
+
+describe("pointsByBangumiId on the first ask when an answer is on record or the ceiling is spent", () => {
+  it("fetches nothing when an answer is already on record: it serves that answer and queues the work", async () => {
+    const { db, previews, parked, wholeWorks } = fakeDb({ held: [PREVIEW], wholeWork: "ingested" });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
+    expect([wholeWorks, previews, parked]).toEqual([[], [], ["115908"]]);
+  });
+
+  it("asks for no preview when the egress's ceiling is spent: a sync in progress, nothing on record", async () => {
+    const { db, previews } = fakeDb({ wholeWork: "over_ceiling" });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect(previews).toEqual([]);
+  });
+
+  it("serves an answer that appeared on record meanwhile, and asks for no preview, when the ceiling is spent", async () => {
+    const { db, previews } = fakeDb({ wholeWork: "over_ceiling" });
+    db.storedPreview = vi.fn<WorkPointsPort["storedPreview"]>()
+      .mockResolvedValueOnce({ bangumiId: "115908", points: [] })
+      .mockResolvedValueOnce({ bangumiId: "115908", points: [PREVIEW] });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
+    expect(previews).toEqual([]);
+  });
+
+  it("answers the preview, with the work queued, when the work was ingested yet nothing is published", async () => {
+    const { db, previews, parked } = fakeDb({ wholeWork: "ingested", afterWholeWork: [] });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
+    expect([previews, parked]).toEqual([["115908"], ["115908"]]);
+  });
+
+  it("answers that the work has no points, without a preview, when the upstream has none", async () => {
+    const { db, previews, wholeWorks } = fakeDb({ wholeWork: "empty" });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [] });
+    expect(result.partial).toBeUndefined();
+    expect([previews, wholeWorks]).toEqual([[], ["115908"]]);
+  });
+
+  it("answers a sync in progress, without fetching or previewing, when another asker holds the work", async () => {
+    const { db, previews } = fakeDb({ wholeWork: "held" });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [], partial: true });
+    expect(previews).toEqual([]);
+  });
+
+  it.each(["failed", "timed_out"] as const)("answers as it did before the whole fetch when it %s: the preview, with the work queued", async (outcome) => {
+    const { db, previews, parked } = fakeDb({ wholeWork: outcome });
+
+    const result = await pointsByBangumiId(db, "115908");
+
+    expect(result).toMatchObject({ rows: [PREVIEW], partial: true });
+    expect([previews, parked]).toEqual([["115908"], ["115908"]]);
   });
 });
 

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { operationResult } from "@earendil-works/pi-agent-core/harness/session";
 import { fixture, harnessFor } from "../../../packages/agent/test/native-tool-fixture.ts";
 import { resolveAnime } from "@animichi/agent/tools";
@@ -12,7 +12,7 @@ async function runningOperation() {
   const release = Promise.withResolvers<boolean>();
   const resources = await fixture(() => Promise.resolve(Response.json({ outcome: "not_found", reason: "anime_not_found" })));
   const { harness } = await harnessFor(resources.toolContext, [
-    fauxAssistantMessage(fauxToolCall("resolve_anime", { title: "Find it" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage([fauxText("Looking it up"), fauxToolCall("resolve_anime", { title: "Find it" })], { stopReason: "toolUse" }),
     async () => { paused.resolve(true); await release.promise; return fauxAssistantMessage("Finished"); },
   ], [resolveAnime]);
   const lane = await harness.lane("main", context);

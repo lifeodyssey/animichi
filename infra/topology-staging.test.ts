@@ -18,6 +18,8 @@ const built: Built[] = await buildStack("staging", {
   // Object config reaches the program as the JSON blob Pulumi stores it as.
   stagingAccessAllowedEmails: '["owner@example.test", "second@example.test"]',
   neonAuthBaseUrl: "https://neon-auth.example.test/neondb/auth",
+  supportMailbox: "private.mailbox@example.com",
+  supportMailboxVerified: "true",
 });
 
 const CUSTOM_DOMAIN = "cloudflare:index/workersCustomDomain:WorkersCustomDomain";
@@ -88,6 +90,12 @@ test("staging owns none of the zone-hardening resources", () => {
   assert.deepEqual(ofType(built, ZONE_SETTING), []);
   const rateLimit = ofType(built, RULESET).find((r) => r.name === "animichi-api-rate-limit");
   assert.equal(rateLimit, undefined, "staging must not declare the rate-limit ruleset");
+});
+
+test("staging forwards no mail, even with the mailbox configured", () => {
+  // The zone is shared, and prod owns what is zone-wide: two stacks enabling
+  // Email Routing on it would fight, and destroying one would switch it off.
+  assert.deepEqual(built.filter((resource) => resource.type.includes("emailRouting")), []);
 });
 
 test("an ordinary input on this same stack is NOT sealed", () => {

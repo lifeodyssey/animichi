@@ -72,6 +72,10 @@ bindings remain in Wrangler; route ownership stays here. Root guide: `../AGENTS.
   caller out with no red anywhere; `topology-staging-access.test.ts` pins both, along with the
   hostname list and both policies. Staging only: production has a real login, and
   `topology-prod.test.ts` pins that no application, policy or token is built there.
+- `src/support-mail.ts` — production's Email Routing: the published support address, forwarded to
+  the encrypted `supportMailbox`. Two applies, with the mailbox owner's verification click between
+  them; `Pulumi.prod.yaml` orders them among the domain steps. Prod only, because Email Routing is
+  zone-wide.
 - `src/neon-auth.ts` — pure Neon Auth derivation (JWKS URL ↔ issuer base URL, env-var names).
   `jwksUrlFromAuthBaseUrl` is the JWKS address's one definition: only the two Pulumi programs
   derive the address, and `database-access/store-secrets.ts` imports it from here.

@@ -26,6 +26,12 @@ export interface CatalogContext {
   egressSigningKey?: string;
   /** The gateway's request ID, for this request's lines; absent when none came. */
   requestId?: string;
+  /**
+   * The invocation's `waitUntil`. The first ask's whole-work run is handed to it
+   * so a caller who leaves does not end the invocation before the run has given
+   * its claim back (`ingest/whole-work.ts`); the answer still waits for the run.
+   */
+  waitUntil?: (run: Promise<unknown>) => void;
 }
 
 /**
@@ -54,7 +60,7 @@ const resolve = os.resolve.handler(async ({ input, context, signal }) =>
 );
 
 const pointsById = os.pointsByBangumiId.handler(async ({ input, context, signal }) =>
-  pointsByBangumiId(workPointsDb(context.prisma, context.egressSigningKey, signal), input.bangumi_id, {
+  pointsByBangumiId(workPointsDb(context.prisma, context.egressSigningKey, signal, { waitUntil: context.waitUntil }), input.bangumi_id, {
     fetchImpl: context.fetchImpl,
     egressSigningKey: context.egressSigningKey,
   }),

@@ -16,3 +16,25 @@ export function abortTimeoutsOnFakeClock(): number[] {
   });
   return armedAt;
 }
+
+/** An `AbortSignal.timeout` armed by a request: how long it was asked for, and the means to fire it. */
+export interface ArmedTimeout {
+  readonly ms: number;
+  fire(): void;
+}
+
+/**
+ * `AbortSignal.timeout` that fires only when the test says so, and records what it was asked for.
+ * Unlike {@link abortTimeoutsOnFakeClock} it needs no fake `setTimeout`: a test that moves a
+ * clock for twelve seconds would also run the database pool's own timers, and the pool would
+ * close under a request that still has database work to do.
+ */
+export function abortTimeoutsFiredByHand(): ArmedTimeout[] {
+  const armed: ArmedTimeout[] = [];
+  vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+    const controller = new AbortController();
+    armed.push({ ms, fire: () => { controller.abort(new DOMException("The operation timed out.", "TimeoutError")); } });
+    return controller.signal;
+  });
+  return armed;
+}
