@@ -11,8 +11,12 @@ idle session stops waking; the next start or submission registers it again. The 
 to five seconds, for a registration whose commit is still in flight. A failed read, or a wait that
 runs out, leaves the schedule registered. Explicit Session exclusion covers admission,
 reconciliation, drive and settlement across database awaits.
-The model's published pricing is retained; the harness owns retry scheduling and provider-level
-retries are disabled. Client cancellation never becomes the operation Context's cancellation.
+The model's published pricing is retained, its context is not: the platform sends at most 200,000
+tokens a request (`native-models.ts`). Past that the host compacts the conversation itself, without a
+model request (`platform-compaction.ts`), so a compaction adds neither cost nor model time to the turn.
+A member's own model keeps its context and the summary Pi asks it for. The harness owns retry
+scheduling and provider-level retries are disabled. Client cancellation never becomes the operation
+Context's cancellation.
 
 Request identity comes from the existing gateway. Admission persists its request-key mapping
 before anonymous reservation or native accept. Every drive and tool execution rechecks existing

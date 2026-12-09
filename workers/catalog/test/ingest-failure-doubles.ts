@@ -102,6 +102,7 @@ export function parkedStore(options: ParkOptions = {}): Parked {
     acquire: (id) => Promise.resolve(claimOn(id)),
     guard: () => Promise.resolve("ready"),
     ensurePending: () => Promise.resolve(),
+    release: () => Promise.resolve("recorded"),
     markDone: () => Promise.resolve("recorded"),
     markFailed: (_claim, opts) => park(options, failures, opts),
     hasLiveFailure: (code, upstream) => Promise.resolve(liveOf(code, liveRefusals, liveCoordinateLess).has(upstream)),

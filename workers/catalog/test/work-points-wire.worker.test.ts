@@ -30,12 +30,23 @@ function context(responses: unknown[][], fetchImpl?: typeof fetch): CatalogConte
   return { prisma: fakeCatalogPrisma(...responses), fetchImpl };
 }
 
-/** A context whose upstream answers one `/lite` body, stamped as the egress service stamps a relayed answer. */
+/**
+ * A context for a work nobody has fetched, whose upstream answers the first-ten `/lite` body
+ * (stamped as the egress service stamps a relayed answer) but cannot deliver the whole work:
+ * the egress's own upstream timeout refuses it, so the answer is the preview.
+ */
 function liteContext(litePoints: unknown[]): CatalogContext {
   const body = JSON.stringify({ pointsLength: litePoints.length, litePoints });
-  const fetchImpl = vi.fn<typeof fetch>(() =>
-    Promise.resolve(new Response(body, { headers: { "x-egress-response": "relayed-upstream" } })));
-  return { prisma: fakeCatalogPrisma([]), fetchImpl, egressSigningKey: stubEgressSigningKey() };
+  const refused = { "x-egress-response": "refused-here", "x-egress-refusal": "upstream-timeout" };
+  const fetchImpl = vi.fn<typeof fetch>((input) => {
+    const url = input instanceof Request ? input.url : String(input);
+    if (url.includes("/anitabi/lite/")) return Promise.resolve(new Response(body, { headers: { "x-egress-response": "relayed-upstream" } }));
+    if (url.includes("/anitabi/points/")) return Promise.resolve(new Response("", { status: 429, headers: refused }));
+    return Promise.resolve(Response.json({ id: 3302, name: "響け！ユーフォニアム" }));
+  });
+  // published read, guard read, the stored answer read, the claim's UPDATE, the park of the refused attempt.
+  const claimed = [[], [], [], [{ work_id: "3302", started_at: "2026-12-09T00:00:00.000Z" }], [{ work_id: "3302" }]];
+  return { prisma: fakeCatalogPrisma(...claimed), fetchImpl, egressSigningKey: stubEgressSigningKey() };
 }
 
 function unreachableContext(): CatalogContext {
@@ -49,9 +60,11 @@ describe("work-id contract on the OpenAPI wire", () => {
     expect(await response.json()).toMatchObject({ defined: false, status: 400 });
   });
 
-  it("serializes UPSTREAM_UNAVAILABLE for a preview outage", async () => {
+  it("serializes UPSTREAM_UNAVAILABLE for a preview outage, after the whole-work attempt has failed and parked", async () => {
     const fetchImpl = (() => Promise.reject(new Error("anitabi down"))) as unknown as typeof fetch;
-    const response = await call({ bangumi_id: "3302" }, context([[]], fetchImpl));
+    // published read, guard read, the stored answer read, the claim's UPDATE, the park of the failed attempt.
+    const claimed = [[], [], [], [{ work_id: "3302", started_at: "2026-12-09T00:00:00.000Z" }], [{ work_id: "3302" }]];
+    const response = await call({ bangumi_id: "3302" }, context(claimed, fetchImpl));
     expect(response.status).toBe(502);
     expect(await response.json()).toEqual({
       defined: true, code: "UPSTREAM_UNAVAILABLE", status: 502,
