@@ -49,22 +49,29 @@ function offRouteSpots(part: ChatDataPart, stations: readonly LocatedSpot[]): re
 
 type MapGateProps = IntentCardProps & Readonly<{ attach?: AttachBasemap; showMapsLink: boolean }>;
 
-function TrailMapGate({ part, dict, attach, showMapsLink }: MapGateProps) {
+export function TrailMapGate({ part, dict, attach, showMapsLink }: MapGateProps) {
   const stations = routeStations(part);
   if (stations.length === 0) return null;
   return <RouteTrailMap stations={stations} dimmed={offRouteSpots(part, stations)} dict={dict} attach={attach} showBadge={false} showMapsLink={showMapsLink} />;
 }
 
-function RouteHeader({ part, dict, view }: IntentCardProps & Readonly<{ view: ItineraryView }>) {
+type OverviewProps = IntentCardProps & Readonly<{ view: ItineraryView }>;
+
+/** The route in one line: how many stops, how long on foot, at what pace. */
+export function RouteOverview({ part, dict, view }: OverviewProps) {
+  return <div className="flex flex-wrap items-center gap-3"><RouteStats part={part} dict={dict} /><ItineraryPacing view={view} dict={dict} /></div>;
+}
+
+function RouteHeader({ part, dict, view }: OverviewProps) {
   return (
     <header className="grid gap-2">
       <RouteTitle part={part} dict={dict} />
-      <div className="flex flex-wrap items-center gap-3"><RouteStats part={part} dict={dict} /><ItineraryPacing view={view} dict={dict} /></div>
+      <RouteOverview part={part} dict={dict} view={view} />
     </header>
   );
 }
 
-function RouteFooter({ part, dict, view }: IntentCardProps & Readonly<{ view: ItineraryView }>) {
+function RouteFooter({ part, dict, view }: OverviewProps) {
   if (view.stations.length === 0) return null;
   return <footer className="border-t border-border-soft pt-4"><RouteActions view={view} dict={dict} save={routeSaveTarget(part, dict)} /></footer>;
 }

@@ -25,7 +25,6 @@
  * class on specificity and the teal lands; nothing in the shared base collides
  * with a family's own rule, so no layer is needed to hold them apart. */
 .anime-press,
-.route-press,
 .route-goldbar {
   border-radius: 50px;
   box-shadow: 0 3px 0 0 var(--press-ledge, var(--shadow-3d));
@@ -34,14 +33,12 @@
 }
 
 .anime-press:hover:not(:disabled),
-.route-press:hover:not(:disabled),
 .route-goldbar:hover:not(:disabled) {
   transform: translateY(-2px);
   border-color: var(--color-primary);
 }
 
 .anime-press:active:not(:disabled),
-.route-press:active:not(:disabled),
 .route-goldbar:active:not(:disabled) {
   transform: translateY(2px);
   box-shadow: 0 1px 0 0 var(--press-ledge, var(--shadow-3d));
@@ -52,7 +49,6 @@
  * transition it stills is declared here too. */
 @media (prefers-reduced-motion: reduce) {
   .anime-press,
-  .route-press,
   .route-goldbar {
     transition: none;
   }
