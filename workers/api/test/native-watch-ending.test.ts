@@ -9,14 +9,15 @@ import { SAFE_FAILURE } from "../src/agent/views/public-content.ts";
 import { FAILURE_REASON_TIMEOUT_MS, nativeWatchResponse, type FailureReasonReader } from "../src/agent/views/watch-response.ts";
 
 // SUT: how the native watch ends a turn on the wire. A turn that did not
-// complete names its recorded reason when there is a public one, both to the
-// viewer who was there and to the one who comes back.
+// complete names one reason of the published vocabulary, both to the viewer who
+// was there and to the one who comes back. Nothing that may still be running
+// uses that vocabulary: the page sends a question again on the strength of it.
 
 const OPERATION = "op-ending";
 
-async function acceptedTurn(t: TestContext) {
+async function acceptedTurn(t: TestContext, answers = [fauxAssistantMessage("Committed answer")]) {
   const resources = await fixture(() => Promise.reject(new Error("No catalog request")));
-  const { harness } = await harnessFor(resources.toolContext, [fauxAssistantMessage("Committed answer")], []);
+  const { harness } = await harnessFor(resources.toolContext, answers, []);
   t.after(() => harness.close(context));
   const lane = await harness.lane("main", context);
   assert.equal((await lane.accept({ kind: "prompt", prompt: "Hello", operationId: OPERATION }, context)).ok, true);
@@ -63,19 +64,39 @@ void test("a viewer who returns after the deadline reads the same reason", async
   assert.deepEqual(errorTexts(await turn.view(() => Promise.resolve("deadline_exceeded"))), ["deadline_exceeded"]);
 });
 
-void test("a turn with no public reason keeps the generic failure", async (t) => {
+void test("a cut-off turn with no recorded reason still says that it ended", async (t) => {
   const turn = await abortedTurn(t);
   await turn.finish();
-  assert.deepEqual(errorTexts(await turn.view(() => Promise.resolve(undefined))), [SAFE_FAILURE]);
+  assert.deepEqual(errorTexts(await turn.view(() => Promise.resolve(undefined))), ["cancelled"]);
+});
+
+void test("a turn that failed by itself says so", async (t) => {
+  const turn = await acceptedTurn(t, [fauxAssistantMessage("", { stopReason: "error", errorMessage: "400 invalid request" })]);
+  await turn.lane.drive({ operationId: OPERATION }, context);
+  assert.deepEqual(errorTexts(await turn.view(() => Promise.resolve(undefined))), ["internal_error"]);
 });
 
 void test("a reason that cannot be read still ends the turn", async (t) => {
   const turn = await abortedTurn(t);
   await turn.finish();
   const wire = await turn.view(() => Promise.reject(new Error("Business database unavailable")));
-  assert.deepEqual(errorTexts(wire), [SAFE_FAILURE]);
+  assert.deepEqual(errorTexts(wire), ["cancelled"]);
   assert.match(wire, /"type":"finish","finishReason":"error"/);
   assert.doesNotMatch(wire, /unavailable/);
+});
+
+void test("a fault says nothing about how the turn ends, because the host takes it up again", async (t) => {
+  const turn = await acceptedTurn(t);
+  const watch = await turn.lane.watch(context);
+  t.mock.method(watch, "start", (listener: Parameters<typeof watch.start>[0]) => { void listener({ type: "fault", code: "storage", message: "connection lost" }, context); });
+  const wire = await nativeWatchResponse(watch, "session", OPERATION, new SecretScrub(), () => Promise.resolve("deadline_exceeded")).text();
+  assert.deepEqual(errorTexts(wire), [SAFE_FAILURE]);
+});
+
+void test("an operation the snapshot does not hold is not said to have ended", async (t) => {
+  const turn = await acceptedTurn(t);
+  const wire = await nativeWatchResponse(await turn.lane.watch(context), "session", "op-unknown", new SecretScrub(), () => Promise.resolve("deadline_exceeded")).text();
+  assert.deepEqual(errorTexts(wire), [SAFE_FAILURE]);
 });
 
 void test("a completed turn asks for no reason", async (t) => {
@@ -103,7 +124,7 @@ void test("the watch is released before the reason is read, so nothing can follo
 void test("a reason that never comes ends the turn at the limit", { timeout: 10_000 }, async (t) => {
   const { wire } = await endingOnHold(t);
   t.mock.timers.tick(FAILURE_REASON_TIMEOUT_MS);
-  assert.deepEqual(errorTexts(await wire), [SAFE_FAILURE]);
+  assert.deepEqual(errorTexts(await wire), ["cancelled"]);
   assert.match(await wire, /"type":"finish","finishReason":"error"/);
 });
 
@@ -118,13 +139,13 @@ void test("a reason that comes after the limit changes nothing", { timeout: 10_0
   const { wire, answer } = await endingOnHold(t);
   t.mock.timers.tick(FAILURE_REASON_TIMEOUT_MS);
   answer.resolve("deadline_exceeded");
-  assert.deepEqual(errorTexts(await wire), [SAFE_FAILURE]);
+  assert.deepEqual(errorTexts(await wire), ["cancelled"]);
 });
 
 void test("a read that fails after the limit surfaces nowhere", { timeout: 10_000 }, async (t) => {
   const { wire, answer } = await endingOnHold(t);
   t.mock.timers.tick(FAILURE_REASON_TIMEOUT_MS);
-  assert.deepEqual(errorTexts(await wire), [SAFE_FAILURE]);
+  assert.deepEqual(errorTexts(await wire), ["cancelled"]);
   answer.reject(new Error("Connection terminated"));
   // Node reports an unhandled rejection before the next macrotask, and fails this test on one.
   await setImmediate();

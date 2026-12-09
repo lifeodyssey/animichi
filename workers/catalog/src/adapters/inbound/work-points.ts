@@ -12,6 +12,7 @@ import { catalogIngestBangumi, type IngestGuard } from "../../ingest/ingest-bang
 import { RequestBudget } from "../../ingest/request-budget";
 import type { FetchLike } from "../../ingest/sources";
 import { WholeWorkIngest, type RequestScope, type WholeWorkOutcome } from "../../ingest/whole-work";
+import type { Point } from "../../types";
 import { previewForWork, type MissPreview } from "./preview";
 import { storedPreview } from "./stored-preview";
 
@@ -32,8 +33,8 @@ export interface WorkPointsOptions {
 export interface WorkPointsPort {
   pointsForBangumi(bangumiId: string): Promise<PublishedPointRow[]>;
   previewForWork(bangumiId: string, fetchImpl?: FetchLike, egressSigningKey?: string): Promise<MissPreview>;
-  /** The preview out of the work's own stored answer, for a work the upstream cannot serve today. */
-  storedPreview(bangumiId: string): Promise<MissPreview>;
+  /** The preview out of the work's own stored answer, for a work the upstream cannot serve today; null when that answer holds no points. */
+  storedPreview(bangumiId: string): Promise<MissPreview | null>;
   ingest: PendingIngest;
 }
 
@@ -53,10 +54,10 @@ export async function pointsByBangumiId(
  *
  * A work whose upstream answered with points but with no usable coordinate is
  * resting a day with nothing published; its answer still holds points, so it
- * serves the first ten of them from the raw zone instead of a bare "syncing",
- * and asks the upstream nothing — the drain retrying it tomorrow must not cost
- * readers today's points, and the preview's own request would spend the ceiling
- * a hundred readers share. An empty work answers with nothing; any other parked
+ * serves the first ten it can place from the raw zone (a point with no
+ * position is left out, so that may be none: a sync in progress) and asks the
+ * upstream nothing — the preview's own request would spend the ceiling a
+ * hundred readers share. An empty work answers with nothing; any other parked
  * work reports a sync. None of them asks for the upstream's whole payload.
  */
 async function uncoveredWork(
@@ -65,7 +66,7 @@ async function uncoveredWork(
   const guard = await db.ingest.guard(bangumiId);
   if (guard === "empty") return emptyResult();
   if (guard === "ready") return firstAsk(db, bangumiId, options);
-  if (guard === "no_coordinates") return previewResult(await db.storedPreview(bangumiId));
+  if (guard === "no_coordinates") return previewResult((await db.storedPreview(bangumiId))?.points ?? []);
   return syncingResult();
 }
 
@@ -86,7 +87,7 @@ async function firstAsk(
   db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
 ): Promise<PointsByBangumiResult> {
   const held = await db.storedPreview(bangumiId);
-  if (held.points.length > 0) return queuedPreview(db, bangumiId, held);
+  if (held !== null) return queuedPreview(db, bangumiId, held);
   return wholeWorkAnswer(db, bangumiId, options);
 }
 
@@ -101,15 +102,19 @@ async function wholeWorkAnswer(
   return pendingPreview(db, bangumiId, options);
 }
 
-/** The answer on record, queued for the drain: what a work fetched before is served from. */
+/**
+ * The answer on record, queued for the drain: what a work fetched before is served from.
+ * An answer that holds points but none that can be placed is still an answer: it serves
+ * nothing (a sync in progress) and the upstream is asked nothing.
+ */
 async function queuedPreview(db: WorkPointsPort, bangumiId: string, held: MissPreview): Promise<PointsByBangumiResult> {
   await db.ingest.ensurePending(bangumiId);
-  return previewResult(held);
+  return previewResult(held.points);
 }
 
 /** The answer on record, queued or not; with none on record it is empty and partial, a sync in progress. */
 async function recordedAnswer(db: WorkPointsPort, bangumiId: string): Promise<PointsByBangumiResult> {
-  return previewResult(await db.storedPreview(bangumiId));
+  return previewResult((await db.storedPreview(bangumiId))?.points ?? []);
 }
 
 /** The work as the ingest just published it; the way out if nothing is there after all. */
@@ -121,24 +126,27 @@ async function publishedWork(
 }
 
 /**
- * Queue the work's first ingest, then answer from what is already on record.
- *
- * A work the 06:00 run fetched without a usable coordinate has its raw answer
- * stored and no park behind it, so it reaches this branch: the first ten points
- * of that answer serve, and the upstream is asked nothing. Only a work with no
- * answer on record gets the upstream's fast preview.
+ * The way out of a first ask whose whole fetch could not finish: queue the work,
+ * then answer from what is on record. That fetch may have just left an answer
+ * there (a whole answer with no usable coordinate is stored before it is
+ * refused), so the record is read after the fetch, not before: the first ten
+ * points it can place serve (none, when it can place none) and the upstream is
+ * asked nothing more. Only a work with no answer on record gets the upstream's
+ * fast preview. A work that already had an answer on record never gets here: it
+ * is answered by {@link firstAsk} before any fetch.
  */
 async function pendingPreview(
   db: WorkPointsPort, bangumiId: string, options: WorkPointsOptions,
 ): Promise<PointsByBangumiResult> {
   await db.ingest.ensurePending(bangumiId);
   const held = await db.storedPreview(bangumiId);
-  if (held.points.length > 0) return previewResult(held);
-  return previewResult(await db.previewForWork(bangumiId, options.fetchImpl, options.egressSigningKey));
+  if (held !== null) return previewResult(held.points);
+  const lite = await db.previewForWork(bangumiId, options.fetchImpl, options.egressSigningKey);
+  return previewResult(lite.points);
 }
 
-function previewResult(preview: MissPreview): PointsByBangumiResult {
-  return { rows: preview.points, synced_at: new Date().toISOString(), partial: true };
+function previewResult(points: Point[]): PointsByBangumiResult {
+  return { rows: points, synced_at: new Date().toISOString(), partial: true };
 }
 
 function emptyResult(): PointsByBangumiResult {

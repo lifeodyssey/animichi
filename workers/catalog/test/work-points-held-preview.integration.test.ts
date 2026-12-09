@@ -1,6 +1,7 @@
 /**
- * The preview an uncovered work gets: what its last answer already holds, and
- * the upstream only when nothing is on record.
+ * The preview an uncovered work gets: what its last answer already holds (the
+ * points it can place, so none from a coordinate-less answer), and the upstream
+ * only when nothing is on record.
  *
  * The 06:00 run writes the raw answer and leaves no park behind, so a work it
  * fetched without a usable coordinate has nothing published and no resting
@@ -35,9 +36,6 @@ const COORDLESS = Array.from({ length: 12 }, (_, index) => ({
   ep: index + 1,
   s: 60 * (index + 1),
 }));
-
-/** The ten the read path serves out of that answer, in its order. */
-const HELD = COORDLESS.slice(0, 10).map((point) => point.id);
 
 let pool: pg.Pool;
 let query: CatalogPrisma;
@@ -117,7 +115,7 @@ afterAll(async () => {
 });
 
 databaseDescribe("reading a work whose raw answer is already on record", () => {
-  it("serves the first ten points the run stored, and asks the upstream nothing", async () => {
+  it("asks the upstream nothing, though the answer the run stored has no point it can place", async () => {
     await runDay();
     requested = [];
     const port = workPointsDb(query, stubEgressSigningKey());
@@ -127,14 +125,14 @@ databaseDescribe("reading a work whose raw answer is already on record", () => {
     expect(requested).toEqual([]);
   });
 
-  it("serves those ten points, and still queues the work", async () => {
+  it("serves a sync in progress rather than points it cannot place, and still queues the work", async () => {
     await runDay();
     const port = workPointsDb(query, stubEgressSigningKey());
 
     const result = await pointsByBangumiId(port, WORK, { fetchImpl: heldFetch });
 
     expect(result.partial).toBe(true);
-    expect(result.rows.map((row) => row.id)).toEqual(HELD);
+    expect(result.rows).toEqual([]);
     expect(await jobStatus()).toBe("pending");
   });
 

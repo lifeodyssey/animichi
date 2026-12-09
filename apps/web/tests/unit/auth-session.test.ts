@@ -8,7 +8,7 @@ const { fetchAuthToken, redeemAuthToken } = vi.hoisted(() => ({
 vi.mock("../../src/lib/auth/neon-auth", () => ({ fetchAuthToken, redeemAuthToken }));
 
 import {
-  authHeaders, clearAuthToken, establishAuthSession, getAuthToken,
+  authHeaders, clearAuthToken, establishAuthSession, getAuthToken, hasAuthSession,
 } from "../../src/lib/auth/auth-session";
 
 const NOW = 2_000_000_000_000;
@@ -44,6 +44,15 @@ describe("getAuthToken", () => {
     fetchAuthToken.mockResolvedValue(token);
     expect(await getAuthToken()).toBe(token);
     expect(await authHeaders()).toEqual({ Authorization: `Bearer ${token}` });
+  });
+
+  it("knows whether the visitor was signed in when it last looked", async () => {
+    expect(hasAuthSession()).toBe(false);
+    fetchAuthToken.mockResolvedValue(jwt(NOW + 5 * 60_000));
+    await getAuthToken();
+    expect(hasAuthSession()).toBe(true);
+    clearAuthToken();
+    expect(hasAuthSession()).toBe(false);
   });
 
   it("clearAuthToken forces a refetch on the next call", async () => {

@@ -1,4 +1,4 @@
-import { chromium, expect, type Page } from "@playwright/test";
+import { chromium, expect, type Browser, type Page } from "@playwright/test";
 import type { TestContext } from "node:test";
 import { solveTurnstileEntry, stubTurnstileSdk } from "./helpers/turnstile";
 
@@ -6,14 +6,25 @@ import { solveTurnstileEntry, stubTurnstileSdk } from "./helpers/turnstile";
 export async function nativeRecoveryPage(context: TestContext, baseURL: string) {
   const browser = await chromium.launch({ headless: true });
   context.after(() => browser.close());
+  return enteredPage(browser, baseURL, "/chat");
+}
+
+async function enteredPage(browser: Browser, baseURL: string, path: string) {
   const page = await browser.newPage({ baseURL, locale: "en-US", viewport: { width: 1280, height: 900 } });
   await stubTurnstileSdk(page);
   await page.route("**/v1/turnstile/verify", (route) => route.fulfill({ status: 204 }));
   await page.route("**/healthz", (route) => route.fulfill({ status: 200, body: "healthy" }));
-  await page.goto("/chat");
+  await page.goto(path);
   await solveTurnstileEntry(page);
   await expect(page.getByRole("textbox")).toBeEnabled();
   return page;
+}
+
+/** The same conversation, opened in another tab. */
+export async function secondNativeTab(page: Page) {
+  const browser = page.context().browser(), { origin, pathname, search } = new URL(page.url());
+  if (!browser) throw new Error("The first tab has no browser to open another in");
+  return enteredPage(browser, origin, pathname + search);
 }
 
 export async function submitNativeChat(page: Page) {
