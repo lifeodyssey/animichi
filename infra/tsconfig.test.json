@@ -27,7 +27,7 @@
     "topology-database-access-store-secrets-prod.test.ts",
     "topology-database-access-neon-auth-unset.test.ts",
     "topology-support-mail.test.ts",
-    "topology-support-mail-unverified.test.ts",
+    "topology-support-mail-switch-off.test.ts",
     "topology-support-mail-without-zone.test.ts",
     "topology-staging.test.ts",
     "topology-staging-access.test.ts",
