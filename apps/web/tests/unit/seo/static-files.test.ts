@@ -7,12 +7,13 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { INDEXNOW_KEY, INDEXNOW_KEY_FILE } from "../../../src/features/seo/indexnow";
 import { CANONICAL_ORIGIN } from "../../../src/features/seo/site";
+import { cardPalette } from "./card-palette";
 import { decodePng } from "./png-pixels";
 
-/** Colours, at 16 levels a channel, that each cover enough of the card to count; fewer is not artwork. */
+/** Colours, each covering at least 0.05% of the card, below which it is not artwork. */
 const MIN_ARTWORK_COLOURS = 12;
-/** The share of the card's pixels a colour must cover to count: anti-aliased edges never reach it. */
-const MIN_COLOUR_SHARE = 0.0005;
+/** Hue families (15° of the wheel), each covering at least 1% of the card, below which it is one colour family. */
+const MIN_HUE_FAMILIES = 3;
 /** Lightness gap between the darkest and lightest 2% of the card, on a 0–1 scale. */
 const MIN_LIGHTNESS_SPREAD = 0.4;
 
@@ -146,28 +147,25 @@ describe("og-image.png", () => {
 /**
  * The card used to be one flat blue rectangle that every check above passed.
  * A placeholder's anti-aliased lettering adds dozens of edge colours, but each
- * covers a sliver of the card; artwork has many colours that each cover a real
- * part of it, and both light and dark. A card is never transparent either: an
- * app shows a transparent pixel on whatever ground it likes.
+ * covers a sliver of the card; a gradient from navy to sky blue covers it with
+ * many colours of one hue. Artwork has many colours, in several hue families,
+ * and both light and dark. A card is never transparent either: an app shows a
+ * transparent pixel on whatever ground it likes.
  */
 describe("og-image.png artwork", () => {
   const { rgba } = decodePng(readFileSync(publicPath("og-image.png")));
-  /** Pixels per colour, at 16 levels a channel so compression noise folds into its neighbours. */
-  const pixelsPerColour = new Map<number, number>();
-  for (const [r, g, b] of rgba) {
-    const colour = ((r >> 4) << 8) | ((g >> 4) << 4) | (b >> 4);
-    pixelsPerColour.set(colour, (pixelsPerColour.get(colour) ?? 0) + 1);
-  }
-  const lightness = rgba.map(([r, g, b]) => (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255).sort((a, b) => a - b);
-  const percentile = (share: number) => lightness[Math.floor(share * (lightness.length - 1))] ?? 0;
+  const palette = cardPalette(rgba);
 
   it("has the colours of a picture, not of a placeholder", () => {
-    const covering = [...pixelsPerColour.values()].filter((pixels) => pixels >= MIN_COLOUR_SHARE * rgba.length);
-    expect(covering.length).toBeGreaterThanOrEqual(MIN_ARTWORK_COLOURS);
+    expect(palette.coveringColours).toBeGreaterThanOrEqual(MIN_ARTWORK_COLOURS);
+  });
+
+  it("has colours from several hue families, not shades of one", () => {
+    expect(palette.hueFamilies).toBeGreaterThanOrEqual(MIN_HUE_FAMILIES);
   });
 
   it("has dark lettering against a light ground", () => {
-    expect(percentile(0.98) - percentile(0.02)).toBeGreaterThanOrEqual(MIN_LIGHTNESS_SPREAD);
+    expect(palette.lightnessSpread).toBeGreaterThanOrEqual(MIN_LIGHTNESS_SPREAD);
   });
 
   it("is opaque everywhere", () => {
