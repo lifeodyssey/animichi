@@ -73,13 +73,13 @@ describe("session id round-trip", () => {
     expect(seen).toEqual(["s-9"]);
   });
 
-  it("captures the streamed session_id and injects it into the follow-up turn", async () => {
+  it("offers a new conversation an id of its own, then follows the session_id the host streamed", async () => {
     const seen: (string | null)[] = [];
     server.use(chatStreamHandler("search", { sessionId: "srv-1", spy: (request) => seen.push(request.headers.get("x-session-id")) }));
     const view = renderSession();
     await sendAndSettle(view, "ユーフォ");
     await sendAndSettle(view, "続きも教えて");
-    expect(seen).toEqual([null, "srv-1"]);
+    expect(seen).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), "srv-1"]);
   });
 });
 

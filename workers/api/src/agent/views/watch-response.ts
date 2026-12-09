@@ -4,6 +4,7 @@ import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { RunFailureReason } from "@animichi/contract/session-history-contract";
 import type { SecretScrub } from "../egress/secret-scrub.ts";
 import { endedStatus, eventChunks, finishChunks, snapshotChunks } from "./event-chunks.ts";
+import { nativeFailureReason } from "./failure-reason.ts";
 import { SAFE_FAILURE } from "./public-content.ts";
 import { messageProjection } from "./message-chunks.ts";
 import { operationView } from "./snapshot-view.ts";
@@ -115,8 +116,8 @@ async function reasonInTime(failureReason: FailureReasonReader): Promise<RunFail
 }
 
 async function endingChunks(status: string, failureReason: FailureReasonReader): Promise<UIMessageChunk[]> {
-  if (status === "completed") return finishChunks(status);
-  return finishChunks(status, await reasonInTime(failureReason));
+  const ownReason = nativeFailureReason(status);
+  return finishChunks(status, ownReason && (await reasonInTime(failureReason) ?? ownReason));
 }
 
 /** Native watch owns snapshot/live pairing. No application replay buffer or execution loop exists. */

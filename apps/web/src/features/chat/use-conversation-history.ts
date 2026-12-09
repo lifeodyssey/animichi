@@ -37,6 +37,18 @@ export function withoutSnapshotAssistant(history: ConversationHistory, operation
   return { ...history, entries: history.entries.filter((entry) => entry.role !== "assistant" || entry.operationId !== operationId) };
 }
 
+/** A question asked again shows once: its first asking, and whatever came of it, give way to the new one. */
+export function withoutOperation(history: ConversationHistory, operationId: string | undefined): ConversationHistory {
+  if (!operationId) return history;
+  return { ...history, entries: history.entries.filter((entry) => entry.operationId !== operationId) };
+}
+
+/** The question the conversation saved for this operation. */
+export function savedQuestion(history: ConversationHistory, operationId: string | undefined): string | undefined {
+  if (!operationId) return undefined;
+  return history.entries.filter((entry) => entry.role === "user" && entry.operationId === operationId).at(-1)?.content;
+}
+
 /** Anonymous when signed out (existing behaviour); adds a Bearer token once signed in.
  * Native history restores committed prompts and preceding operations; current
  * assistant state comes from the separate SDK snapshot/live stream. */

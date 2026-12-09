@@ -12,6 +12,8 @@ import type { SelectedPointsBody } from "./selection/use-recompute-turn";
 import { createSessionTransport } from "./native-chat-transport";
 import type { SessionTracker } from "./native-chat-transport";
 import type { SessionOffer } from "./session-headers";
+import { useTurnReading } from "./use-turn-reading";
+import { useTurnResend } from "./use-turn-resend";
 
 /**
  * Typed UI message: the `data-response` part carries the contract envelope,
@@ -31,7 +33,7 @@ const dataPartSchemas = {
 type SessionRef = RefObject<SessionTracker>;
 
 function emptyTracker(scope: string, sessionId: string | undefined): SessionTracker {
-  return { scope, id: sessionId, operationId: undefined, streamActivity: 0, ...blankOffer(), ...blankRejection() };
+  return { scope, id: sessionId, draftId: undefined, turn: undefined, replacedOperationId: undefined, operationId: undefined, streamActivity: 0, ...blankOffer(), ...blankRejection() };
 }
 
 function blankOffer(): { revision: undefined; digest: undefined } {
@@ -149,6 +151,13 @@ function useTrackerReaders(ref: SessionRef) {
   return { streamActivity: ref.current.streamActivity, operationIdOf, sessionIdOf, sessionOfferOf, lastHttpStatus, lastErrorCode, lastQuotaResetsAt };
 }
 
+/** What the retry reads of the turns this page has posted and replaced. */
+function useTurnReaders(ref: SessionRef) {
+  const postedTurn = useCallback(() => ref.current.turn, [ref]);
+  const replacedOperationIdOf = useCallback(() => ref.current.replacedOperationId, [ref]);
+  return { postedTurn, replacedOperationIdOf };
+}
+
 /** A part-less turn boundary. Without the marker, AI SDK 7.x (verified at 7.0.47) continues the
  * previous assistant message (`createStreamingUIMessageState` reuses an assistant
  * `lastMessage`) and the same-ID `response` part would overwrite the prior
@@ -188,12 +197,16 @@ export function useChatSession(chatUrl: string, sessionId?: string, resume = fal
 
 function useChatSessionHelpers(chat: Chat<ChatUIMessage>, ref: SessionRef, resume: boolean) {
   const helpers = useChat<ChatUIMessage>({ chat, resume });
+  const selection = useSelectionSends(helpers), retry = { ...useTurnReading(helpers), ...useTurnResend(helpers, ref) };
+  return { ...helpers, ...selection, ...retry, ...useTrackerReaders(ref), ...useTurnReaders(ref) };
+}
+
+/** The structured sends, whose requests carry a selection instead of an utterance. */
+function useSelectionSends(helpers: UseChatHelpers<ChatUIMessage>) {
   return {
-    ...helpers,
     sendSelectedPoints: useSendSelectedPoints(helpers),
     sendCandidatePick: useSendCandidatePick(helpers),
     resendCandidatePick: useResendCandidatePick(helpers),
-    ...useTrackerReaders(ref),
   };
 }
 
