@@ -36,6 +36,18 @@ separate DSN secrets and separate OIDC allowlists. Root guide:
    door, so a GitHub OIDC token minted for anything else is rejected rather
    than cross-accepted. The reusable verifier lives in
    `packages/contract/src/oidc-github.ts` (`@animichi/contract/oidc-github`).
+   Failing to obtain GitHub's signing keys (timeout — jose waits 5 s —, connection
+   failure, a 5xx, an unusable key set) is not a verdict on the caller: the verifier
+   flags it `keysUnavailable` and `src/request-auth.ts` answers `503
+   {error:"identity_unavailable"}` with no detail about the cause (the cause goes to
+   the Worker's log), before any secret is read or anything is applied. Keys that were
+   fetched but do not vouch for the token (no matching key, bad signature, expired,
+   wrong claims) stay `403`, and no token stays `401`; a request carrying no verifiable
+   JWT is refused before any key fetch. The keys' cache, cooldown, timeout and the RS256
+   allowlist are jose's and unchanged. CD's clients wait a 503 out and never a 403:
+   `scripts/delivery/identity-outage.sh` (three attempts, a few seconds apart) for
+   `migrate-through-worker.sh` and `verify-catalog-schema.sh`; `schema-preflight.sh`
+   already waits out any 503 on its own cadence.
 2. **Apply the sealed graph (#1124, #1634)**: after OIDC, a fixed-name
    Durable Object mutex (`migrator-apply-lock`, not `migrator-job-*`)
    serializes apply. The gate is the object's own `QueueLock`, **not**

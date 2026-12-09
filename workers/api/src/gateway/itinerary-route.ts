@@ -18,7 +18,7 @@ type Plan = { readonly ok: true; readonly input: RoutePlanningInput } | { readon
 
 export async function itineraryResponse({ env, request, ctx, gates, route }: RouteCall): Promise<Response> {
   const auth = await gates.authenticate(request, env, ctx);
-  if (!auth.ok) return authenticationRejection(request, auth);
+  if (!auth.ok) return authenticationRejection(route.requestClass, auth);
   const guarded = await guardPolicy(env, route.rate, authenticatedRateLimitKey(auth.userId), authRateLimitConfigFrom(env));
   if (guarded !== null) return guarded;
   const plan = await requestedPlan(request);

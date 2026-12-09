@@ -36,11 +36,12 @@ config:
   # A WAF rule can only see hostnames on the zone, so the workers.dev origins CD
   # smoke-tests were never behind it (#539).
   #
-  # The list is who may SIGN IN, not a secret — plain config so it is reviewable.
-  # An empty list is refused at build time: an `allow` policy with no include
-  # rules is an application no human can open.
+  # The list is who may SIGN IN. The addresses are private and this file is
+  # public, so each entry is encrypted: always `--secret`, and no address on the
+  # command line — the CLI asks for it. An empty list is refused at build time: an
+  # `allow` policy with no include rules is an application no human can open.
   #
-  #   pulumi config set --path 'stagingAccessAllowedEmails[0]' <address> --stack staging
+  #   pulumi config set --secret --path 'stagingAccessAllowedEmails[<index>]' --stack lifeodyssey/staging
   seichijunrei-infra:stagingAccessAllowedEmails:
-    - zhouthepassion@gmail.com
-    - zhenjiazhou0127@gmail.com
+    - secure: AAABABKf8J21gHTUrglJm5OK28TDdYjDr7evZq63gqw/e1DrK/IgaCJEwV7+xqDCbsTQRCmp0hQ=
+    - secure: AAABAHdy+6KCMTGanOzmVvbxRc81cndQCca8Z6LAp6pK/UC4gMe4U8A1rjfm1Wg4h2tCatUcEOgF

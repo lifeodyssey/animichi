@@ -133,7 +133,7 @@ void test("an invalid credential 401 carries the typed unauthorized code", async
   assert.equal(body.error.code, "unauthorized");
 });
 
-void test("an invalid credential is recorded so a 401 storm is visible", async () => {
+void test("an invalid credential is recorded by route class and reason, never its path", async () => {
   const warnings: string[] = [];
   const original = console.warn;
   console.warn = (line: unknown) => { warnings.push(String(line)); };
@@ -145,10 +145,13 @@ void test("an invalid credential is recorded so a 401 storm is visible", async (
   } finally {
     console.warn = original;
   }
-  const records = warnings.map((line) => JSON.parse(line) as { event: string; path?: string });
+  const records = warnings.map((line) => JSON.parse(line) as { event: string });
   const record = records.find((entry) => entry.event === "edge_auth_invalid_credential");
+  // Strict deepEqual is the path's absence: any key beyond these — `path`
+  // first — fails this assertion (paths carry session ids).
   assert.deepEqual(record, {
-    event: "edge_auth_invalid_credential", path: "/v1/chat", request_id: response.headers.get("X-Request-Id"),
+    event: "edge_auth_invalid_credential", class: "v1", reason: "invalid",
+    request_id: response.headers.get("X-Request-Id"),
   });
 });
 

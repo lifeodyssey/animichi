@@ -6,6 +6,7 @@
 import "./src/buckets.ts"
 import "./src/web-routes.ts"
 import "./src/hardening.ts"
+import "./src/support-mail.ts"
 import "./src/staging.ts"
 import "./src/staging-access.ts"
 

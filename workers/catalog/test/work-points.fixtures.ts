@@ -2,6 +2,7 @@
  * work-points suites. Named for what it builds, per
  * .claude/rules/naming-ownership.md. */
 import type { WorkPointsPort } from "../src/adapters/inbound/work-points";
+import type { WholeWorkOutcome } from "../src/ingest/whole-work";
 import type { IngestGuard } from "../src/ingest/ingest-bangumi";
 import type { Point } from "../src/types";
 import type { PublishedPointRow } from "../src/application/list-points-for-bangumi";
@@ -38,13 +39,18 @@ interface RecorderState {
   /** The points the work's stored answer holds: none until a suite says otherwise. */
   held?: Point[];
   guard: IngestGuard;
+  /** What the first ask's whole-work fetch ends as; the work is not claimable by another asker until a suite says so. */
+  wholeWork?: WholeWorkOutcome;
+  /** The rows published once the whole-work fetch has run. */
+  afterWholeWork?: PublishedPointRow[];
   previews: string[];
+  wholeWorks: string[];
   stored: string[];
   parked: string[];
 }
 
 function recorderState(options: Partial<RecorderState> = {}): RecorderState {
-  return { ...options, previews: [], stored: [], parked: [], guard: options.guard ?? "ready" };
+  return { ...options, previews: [], wholeWorks: [], stored: [], parked: [], guard: options.guard ?? "ready" };
 }
 
 export function fakeDb(options: Partial<RecorderState> = {}) {
@@ -54,7 +60,7 @@ export function fakeDb(options: Partial<RecorderState> = {}) {
 
 function fakeDbMethods(state: RecorderState): WorkPointsPort {
   return {
-    pointsForBangumi: () => Promise.resolve(state.rows ?? []),
+    pointsForBangumi: () => Promise.resolve((state.wholeWorks.length > 0 ? state.afterWholeWork : state.rows) ?? []),
     previewForWork: (bangumiId) => {
       state.previews.push(bangumiId);
       return Promise.resolve({ bangumiId, points: [PREVIEW] });
@@ -64,6 +70,10 @@ function fakeDbMethods(state: RecorderState): WorkPointsPort {
       return Promise.resolve({ bangumiId, points: state.held ?? [] });
     },
     ingest: {
+      wholeWork: (bangumiId) => {
+        state.wholeWorks.push(bangumiId);
+        return Promise.resolve(state.wholeWork ?? "failed");
+      },
       guard: () => Promise.resolve(state.guard),
       ensurePending: (bangumiId) => {
         state.parked.push(bangumiId);
