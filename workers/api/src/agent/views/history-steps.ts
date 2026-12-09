@@ -4,9 +4,9 @@ import type { SessionHistoryStep } from "@animichi/contract/session-history-cont
 import { publicValue } from "./public-content.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
 
-/** Match the durable effective-argument annotation to a tool call on this visible branch page. */
-export function historySteps(entries: readonly Entry[], visible: readonly Entry[]): SessionHistoryStep[] {
-  const calls = new Map(visible.flatMap((entry) => entry.type === "message" && entry.message.role === "assistant"
+/** Match the durable effective-argument annotation to a tool call on this page of the visible branch. */
+export function historySteps(entries: readonly Entry[], page: readonly Entry[]): SessionHistoryStep[] {
+  const calls = new Map(page.flatMap((entry) => entry.type === "message" && entry.message.role === "assistant"
     ? entry.message.content.flatMap((part) => part.type === "toolCall" ? [[part.id, part.name] as const] : []) : []));
   return entries.flatMap((entry) => stepOf(entry, calls));
 }

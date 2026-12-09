@@ -17,6 +17,7 @@ import { TURN_DEADLINE_MS } from "./turn-deadline.ts";
 import { TurnBudget } from "./turn-budget.ts";
 import { WAKE_INTERVAL_MS } from "./wake-interval.ts";
 import { bootstrapNativeSession } from "./native-bootstrap.ts";
+import { installPlatformCompaction } from "./platform-compaction.ts";
 import { watchableReplay } from "./watchable-replay.ts";
 import { ConfiguredOperations } from "./configured-operations.ts";
 import type { SessionDomain } from "./session-domain.ts";
@@ -254,6 +255,7 @@ export class SessionAgent extends Agent<Env> {
       const { harness } = await createPilgrimageHarness({ ...domain.compose(session), session }, context);
       const lane = await harness.lane("main", context);
       harness.events.on("fault", () => { this.#faulted = true; });
+      installPlatformCompaction(harness, lane);
       harness.hooks.on("before_request", (event, requestContext) => this.#budget?.boundModelRequest(lane, event, requestContext));
       this.#faulted = false;
       this.#attached = { session, harness, lane };

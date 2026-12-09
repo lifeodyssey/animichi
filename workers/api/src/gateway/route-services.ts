@@ -56,7 +56,7 @@ export async function publicCatalogResponse({ env, request, route }: RouteCall):
 
 export async function usersResponse({ env, request, ctx, gates, route }: RouteCall): Promise<Response> {
   const auth = await gates.authenticate(request, env, ctx);
-  if (!auth.ok) return authenticationRejection(request, auth);
+  if (!auth.ok) return authenticationRejection(route.requestClass, auth);
   // User-account mutations are an exact durable fail-closed write class
   // (AC2/AC4) and GET reads are unmanaged and never metered: the table gives the
   // users read and the users writes an entry each, and this meters by its cell.
@@ -75,7 +75,7 @@ export function usersOptionsResponse(): Promise<Response> {
 export async function adoptResponse({ env, request, ctx, gates, route }: RouteCall): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed();
   const auth = await gates.authenticate(request, env, ctx);
-  if (!auth.ok) return authenticationRejection(request, auth);
+  if (!auth.ok) return authenticationRejection(route.requestClass, auth);
   // Adoption is a state-migrating WRITE: its entry's cell is a durable
   // fail-closed mutation, so it rides the same `guardPolicy` seam.
   const guarded = await guardPolicy(env, route.rate, authenticatedRateLimitKey(auth.userId), authRateLimitConfigFrom(env));
@@ -83,12 +83,12 @@ export async function adoptResponse({ env, request, ctx, gates, route }: RouteCa
   return handleSessionAdopt(env, request, auth, gates.sessionAdoption);
 }
 
-export async function turnstileVerifyResponse({ env, request, ctx, gates }: RouteCall): Promise<Response> {
+export async function turnstileVerifyResponse({ env, request, ctx, gates, route }: RouteCall): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed();
   const auth = await gates.authenticate(request, env, ctx);
   if (auth.ok) return new Response(null, { status: 204 });
   // Only an ABSENT credential may reach the anonymous entry (#441/#452); a
   // rejected one and one we could not check are both answered here.
-  if (auth.reason !== "absent") return authenticationRejection(request, auth);
+  if (auth.reason !== "absent") return authenticationRejection(route.requestClass, auth);
   return verifyAnonymousEntry(env, request, gates.turnstileGate);
 }
