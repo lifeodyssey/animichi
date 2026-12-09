@@ -1,4 +1,4 @@
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import type { Env, MigratorDeps } from "./create-app";
 import { createRemoteJWKSet, type JWTVerifyGetKey } from "jose";
 import {
@@ -35,12 +35,28 @@ export async function authenticateRequest(
   return verifier.verify(token);
 }
 
+/** What a caller is told when no signing key set could be obtained: retry, and nothing about why. */
+const IDENTITY_UNAVAILABLE = {
+  error: "identity_unavailable",
+  message: "Identity verification is temporarily unavailable. Retry shortly.",
+} as const;
+
+/** The refusal an authentication result earns, or null when the request may proceed. */
+function refusalFor(c: Context, verified: GitHubOidcVerificationResult | null): Response | null {
+  if (verified === null) return c.json({ error: "unauthorized" }, 401);
+  if (!verified.ok && verified.keysUnavailable) {
+    console.warn(JSON.stringify({ event: "migrator_identity_keys_unavailable", reason: verified.reason }));
+    return c.json(IDENTITY_UNAVAILABLE, 503);
+  }
+  const mainOnly = verified.ok && verified.claims.ref === "refs/heads/main";
+  return mainOnly ? null : c.json({ error: "forbidden" }, 403);
+}
+
 export function mainController(deps: MigratorDeps): MiddlewareHandler<{ Bindings: Env }> {
   return async (c, next) => {
     c.header("Cache-Control", "no-store");
-    const verified = await authenticateRequest(c.req.raw, c.env.MIGRATOR_OIDC_POLICY, deps);
-    if (verified === null) return c.json({ error: "unauthorized" }, 401);
-    if (!verified.ok || verified.claims.ref !== "refs/heads/main") return c.json({ error: "forbidden" }, 403);
+    const refusal = refusalFor(c, await authenticateRequest(c.req.raw, c.env.MIGRATOR_OIDC_POLICY, deps));
+    if (refusal !== null) return refusal;
     await next();
   };
 }
