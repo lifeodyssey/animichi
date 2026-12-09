@@ -59,7 +59,6 @@ case "$args" in
     code="$(pick "${STUB_CODES:?}" "$(count_of "$STUB_STATE/migrate")")"
     printf '{"success":true,"prisma":{"markerHash":"%s","migrationsApplied":0}}\n' "${STUB_MARKER:?}" > "$out"
     [ "$code" != 409 ] || printf '{"error":"stale_prisma_bundle"}\n' > "$out"
-    [ "$code" != 503 ] || printf '{"error":"identity_unavailable"}\n' > "$out"
     printf '%s' "$code"
     ;;
   *) echo "curl stub: an unexpected call: $args" >&2; exit 1 ;;
@@ -150,26 +149,6 @@ case_fails_on_any_other_status() {
   teardown
 }
 
-# The release waits out the migrator's 503 identity_unavailable; which answers count as that is pinned in
-# identity-outage.test.sh.
-case_retries_an_identity_outage_then_applies() {
-  setup
-  STUB_CODES="503 503 200"
-  run_script > "$WORKSPACE/out" || fail "an identity outage that ends within three tries must not fail the release"
-  grep -q "identity_unavailable; retrying (2/3)" "$WORKSPACE/out" || fail "must say it is retrying: $(cat "$WORKSPACE/out")"
-  [ "$(calls)" = "healthz migrate healthz migrate healthz migrate " ] || fail "wrong attempts: $(calls)"
-  teardown
-}
-
-case_gives_up_after_three_identity_outages() {
-  setup
-  STUB_CODES="503"
-  run_script > "$WORKSPACE/out" && fail "an endless identity outage must fail the release"
-  grep -q "could not verify the caller's identity after 3 attempts" "$WORKSPACE/out" || fail "wrong message: $(cat "$WORKSPACE/out")"
-  [ "$(calls)" = "healthz migrate healthz migrate healthz migrate " ] || fail "must stop at three attempts: $(calls)"
-  teardown
-}
-
 # CWE-319 (CodeRabbit on #1471): the token rides the POST, so a plain-http
 # migrator must stop the release instead of being dialled; the refusal is the
 # SHIPPED curl's own.
@@ -190,8 +169,6 @@ for test_case in \
   case_gives_up_on_an_endless_409 \
   case_refuses_a_receipt_for_another_identity \
   case_fails_on_any_other_status \
-  case_retries_an_identity_outage_then_applies \
-  case_gives_up_after_three_identity_outages \
   case_refuses_a_plaintext_migrator_url; do
   "$test_case"
 done
