@@ -10,6 +10,9 @@ import { operationToolsNetwork } from "./operation-tools-fixture.ts";
 // the page. Only the model and the catalog are scripted.
 
 const SETTLED_MS = 30_000;
+/** Long enough for the host to reach its model on a loaded runner, short enough not to wait out 100 s. */
+const DEADLINE_MS = 8_000;
+const ENDING_MS = 45_000;
 
 /** The questions and the answers; the newest turn's answer sits in a card of its own. */
 async function expectConversation(page: Page) {
@@ -31,4 +34,19 @@ void test("two turns that called tools read the same after a reload", { timeout:
   await solveTurnstileEntry(page);
   await expectConversation(page);
   await expect(page.locator("main")).not.toContainText(/tool_calls|search_bangumi|\{"/);
+});
+
+void test("a question that timed out and was answered on retry reads once after a reload", { timeout: 180_000 }, async (context) => {
+  const left = Promise.withResolvers<Response>(), asked: number[] = [];
+  context.after(() => { left.resolve(new Response(null, { status: 503 })); });
+  const native = await defaultWorker(context, { TEST_TURN_DEADLINE_MS: String(DEADLINE_MS) }, { model: () => asked.push(1) === 1 ? left.promise : respondCompletion() });
+  const page = await nativeRecoveryPage(context, await nativeWebServer(context, await native.worker.ready));
+  await submitNativeChat(page);
+  await expect(page.locator('.chat-interruption[data-state="D5"]')).toBeVisible({ timeout: ENDING_MS });
+  await page.locator(".chat-interruption__retry").click();
+  await expect(page.getByText("Hello from the native host", { exact: true })).toHaveCount(1, { timeout: ENDING_MS });
+  await page.reload();
+  await solveTurnstileEntry(page);
+  await expect(page.getByText("Hello from the native host", { exact: true })).toHaveCount(1, { timeout: SETTLED_MS });
+  await expect(page.locator(".chat-message--user").getByText("Find the pilgrimage places", { exact: true })).toHaveCount(1);
 });

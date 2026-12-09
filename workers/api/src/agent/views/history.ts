@@ -41,21 +41,21 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
   const tip = await storage.getValue(branchTip("main"), context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
-  const all = newestAnswers(entries.flatMap((entry) => {
-    const operationId = operations.get(entry.id);
+  const all = withoutRetriedQuestions(newestAnswers(entries.flatMap((entry) => {
+    const operationId = operations.byEntry.get(entry.id);
     return historyMessage(entry).map((message) => ({ entry,
       message: { ...message, ...(operationId ? { operation_id: operationId } : {}) } }));
-  }));
+  })), operations.unfinished);
   const next = page.offset + page.limit;
   return { messages: all.slice(page.offset, next).map((item) => item.message), revision: entries.at(-1)?.seq ?? 0,
     next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(entries, pageEntries(entries, all, page)) };
 }
 
-/** Every entry is on one page, shown or not: a page runs from its first row to the next page's, so the steps of a call
- * that said nothing are read with the rows around it. */
+/** Every entry is on one page, shown or not: the first page starts with the conversation, every other at its first row,
+ * and each runs to the next page's, so the steps of a call that said nothing are read with the rows around it. */
 function pageEntries(entries: readonly Entry[], rows: readonly HistoryItem[], { offset, limit }: HistoryPage): readonly Entry[] {
   const positionOf = (row: HistoryItem | undefined) => row ? entries.indexOf(row.entry) : entries.length;
-  return entries.slice(positionOf(rows[offset]), positionOf(rows[offset + limit]));
+  return entries.slice(offset === 0 ? 0 : positionOf(rows[offset]), positionOf(rows[offset + limit]));
 }
 
 async function historyRun(storage: Storage | Session, context: Context): Promise<SessionRunStatus | null> {
@@ -80,6 +80,12 @@ interface HistoryItem { entry: Entry; message: SessionHistoryMessage }
 function newestAnswers(items: HistoryItem[]): HistoryItem[] {
   const newest = new Map(items.filter(isToolAnswer).map((item) => [item.message.operation_id, item]));
   return items.filter((item) => !isToolAnswer(item) || item.message.operation_id === undefined || newest.get(item.message.operation_id) === item);
+}
+/** "Try again" asks a question that ended unanswered once more, in the same words and straight after it; only the last
+ * asking shows. A question answered, still running, or followed by anything else stays. */
+function withoutRetriedQuestions(items: HistoryItem[], unfinished: ReadonlySet<string>): HistoryItem[] {
+  return items.filter(({ message }, index) => !(message.role === "user" && message.operation_id !== undefined && unfinished.has(message.operation_id)
+    && items[index + 1]?.message.role === "user" && items[index + 1]?.message.content === message.content));
 }
 /** A tool result only becomes a history message when it carries an answer. */
 function isToolAnswer({ entry }: HistoryItem): boolean {
