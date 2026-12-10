@@ -38,8 +38,10 @@ concrete grounds, not on taste:
 3. **The receipt already binds a release to a run.** #1683's receipt is an immutable artifact carrying
    the actual deployed version ids, container application ids and image digests. The evidence composes
    with it rather than inventing a second provenance story: the transcript travels in the same
-   artifact, so the artifact's digest binds the two documents to each other, and the artifact's name
-   (`staging-receipt-<run>-<attempt>`) is what the verifier holds both to one run and one attempt by.
+   artifact, which also carries `observability-canary.json`, the staging observability export's leak
+   canary ([`observability-export.md`](./observability-export.md)); the artifact's one digest binds
+   its three documents to each other, and the artifact's name (`staging-receipt-<run>-<attempt>`) is
+   what the verifier holds the receipt and the transcript to one run and one attempt by.
 
 What the choice costs: the observations happen once per deploy, in the deploy's own environment, and a
 criterion can only be settled against the release that deploy published. That is the point of an
@@ -54,7 +56,11 @@ holds the slot and the recorder refuses to hold a write-capable identity.
 
 ## What the artifact contains, and what it deliberately omits
 
-`evidence.json` travels in the `staging-receipt-<run>-<attempt>` artifact next to `receipt.json`:
+The `staging-receipt-<run>-<attempt>` artifact carries three documents under one digest:
+`receipt.json`, `evidence.json`, and `observability-canary.json`, the staging observability export's
+leak canary, whose contents and anti-leak guard are documented in
+[`observability-export.md`](./observability-export.md). `verify-evidence.mjs` still reads and verifies
+only `receipt.json` and `evidence.json`. What `evidence.json` holds:
 
 - `release` — the selected snapshot's artifact id/digest and source SHA, as the controller received it.
 - `deployed.edge` — a **platform read-back taken at probe time**: the live Worker script's deployment

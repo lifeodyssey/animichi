@@ -99,9 +99,10 @@ string as the positive control marker below.
 `observability-canary.json` travels in the staging receipt artifact beside
 `receipt.json` and `evidence.json`, and holds ONLY what the grep needs:
 `canary_id` (`<run>-<attempt>-<hex>`), the `control_marker`
-(`animichi-canary-<id>`), and each probe's name, route, expected and observed
-status, `cf_ray` and duration. It never carries a header value, a query string or
-a credential; the recorder's guard (`assertSafeCanaryDocument`, reusing
+(`animichi-canary-<id>`), and each probe's name, method, route, expected and
+observed status, `cf_ray`, duration and `marker_kinds` (the request surface each
+marker traveled on). It never carries a header value, a query string or a
+credential; the recorder's guard (`assertSafeCanaryDocument`, reusing
 `evidence.mjs`'s credential rules) refuses to write rather than record one.
 
 **The check, after the deploy:** open the staging project in Logfire and grep.

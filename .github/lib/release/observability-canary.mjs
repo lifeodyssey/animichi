@@ -157,10 +157,10 @@ function canaryDocument(canaryId, probes, observedAt) {
 /** The last door before any write: the credential rules (`evidence.mjs`), then
  * the probes' own marker values. A hit is reported by count and — for a
  * credential — by path and rule, never by value. */
-export function assertSafeCanaryDocument(document, env, sensitiveValues) {
+export function assertSafeCanaryDocument(document, env, forbiddenValues) {
   const findings = credentialFindings(document, credentialValues(env), { root: 'observability-canary' });
   if (findings.length > 0) throw new Error(`the canary document carries ${findings.length} credential-shaped value(s): ${findings.map((finding) => `${finding.path} carries ${finding.rule}`).join('; ')}; nothing was written`);
-  const leaked = sensitiveValues.filter((value) => JSON.stringify(document).includes(value));
+  const leaked = forbiddenValues.filter((value) => JSON.stringify(document).includes(value));
   if (leaked.length > 0) throw new Error(`the canary document carries ${leaked.length} of the probes' own marker value(s); nothing was written`);
 }
 
