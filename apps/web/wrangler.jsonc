@@ -90,9 +90,10 @@
       // plain field is restated here. The differences are the query-string
       // redaction, the per-invocation log entries turned off, and the two
       // Logfire destinations — created and credentialled by CD's
-      // `infra/database-access` stack, staging only. The top level (this file's
-      // production Worker) and `env.production` keep the plain block: no
-      // destinations, no export.
+      // `infra/database-access` stack. `env.production` below exports to its
+      // own prod destinations; only the top level (this file's production
+      // Worker, the `default` ring) keeps the plain block: no destinations,
+      // no export.
       "observability": {
         "enabled": true,
         "head_sampling_rate": 1,
@@ -136,6 +137,29 @@
       "vars": {
         "APP_ENV": "production",
         "RUNTIME_CONFIG": "{\"schemaVersion\":1,\"api\":{},\"neonAuthBaseUrl\":\"https://ep-mute-paper-aopd455v.neonauth.c-2.ap-southeast-1.aws.neon.tech/neondb/auth\",\"turnstileSiteKey\":\"0x4AAAAAAD-SYZJEDljOH-SB\",\"featureFlags\":{}}"
+      },
+      // Production exports its observability to Logfire the same way staging
+      // does (docs/ops/observability-export.md): the same whole block
+      // restated — `observability` is inherited whole, not merged — with only
+      // the destination names changed, `animichi-prod-logfire-*` upserted by
+      // the prod stack of CD's `infra/database-access` program.
+      "observability": {
+        "enabled": true,
+        "head_sampling_rate": 1,
+        "redact_query_string": true,
+        "logs": {
+          "enabled": true,
+          "head_sampling_rate": 1,
+          "persist": true,
+          "invocation_logs": false,
+          "destinations": ["animichi-prod-logfire-logs"]
+        },
+        "traces": {
+          "enabled": true,
+          "head_sampling_rate": 1,
+          "persist": true,
+          "destinations": ["animichi-prod-logfire-traces"]
+        }
       }
     }
   }

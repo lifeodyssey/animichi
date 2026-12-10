@@ -257,6 +257,29 @@ name = "animichi"
 workers_dev = false
 preview_urls = false
 
+# Production exports its observability to Logfire the same way staging does
+# (docs/ops/observability-export.md): the same whole block restated —
+# `observability` is inherited whole, not merged — with only the destination
+# names changed, `animichi-prod-logfire-*` upserted by the prod stack of CD's
+# `infra/database-access` program.
+[env.production.observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[env.production.observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = false
+destinations = ["animichi-prod-logfire-logs"]
+
+[env.production.observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true
+destinations = ["animichi-prod-logfire-traces"]
+
 [env.production.vars]
 # APP_ENV (issue #498): the deployed environment's own name — see the default
 # ring's note; the Python process that read it is deleted (#1605), and it was
@@ -466,8 +489,9 @@ preview_urls = false
 # top-level one above, so every plain field is restated here. The differences
 # are the query-string redaction, the per-invocation log entries turned off,
 # and the two Logfire destinations — created and credentialled by CD's
-# `infra/database-access` stack, staging only. `default` and
-# `[env.production]` keep the plain block: no destinations, no export.
+# `infra/database-access` stack. `[env.production]` above exports to its own
+# prod destinations; only the top-level `default` block keeps the plain block:
+# no destinations, no export.
 [env.staging.observability]
 enabled = true
 head_sampling_rate = 1

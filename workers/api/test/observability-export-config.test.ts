@@ -7,15 +7,15 @@ import { process } from "../test-support/node-globals.ts";
 /**
  * SUT: the observability export configuration of all five Workers — `api`,
  * `catalog`, `users`, `migrator` and `web`. Wrangler inherits `observability`
- * WHOLE: a block written in `env.staging` replaces the top-level one instead
- * of merging into it, so a staging export block must restate every plain field
- * it still wants beside its Logfire destinations — and `default` and
- * `env.production` must keep the plain block, with no destinations at all.
+ * WHOLE: a block written in `env.staging` or `env.production` replaces the
+ * top-level one instead of merging into it, so each export block must restate
+ * every plain field it still wants beside its ring's Logfire destinations —
+ * while `default` keeps the plain block, with no destinations at all.
  *
  * Both facts are asserted through the REAL parser (`unstable_readConfig`) for
  * every ring of every unit, and through `sealedConfig`, so a sealed release
- * cannot ship a staging export its source does not declare — or a top-level or
- * production export it must not carry (see docs/ops/observability-export.md).
+ * cannot ship a staging or production export its source does not declare — or
+ * a top-level export it must not carry (see docs/ops/observability-export.md).
  *
  * test-type: unit (parses checked-in configs through wrangler; no network, no
  * clock, no mocks).
@@ -98,6 +98,15 @@ const STAGING_EXPORT: ObservabilityExport = {
   },
 };
 
+// Production's export is staging's with the names alone changed: every other
+// field — full sampling, query-string redaction, no per-invocation entries —
+// is one shared decision pinned once here.
+const PRODUCTION_EXPORT: ObservabilityExport = {
+  ...STAGING_EXPORT,
+  logs: { ...STAGING_EXPORT.logs, destinations: ["animichi-prod-logfire-logs"] },
+  traces: { ...STAGING_EXPORT.traces, destinations: ["animichi-prod-logfire-traces"] },
+};
+
 const PLAIN_OBSERVABILITY: ObservabilityExport = {
   enabled: true,
   head_sampling_rate: 1,
@@ -105,23 +114,28 @@ const PLAIN_OBSERVABILITY: ObservabilityExport = {
   traces: { enabled: true, head_sampling_rate: 1, persist: true },
 };
 
-void test("every staging ring resolves the complete export block", () => {
+void test("every staging ring resolves the complete staging export block", () => {
   for (const unit of UNITS) {
     assert.deepStrictEqual(EXPORTS.rings[unit].staging, STAGING_EXPORT, `${unit}: env.staging.observability`);
   }
 });
 
-void test("default and production keep the plain block with no destinations", () => {
+void test("every production ring resolves the complete production export block", () => {
   for (const unit of UNITS) {
-    assert.deepStrictEqual(EXPORTS.rings[unit].default, PLAIN_OBSERVABILITY, `${unit}: default observability`);
-    assert.deepStrictEqual(EXPORTS.rings[unit].production, PLAIN_OBSERVABILITY, `${unit}: env.production.observability`);
+    assert.deepStrictEqual(EXPORTS.rings[unit].production, PRODUCTION_EXPORT, `${unit}: env.production.observability`);
   }
 });
 
-void test("the sealed release ships the staging export and no other ring's", () => {
+void test("the default ring keeps the plain block with no destinations", () => {
+  for (const unit of UNITS) {
+    assert.deepStrictEqual(EXPORTS.rings[unit].default, PLAIN_OBSERVABILITY, `${unit}: default observability`);
+  }
+});
+
+void test("the sealed release ships both rings' exports and a plain top-level block", () => {
   for (const unit of UNITS) {
     assert.deepStrictEqual(EXPORTS.sealed[unit].staging, STAGING_EXPORT, `${unit}: sealed env.staging.observability`);
+    assert.deepStrictEqual(EXPORTS.sealed[unit].production, PRODUCTION_EXPORT, `${unit}: sealed env.production.observability`);
     assert.deepStrictEqual(EXPORTS.sealed[unit].top, PLAIN_OBSERVABILITY, `${unit}: sealed top-level observability`);
-    assert.deepStrictEqual(EXPORTS.sealed[unit].production, null, `${unit}: sealed env.production declares no observability`);
   }
 });

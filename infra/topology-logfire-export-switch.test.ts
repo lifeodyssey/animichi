@@ -1,12 +1,13 @@
 /** The switch in front of `database-access/logfire-export.ts`: the Logfire
- * export destinations exist only when the staging stack turns
+ * export destinations exist only when the staging or prod stack turns
  * `logfireExportEnabled` on.
  *
  * Off is the state the program merges in, so off must leave `pulumi up` exactly
  * as it was: no destination declared, no request to Cloudflare (not even the
- * list), and no region required. Production does not read the switch yet. The
- * switched-on staging run is the control that makes every "nothing was sent"
- * below mean something: the same harness, one setting apart, does send.
+ * list), and no region required. Any other stack never reads the switch at
+ * all, even with `logfireExportEnabled` set. The switched-on staging run is
+ * the control that makes every "nothing was sent" below mean something: the
+ * same harness, one setting apart, does send.
  *
  * Each configuration loads the program in its own process, because the program
  * reads its config at import time.
@@ -20,7 +21,8 @@ interface Report {
   destinations: string[];
 }
 
-const BOTH_DESTINATIONS = ["animichi-staging-logfire-logs", "animichi-staging-logfire-traces"];
+const STAGING_DESTINATIONS = ["animichi-staging-logfire-logs", "animichi-staging-logfire-traces"];
+const PROD_DESTINATIONS = ["animichi-prod-logfire-logs", "animichi-prod-logfire-traces"];
 
 function report(stack: string, settings: Record<string, string>, options: LogfireExportOptions = {}): Report {
   const result = runProgram(stack, settings, options);
@@ -30,7 +32,13 @@ function report(stack: string, settings: Record<string, string>, options: Logfir
 
 test("control: staging with the switch on lists, then creates, both destinations", () => {
   const sent = report("staging", { logfireExportEnabled: "true", logfireRegion: "eu" });
-  assert.deepEqual(sent.destinations, BOTH_DESTINATIONS);
+  assert.deepEqual(sent.destinations, STAGING_DESTINATIONS);
+  assert.deepEqual(sent.requests.sort(), ["GET", "GET", "POST", "POST"]);
+});
+
+test("prod with the switch on lists, then creates, both prod destinations", () => {
+  const sent = report("prod", { logfireExportEnabled: "true", logfireRegion: "us" });
+  assert.deepEqual(sent.destinations, PROD_DESTINATIONS);
   assert.deepEqual(sent.requests.sort(), ["GET", "GET", "POST", "POST"]);
 });
 
@@ -51,14 +59,27 @@ test("staging with the switch false declares nothing, sends nothing and needs no
   assert.deepEqual(report("staging", { logfireExportEnabled: "false" }), { requests: [], destinations: [] });
 });
 
-test("production declares nothing even with the switch on and a region set", () => {
-  const sent = report("prod", { logfireExportEnabled: "true", logfireRegion: "us" });
+test("prod with the switch unset declares nothing, sends nothing and needs no region", () => {
+  assert.deepEqual(report("prod", {}), { requests: [], destinations: [] });
+});
+
+test("prod with the switch false declares nothing, sends nothing and needs no region", () => {
+  assert.deepEqual(report("prod", { logfireExportEnabled: "false" }), { requests: [], destinations: [] });
+});
+
+test("an unknown stack declares nothing even with the switch on and a region set", () => {
+  const sent = report("dev", { logfireExportEnabled: "true", logfireRegion: "us" });
   assert.deepEqual(sent, { requests: [], destinations: [] });
 });
 
-test("a preview with the switch on shows both destinations and sends nothing", () => {
+test("a staging preview with the switch on shows both destinations and sends nothing", () => {
   const sent = report("staging", { logfireExportEnabled: "true", logfireRegion: "us" }, { dryRun: true });
-  assert.deepEqual(sent, { requests: [], destinations: BOTH_DESTINATIONS });
+  assert.deepEqual(sent, { requests: [], destinations: STAGING_DESTINATIONS });
+});
+
+test("a prod preview with the switch on shows both prod destinations and sends nothing", () => {
+  const sent = report("prod", { logfireExportEnabled: "true", logfireRegion: "us" }, { dryRun: true });
+  assert.deepEqual(sent, { requests: [], destinations: PROD_DESTINATIONS });
 });
 
 test("the switch on without a region fails with a sentence naming the key and its values", () => {
