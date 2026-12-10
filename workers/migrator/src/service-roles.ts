@@ -1,5 +1,7 @@
-import { neon } from "@neondatabase/serverless";
+import { NeonDbError, neon, type NeonQueryFunction } from "@neondatabase/serverless";
 import type { Env } from "./create-app";
+import { neonDeadline } from "./neon-deadline";
+import { named, stepError } from "./step-log";
 
 /**
  * #1915 — the five data-plane service roles are provisioned by SQL, never by the Neon API.
@@ -139,34 +141,78 @@ const setPasswordStatement = (role: string, password: string): string =>
   `ALTER ROLE ${role} PASSWORD '${sqlLiteral(password)}' VALID UNTIL 'infinity'`;
 
 /**
+ * The driver's rejection when a call's `fetchOptions.signal` fires.
+ * `@neondatabase/serverless@1.2.1` spreads `fetchOptions` into `fetch` (`index.mjs:1306`) and
+ * wraps a `fetch` rejection in a `NeonDbError` holding the original in `sourceError`
+ * (`index.mjs:1306-1307`, declared at `index.d.ts:852`); if the signal fires while reading the
+ * response body (`response.json()`/`response.text()`), the `TimeoutError` surfaces directly.
+ * `AbortSignal.timeout` rejects with `TimeoutError`, whereas a refused login (`28P01`/`28000`)
+ * is a `NeonDbError` with no `sourceError`.
+ */
+function deadlineAbort(error: unknown): boolean {
+  if (error instanceof NeonDbError) return error.sourceError?.name === "TimeoutError";
+  return error instanceof Error && error.name === "TimeoutError";
+}
+
+/**
+ * A named deadline failure: `named` (for a probe) and `commitRoleBatch` (for the batch) keep
+ * the underlying driver error in `cause`. `provisionRoles` checks this to let a timed-out call
+ * reach `migrateSelected`'s catch as `migration_unavailable` under the sub-step that stalled.
+ */
+export function callTimedOut(error: unknown): boolean {
+  return error instanceof Error && error.cause !== undefined && deadlineAbort(error.cause);
+}
+
+/**
  * True when `role` can open a session with `password` right now — the one fact the DSN
  * secrets in the store depend on. A probe is three round trips per `/migrate`, and it is the
  * only check that survives both a drifted password and a drifted verifier: no catalog read
  * (`pg_authid` is not for this role to read) and no marker stored beside the role.
+ *
+ * The probe is a `named` sub-step (#1958): it logs its entry line when it starts, and rethrows
+ * a deadline abort as `authenticates <role>: …` instead of letting it be read as a stale
+ * password (which would restate the password and wait out the batch's deadline too).
  */
 async function authenticates(baseDsn: string, role: string, password: string): Promise<boolean> {
   const url = new URL(baseDsn);
   url.username = role;
   url.password = password;
   const sql = neon(url.toString());
+  return await named(`authenticates ${role}`, () => loginOpens(sql));
+}
+
+/** True when `SELECT 1` opens a session; deadline aborts rethrow, other failures return false. */
+async function loginOpens(sql: NeonQueryFunction<false, false>): Promise<boolean> {
   try {
-    await sql.query("SELECT 1");
+    await sql.query("SELECT 1", [], neonDeadline());
     return true;
-  } catch {
+  } catch (error) {
+    if (deadlineAbort(error)) throw error;
     return false;
   }
 }
 
 /**
  * The password statements the bound passwords currently need — one per runtime role the
- * probe could not log in. A role that authenticates is left untouched; a transport failure
- * on the probe shows up as one extra password restatement or, if it persists, as this
- * statement's own error.
+ * probe could not log in. A role that authenticates is left untouched; a probe that fails any
+ * way other than the deadline means its bound password no longer opens a session, so that one
+ * password is restated. A probe that hits its deadline leaves `authenticates` already named.
  */
 async function stalePasswordStatements(baseDsn: string, passwords: RuntimeRolePasswords): Promise<string[]> {
   const stale = await Promise.all(Object.entries(PASSWORD_ROLES).map(async ([role, key]) =>
     await authenticates(baseDsn, role, passwords[key]) ? [] : [setPasswordStatement(role, passwords[key])]));
   return stale.flat();
+}
+
+/** Runs the provisioning batch under its own deadline; attributes a timeout under this step
+ * while leaving SQL/policy failures raw for `provisionRoles`' own verdict. */
+async function commitRoleBatch(sql: NeonQueryFunction<false, false>, statements: readonly string[]): Promise<void> {
+  try {
+    await sql.transaction<false, false>(statements.map((statement) => sql.query(statement)), neonDeadline());
+  } catch (error) {
+    if (deadlineAbort(error)) throw stepError("provisionServiceRoles", error);
+    throw error;
+  }
 }
 
 /**
@@ -179,7 +225,7 @@ export async function provisionServiceRoles(dsn: string, passwords: RuntimeRoleP
     ENSURE_ROLES_EXIST, REVOKE_MEMBERSHIPS, ASSERT_MEMBERSHIPS_REVOKED, RESET_ROLE_ATTRIBUTES,
     ...await stalePasswordStatements(dsn, passwords),
   ];
-  await sql.transaction<false, false>(statements.map((statement) => sql.query(statement)));
+  await commitRoleBatch(sql, statements);
 }
 
 async function resolveSecret(value: string | SecretsStoreSecret | undefined): Promise<string | undefined> {
