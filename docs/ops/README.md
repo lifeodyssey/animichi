@@ -13,7 +13,7 @@ Current canonical docs:
 - `migrations.md` — the Prisma 8 chain as Neon's migration authority, the builder-plan query boundary, CI, and deployment order
 - `neon-backup-rpo.md` — Neon PITR placement, RPO/RTO targets, HITL monitor checklist, failed-migrate + bad-migration recovery (N5 / #860)
 - `cloudflare-hardening.md` — WAF rate limiting, prompt-injection filtering, rollback for edge rules, BYOK egress red lines (#1248)
-- `observability-export.md` — Workers Observability OTLP export to Logfire: the two staging destinations, shutdown, `LOGFIRE_TOKEN` rotation, export security notes, and the staging leak canary
+- `observability-export.md` — Workers Observability OTLP export to Logfire: the staging and production destinations, shutdown, `LOGFIRE_TOKEN` rotation, export security notes, and the staging leak canary
 - `secrets.md` — repository/environment secret inventory, consumers, rotation impact
 - `integration.md` — single source for env/secrets layout, domain topology, data path, deploy chain, local dev
 - `auth-migration-neon.md` — Neon Auth (Better Auth) cutover runbook (the JWKS-only code cutover is complete: the edge verifies Neon JWKS only, AUTH-2 #950; production acceptance — verifying the seven production Neon Auth identities and email/login behavior — remains owner-pending; see the runbook checklist §5)

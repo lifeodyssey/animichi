@@ -1,37 +1,40 @@
-# Workers Observability → Logfire export (staging)
+# Workers Observability → Logfire export
 
-How staging's Worker traces and logs reach Logfire over OTLP, how the channel is
-turned on and off, how its one credential rotates, and how every exporting deploy
-proves the pipeline carries a control marker without leaking request-bound values.
+How staging's and production's Worker traces and logs reach Logfire over OTLP,
+how the channel is turned on and off, how each environment's one credential
+rotates, and how every exporting staging deploy proves the pipeline carries a
+control marker without leaking request-bound values.
 Companion to [`secrets.md`](./secrets.md) (the `LOGFIRE_TOKEN` inventory row) and
 [`deployment.md`](./deployment.md) (the CD runbook this export rides on).
 
 ## The channel
 
 Workers Observability is on for all five Workers — `api`, `catalog`, `users`,
-`migrator`, `web` — with traces and logs persisted in the platform. Staging
-additionally exports both signals to Logfire (US region) through two
-account-level destinations:
+`migrator`, `web` — with traces and logs persisted in the platform. Both deployed
+rings additionally export both signals to Logfire (US region) through four
+account-level destinations, two per ring:
 
 | Destination | Dataset | Receiver |
 |---|---|---|
 | `animichi-staging-logfire-traces` | `opentelemetry-traces` | `https://logfire-us.pydantic.dev/v1/traces` |
 | `animichi-staging-logfire-logs` | `opentelemetry-logs` | `https://logfire-us.pydantic.dev/v1/logs` |
+| `animichi-prod-logfire-traces` | `opentelemetry-traces` | `https://logfire-us.pydantic.dev/v1/traces` |
+| `animichi-prod-logfire-logs` | `opentelemetry-logs` | `https://logfire-us.pydantic.dev/v1/logs` |
 
 The destinations are created and credentialled by CD, never by hand: on every
-staging `pulumi up` the `infra/database-access` program upserts both
-(`infra/database-access/logfire-export.ts`, active because the staging stack sets
-`logfireExportEnabled: true` with region `us`), because that program already reads
-the Logfire write token as secret config and nothing else in delivery may
-(`cd.yml` names no runtime secret). Each Worker's wrangler config names the
-destinations in its staging `observability` block, and `env.production` keeps the
-plain block: no destinations, no export. Staging exports today; production exports
-only after staging's leak canary has passed and the owner has judged what the
-export carries.
+`pulumi up` of either `infra/database-access` stack the program upserts that
+stack's pair (`infra/database-access/logfire-export.ts`, active because both the
+staging and the prod stack set `logfireExportEnabled: true` with region `us`),
+because that program already reads the Logfire write token as secret config and
+nothing else in delivery may (`cd.yml` names no runtime secret). Each Worker's
+wrangler config names the destinations in the matching ring's `observability`
+block — `env.staging` names the staging pair, `env.production` the prod pair —
+and the top-level `default` block stays plain: no destinations, no export.
 
-Staging's exported block also sets `redact_query_string = true` and turns the
-per-invocation log entries off, so what leaves the platform is the request route,
-not the query string.
+Both rings export at full sampling (`head_sampling_rate = 1`, a permanent owner
+decision) and set `redact_query_string = true`; the exported blocks also turn the
+per-invocation log entries off (`invocation_logs = false`), so what leaves the
+platform is the request route, not the query string.
 
 ## Turning it off (every way leaves the site up)
 
@@ -39,27 +42,37 @@ not the query string.
   Observability → Destinations → the destination → set `enabled` to `false`.
   Disabled, not deleted: Cloudflare stops delivering, the site is uninterrupted,
   and re-enabling needs no new token. This is the emergency switch — it stops the
-  export without a deploy.
-- **In the repository:** delete the `destinations` lines from the staging
+  export without a deploy, per destination, so one ring can be silenced without
+  touching the other. Note that while `logfireExportEnabled: true` stays set in
+  `infra/database-access/Pulumi.<stack>.yaml`, the next CD `pulumi up`
+  reconciles the destination to `enabled: true`
+  (`infra/database-access/observability-destinations.ts`), so to keep a
+  destination disabled across subsequent deploys, also flip
+  `logfireExportEnabled` to `false` in the stack (or remove the `destinations`
+  lines from the wrangler configs) before the next release.
+- **In the repository:** delete the `destinations` lines from the ring's
   `observability` blocks of the five wrangler configs and let CD redeploy. The
   destinations stay in the account, unused.
-- **In the stack:** set the staging stack's `logfireExportEnabled` to `false` and
+- **In the stack:** set the stack's `logfireExportEnabled` to `false` and
   the next `pulumi up` declares nothing — but this only stops CD from *managing*
   the destinations; they keep exporting until one of the two ways above disables
   them.
 
 ## The credential and its rotation
 
-The Logfire write token lives in Pulumi ESC as `LOGFIRE_TOKEN` (`pulumiConfig` of
-the staging ESC environment), read as ciphertext by
+The Logfire write token lives in Pulumi ESC as `LOGFIRE_TOKEN`, one per
+environment — `pulumiConfig` of the `animichi/staging` ESC environment (Logfire
+project `animichi-staging`) feeds the staging stack's destinations, and
+`animichi/prod` (Logfire project `animichi-prod`) feeds the prod
+stack's — read as ciphertext by
 `infra/database-access/logfire-export.ts` (`config.requireSecret`). It never
 reaches `cd.yml`, a step `env:` block, or process arguments, and nothing of it
 reaches Pulumi state: the destination components take no input and record only
 Cloudflare's slug.
 
-Rotation is therefore ESC-only: overwrite `LOGFIRE_TOKEN` in the staging ESC
-environment. The next CD `pulumi up` PATCHes each destination with the new
-`Authorization` header (`replaceHeaders: true` in
+Rotation is therefore ESC-only: overwrite `LOGFIRE_TOKEN` in that ring's ESC
+environment. The next CD `pulumi up` of the ring's stack PATCHes each of its
+destinations with the new `Authorization` header (`replaceHeaders: true` in
 `infra/database-access/observability-destinations.ts`, so the new header replaces
 the old one rather than joining it). No dashboard step exists, and there is no
 second reader to re-key.
@@ -78,6 +91,10 @@ second reader to re-key.
   permissions as holding the write token, and scope accordingly.
 
 ## The staging leak canary
+
+The canary is a staging control only: production has no CD canary step; its
+export is verified post-cutover once the production release and domain cutover
+are live.
 
 Every staging deploy that exports sends two probes carrying single-use,
 recognizable marker values through the deployed edge (cd.yml's `stage` job,

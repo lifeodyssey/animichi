@@ -26,31 +26,34 @@ const observabilitySchema = z.object({
 
 // `observability` is inherited whole, so a ring that declares an export block
 // replaces the plain one above entirely: every field the plain block carries
-// is restated here beside the Logfire destinations (staging is the only ring
-// that exports — docs/ops/observability-export.md).
-const exportedObservabilitySchema = z.object({
-  enabled: z.literal(true),
-  head_sampling_rate: z.literal(1),
-  redact_query_string: z.literal(true),
-  logs: z.object({
+// is restated here beside the ring's Logfire destinations. Staging and
+// production export the same shape; only the destination names carry the ring
+// (docs/ops/observability-export.md).
+function exportedObservabilitySchema(ring: "staging" | "prod") {
+  return z.object({
     enabled: z.literal(true),
     head_sampling_rate: z.literal(1),
-    persist: z.literal(true),
-    invocation_logs: z.literal(false),
-    destinations: z.tuple([z.literal("animichi-staging-logfire-logs")]),
-  }),
-  traces: z.object({
-    enabled: z.literal(true),
-    head_sampling_rate: z.literal(1),
-    persist: z.literal(true),
-    destinations: z.tuple([z.literal("animichi-staging-logfire-traces")]),
-  }),
-});
+    redact_query_string: z.literal(true),
+    logs: z.object({
+      enabled: z.literal(true),
+      head_sampling_rate: z.literal(1),
+      persist: z.literal(true),
+      invocation_logs: z.literal(false),
+      destinations: z.tuple([z.literal(`animichi-${ring}-logfire-logs`)]),
+    }),
+    traces: z.object({
+      enabled: z.literal(true),
+      head_sampling_rate: z.literal(1),
+      persist: z.literal(true),
+      destinations: z.tuple([z.literal(`animichi-${ring}-logfire-traces`)]),
+    }),
+  });
+}
 
 const envSchema = z.looseObject({
   name: z.string().optional(),
   vars: z.looseObject({ APP_ENV: z.string() }).optional(),
-  observability: exportedObservabilitySchema.optional(),
+  observability: z.union([exportedObservabilitySchema("staging"), exportedObservabilitySchema("prod")]).optional(),
 });
 
 const configSchema = envSchema.extend({
@@ -65,8 +68,8 @@ function parseWranglerConfig(): z.infer<typeof configSchema> {
   return configSchema.parse(raw);
 }
 
-// The raw JSONC as parsed, before any schema strips a key: the absence pins
-// below (no destinations at the top level or in env.production) must see the
+// The raw JSONC as parsed, before any schema strips a key: the export pins
+// below (exact destinations per ring, none at the top level) must see the
 // file as written, not the schema's projection of it.
 interface RawEnvBlock {
   vars?: { APP_ENV?: string; RUNTIME_CONFIG?: string };
@@ -86,14 +89,37 @@ function rawWranglerConfig(): RawWranglerFile {
 
 const declaredEnvironments = ["staging", "production"];
 
+// The two export blocks and the plain top-level block, as the file must write
+// them. Production's export is staging's with the destination names alone
+// changed — one shared decision on every other field.
+const stagingExport = {
+  enabled: true,
+  head_sampling_rate: 1,
+  redact_query_string: true,
+  logs: {
+    enabled: true, head_sampling_rate: 1, persist: true,
+    invocation_logs: false, destinations: ["animichi-staging-logfire-logs"],
+  },
+  traces: {
+    enabled: true, head_sampling_rate: 1, persist: true,
+    destinations: ["animichi-staging-logfire-traces"],
+  },
+};
+const productionExport = {
+  ...stagingExport,
+  logs: { ...stagingExport.logs, destinations: ["animichi-prod-logfire-logs"] },
+  traces: { ...stagingExport.traces, destinations: ["animichi-prod-logfire-traces"] },
+};
+const plainObservability = {
+  enabled: true,
+  head_sampling_rate: 1,
+  logs: { enabled: true, head_sampling_rate: 1, persist: true, invocation_logs: true },
+  traces: { enabled: true, head_sampling_rate: 1, persist: true },
+};
+
 describe("wrangler.jsonc APP_ENV declarations (AC5)", () => {
   it("persists Web Worker logs and traces", () => {
-    expect(parseWranglerConfig().observability).toEqual({
-      enabled: true,
-      head_sampling_rate: 1,
-      logs: { enabled: true, head_sampling_rate: 1, persist: true, invocation_logs: true },
-      traces: { enabled: true, head_sampling_rate: 1, persist: true },
-    });
+    expect(parseWranglerConfig().observability).toEqual(plainObservability);
   });
 
   it("finds every environment the file actually declares", () => {
@@ -130,33 +156,20 @@ describe("wrangler.jsonc APP_ENV declarations (AC5)", () => {
   });
 });
 
+// The export blocks are asserted on the RAW file rather than the schema's
+// projection: zod strips what it does not model, so only the raw parse can
+// pin both the exact values and the absence of any extra key.
 describe("wrangler.jsonc observability export declarations", () => {
-  it("declares the Logfire export block only in env.staging", () => {
-    expect(parseWranglerConfig().env.staging?.observability).toEqual({
-      enabled: true,
-      head_sampling_rate: 1,
-      redact_query_string: true,
-      logs: {
-        enabled: true, head_sampling_rate: 1, persist: true,
-        invocation_logs: false, destinations: ["animichi-staging-logfire-logs"],
-      },
-      traces: {
-        enabled: true, head_sampling_rate: 1, persist: true,
-        destinations: ["animichi-staging-logfire-traces"],
-      },
-    });
-    expect(rawWranglerConfig().env.production?.observability).toBeUndefined();
+  it("declares the complete staging export block in env.staging", () => {
+    expect(rawWranglerConfig().env.staging?.observability).toEqual(stagingExport);
   });
 
-  it("keeps the top level and env.production free of export destinations", () => {
-    const raw = rawWranglerConfig();
-    expect(raw.observability).toEqual({
-      enabled: true,
-      head_sampling_rate: 1,
-      logs: { enabled: true, head_sampling_rate: 1, persist: true, invocation_logs: true },
-      traces: { enabled: true, head_sampling_rate: 1, persist: true },
-    });
-    expect(raw.env.production?.observability).toBeUndefined();
+  it("declares the complete production export block in env.production", () => {
+    expect(rawWranglerConfig().env.production?.observability).toEqual(productionExport);
+  });
+
+  it("keeps the top-level observability plain, with no destinations", () => {
+    expect(rawWranglerConfig().observability).toEqual(plainObservability);
   });
 });
 

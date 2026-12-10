@@ -6,19 +6,21 @@ import {
   type DestinationSpec,
 } from "./observability-destinations.ts";
 
-// ── Logfire export destinations (staging) ───────────────────────────────────
-// The two Workers Observability destinations that send staging's Worker traces
-// and logs to Logfire over OTLP. They are declared in this program's
-// `pulumi up` because it already reads LOGFIRE_TOKEN as secret config and
-// nothing else in delivery can: ESC `pulumiConfig` never reaches a CD shell
-// step, and `cd.yml` must not name a runtime secret at all
+// ── Logfire export destinations (staging, prod) ─────────────────────────────
+// The Workers Observability destinations that send each deployed ring's Worker
+// traces and logs to Logfire over OTLP — two per stack, named after it
+// (`animichi-<stack>-logfire-{traces,logs}`). They are declared in this
+// program's `pulumi up` because it already reads LOGFIRE_TOKEN as secret
+// config and nothing else in delivery can: ESC `pulumiConfig` never reaches a
+// CD shell step, and `cd.yml` must not name a runtime secret at all
 // (`.github/test/cd-credentials.test.rb`).
 //
-// Off unless the staging stack sets `logfireExportEnabled: true`. Off, the
-// program declares nothing, sends nothing and reads neither the region nor a
-// token, so this module changes no apply until the switch is turned on. On, it
-// also requires `logfireRegion`: `us` or `eu`, the Logfire project's region.
-// Production does not read the switch yet; a later change adds production's export.
+// Off unless the staging or prod stack sets `logfireExportEnabled: true`. Off,
+// the program declares nothing, sends nothing and reads neither the region nor
+// a token, so this module changes no apply until the switch is turned on. On,
+// it also requires `logfireRegion`: `us` or `eu`, the Logfire project's region.
+// Any other stack reads neither key: even with the switch set it declares
+// nothing and sends nothing.
 //
 // Each destination is a component whose output is the upsert's result, so the
 // engine waits for the requests and fails the update with their error. Nothing
@@ -35,16 +37,17 @@ import {
 
 const config = new pulumi.Config();
 
-/** The one stack that exports to Logfire. */
-const LOGFIRE_EXPORT_STACK = "staging";
+/** The stacks that export to Logfire. */
+const LOGFIRE_EXPORT_STACKS = new Set(["staging", "prod"]);
 const LOGFIRE_REGIONS: readonly string[] = ["us", "eu"];
 const DESTINATION_TYPE = "animichi:observability:LogfireDestination";
 
-/** Per signal: the destination name (the API allows `^[a-z0-9][a-z0-9-]*[a-z0-9]$`),
- * Cloudflare's dataset, and Logfire's OTLP path. */
-const LOGFIRE_SIGNALS: readonly { name: string; dataset: DestinationDataset; path: string }[] = [
-  { name: "animichi-staging-logfire-traces", dataset: "opentelemetry-traces", path: "/v1/traces" },
-  { name: "animichi-staging-logfire-logs", dataset: "opentelemetry-logs", path: "/v1/logs" },
+/** Per signal: Cloudflare's dataset and Logfire's OTLP path. The destination
+ * name derives from the stack (`animichi-<stack>-logfire-<signal>`), inside
+ * the API's `^[a-z0-9][a-z0-9-]*[a-z0-9]$`. */
+const LOGFIRE_SIGNALS: readonly { signal: string; dataset: DestinationDataset; path: string }[] = [
+  { signal: "traces", dataset: "opentelemetry-traces", path: "/v1/traces" },
+  { signal: "logs", dataset: "opentelemetry-logs", path: "/v1/logs" },
 ];
 
 /** One destination. On a real update its slug is the upsert's result. */
@@ -75,21 +78,22 @@ function cloudflareAccess(): AccountAccess {
 }
 
 /** Logfire takes its write token as the raw `Authorization` value, no scheme. */
-function declareDestinations(): LogfireDestination[] {
+function declareDestinations(stack: string): LogfireDestination[] {
   const region = logfireRegion();
   const access = cloudflareAccess();
   const token = config.requireSecret("LOGFIRE_TOKEN");
   return LOGFIRE_SIGNALS.map((signal) => {
+    const name = `animichi-${stack}-logfire-${signal.signal}`;
     const url = `https://logfire-${region}.pydantic.dev${signal.path}`;
     const spec = token.apply((value): DestinationSpec => ({
-      name: signal.name, dataset: signal.dataset, url, headers: { Authorization: value },
+      name, dataset: signal.dataset, url, headers: { Authorization: value },
     }));
-    return new LogfireDestination(signal.name, spec, access);
+    return new LogfireDestination(name, spec, access);
   });
 }
 
-/** Off unless this is the export stack and its switch is on; no other stack reads the switch. */
-const exportEnabled = pulumi.getStack() === LOGFIRE_EXPORT_STACK
+/** Off unless this is an export stack and its switch is on; no other stack reads the switch. */
+const exportEnabled = LOGFIRE_EXPORT_STACKS.has(pulumi.getStack())
   && (config.getBoolean("logfireExportEnabled") ?? false);
 
-export const logfireDestinations: LogfireDestination[] = exportEnabled ? declareDestinations() : [];
+export const logfireDestinations: LogfireDestination[] = exportEnabled ? declareDestinations(pulumi.getStack()) : [];

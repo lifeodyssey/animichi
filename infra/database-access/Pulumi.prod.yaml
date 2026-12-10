@@ -35,3 +35,5 @@ config:
   animichi-neon-secrets:secretsStoreId: 66c9bb0faef644b4a0671bb7d90d98bd
   animichi-neon-secrets:neonApiKey:
     secure: AAABAHSIodrecZ5uZurmTZn/7kHkBO05n3nXCdVVVLDxHk5I47JA51+i7EkJ6haPDjuEnoK1jmBEOblP8TMLMSBJye92Xs76QV3GDGBD63rObkTZEIV1v+naw7ZVkklDdPy3UD0=
+  animichi-neon-secrets:logfireExportEnabled: true
+  animichi-neon-secrets:logfireRegion: us
