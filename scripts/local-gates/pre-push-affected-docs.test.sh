@@ -3,9 +3,12 @@
 # Behavioral tests for the docs bucket's README routing: a README is a
 # documentation change wherever it lives, so a push that touches a package's own
 # README must select the docs bucket and run its four checks here rather than
-# wait for CI's `docs` job — the scope check-agents-refs.sh already reads. The
-# fixture this file shares with pre-push-affected.test.sh is pre-push-fixture.sh,
-# which stubs those four checks: a case reads the invocation off the record.
+# wait for CI's `docs` job — the scope check-agents-refs.sh already reads. Those
+# four checks are also what owns a README no package or whitelist entry does,
+# so one under an unowned directory passes rather than failing closed — while
+# its unowned neighbor still does. The fixture this file shares with
+# pre-push-affected.test.sh is pre-push-fixture.sh, which stubs those four
+# checks: a case reads the invocation off the record.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pre-push-fixture.sh"
 
@@ -25,9 +28,13 @@ ok "a README nested inside a package fires the docs bucket"
 
 # 2. Only a path ending in `README.md` does: an ordinary .md beside source and a
 #    localized `README.ja.md` do not, so they leave the docs bucket where it was
-#    (docs=0, no docs checks), gated by their package alone. A match wide enough
-#    to catch every source .md, or every `README*.md` (`README.ja.md` among
-#    them), would run the docs checks on pushes that should not.
+#    (docs=0, no docs checks), gated by their package alone. The same holds
+#    outside every package: a localized README and a path that merely contains
+#    the name without ending in it (`README.md.bak`, `xREADME`) still fail
+#    closed there. A match wide enough to catch every source .md, every
+#    `README*.md` (`README.ja.md` among them), or every path holding `README`
+#    would run the docs checks — and cover the ownership — of pushes that
+#    should not.
 new_repo
 commit_change feature workers/catalog/src/x.ts workers/catalog/src/notes.md workers/catalog/README.ja.md
 run_gate < /dev/null
@@ -35,6 +42,17 @@ expect_status "ordinary and localized md" 0 "$STATUS"
 expect "ordinary and localized md" "docs=0" "$OUT"
 refute "ordinary and localized md" "check-agents-refs" "$RECORDED"
 ok "an ordinary .md and a localized README variant do not fire the docs bucket"
+
+new_repo
+commit_change feature recovery/README.ja.md recovery/README.md.bak recovery/xREADME
+run_gate < /dev/null
+expect_status "unowned readme-shaped" 1 "$STATUS"
+expect "unowned readme-shaped" "no gate covers" "$OUT"
+expect "unowned readme-shaped" "recovery/README.ja.md" "$OUT"
+expect "unowned readme-shaped" "recovery/README.md.bak" "$OUT"
+expect "unowned readme-shaped" "recovery/xREADME" "$OUT"
+refute "unowned readme-shaped" "check-agents-refs" "$RECORDED"
+ok "README-shaped paths that do not end in README.md still fail closed outside a package"
 
 # 3. The match is check-agents-refs.sh's `*README.md` pathspec, not a bare
 #    basename: a nested path ending in `README.md` without being exactly it
@@ -49,5 +67,57 @@ expect "suffix readme" "docs=1" "$OUT"
 expect "suffix readme" "check-agents-refs" "$RECORDED"
 refute "suffix readme" "no gate covers" "$OUT"
 ok "a nested path ending in README.md fires the docs bucket, matching the checker"
+
+# 4. The other half of the same routing: a README outside every workspace
+#    package and outside the whitelist (`recovery/` is such a directory, its
+#    pr-1164 README the case in the tree) is still a documentation change the
+#    four checks own — check-agents-refs.sh reads every tracked README. So the
+#    push passes with the docs bucket's four checks run, rather than failing
+#    closed with "no gate covers". Failing the push here is what the uncovered
+#    README did before.
+new_repo
+commit_change feature recovery/pr-1164/README.md
+run_gate < /dev/null
+expect_status "out-of-package readme" 0 "$STATUS"
+expect "out-of-package readme" "docs=1" "$OUT"
+for check in agents-refs docs-paths root-allowlist spec-references; do
+  expect "out-of-package readme" "check-$check" "$RECORDED"
+done
+refute "out-of-package readme" "no gate covers" "$OUT"
+ok "a README outside every package and the whitelist is owned by the docs checks"
+
+# 5. Ownership is per file, not per directory: the coverage a README gains is
+#    its own match alone, so a neighbor that is not a README still fails closed
+#    naming itself — in the same push as the README it must not ride on, and on
+#    its own. A cover wide enough for the directory, or for the path that names
+#    the suffix without ending in it, lets this one through.
+new_repo
+commit_change feature recovery/pr-1164/README.md recovery/pr-1164/notes.txt
+run_gate < /dev/null
+expect_status "readme's unowned neighbor" 1 "$STATUS"
+expect "readme's unowned neighbor" "no gate covers" "$OUT"
+expect "readme's unowned neighbor" "recovery/pr-1164/notes.txt" "$OUT"
+refute "readme's unowned neighbor" "recovery/pr-1164/README.md" "$OUT"
+new_repo
+commit_change feature recovery/pr-1164/notes.txt
+run_gate < /dev/null
+expect_status "unowned neighbor alone" 1 "$STATUS"
+expect "unowned neighbor alone" "no gate covers" "$OUT"
+expect "unowned neighbor alone" "recovery/pr-1164/notes.txt" "$OUT"
+refute "unowned neighbor alone" "check-agents-refs" "$RECORDED"
+ok "a non-README in the same unowned directory still fails closed"
+
+# 6. The whitelist's own READMEs change nothing: `supabase/` is already a
+#    whitelist entry, so its README passed before it counted as documentation
+#    and passes now — still firing the docs bucket, since the path does end in
+#    README.md.
+new_repo
+commit_change feature supabase/README.md
+run_gate < /dev/null
+expect_status "whitelisted readme" 0 "$STATUS"
+expect "whitelisted readme" "docs=1" "$OUT"
+expect "whitelisted readme" "check-agents-refs" "$RECORDED"
+refute "whitelisted readme" "no gate covers" "$OUT"
+ok "a whitelisted README still passes, firing the docs bucket as before"
 
 finish
