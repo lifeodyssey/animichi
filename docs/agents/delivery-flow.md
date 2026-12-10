@@ -92,9 +92,10 @@ candidate has approved its head, and the body carries `Review: APPROVE at <sha>`
 An update by merge changes the head, so the line must name the new head (2026-11-23). Confirm that
 the PR's diff against `main` has the same patch-id as the reviewed one
 (`git diff <merge-base> <reviewed> | git patch-id --stable` against
-`git diff origin/main HEAD | git patch-id --stable`). The review seat then re-approves the merge
-head; nobody but the seat writes the line's SHA. When `main` has moved before the review, merge it
-in first.
+`git diff origin/main HEAD | git patch-id --stable`), and that every binary file in it has the
+same blob (`git rev-parse <reviewed>:<path>` against `git rev-parse HEAD:<path>`). The review
+seat then re-approves the merge head; nobody but the seat writes the line's SHA. When `main` has
+moved before the review, merge it in first.
 
 ## Four kinds of card the owner reviews before merge (owner, 2026-10-09)
 
@@ -115,22 +116,30 @@ controller's practice, not the owner's words, and whether it is the only form th
 acceptance can take is still open. The terms are defined in zdev's `GLOSSARY.md` (四类卡, owner
 review 包, owner-accepted); the visible-UI rules are in `docs/agents/frontend.md`.
 
-## Review rounds: what does and does not consume one (owner, 2026-09-18)
+## Review rounds: what does and does not consume one (owner, 2026-09-18; cap raised 2026-12-05)
 
-"我们的 implement->Review 最多三轮，pr comment 只 fix 不 review." The three-round cap is stated in
-`docs/agents/tool-routing.md`, `docs/ops/orca-card-delivery.md` and the coordinator skill; the
-owner's refinement, the list of post-PR changes that do not spend a round, is in
-`docs/ops/orca-card-delivery.md`. The push gates and CI cover those, and the last APPROVE stands
-for the head they produce; any other post-PR change needs a fresh review within the budget. Why:
-rounds four and up on 2026-09-17 (one card reached round eleven) found
-wording ("here", "this file", a commit-body sentence) that the gates already covered; the seat's
-value is in the first three rounds. Round-one briefs ask the reviewer to sweep a whole class of
-problem in one pass. A failed round three goes to the owner with the must-fix list, not to a
-round four unless the owner grants one. A fourth round exists only when the owner grants it for
-that card ("1915特批第四轮", 2026-09-24), and it covers only the items named for it: the round the
-owner granted ZDEV-51 fixed three listed items, re-checked only those and declined the rest as
-outside the round (2026-10-09, the controller's practice under the owner's grant). Findings that
-arrive after round three are fixed only when they are major or security-related ("第三轮之后还有新的发现，只修复major和与security相关的", 2026-09-19).
+The cap is eight rounds per card, in this repository and in zdev, which run one pipeline (owner,
+2026-12-05). This repository states it in `docs/agents/tool-routing.md` and
+`docs/ops/orca-card-delivery.md`, and zdev states it in its own decision records. If round eight
+still fails, the card goes to the owner with the must-fix list and the evidence. Opening a PR
+does not reset the count. The owner's refinement from 2026-09-18,
+the list of post-PR changes that do not spend a round, is in `docs/ops/orca-card-delivery.md` and
+is unchanged. The push gates and CI cover those, and the last APPROVE stands for the head they
+produce; any other post-PR change needs a fresh review within the budget. Round-one briefs ask
+the reviewer to sweep a whole class of problem in one pass.
+
+History, superseded by the 2026-12-05 decision. On 2026-09-18 the owner set the cap at three
+("我们的 implement->Review 最多三轮，pr comment 只 fix 不 review."). Why: rounds four and up on
+2026-09-17 (one card reached round eleven) found wording ("here", "this file", a commit-body
+sentence) that the gates already covered; the seat's value was judged to be in the first three
+rounds. Under that cap a failed round three went to the owner, and a fourth round existed only
+when the owner granted it for that card ("1915特批第四轮", 2026-09-24); it covered only the items
+named for it: the round the owner granted for one card fixed three listed items, re-checked only those
+and declined the rest as outside the round (2026-10-09, the controller's practice under the
+owner's grant). Findings that arrived after round three were fixed only when they were major or
+security-related ("第三轮之后还有新的发现，只修复major和与security相关的", 2026-09-19), which was
+part of the three-round policy. The eight-round cap replaced these three-round rules; what
+happens after round eight is the owner's decision, taken for that card.
 
 ## PR mechanics measured on this repository
 

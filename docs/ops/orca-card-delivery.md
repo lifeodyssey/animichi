@@ -167,7 +167,7 @@ Record the complete base SHA, candidate SHA, diff, and gate evidence. No candida
 source edits may run while reviewers inspect it. Mutation probes use an isolated
 copy, preserve restoration evidence, and never race against the reviewed tree.
 
-## Review policy and the three-round limit
+## Review policy and the eight-round limit
 
 Require the installed Matt `code-review` skill directly in the review prompt.
 The skill owns the review method and report format; do not duplicate either in
@@ -178,27 +178,29 @@ and disposition. Valid findings must be fixed and verified. A disputed heuristic
 requires a reasoned disposition confirmed by the reviewer; unresolved disagreement
 goes to the PO. Do not manufacture zero findings by deleting or relabelling them.
 
-Count round 1 as the initial review, with at most two further complete reviews
-on corrected candidates. Every correction reruns affected gates and — outside
+Count round 1 as the initial review, with further complete reviews on corrected
+candidates up to the eighth round. Every correction reruns affected gates and — outside
 the post-PR exemptions below — review against the new candidate, including
 evidence that prior findings closed.
 All required reports must pass on the current SHA, with the behavioral mutation proof
 required by [review discipline](review-gate.md).
 
-At most three automatic review rounds are allowed per card; opening a PR does
-not reset the counter. These post-PR changes do not consume a round and are not
+At most eight automatic review rounds are allowed per card (owner, 2026-12-05;
+it replaced the September limit of three); opening a PR does not reset the
+counter. These post-PR changes do not consume a round and are not
 re-reviewed (owner, 2026-09-18): fixes for bot findings (fix, reply inline,
 resolve), CI-environment fixes (a Ruby version), commit or PR body wording, and
 restack conflict resolution reported hunk by hunk. (The stack step retired 2026-10-09 —
 ADR 0009; restack conflicts no longer arise.) The list waives a review-seat
 round only; it does not waive the coordinator's own verification of a code change
 before merge. Merging `main` into an approved head is not on this list: confirm
-the diff against `main` has the same patch-id as the reviewed one, then the
+the diff against `main` has the same patch-id as the reviewed one and that each
+binary file in it has the same blob (`git rev-parse <commit>:<path>`), then the
 review seat re-approves the merge head, and nobody but the seat writes the SHA
 in `Review: APPROVE at <sha>`
 ([Review before the PR opens](../agents/delivery-flow.md#review-before-the-pr-opens-owner-2026-09-24),
 2026-11-23). Any other post-PR code change needs a fresh review within that
-budget. If the third round fails, or later changes would need a fourth, preserve
+budget. If the eighth round fails, or later changes would need a ninth, preserve
 all evidence and return the card to HUMAN. Do not create
 another Run/card to evade the limit. Infrastructure/dispatch failures are recorded
 as attempt failures, not fabricated review verdicts; Orca's own retry limit also
