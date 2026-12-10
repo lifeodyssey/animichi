@@ -28,6 +28,11 @@ void describe("ReplyBuffer.overlong — header length boundary", () => {
     assert.equal(buffer.overlong(), true);
   });
 
+  void it("measures only the first 512-byte CRLF-terminated header when pipelined bytes follow", () => {
+    const buffer = makeReplyBuffer(`+${"a".repeat(MAX_REPLY_HEADER_BYTES - 3)}\r\n:1\r\n`);
+    assert.equal(buffer.overlong(), false);
+  });
+
   void it("returns false for an unterminated header of exactly 512 bytes", () => {
     const buffer = makeReplyBuffer(`+${"a".repeat(MAX_REPLY_HEADER_BYTES - 1)}`);
     assert.equal(buffer.overlong(), false);
@@ -40,6 +45,11 @@ void describe("ReplyBuffer.overlong — header length boundary", () => {
 });
 
 void describe("ReplyBuffer.next — CRLF framing boundaries", () => {
+  void it("parses a reply terminated by a valid CRLF pair", () => {
+    const buffer = makeReplyBuffer("+OK\r\n");
+    assert.deepEqual(buffer.next(), { kind: "status", value: "OK" });
+  });
+
   void it("does not treat a leading CRLF at index 0 as a reply terminator", () => {
     const buffer = makeReplyBuffer("\r\n");
     assert.equal(buffer.next(), undefined);
