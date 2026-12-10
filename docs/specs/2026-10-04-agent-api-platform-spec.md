@@ -285,6 +285,6 @@ Animichi 的对外 API 只为浏览器里的聊天界面设计。程序调用者
 6. span：确认平台的自定义 span API、pi-telemetry 的适配器、turn/模型/工具 span、staging 的 OTLP 导出配置、lane 的
    span 用例。
 
-owner 的两步：在 ESC 里给第二把令牌加映射（第 3 张票的 staging lane 用例要用）；在 Cloudflare 仪表盘创建 OTLP
-destination（第 6 张票的导出要用）。第 6 张票的 lane 用例查 Workers Observability，要一个有可观测性读权限的
+owner 的一步：在 ESC 里给第二把令牌加映射（第 3 张票的 staging lane 用例要用）。OTLP destination（第 6 张票的导出要用）不再由 owner 在
+Cloudflare 仪表盘手工创建：由 CD 的 `infra/database-access` 创建并同步凭据（`docs/ops/observability-export.md`）。第 6 张票的 lane 用例查 Workers Observability，要一个有可观测性读权限的
 API token；现有令牌没有这个权限的话，加权限也是 owner 的一步。

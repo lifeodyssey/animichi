@@ -58,8 +58,10 @@ class CdArtifactTest < Minitest::Test
     uploads = @cd.fetch("jobs").values.flat_map { |job| job.fetch("steps") }
                  .select { |item| item["uses"].to_s.start_with?("actions/upload-artifact@") }
     # #1695: the staging artifact also carries the probe transcript that must
-    # agree with its receipt, so one digest binds the two documents to each other.
-    assert_equal [%w[receipt.json evidence.json], %w[receipt.json]], uploads.map { |item| item.dig("with", "path").split("\n").map(&:strip) }
+    # agree with its receipt, and the observability canary that names what an
+    # operator must grep the export for, so one digest binds the three
+    # documents to each other.
+    assert_equal [%w[receipt.json evidence.json observability-canary.json], %w[receipt.json]], uploads.map { |item| item.dig("with", "path").split("\n").map(&:strip) }
   end
 
   def test_verified_bytes_precede_every_dependency_install

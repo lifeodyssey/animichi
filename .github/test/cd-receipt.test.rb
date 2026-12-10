@@ -64,9 +64,10 @@ class CdReceiptTest < Minitest::Test
     upload = step("stage", "Publish the immutable staging receipt").fetch("with")
     assert_equal "staging-receipt-${{ github.run_id }}-${{ github.run_attempt }}", upload.fetch("name")
     # #1695: the receipt is no longer the artifact's only document — the probe
-    # transcript that must agree with it travels in the same artifact, so one
-    # digest binds both to this run.
-    assert_equal %w[receipt.json evidence.json], upload.fetch("path").split("\n").map(&:strip)
+    # transcript that must agree with it and the observability canary that names
+    # what an operator must grep the Logfire export for travel in the same
+    # artifact, so one digest binds all three to this run.
+    assert_equal %w[receipt.json evidence.json observability-canary.json], upload.fetch("path").split("\n").map(&:strip)
     assert_equal "error", upload.fetch("if-no-files-found")
   end
 

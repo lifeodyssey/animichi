@@ -12,11 +12,6 @@ import wranglerRaw from "../../wrangler.jsonc?raw";
 // deployment ships without APP_ENV and (fail-safe) serves noindex — which would
 // silently deindex production. This is the same class of mistake as issue #498's
 // hardcoded environment name, just in the other direction.
-const envSchema = z.looseObject({
-  name: z.string().optional(),
-  vars: z.looseObject({ APP_ENV: z.string() }).optional(),
-});
-
 const observabilitySchema = z.object({
   enabled: z.literal(true),
   head_sampling_rate: z.literal(1),
@@ -29,6 +24,35 @@ const observabilitySchema = z.object({
   traces: z.object({ enabled: z.literal(true), head_sampling_rate: z.literal(1), persist: z.literal(true) }),
 });
 
+// `observability` is inherited whole, so a ring that declares an export block
+// replaces the plain one above entirely: every field the plain block carries
+// is restated here beside the Logfire destinations (staging is the only ring
+// that exports — docs/ops/observability-export.md).
+const exportedObservabilitySchema = z.object({
+  enabled: z.literal(true),
+  head_sampling_rate: z.literal(1),
+  redact_query_string: z.literal(true),
+  logs: z.object({
+    enabled: z.literal(true),
+    head_sampling_rate: z.literal(1),
+    persist: z.literal(true),
+    invocation_logs: z.literal(false),
+    destinations: z.tuple([z.literal("animichi-staging-logfire-logs")]),
+  }),
+  traces: z.object({
+    enabled: z.literal(true),
+    head_sampling_rate: z.literal(1),
+    persist: z.literal(true),
+    destinations: z.tuple([z.literal("animichi-staging-logfire-traces")]),
+  }),
+});
+
+const envSchema = z.looseObject({
+  name: z.string().optional(),
+  vars: z.looseObject({ APP_ENV: z.string() }).optional(),
+  observability: exportedObservabilitySchema.optional(),
+});
+
 const configSchema = envSchema.extend({
   env: z.record(z.string(), envSchema),
   observability: observabilitySchema,
@@ -39,6 +63,25 @@ function parseWranglerConfig(): z.infer<typeof configSchema> {
   const raw: unknown = parse(wranglerRaw, errors);
   expect(errors).toEqual([]);
   return configSchema.parse(raw);
+}
+
+// The raw JSONC as parsed, before any schema strips a key: the absence pins
+// below (no destinations at the top level or in env.production) must see the
+// file as written, not the schema's projection of it.
+interface RawEnvBlock {
+  vars?: { APP_ENV?: string; RUNTIME_CONFIG?: string };
+  observability?: unknown;
+}
+interface RawWranglerFile {
+  observability?: unknown;
+  env: Record<string, RawEnvBlock>;
+}
+
+function rawWranglerConfig(): RawWranglerFile {
+  const errors: ParseError[] = [];
+  const raw: unknown = parse(wranglerRaw, errors);
+  expect(errors).toEqual([]);
+  return raw as RawWranglerFile;
 }
 
 const declaredEnvironments = ["staging", "production"];
@@ -84,6 +127,36 @@ describe("wrangler.jsonc APP_ENV declarations (AC5)", () => {
     const twin = Object.entries(config.env).find(([, e]) => e.name === config.name);
     expect(twin, `no env block declares name=${String(config.name)}`).toBeDefined();
     expect(config.vars?.APP_ENV).toBe(twin?.[1].vars?.APP_ENV);
+  });
+});
+
+describe("wrangler.jsonc observability export declarations", () => {
+  it("declares the Logfire export block only in env.staging", () => {
+    expect(parseWranglerConfig().env.staging?.observability).toEqual({
+      enabled: true,
+      head_sampling_rate: 1,
+      redact_query_string: true,
+      logs: {
+        enabled: true, head_sampling_rate: 1, persist: true,
+        invocation_logs: false, destinations: ["animichi-staging-logfire-logs"],
+      },
+      traces: {
+        enabled: true, head_sampling_rate: 1, persist: true,
+        destinations: ["animichi-staging-logfire-traces"],
+      },
+    });
+    expect(rawWranglerConfig().env.production?.observability).toBeUndefined();
+  });
+
+  it("keeps the top level and env.production free of export destinations", () => {
+    const raw = rawWranglerConfig();
+    expect(raw.observability).toEqual({
+      enabled: true,
+      head_sampling_rate: 1,
+      logs: { enabled: true, head_sampling_rate: 1, persist: true, invocation_logs: true },
+      traces: { enabled: true, head_sampling_rate: 1, persist: true },
+    });
+    expect(raw.env.production?.observability).toBeUndefined();
   });
 });
 
