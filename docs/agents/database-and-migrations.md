@@ -26,6 +26,39 @@ the change. Why it matters:
 a leaked runtime DSN with superuser membership is full read-write on the whole database, and every
 precise GRANT is decoration.
 
+## Migrator Neon HTTP calls need per-call deadlines and entry logs (2026-09-24)
+
+On 2026-09-24 the staging migrator apply failed three times: two runs failed with HTTP 520 after
+about 21 s, and one hung in preflight until CD's 60 s `curl` (`--max-time 60` in
+`.github/scripts/release/schema-preflight.sh`) gave up (#1958). Because sub-steps were only named
+when they threw, a slow or stalled Neon HTTP call left an empty Worker log before `curl` aborted;
+why the path from the Durable Object to Neon stalled stayed an open question, and the entry logs
+exist to capture that evidence on the next stall.
+
+- **Bound each Neon HTTP call individually at 45 s, never the whole apply.** Every Neon HTTP call
+  in `workers/migrator` (`carriesAtlasLeftovers` in `workers/migrator/src/atlas-leftovers.ts`, the
+  three runtime-role login probes and the provisioning batch in
+  `workers/migrator/src/service-roles.ts`, and `readMissingCatalogTables` in
+  `workers/migrator/src/catalog-tables.ts`) passes a fresh `AbortSignal.timeout(45_000)` through
+  `@neondatabase/serverless`'s `fetchOptions.signal` (`workers/migrator/src/neon-deadline.ts`). A
+  normal staging chain apply took about 3 minutes, so a whole-apply deadline would abort healthy
+  runs. The 45 s bound sits above Cloudflare's 30 s `blockConcurrencyWhile` cap —
+  `workers/migrator/test/integration/prisma.workerd.integration.ts` proves a 31 s round trip must
+  succeed (#1868) — and below CD's 60 s preflight `curl` limit, leaving time for `/migrate` to
+  return `migration_unavailable` with the stalled sub-step in `cause` (and for `/preflight` to log
+  the entry line and return `preflight_unavailable`).
+- **Log sub-step entry without credentials.** Each preflight and apply sub-step logs
+  `[migrator] step: <name>` on entry (`workers/migrator/src/step-log.ts`) with no DSN or password,
+  which also names a stall in `previewPrisma` or `migratePrisma` (neither is a Neon HTTP call and
+  neither takes a per-call deadline option).
+- **Do not read a login-probe timeout as a stale password.** In
+  `workers/migrator/src/service-roles.ts`, a runtime-role login probe that hits its deadline
+  rethrows as `migration_unavailable` under `authenticates <role>` instead of returning `false`,
+  which would trigger password restatement and wait out the provisioning batch's deadline too. In
+  `@neondatabase/serverless` 1.2.1, a `fetch` abort is wrapped in `NeonDbError.sourceError`
+  (`name === "TimeoutError"`), an abort while reading the response body surfaces `TimeoutError`
+  directly, and a refused login is a `NeonDbError` with no `sourceError`.
+
 ## Two PostgreSQL facts that froze delivery
 
 - `ALTER TABLE` needs table ownership, and `ADD COLUMN IF NOT EXISTS` checks ownership before
