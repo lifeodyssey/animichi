@@ -177,6 +177,10 @@ overrides:
   browserslist: ">=4.28.7"
   "@grpc/grpc-js": ">=1.14.5"
   postcss-selector-parser: ">=7.1.6"
+  # 7.6.6 is the fixed release for GHSA-85hq-9rm8-3w8q and GHSA-vr58-973w-rrxh;
+  # `<8` keeps this advisory-only change on the protobufjs 7.x line every parent
+  # declares (^7.2.5 through ^7.5.5).
+  protobufjs: ">=7.6.6 <8"
   "@cloudflare/vitest-pool-workers>zod": "^4.6.6"
   "@neondatabase/auth>better-auth": "^1.7.7"
   "@neondatabase/auth>@better-auth/core": "^1.7.7"
