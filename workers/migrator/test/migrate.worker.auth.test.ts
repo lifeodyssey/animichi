@@ -97,6 +97,18 @@ describe("POST /migrate — request guards", () => {
     expect(res.status).toBe(401);
   });
 
+  it("answers 401 when the bearer token trims to empty after non-HTTP whitespace", async () => {
+    const { app } = await makeApp();
+    const res = await app.request(post({}, "\u00a0"), {}, testEnv());
+    expect(res.status).toBe(401);
+  });
+
+  it("sends a single-character bearer token to verification and rejects it with 403", async () => {
+    const { app } = await makeApp();
+    const res = await app.request(post({}, "a"), {}, testEnv());
+    expect(res.status).toBe(403);
+  });
+
   it("rejects a missing/invalid JSON body as a 400", async () => {
     const { app, token } = await makeApp();
     const res = await app.request(
