@@ -82,17 +82,18 @@ const NEON_AUTH_CONFIG: Record<string, string> = {
   qaNeonUserPassword: "qa-password-fixture",
 };
 
-/** Every key the program requires, plus the given Auth keys.
+/** Every key the program requires, plus the given Auth keys and settings.
  *
  * `index.ts` also re-exports `runtime-secrets.ts`, whose keys and fixtures the
  * other testing harness owns; its config is merged in rather than repeated. */
-function stackConfig(neonAuth: Record<string, string>): Record<string, string> {
+function stackConfig(neonAuth: Record<string, string>, settings: Record<string, string>): Record<string, string> {
   const own = Object.fromEntries(
     Object.entries({
       neonProjectId: "project-fixture",
       neonBranchId: "branch-fixture",
       neonApiKey: "neon-api-key-fixture",
       ...neonAuth,
+      ...settings,
     }).map(([key, value]) => [`${PROJECT}:${key}`, value]),
   );
   return { ...runtimeConfig(), ...own };
@@ -106,10 +107,12 @@ function mockState(type: string, inputs: Record<string, unknown>): Record<string
 
 /** Build the program for `stack` under Pulumi mocks; returns every resource it
  * declared, in construction order. The process can load the program once, so a
- * test file builds exactly one stack — see `harness.ts`. */
+ * test file builds exactly one stack — see `harness.ts`. `settings` are further
+ * stack keys, such as a switch. */
 export async function buildDatabaseAccess(
   stack: string,
   neonAuth: Record<string, string> = NEON_AUTH_CONFIG,
+  settings: Record<string, string> = {},
 ): Promise<Built[]> {
   const built: Built[] = [];
   pulumi.runtime.setMocks(
@@ -124,7 +127,7 @@ export async function buildDatabaseAccess(
     stack,
     false,
   );
-  pulumi.runtime.setAllConfig(stackConfig(neonAuth));
+  pulumi.runtime.setAllConfig(stackConfig(neonAuth, settings));
   // Non-literal on purpose: `@pulumi/neon` has no types on disk here, so a
   // static import would fail the test tsconfig's typecheck. The resolve hook
   // above is what makes this specifier loadable at all.
