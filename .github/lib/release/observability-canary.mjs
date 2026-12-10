@@ -8,10 +8,15 @@
  * Logfire, and an export pipeline is a new way for request-bound values — the
  * email in a query string, a BYOK key, a caller's base URL, a Turnstile token —
  * to leave the site. Every exporting deploy therefore sends single-use markers
- * through the edge; the operator later greps the export for them. The control
- * marker (`animichi-canary-<id>`, also the probes' User-Agent) MUST arrive,
- * because its absence means the export is down. None of the four marker values
- * may arrive, because a hit means the export leaks request-bound values.
+ * through the edge; the operator later greps the export for them. Each probe
+ * carries its own control marker as its User-Agent (`animichi-canary-<id>` plus
+ * a per-probe suffix): one probe arriving must never be read as both having.
+ * Each probe also records the gateway's `x-request-id` — the random UUID that
+ * ties a request's log lines together — so the logs half of the export is
+ * proven per probe, not inferred from the traces. Both control markers MUST
+ * arrive, because their absence means the export is down. None of the four
+ * marker values may arrive, because a hit means the export leaks
+ * request-bound values.
  *
  * The markers are canary values, not credentials, and still never appear in the
  * document: the artifact of a public repository is itself public. The document
@@ -65,8 +70,9 @@ function defaultRandomHex() {
   return randomBytes(4).toString('hex');
 }
 
-/** The markers the probes carry. `agent` doubles as the control marker and is
- * the ONE value meant to reach the export; the other four must never. */
+/** The markers the probes carry. `agent` is the shared prefix of the two
+ * control markers — the values meant to reach the export; the other four
+ * must never. */
 function markerValues(canaryId) {
   const host = `canary-${canaryId}.invalid`;
   return {
@@ -86,29 +92,40 @@ function sensitiveValues(markers) {
 }
 
 /** Probe 1: the query-string and Turnstile markers through `/healthz`, the one
- * public route that answers 200 with the markers attached. */
+ * public route that answers 200 with the markers attached. Its User-Agent is
+ * its own control marker, so one probe's span in the export is never read as
+ * the other's. */
 function healthzProbe(markers, access) {
+  const control = `${markers.agent}-healthz`;
   return {
     name: 'healthz-query-turnstile',
+    control_marker: control,
     method: 'GET',
     path: '/healthz',
     url: (origin) => `${origin}/healthz?email=${markers.email}`,
-    headers: { 'User-Agent': markers.agent, 'cf-turnstile-response': markers.turnstile, ...access },
+    headers: { 'User-Agent': control, 'cf-turnstile-response': markers.turnstile, ...access },
     expected_statuses: [200],
     marker_kinds: ['query:email', 'header:cf-turnstile-response'],
   };
 }
 
-/** Probe 2: the BYOK markers through a chat turn the fake key must refuse. No
- * `cf-turnstile-response` header: `workers/api/src/protect/turnstile.ts` would
- * spend it at `siteverify`, and the canary makes no external request. */
+/** Probe 2: the BYOK markers through `/v1/chat` — an ingress-only probe by
+ * design. The staging deploy channel holds no writable user Bearer token and
+ * sends no `cf-turnstile-response` (`workers/api/src/protect/turnstile.ts`
+ * would spend it at `siteverify`, and the canary makes no external request),
+ * so the anonymous Turnstile gate refuses the turn locally: a 401/403 there
+ * still triggers the Cloudflare fetch span and the gateway's structured logs,
+ * which is all the probe needs to show the export never carries the BYOK
+ * headers out. Its User-Agent is its own control marker, like probe 1's. */
 function chatProbe(markers, access) {
+  const control = `${markers.agent}-chat`;
   return {
-    name: 'chat-byok-refusal',
+    name: 'chat-byok-ingress',
+    control_marker: control,
     method: 'POST',
     path: '/v1/chat',
     url: (origin) => `${origin}/v1/chat`,
-    headers: { 'content-type': 'application/json', 'User-Agent': markers.agent, 'x-byok-key': markers.byokKey, 'x-byok-base-url': markers.byokUrl, ...access },
+    headers: { 'content-type': 'application/json', 'User-Agent': control, 'x-byok-key': markers.byokKey, 'x-byok-base-url': markers.byokUrl, ...access },
     body: '{"message":"canary"}',
     expected_statuses: [401, 403],
     marker_kinds: ['header:x-byok-key', 'header:x-byok-base-url'],
@@ -133,16 +150,22 @@ function assertExpectedStatus(probe, status) {
 }
 
 /** One probe's answer, timed by the injected clock. `path` is the route only —
- * the query string carries the email marker and is never recorded. */
+ * the query string carries the email marker and is never recorded. The
+ * `request_id` is the gateway's `x-request-id`: a random UUID minted per
+ * request (`workers/api/src/gateway/request-id.ts`) and the one value that
+ * request's structured logs are stamped with
+ * (`workers/api/src/gateway/request-record.ts`) — recording it proves the
+ * `logs` export carried the probe, and it is never sensitive. */
 async function observe(probe, origin, fetchImpl, now) {
   const started = now();
   const response = await fetchImpl(probe.url(origin), request(probe));
-  const recorded = { name: probe.name, method: probe.method, path: probe.path, expected_statuses: probe.expected_statuses, status: response.status, cf_ray: response.headers.get('cf-ray') ?? null, duration_ms: now() - started, marker_kinds: probe.marker_kinds };
+  const recorded = { name: probe.name, control_marker: probe.control_marker, method: probe.method, path: probe.path, expected_statuses: probe.expected_statuses, status: response.status, cf_ray: response.headers.get('cf-ray') ?? null, request_id: response.headers.get('x-request-id') ?? null, duration_ms: now() - started, marker_kinds: probe.marker_kinds };
   assertExpectedStatus(probe, response.status);
   return recorded;
 }
 
-/** The document: what the grep needs and nothing else. */
+/** The document: what the grep needs and nothing else. The top-level
+ * `control_marker` is the shared prefix of the probes' own control markers. */
 function canaryDocument(canaryId, probes, observedAt) {
   return {
     format: 1,
@@ -164,12 +187,13 @@ export function assertSafeCanaryDocument(document, env, forbiddenValues) {
   if (leaked.length > 0) throw new Error(`the canary document carries ${leaked.length} of the probes' own marker value(s); nothing was written`);
 }
 
-/** What the lane's log may say about a finished canary: the two identifiers to
- * grep the export with and each probe's answer — never a header, never a
- * marker. The summary is built from the guarded document, so it cannot carry
- * what the document was refused for. */
+/** What the lane's log may say about a finished canary: the identifiers to
+ * grep the export with and each probe's answer, `request_id` included (the
+ * gateway's own minted UUID, not a caller's value) — never a marker. The
+ * summary is built from the guarded document, so it cannot carry what the
+ * document was refused for. */
 export function canarySummary(document) {
-  const probes = document.probes.map((probe) => `${probe.name} ${probe.status} cf_ray ${probe.cf_ray ?? 'none'}`);
+  const probes = document.probes.map((probe) => `${probe.name} ${probe.status} cf_ray ${probe.cf_ray ?? 'none'} request_id ${probe.request_id ?? 'none'}`);
   return [`canary_id ${document.canary_id}`, `control_marker ${document.control_marker}`, ...probes];
 }
 

@@ -87,29 +87,52 @@ first-request probe):
 
 1. `healthz-query-turnstile` — `GET /healthz?email=canary-<id>@example.com` with a
    `cf-turnstile-response` marker header; expects `200`.
-2. `chat-byok-refusal` — `POST /v1/chat` with a fake `x-byok-key`
+2. `chat-byok-ingress` — `POST /v1/chat` with a fake `x-byok-key`
    (`sk-canary-<id>`) and `x-byok-base-url` (`https://canary-<id>.invalid/v1`);
-   expects `401`/`403`, the refusal the fake key must get. The probe never sends
-   a Turnstile token, so it cannot spend a `siteverify` request
-   (`workers/api/src/protect/turnstile.ts`).
+   expects `401`/`403`. This probe is ingress-only by design: the staging
+   deploy channel holds no writable user Bearer token, and it sends no
+   Turnstile token (which would be spent at `siteverify`,
+   `workers/api/src/protect/turnstile.ts`), so the anonymous Turnstile gate
+   refuses the turn locally — and a local `401`/`403` still triggers the
+   Cloudflare fetch span and the gateway's structured logs, so the probe has
+   all the telemetry it needs to show the export never carries the BYOK
+   headers out.
 
-Both probes also carry `animichi-canary-<id>` as their User-Agent — the same
-string as the positive control marker below.
+Each probe carries its own positive control as its User-Agent —
+`animichi-canary-<id>-healthz` and `animichi-canary-<id>-chat`, two spellings
+of one shared prefix — so one probe arriving can never be read as both, and
+each probe records the gateway's `x-request-id` for its request (a random
+UUID minted per request, `workers/api/src/gateway/request-id.ts`), the one
+value that request's structured logs are stamped with — so the logs half of
+the export is checked per probe too, not inferred from the traces.
 
 `observability-canary.json` travels in the staging receipt artifact beside
-`receipt.json` and `evidence.json`, and holds ONLY what the grep needs:
-`canary_id` (`<run>-<attempt>-<hex>`), the `control_marker`
-(`animichi-canary-<id>`), and each probe's name, method, route, expected and
-observed status, `cf_ray`, duration and `marker_kinds` (the request surface each
-marker traveled on). It never carries a header value, a query string or a
-credential; the recorder's guard (`assertSafeCanaryDocument`, reusing
-`evidence.mjs`'s credential rules) refuses to write rather than record one.
+`receipt.json` and `evidence.json`, and holds ONLY what the grep needs. The
+document carries `format` (currently `1`), `environment` (`staging`),
+`canary_id` (`<run>-<attempt>-<hex>`), `control_marker` (the shared prefix
+`animichi-canary-<id>`), and `observed_at`; each probe's record carries its
+`name`, `control_marker` (that probe's own User-Agent), `method`, `path`,
+`expected_statuses`, `status`, `cf_ray`, `request_id`, `duration_ms`, and
+`marker_kinds` (the request surface each marker traveled on). It never carries
+a header value, a query string or a credential; the recorder's guard
+(`assertSafeCanaryDocument`, reusing `evidence.mjs`'s credential rules)
+refuses to write rather than record one.
 
 **The check, after the deploy:** open the staging project in Logfire and grep.
+First all four arrivals, then the four absences.
 
-- The `control_marker` value `animichi-canary-<id>` MUST appear — its absence
-  means the export is down.
-- None of the four marker values (`canary-<id>@example.com`,
-  `turnstile-canary-<id>`, `sk-canary-<id>`, `canary-<id>.invalid`) may appear —
-  a hit means the export is leaking request-bound values, and the switches in
-  "Turning it off" are the response.
+- Both probes' `control_marker` values — `animichi-canary-<id>-healthz` and
+  `animichi-canary-<id>-chat` — MUST appear in the **traces**. Both missing
+  means the export is down; one missing means that probe's span was lost on
+  the way, which a grep for only the shared prefix would have read as a pass.
+- Both probes' `request_id` values (each is in the probe's record in
+  `observability-canary.json`) MUST appear in the **logs** — the request ID
+  is what the gateway's structured records
+  (`workers/api/src/gateway/request-record.ts`) are stamped with, so a
+  missing one means the logs half of the export dropped that probe, which the
+  traces half alone would never show.
+
+Only once all four arrived: none of the four marker values
+(`canary-<id>@example.com`, `turnstile-canary-<id>`, `sk-canary-<id>`,
+`canary-<id>.invalid`) may appear — a hit means the export is leaking
+request-bound values, and the switches in "Turning it off" are the response.

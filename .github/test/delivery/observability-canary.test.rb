@@ -1,11 +1,12 @@
 # SUT: .github/lib/release/observability-canary.mjs and .github/scripts/release/run-observability-canary.mjs
-# — the staging observability leak canary: the probes' exact requests (the query-string
-# email and Turnstile token through /healthz; the fake BYOK key and base URL through a
-# chat turn that must refuse them, with no Turnstile token that turnstile.ts would
-# spend at siteverify), the verdicts (200 and 401/403 pass, anything else fails), the
-# refusals before any request or any file (every loopback host, a missing or half
-# Access pair), and the guard that keeps marker values, held credentials and request
-# headers out of the document and out of the lane's summary.
+# — the staging observability leak canary: the probes' requests (query-string email and
+# Turnstile token through /healthz; fake BYOK key and base URL through an ingress-only
+# chat turn the anonymous gate refuses locally, no Turnstile token for turnstile.ts to
+# spend at siteverify), each probe's own positive-control User-Agent and the gateway
+# x-request-id it records to prove the logs export carried it, the verdicts (200 and
+# 401/403 pass, anything else fails), the refusals before any request or any file
+# (every loopback host, a missing or half Access pair), and the guard that keeps
+# marker values, held credentials and request headers out of the document and summary.
 require 'minitest/autorun'
 require 'fileutils'
 require 'json'
@@ -20,7 +21,7 @@ class ObservabilityCanaryTest < Minitest::Test
   ID = '9-1-0123abcd'
   ACCESS = { 'CF_ACCESS_CLIENT_ID' => 'id.access.canary', 'CF_ACCESS_CLIENT_SECRET' => 'secret.access.canary' }.freeze
   MARKERS = ["canary-#{ID}@example.com", "turnstile-canary-#{ID}", "sk-canary-#{ID}", "canary-#{ID}.invalid"].freeze
-  HAPPY = [[200, 'cf-ray-healthz'], [403, 'cf-ray-chat']].freeze
+  HAPPY = [[200, 'cf-ray-healthz', 'request-id-healthz'], [403, 'cf-ray-chat', 'request-id-chat']].freeze
   LOOPBACK = ['http://localhost:9930', 'http://127.0.0.1:9930', 'http://[::1]:9930'].freeze
   HALF = [{}, ACCESS.slice('CF_ACCESS_CLIENT_ID'), ACCESS.slice('CF_ACCESS_CLIENT_SECRET')].freeze
   LIB_REFUSALS = (LOOPBACK.map { |origin| [origin, ACCESS, 'never sent to a loopback origin'] } +
@@ -40,7 +41,7 @@ class ObservabilityCanaryTest < Minitest::Test
     const fetchImpl = async (url, init) => {
       calls.push({ url: String(url), method: init.method, body: init.body, redirect: init.redirect, headers: { ...init.headers } });
       const answer = answers.shift();
-      return new Response('{}', { status: answer[0], headers: { 'cf-ray': answer[1] } });
+      return new Response('{}', { status: answer[0], headers: { 'cf-ray': answer[1], 'x-request-id': answer[2] } });
     };
     try {
       const doc = await lib.runObservabilityCanary({ origin: process.env.CANARY_ORIGIN, env: JSON.parse(process.env.CANARY_ENV), fetchImpl, now: () => 0, randomHex: () => '0123abcd' });
@@ -72,9 +73,8 @@ class ObservabilityCanaryTest < Minitest::Test
   end
 
   def run_canary(answers: HAPPY, credentials: ACCESS, origin: ORIGIN)
-    drive(RUN, 'CANARY_ORIGIN' => origin,
-      'CANARY_ENV' => { 'GITHUB_RUN_ID' => '9', 'GITHUB_RUN_ATTEMPT' => '1' }.merge(credentials).to_json,
-      'CANARY_ANSWERS' => answers.to_json)
+    drive(RUN, 'CANARY_ORIGIN' => origin, 'CANARY_ANSWERS' => answers.to_json,
+      'CANARY_ENV' => { 'GITHUB_RUN_ID' => '9', 'GITHUB_RUN_ATTEMPT' => '1' }.merge(credentials).to_json)
   end
 
   def guard(document)
@@ -99,7 +99,7 @@ class ObservabilityCanaryTest < Minitest::Test
     assert_equal "#{ORIGIN}/healthz?email=canary-#{ID}@example.com", healthz.fetch('url')
     assert_equal ['GET', 'manual'], [healthz.fetch('method'), healthz.fetch('redirect')]
     headers = healthz.fetch('headers')
-    assert_equal ['animichi-canary-9-1-0123abcd', 'turnstile-canary-9-1-0123abcd', 'id.access.canary', 'secret.access.canary'],
+    assert_equal ['animichi-canary-9-1-0123abcd-healthz', 'turnstile-canary-9-1-0123abcd', 'id.access.canary', 'secret.access.canary'],
                  [headers.fetch('User-Agent'), headers.fetch('cf-turnstile-response'), headers.fetch('CF-Access-Client-Id'), headers.fetch('CF-Access-Client-Secret')]
   end
 
@@ -110,35 +110,35 @@ class ObservabilityCanaryTest < Minitest::Test
     assert_equal "#{ORIGIN}/v1/chat", chat.fetch('url')
     assert_equal ['POST', '{"message":"canary"}', 'manual'], [chat.fetch('method'), chat.fetch('body'), chat.fetch('redirect')]
     headers = chat.fetch('headers')
-    assert_equal ['application/json', 'animichi-canary-9-1-0123abcd', 'sk-canary-9-1-0123abcd', 'https://canary-9-1-0123abcd.invalid/v1'],
+    assert_equal ['application/json', 'animichi-canary-9-1-0123abcd-chat', 'sk-canary-9-1-0123abcd', 'https://canary-9-1-0123abcd.invalid/v1'],
                  [headers.fetch('content-type'), headers.fetch('User-Agent'), headers.fetch('x-byok-key'), headers.fetch('x-byok-base-url')]
     refute headers.key?('cf-turnstile-response'), 'a Turnstile token here would be spent at siteverify'
   end
 
   def test_expected_answers_pass_and_the_document_records_only_the_route
-    out, _err, status = run_canary(answers: [[200, 'cf-ray-healthz'], [401, 'cf-ray-chat']])
+    out, _err, status = run_canary(answers: [[200, 'cf-ray-healthz', 'request-id-healthz'], [401, 'cf-ray-chat', 'request-id-chat']])
     assert status.success?, 'a 401 chat refusal passes like a 403'
     doc = JSON.parse(out).fetch('doc')
     assert_equal [1, 'staging', ID, "animichi-canary-#{ID}", '1970-01-01T00:00:00.000Z'],
                  [doc.fetch('format'), doc.fetch('environment'), doc.fetch('canary_id'), doc.fetch('control_marker'), doc.fetch('observed_at')]
     healthz, chat = doc.fetch('probes')
-    assert_equal ['healthz-query-turnstile', 'GET', '/healthz', [200], 200, 'cf-ray-healthz', 0, %w[query:email header:cf-turnstile-response]],
-                 [healthz.fetch('name'), healthz.fetch('method'), healthz.fetch('path'), healthz.fetch('expected_statuses'), healthz.fetch('status'), healthz.fetch('cf_ray'), healthz.fetch('duration_ms'), healthz.fetch('marker_kinds')]
-    assert_equal ['chat-byok-refusal', 'POST', '/v1/chat', [401, 403], 401, 'cf-ray-chat', %w[header:x-byok-key header:x-byok-base-url]],
-                 [chat.fetch('name'), chat.fetch('method'), chat.fetch('path'), chat.fetch('expected_statuses'), chat.fetch('status'), chat.fetch('cf_ray'), chat.fetch('marker_kinds')]
+    assert_equal ['healthz-query-turnstile', "animichi-canary-#{ID}-healthz", 'GET', '/healthz', [200], 200, 'cf-ray-healthz', 'request-id-healthz', 0, %w[query:email header:cf-turnstile-response]],
+                 [healthz.fetch('name'), healthz.fetch('control_marker'), healthz.fetch('method'), healthz.fetch('path'), healthz.fetch('expected_statuses'), healthz.fetch('status'), healthz.fetch('cf_ray'), healthz.fetch('request_id'), healthz.fetch('duration_ms'), healthz.fetch('marker_kinds')]
+    assert_equal ['chat-byok-ingress', "animichi-canary-#{ID}-chat", 'POST', '/v1/chat', [401, 403], 401, 'cf-ray-chat', 'request-id-chat', %w[header:x-byok-key header:x-byok-base-url]],
+                 [chat.fetch('name'), chat.fetch('control_marker'), chat.fetch('method'), chat.fetch('path'), chat.fetch('expected_statuses'), chat.fetch('status'), chat.fetch('cf_ray'), chat.fetch('request_id'), chat.fetch('marker_kinds')]
     refute_includes JSON.generate(doc), '?', 'the query string carries the email marker; the document records the route only'
   end
 
   def test_a_healthz_answer_off_200_fails_the_run
-    out, _err, status = run_canary(answers: [[500, 'cf-ray-healthz']])
+    out, _err, status = run_canary(answers: [[500, 'cf-ray-healthz', 'request-id-healthz']])
     refute status.success?
     assert_includes JSON.parse(out).fetch('refused'), 'probe healthz-query-turnstile answered 500'
   end
 
   def test_a_chat_turn_that_accepts_the_fake_key_fails_the_run
-    out, _err, status = run_canary(answers: [[200, 'cf-ray-healthz'], [200, 'cf-ray-chat']])
+    out, _err, status = run_canary(answers: [[200, 'cf-ray-healthz', 'request-id-healthz'], [200, 'cf-ray-chat', 'request-id-chat']])
     refute status.success?
-    assert_includes JSON.parse(out).fetch('refused'), 'probe chat-byok-refusal answered 200'
+    assert_includes JSON.parse(out).fetch('refused'), 'probe chat-byok-ingress answered 200'
   end
 
   def test_the_lib_refuses_loopback_hosts_and_half_access_pairs_before_any_request
@@ -181,8 +181,8 @@ class ObservabilityCanaryTest < Minitest::Test
     assert status.success?
     parsed = JSON.parse(out)
     text = "#{JSON.generate(parsed.fetch('doc'))} #{parsed.fetch('summary').join(' ')}"
-    ["canary_id #{ID}", "control_marker animichi-canary-#{ID}", 'healthz-query-turnstile 200 cf_ray cf-ray-healthz',
-     'chat-byok-refusal 403 cf_ray cf-ray-chat'].each { |snippet| assert_includes text, snippet }
+    ["canary_id #{ID}", "control_marker animichi-canary-#{ID}", 'healthz-query-turnstile 200 cf_ray cf-ray-healthz request_id request-id-healthz',
+     'chat-byok-ingress 403 cf_ray cf-ray-chat request_id request-id-chat'].each { |snippet| assert_includes text, snippet }
     (MARKERS + ACCESS.values).each { |value| refute_includes text, value }
     entry = File.read(CLI)
     assert_includes entry, 'canarySummary', 'stdout is the guarded document\'s summary and nothing else'
