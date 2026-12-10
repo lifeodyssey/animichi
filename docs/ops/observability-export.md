@@ -43,7 +43,13 @@ platform is the request route, not the query string.
   Disabled, not deleted: Cloudflare stops delivering, the site is uninterrupted,
   and re-enabling needs no new token. This is the emergency switch — it stops the
   export without a deploy, per destination, so one ring can be silenced without
-  touching the other.
+  touching the other. Note that while `logfireExportEnabled: true` stays set in
+  `infra/database-access/Pulumi.<stack>.yaml`, the next CD `pulumi up`
+  reconciles the destination to `enabled: true`
+  (`infra/database-access/observability-destinations.ts`), so to keep a
+  destination disabled across subsequent deploys, also flip
+  `logfireExportEnabled` to `false` in the stack (or remove the `destinations`
+  lines from the wrangler configs) before the next release.
 - **In the repository:** delete the `destinations` lines from the ring's
   `observability` blocks of the five wrangler configs and let CD redeploy. The
   destinations stay in the account, unused.
@@ -55,8 +61,9 @@ platform is the request route, not the query string.
 ## The credential and its rotation
 
 The Logfire write token lives in Pulumi ESC as `LOGFIRE_TOKEN`, one per
-environment — `pulumiConfig` of the `animichi-staging` ESC environment feeds the
-staging stack's destinations, of the `animichi-prod` ESC environment the prod
+environment — `pulumiConfig` of the `animichi/staging` ESC environment (Logfire
+project `animichi-staging`) feeds the staging stack's destinations, and
+`animichi/prod` (Logfire project `animichi-prod`) feeds the prod
 stack's — read as ciphertext by
 `infra/database-access/logfire-export.ts` (`config.requireSecret`). It never
 reaches `cd.yml`, a step `env:` block, or process arguments, and nothing of it
@@ -85,9 +92,9 @@ second reader to re-key.
 
 ## The staging leak canary
 
-The canary is a staging control only: production has no CD canary step — its
-export is verified post-cutover per the release runbook
-([`deployment.md`](./deployment.md)).
+The canary is a staging control only: production has no CD canary step; its
+export is verified post-cutover once the production release and domain cutover
+are live.
 
 Every staging deploy that exports sends two probes carrying single-use,
 recognizable marker values through the deployed edge (cd.yml's `stage` job,
