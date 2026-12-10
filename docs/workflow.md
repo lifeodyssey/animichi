@@ -2,7 +2,7 @@
 
 后端、Infra、CI/CD 的已就绪卡片采用 [Orca 交付流程](ops/orca-card-delivery.md)
 (2026-09-12 owner 决定;写手/评审名册按 2026-09-24 owner 决定更新):GLM 与 DeepSeek 互写互审,
-可见 UI 卡归 kimi,写手按 `/implement` 实施,不同模型的独立 Matt 评审与修正最多三轮,
+可见 UI 卡归 kimi,写手按 `/implement` 实施,不同模型的独立 Matt 评审与修正最多八轮(owner, 2026-12-05),
 创建 PR 后解决全部反馈并走到合并。该范围覆盖下文 Policy C 的执行器和 fleet 派发方式;
 前期拆卡及合并后的 API/E2E/Computer Use 验收不在本阶段内。其他工作保留下文流程。
 
