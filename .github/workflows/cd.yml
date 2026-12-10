@@ -206,6 +206,16 @@ jobs:
       # evidence step, and the production job has no such step.
       - name: Measure catalog's first database request
         run: bash .github/scripts/catalog-first-request.sh "$STAGING_EDGE_URL"
+      # The export this release turned on is itself a new way for request-bound
+      # values to leave the site, so every exporting deploy sends two probes
+      # carrying single-use markers through the edge (a query-string email, a
+      # Turnstile token, a fake BYOK key and base URL) and publishes the
+      # identifiers an operator greps the Logfire export with — the control
+      # marker must arrive, the four markers must not
+      # (docs/ops/observability-export.md). The step reads the job's Access
+      # pair; it is handed no credential of its own.
+      - name: Send staging observability leak canary
+        run: node .github/scripts/release/run-observability-canary.mjs "$STAGING_EDGE_URL"
       # The receipt records the migrator's answer after the smoke. That read is a
       # step of its own, so the token reaches it and not the recorder (#1695).
       - name: Read the migrator's schema view for the receipt
@@ -231,11 +241,13 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: staging-receipt-${{ github.run_id }}-${{ github.run_attempt }}
-          # One artifact, one digest: the platform read-back and the probe
-          # transcript that must agree with it travel together.
+          # One artifact, one digest: the platform read-back, the probe
+          # transcript that must agree with it, and the observability canary
+          # that names what an operator must grep the export for travel together.
           path: |
             receipt.json
             evidence.json
+            observability-canary.json
           if-no-files-found: error
           retention-days: 14
   promote-production:

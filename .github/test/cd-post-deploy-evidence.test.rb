@@ -52,9 +52,9 @@ class CdPostDeployEvidenceTest < Minitest::Test
     assert_includes step('stage', 'Smoke the release').fetch('run').to_s, SMOKE_EDGE
   end
 
-  def test_the_receipt_artifact_carries_both_documents
+  def test_the_receipt_artifact_carries_all_post_deploy_documents
     upload = step('stage', 'Publish the immutable staging receipt').fetch('with')
-    assert_equal %w[receipt.json evidence.json], upload.fetch('path').split("\n").map(&:strip)
+    assert_equal %w[receipt.json evidence.json observability-canary.json], upload.fetch('path').split("\n").map(&:strip)
     assert_equal 'error', upload.fetch('if-no-files-found')
     refute_includes File.read(CD_FILE), 'continue-on-error'
   end

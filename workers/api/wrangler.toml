@@ -461,6 +461,31 @@ routes = []
 workers_dev = true
 preview_urls = false
 
+# Staging exports its observability to Logfire (docs/ops/observability-export.md).
+# `observability` is inherited whole, not merged: this block replaces the
+# top-level one above, so every plain field is restated here. The differences
+# are the query-string redaction, the per-invocation log entries turned off,
+# and the two Logfire destinations — created and credentialled by CD's
+# `infra/database-access` stack, staging only. `default` and
+# `[env.production]` keep the plain block: no destinations, no export.
+[env.staging.observability]
+enabled = true
+head_sampling_rate = 1
+redact_query_string = true
+
+[env.staging.observability.logs]
+enabled = true
+head_sampling_rate = 1
+persist = true
+invocation_logs = false
+destinations = ["animichi-staging-logfire-logs"]
+
+[env.staging.observability.traces]
+enabled = true
+head_sampling_rate = 1
+persist = true
+destinations = ["animichi-staging-logfire-traces"]
+
 [[env.staging.r2_buckets]]
 binding = "MAP_TILES"
 bucket_name = "map-tiles-staging"
