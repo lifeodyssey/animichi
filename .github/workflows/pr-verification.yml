@@ -448,6 +448,7 @@ jobs:
           bundle exec ruby test/repo-config/retired-migration-authority-refs.test.rb
           bundle exec ruby test/repo-config/retired-python-agent-refs.test.rb
           bundle exec ruby test/repo-config/retired-showcase-mode-refs.test.rb
+          bundle exec ruby test/repo-config/vitest-lane-selection.test.rb
           bundle exec ruby test/repo-config/wrangler-path-claims.test.rb
           bundle exec ruby test/repo-config/wrangler-update-check-mutation.test.rb
           bundle exec ruby test/repo-config/wrangler-update-check.test.rb

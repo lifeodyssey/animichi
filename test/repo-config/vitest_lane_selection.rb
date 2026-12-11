@@ -1,5 +1,6 @@
 # frozen_string_literal: true
-# The files a vitest lane selects, checked by test/repo-config/package-test-segments.test.rb.
+# The files a vitest lane selects, checked by test/repo-config/package-test-segments.test.rb and
+# test/repo-config/vitest-lane-selection.test.rb.
 #
 # VitestLaneSelection turns a package's `--config <file>` into the files the lane runs: it reads the
 # include through IncludeDeclaration, then expands those globs against the package tree with vitest's
@@ -62,11 +63,11 @@ end
 # `export default defineConfig({ test: { <identifier>: <string | number | boolean | string array>,
 # ... } })` — a computed or escaped key, a spread, a `mergeConfig` or other call, a different import,
 # or a statement outside that export leaves a skeleton this reader refuses. Within the shape it still
-# refuses an `exclude` key and an `include` that is not one literal array of quoted globs (`include`
-# must appear exactly once and not inside a string). Each glob is `/`-separated segments of lowercase
-# letters, digits, `._-` and single `*`s, or a lone `**`, with no empty, `.` or `..` segment; a `!`
-# exclusion is a glob it will not read. Other keys (a `root` or `dir`, say) are in shape but not
-# interpreted, so a config that leans on them is read literally. Uppercase is left out: on a
+# refuses an unquoted `exclude`, `root`, `dir` or `testNamePattern` key — read on the skeleton, so a
+# word inside a string cannot trip it — and an `include` that is not one literal array of quoted
+# globs (`include` must appear exactly once and not inside a string). Each glob is `/`-separated
+# segments of lowercase letters, digits, `._-` and single `*`s, or a lone `**`, with no empty, `.`
+# or `..` segment; a `!` exclusion is a glob it will not read. Uppercase is left out: on a
 # case-insensitive disk tinyglobby opens a literal directory in any case.
 class IncludeDeclaration
   STRING = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/m
@@ -75,7 +76,7 @@ class IncludeDeclaration
   VALUE = %r{""|\[\s*(?:""\s*,\s*)*(?:"")?\s*\]|-?\d[\d_]*(?:\.\d+)?|true|false}
   ENTRY = %r{[A-Za-z_$][A-Za-z0-9_$]*\s*:\s*#{VALUE}}
   SHAPE = %r{\A\s*export\s+default\s+defineConfig\(\s*\{\s*test\s*:\s*\{\s*(?:#{ENTRY}\s*,?\s*)*\}\s*,?\s*\}\s*\)\s*;?\s*\z}
-  EXCLUDE = /\bexclude\b/
+  REFUSED_KEY = /\b(exclude|root|dir|testNamePattern)\b/
   INCLUDE_WORD = /\binclude\b/
   INCLUDE = /\binclude\s*:\s*\[([^\]]*)\]\s*[,}]/
   QUOTED_LIST = /\A\s*(?:(?:"[^"]*"|'[^']*')\s*(?:,\s*|\z))*\z/
@@ -87,16 +88,16 @@ class IncludeDeclaration
 
   def initialize(source)
     code = without_comments(source)
-    reason = unreadable_reason(code)
+    reason = unreadable_reason(code, skeleton(code))
     @globs = reason ? refuse(reason) : globs_of(code)
   end
 
   private
 
-  def unreadable_reason(code)
-    return "has a shape this test cannot read" unless SHAPE.match?(skeleton(code))
-    return "excludes files in a way this test cannot read" if code.match?(EXCLUDE)
-    body = (code[INCLUDE, 1] if code.scan(INCLUDE_WORD).one? && skeleton(code).scan(INCLUDE_WORD).one?)
+  def unreadable_reason(code, skeletal)
+    return "has a shape this test cannot read" unless SHAPE.match?(skeletal)
+    return "uses #{skeletal[REFUSED_KEY, 1]}, which this test cannot read" if REFUSED_KEY.match?(skeletal)
+    body = (code[INCLUDE, 1] if code.scan(INCLUDE_WORD).one? && skeletal.scan(INCLUDE_WORD).one?)
     "has an include array this test cannot read" unless body&.match?(QUOTED_LIST)
   end
 
