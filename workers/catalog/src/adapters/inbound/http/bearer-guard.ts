@@ -1,6 +1,6 @@
 /**
  * The bearer guard in front of the two operational surfaces: the admin commands
- * (`../../import/admin-routes.ts`) and the snapshot rollback (`./snapshot.ts`).
+ * (`../../../import/admin-routes.ts`) and the snapshot rollback (`./snapshot.ts`).
  *
  * Hono's `bearerAuth` reads the `Authorization` header and Hono's own
  * `timingSafeEqual` compares the token: the scheme matches whatever its case
