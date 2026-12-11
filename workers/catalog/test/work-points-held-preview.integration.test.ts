@@ -14,7 +14,7 @@
  */
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } from "vitest";
-import { pointsByBangumiId, workPointsDb } from "../src/adapters/inbound/work-points";
+import { pointsByBangumiId, workPointsDb } from "../src/adapters/inbound/http/work-points";
 import { Budget } from "../src/ingest/budgets";
 import type { CatalogPrisma } from "../src/db/prisma";
 import { ANITABI_EGRESS_BASE_URL } from "../src/ingest/anitabi-egress";

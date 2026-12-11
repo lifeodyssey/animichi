@@ -99,7 +99,7 @@ Root guide: `../../AGENTS.md`.
   the same file, SD-28) — the old Python `route_optimizer.py` is retired.
 - Data-quality gate (X15): coordinate validation / dedup / episode completeness / volume-drift.
 - Geocode API resolves normalized aliases exact-first; only an exact miss runs strict pg_trgm fuzzy
-  matching, then deterministic collapse/limit (`src/adapters/inbound/geocode.ts`).
+  matching, then deterministic collapse/limit (`src/adapters/inbound/http/geocode.ts`).
 - Gazetteer source lock: `data/gazetteer-sources.json`; generator:
   `scripts/build-gazetteer.ts`; review output: `data/gazetteer-audit.csv`. The canonical invocation and
   provenance live in `docs/data-sources.md`.

@@ -5,7 +5,7 @@ import { fakeCatalogPrisma } from "./fakes/fake-catalog-prisma";
 
 /**
  * SUT: the lines catalog writes for a routed request — `resolve` and `plan-itinerary`
- * (`src/router.ts`) and `nearby` (`src/adapters/inbound/nearby.ts`). Each carries the gateway's
+ * (`src/router.ts`) and `nearby` (`src/adapters/inbound/http/nearby.ts`). Each carries the gateway's
  * request ID from the request's context as `request_id=`, and `-` when the request brought none,
  * as the SessionAgent's own catalog calls do today. `index.ts` fills the context from the
  * `X-Request-Id` header; that half is driven through the whole app in

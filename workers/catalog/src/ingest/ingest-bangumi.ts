@@ -49,7 +49,7 @@
  */
 import type { CatalogPrisma } from "../db/prisma";
 import { enrichWork, type EnrichResult } from "../enrich/enrich";
-import { upstreamUnavailable } from "../adapters/inbound/errors";
+import { upstreamUnavailable } from "../adapters/inbound/http/errors";
 import type { EgressRefusalReason } from "./egress-refusal";
 import {
   classifyIngestFailure, IngestErrorCode, noCoordinatesFailure, type IngestFailure,

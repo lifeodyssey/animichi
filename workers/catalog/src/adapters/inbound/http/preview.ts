@@ -6,16 +6,16 @@
  */
 
 import { upstreamUnavailable } from "./errors";
-import { optional } from "../../application/optional";
-import { pointCoordinates, type PointCoordinates } from "../../enrich/point-coordinates";
+import { optional } from "../../../application/optional";
+import { pointCoordinates, type PointCoordinates } from "../../../enrich/point-coordinates";
 import {
   fetchAnitabiLite,
   UpstreamNotFoundError,
   type AnitabiLite,
   type AnitabiPoint,
   type SourceConfig,
-} from "../../ingest/sources";
-import type { Point } from "../../types";
+} from "../../../ingest/sources";
+import type { Point } from "../../../types";
 
 /** A bangumi id plus its fast `/lite` point preview. */
 export interface MissPreview {

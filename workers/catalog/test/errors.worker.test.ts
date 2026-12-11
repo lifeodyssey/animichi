@@ -5,7 +5,7 @@ import {
   routeTooManyPoints,
   upstreamUnavailable,
   workNotFound,
-} from "../src/adapters/inbound/errors";
+} from "../src/adapters/inbound/http/errors";
 
 /** Unit coverage for typed catalog oRPC error constructors. */
 describe("catalog error constructors", () => {

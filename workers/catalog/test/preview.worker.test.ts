@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { previewForWork } from "../src/adapters/inbound/preview";
+import { previewForWork } from "../src/adapters/inbound/http/preview";
 import { lenientEgressFetch, stubEgressSigningKey } from "./egress-stub";
-import { upstreamUnavailable } from "../src/adapters/inbound/errors";
+import { upstreamUnavailable } from "../src/adapters/inbound/http/errors";
 import { mockFetchSequence } from "./mock-fetch-sequence";
 import { deferred } from "./deferred";
 import { unanswered } from "./fakes/unanswered-request";
 import type { FetchLike, SourceConfig } from "../src/ingest/sources";
 
 /**
- * Unit tests for the fast Anitabi L1 preview mapping (adapters/inbound/preview.ts).
+ * Unit tests for the fast Anitabi L1 preview mapping (adapters/inbound/http/preview.ts).
  *
  * Covers the whole `/lite` mapping chain — the point mapping, the position
  * reading, the image and text fields — through `previewForWork`, the preview
@@ -80,7 +80,7 @@ const MAPPED_LITE_POINTS = [
   },
 ];
 
-describe("previewForWork (adapters/inbound/preview.ts)", () => {
+describe("previewForWork (adapters/inbound/http/preview.ts)", () => {
   it("maps every lite point of the work onto the point contract", async () => {
     const { fetch } = mockFetchSequence([{ status: 200, body: { pointsLength: 2, litePoints: LITE_POINTS } }]);
     const preview = await previewForWork("10380", egressCall(fetch));
@@ -117,7 +117,7 @@ describe("previewForWork (adapters/inbound/preview.ts)", () => {
   });
 });
 
-describe("previewForWork with points the upstream gave no position (adapters/inbound/preview.ts)", () => {
+describe("previewForWork with points the upstream gave no position (adapters/inbound/http/preview.ts)", () => {
   it("leaves out a point whose geo is not a usable position, and keeps the rest in order", async () => {
     const { fetch } = mockFetchSequence([
       {
@@ -161,7 +161,7 @@ describe("previewForWork with points the upstream gave no position (adapters/inb
   });
 });
 
-describe("a caller's cancel through the preview (adapters/inbound/preview.ts)", () => {
+describe("a caller's cancel through the preview (adapters/inbound/http/preview.ts)", () => {
   it("previewForWork rejects with the caller's own reason when the caller cancels the Anitabi fetch", async () => {
     const caller = new AbortController();
     const reason = new Error("the edge gave up");

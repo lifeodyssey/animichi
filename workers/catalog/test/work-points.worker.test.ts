@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { pointsByBangumiId, type WorkPointsPort } from "../src/adapters/inbound/work-points";
+import { pointsByBangumiId, type WorkPointsPort } from "../src/adapters/inbound/http/work-points";
 import { PREVIEW, PUBLISHED, fakeDb } from "./work-points.fixtures";
 
 describe("pointsByBangumiId tiered ingest", () => {

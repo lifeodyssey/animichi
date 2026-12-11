@@ -15,7 +15,7 @@
 import type { MiddlewareHandler } from "hono";
 import { bearerAuth } from "hono/bearer-auth";
 import { timingSafeEqual } from "hono/utils/buffer";
-import type { Env } from "../../index";
+import type { Env } from "../../../index";
 
 /** The operational secret a mount reads from the env, as wrangler binds it. */
 type OperatorToken = string | SecretsStoreSecret | undefined;

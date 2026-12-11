@@ -15,7 +15,7 @@
  */
 
 import { MAX_CANDIDATES } from "@animichi/contract/constants";
-import { normalizeAlias } from "../domain/alias";
+import { normalizeAlias } from "../domain/model/alias";
 import { optional } from "./optional";
 import type { AnimeCandidate, ResolveOutcome } from "../types";
 

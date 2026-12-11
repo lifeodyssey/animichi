@@ -3,7 +3,7 @@ import {
   SAME_SERIES_RELATIONS,
   walkSeries,
   type SeriesEdge,
-} from "../src/domain/series";
+} from "../src/domain/model/series";
 
 /**
  * Graph-walker tests for series-aware resolve.

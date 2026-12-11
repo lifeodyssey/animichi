@@ -8,7 +8,7 @@ import { unanswered } from "./fakes/unanswered-request";
 
 /**
  * A caller that leaves while the whole work is being fetched on its first ask
- * (the route in `router.ts` through `adapters/inbound/work-points.ts`). The
+ * (the route in `router.ts` through `adapters/inbound/http/work-points.ts`). The
  * fetch is held by the request, not sent to the background, so the runtime would
  * end the invocation with the caller; the route therefore hands the whole run
  * to `waitUntil` as well, which keeps the invocation alive long enough for the
