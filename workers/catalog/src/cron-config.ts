@@ -33,10 +33,13 @@ export const DAILY_DISCOVER_CRON = "0 6 * * *";
  * hourly passes do: the daily run fires at 06:00, production's hourly event at
  * :17 drains parked work and refreshes stale work on one budget, and staging's
  * drain at :37 signs into the same egress. The upstream ceiling
- * (`apps/anitabi-egress`) holds any 60 minutes to 100 REQUESTS — up to one per
- * operation per work. `test/repo-config/anitabi-egress-ceiling.test.rb` sums
- * every caller that can land in one clock hour and refuses a raise past the
- * ceiling (#1809); this value is what that arithmetic leaves the daily run.
+ * (`apps/anitabi-egress`) holds any rolling 60 minutes (inclusive of both
+ * endpoints) to 100 REQUESTS. `test/repo-config/anitabi-egress-ceiling.test.rb`
+ * reads `wrangler.toml`, derives the per-work egress cost from the scheduled
+ * ingest paths, and refuses any cap, cron, or extra egress call whose worst
+ * rolling 60-minute window exceeds 100 requests (#1809); `35` leaves headroom
+ * beneath the ceiling (worst window 05:17..06:17 UTC = 60 works x 1 req/work =
+ * 60/100).
  */
 export const DAILY_WORK_CAP = 35;
 

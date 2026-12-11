@@ -215,8 +215,9 @@ It also defends against us: #1784 found a refused job being re-queued hourly for
 ceiling is what stops a caller-side bug from spending the relationship.
 
 The ceiling counts **requests**; `workers/catalog/src/cron-config.ts`'s caps count **works**, and
-one work can cost more than one request. A contract test converts between them so raising a work
-cap cannot silently exceed the ceiling in a clock hour.
+a work's egress cost is derived from the scheduled ingest code. A contract test converts between
+them across every rolling 60-minute window so raising a work cap, shifting a cron, or adding an
+egress call cannot silently exceed the ceiling.
 
 ## Three ways a fetch fails, and they are not interchangeable
 
