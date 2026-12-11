@@ -47,13 +47,13 @@ green.
 The pre-push gate (`scripts/local-gates/pre-push-affected.sh`) refuses a changed path that no
 selected package, fired bucket or `NO_PACKAGE` entry owns, with "no gate covers"
 (`docs/ops/local-gates.md`, "Failure handling"). `recovery/` is tracked
-(`scripts/local-gates/check-root-allowlist.sh` names it) and, apart from its READMEs, owned by
-none of them: since 2026-12 any tracked path ending in `README.md` is covered per file by the
-docs bucket (`docs/ops/local-gates.md`), so a push that only edits `recovery/pr-1164/README.md`
-passes with the four documentation checks run, while every other file under `recovery/` still
-fails closed. It was that failure, before READMEs were covered, that made #2072 take out its
-commit removing a machine-local path from a note under `recovery/`. Whether `recovery/` joins
-the whitelist, as the archived `supabase/` directory does, is left to the owner. Before planning
+(`scripts/local-gates/check-root-allowlist.sh` names it) and, apart from its READMEs, was owned by
+none of them until the owner decided it joins the whitelist as the archived `supabase/` directory
+does — it is the 2026-08 forensic snapshot archive, not live code, so it is now a `NO_PACKAGE`
+entry with its prefix boundary pinned by `pre-push-affected-recovery.test.sh`. The failure before
+that — every non-README file under `recovery/` failing closed, even after 2026-12 made any tracked
+path ending in `README.md` covered per file by the docs bucket — is what made #2072 take out its
+commit removing a machine-local path from a note under `recovery/`. Before planning
 a change outside every package, check that the gate covers the path, and split out what it does
 not cover rather than route around the gate.
 

@@ -31,7 +31,8 @@ ok "a README nested inside a package fires the docs bucket"
 #    (docs=0, no docs checks), gated by their package alone. The same holds
 #    outside every package: a localized README and a path that merely contains
 #    the name without ending in it (`README.md.bak`, `xREADME`) still fail
-#    closed there. A match wide enough to catch every source .md, every
+#    closed there. `nowhere/` is a directory no package, bucket or whitelist
+#    entry owns — it stands in for any unowned directory in the tree. A match wide enough to catch every source .md, every
 #    `README*.md` (`README.ja.md` among them), or every path holding `README`
 #    would run the docs checks — and cover the ownership — of pushes that
 #    should not.
@@ -44,13 +45,13 @@ refute "ordinary and localized md" "check-agents-refs" "$RECORDED"
 ok "an ordinary .md and a localized README variant do not fire the docs bucket"
 
 new_repo
-commit_change feature recovery/README.ja.md recovery/README.md.bak recovery/xREADME
+commit_change feature nowhere/README.ja.md nowhere/README.md.bak nowhere/xREADME
 run_gate < /dev/null
 expect_status "unowned readme-shaped" 1 "$STATUS"
 expect "unowned readme-shaped" "no gate covers" "$OUT"
-expect "unowned readme-shaped" "recovery/README.ja.md" "$OUT"
-expect "unowned readme-shaped" "recovery/README.md.bak" "$OUT"
-expect "unowned readme-shaped" "recovery/xREADME" "$OUT"
+expect "unowned readme-shaped" "nowhere/README.ja.md" "$OUT"
+expect "unowned readme-shaped" "nowhere/README.md.bak" "$OUT"
+expect "unowned readme-shaped" "nowhere/xREADME" "$OUT"
 refute "unowned readme-shaped" "check-agents-refs" "$RECORDED"
 ok "README-shaped paths that do not end in README.md still fail closed outside a package"
 
@@ -69,14 +70,14 @@ refute "suffix readme" "no gate covers" "$OUT"
 ok "a nested path ending in README.md fires the docs bucket, matching the checker"
 
 # 4. The other half of the same routing: a README outside every workspace
-#    package and outside the whitelist (`recovery/` is such a directory, its
-#    pr-1164 README the case in the tree) is still a documentation change the
+#    package and outside the whitelist (`nowhere/` stands in for such a
+#    directory) is still a documentation change the
 #    four checks own — check-agents-refs.sh reads every tracked README. So the
 #    push passes with the docs bucket's four checks run, rather than failing
 #    closed with "no gate covers". Failing the push here is what the uncovered
 #    README did before.
 new_repo
-commit_change feature recovery/pr-1164/README.md
+commit_change feature nowhere/pr-1164/README.md
 run_gate < /dev/null
 expect_status "out-of-package readme" 0 "$STATUS"
 expect "out-of-package readme" "docs=1" "$OUT"
@@ -92,18 +93,18 @@ ok "a README outside every package and the whitelist is owned by the docs checks
 #    its own. A cover wide enough for the directory, or for the path that names
 #    the suffix without ending in it, lets this one through.
 new_repo
-commit_change feature recovery/pr-1164/README.md recovery/pr-1164/notes.txt
+commit_change feature nowhere/pr-1164/README.md nowhere/pr-1164/notes.txt
 run_gate < /dev/null
 expect_status "readme's unowned neighbor" 1 "$STATUS"
 expect "readme's unowned neighbor" "no gate covers" "$OUT"
-expect "readme's unowned neighbor" "recovery/pr-1164/notes.txt" "$OUT"
-refute "readme's unowned neighbor" "recovery/pr-1164/README.md" "$OUT"
+expect "readme's unowned neighbor" "nowhere/pr-1164/notes.txt" "$OUT"
+refute "readme's unowned neighbor" "nowhere/pr-1164/README.md" "$OUT"
 new_repo
-commit_change feature recovery/pr-1164/notes.txt
+commit_change feature nowhere/pr-1164/notes.txt
 run_gate < /dev/null
 expect_status "unowned neighbor alone" 1 "$STATUS"
 expect "unowned neighbor alone" "no gate covers" "$OUT"
-expect "unowned neighbor alone" "recovery/pr-1164/notes.txt" "$OUT"
+expect "unowned neighbor alone" "nowhere/pr-1164/notes.txt" "$OUT"
 refute "unowned neighbor alone" "check-agents-refs" "$RECORDED"
 ok "a non-README in the same unowned directory still fails closed"
 

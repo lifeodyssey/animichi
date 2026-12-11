@@ -2,7 +2,7 @@
 
 Captured before importing or rebasing any visual-restore work.
 
-- Source worktree: `/Users/lumimamini/Documents/Seichijunrei-agent/.worktrees/design-restore`
+- Source worktree: the `design-restore` linked worktree of the development checkout (machine-local path omitted)
 - Source branch: `design/restore-round-2`
 - Remote relationship: local `070f3548c1e3581c7fb1fd557cca951a6efc38c3`; remote `origin/design/restore-round-2` at `106ef672e6ce8637e648d6c47e7018608d9c9f1a`
 - Source branch is two local commits ahead of its remote; commit subjects are recorded in `local-commits.txt`.
