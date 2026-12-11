@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 /**
- * The `src/adapters/inbound` batch opens no query path of its own (#1631, #1633).
+ * The `src/adapters/inbound/http` batch opens no query path of its own (#1631, #1633).
  *
  * The query layer moved a batch at a time, so what has to hold is a property of
  * the API layer's own tree rather than of any one behaviour: a handler that kept
@@ -37,7 +37,7 @@ const DRIVER_ENTRIES = [
 ];
 
 /** The batch this card owns: the read handlers and the router that wires them. */
-const BATCH = ["src/adapters/inbound/", "src/router.ts"];
+const BATCH = ["src/adapters/inbound/http/", "src/router.ts"];
 
 type TextTree = Readonly<Record<string, string>>;
 
@@ -83,30 +83,30 @@ export function driverImporters(tree: TextTree): string[] {
     .sort();
 }
 
-describe("the src/adapters/inbound batch constructs no database client (#1631, #1633)", () => {
+describe("the src/adapters/inbound/http batch constructs no database client (#1631, #1633)", () => {
   it("reaches the plane through the seam and nothing else", () => {
     expect(driverImporters(catalogTree())).toEqual([]);
   });
 
   it("reads the batch's own tree, not an empty one", () => {
-    expect(Object.keys(catalogTree())).toContain("src/adapters/inbound/work-points.ts");
+    expect(Object.keys(catalogTree())).toContain("src/adapters/inbound/http/work-points.ts");
     expect(Object.keys(catalogTree())).toContain("src/router.ts");
   });
 
   it("goes red when a batch module reaches a driver, however it is spelled", () => {
     expect(driverImporters({
       ...catalogTree(),
-      "src/adapters/inbound/probe.ts": 'import postgresServerless from "@prisma/orm-postgres/serverless";\n',
-      "src/adapters/inbound/lazy-probe.ts": 'const m = await import("pg");\n',
-      "src/adapters/inbound/neon-probe.ts": 'import { neon } from "@neondatabase/serverless";\n',
+      "src/adapters/inbound/http/probe.ts": 'import postgresServerless from "@prisma/orm-postgres/serverless";\n',
+      "src/adapters/inbound/http/lazy-probe.ts": 'const m = await import("pg");\n',
+      "src/adapters/inbound/http/neon-probe.ts": 'import { neon } from "@neondatabase/serverless";\n',
       "src/adapters/outbound/kept.ts": 'import pg from "pg";\n',
-    })).toEqual(["src/adapters/inbound/lazy-probe.ts", "src/adapters/inbound/neon-probe.ts", "src/adapters/inbound/probe.ts"]);
+    })).toEqual(["src/adapters/inbound/http/lazy-probe.ts", "src/adapters/inbound/http/neon-probe.ts", "src/adapters/inbound/http/probe.ts"]);
   });
 
   it("allows type-only imports of the plan and the seam", () => {
     expect(driverImporters({
-      "src/adapters/inbound/nearby.ts": 'import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";\n',
-      "src/adapters/inbound/work-points.ts": 'import type { CatalogPrisma } from "../../db/prisma";\n',
+      "src/adapters/inbound/http/nearby.ts": 'import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";\n',
+      "src/adapters/inbound/http/work-points.ts": 'import type { CatalogPrisma } from "../../../db/prisma";\n',
     })).toEqual([]);
   });
 });

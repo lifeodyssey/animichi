@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { previewPoints } from "../src/adapters/inbound/preview";
+import { previewPoints } from "../src/adapters/inbound/http/preview";
 import { parseAnitabiPoints } from "../src/enrich/parse";
 
 const BASE = {

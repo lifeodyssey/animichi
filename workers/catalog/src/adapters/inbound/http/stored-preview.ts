@@ -15,9 +15,9 @@
  * the same rows; a resting work has no catalog rows to serve yet.
  */
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
-import type { CatalogPrisma } from "../../db/prisma";
-import { pointItems } from "../../enrich/parse";
-import type { AnitabiPoint } from "../../ingest/sources";
+import type { CatalogPrisma } from "../../../db/prisma";
+import { pointItems } from "../../../enrich/parse";
+import type { AnitabiPoint } from "../../../ingest/sources";
 import { previewPoints, type MissPreview } from "./preview";
 
 /** How many points a preview serves: the same first ten the `/lite` route answers. */

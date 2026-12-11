@@ -3,7 +3,7 @@
 Application use-case layer (Clean Architecture).
 
 First vertical slice lands here at #838: `plan-itinerary.ts` (the PlanItinerary
-use case). Inbound adapters (`src/adapters/inbound/*`) call use cases here; use cases
+use case). Inbound adapters (`src/adapters/inbound/http/*`) call use cases here; use cases
 orchestrate domain kernels without knowing about I/O — data arrives through
 ports (e.g. `PointsForRoutePort`), implemented by outbound adapters under
 `src/adapters/outbound/`.
@@ -21,4 +21,4 @@ rows itself (`workers/catalog/src/adapters/outbound/route-points.ts`).
 `optional.ts` is not a use case either: it is the contract's optional-field
 rule (a null column is left out, never sent as `null`), shared by
 `point-row.ts`, the use cases and the inbound preview
-(`workers/catalog/src/adapters/inbound/preview.ts`).
+(`workers/catalog/src/adapters/inbound/http/preview.ts`).
