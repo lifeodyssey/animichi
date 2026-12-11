@@ -43,12 +43,15 @@ AGENT_CONTEXT='^(.*/)?(AGENTS|CLAUDE|CONTEXT)\.md$'
 # gate's `*README.md` pathspec: any tracked path ending in `README.md`. A
 # localized `README.ja.md` does not end in `README.md`, so it is not one — a
 # root one reaches the tally through the `[^/]+\.md$` arm, a nested one through
-# its package. Unlike AGENT_CONTEXT, README_DOC is not added to `covered` below:
-# a README under a package or the whitelist is already owned, and an unowned one
-# still fails closed rather than being waved through here. The dated-history
-# READMEs that gate skips (`docs/archive/`, a dated `docs/iterations/`
-# directory) sit under `docs/`, which this bucket already selects, so their
-# exclusion is the checker's job.
+# its package. Like AGENT_CONTEXT, README_DOC is added to `covered` below: the
+# four documentation checks own a README wherever it lives — check-agents-refs.sh
+# reads every tracked one, and CI's `docs` job runs them — so an unowned one
+# (`recovery/pr-1164/README.md`) is a covered change rather than a push that
+# prints docs=1 and still fails closed. The ownership is the README's alone: a
+# file beside it that is not one still fails closed. The dated-history READMEs
+# that gate skips (`docs/archive/`, a dated `docs/iterations/` directory) sit
+# under `docs/`, which this bucket already selects, so their exclusion is the
+# checker's job.
 README_DOC='README\.md$'
 # The routing table: one row per workspace package, `<directory> <bucket>...`.
 # `package` runs the package's own four scripts. A
@@ -225,7 +228,7 @@ printf 'pre-push: packages:%s | schema=%s deps=%s docs=%s contracts=%s\n' \
 # and is waived here only: above, deletions still select packages and buckets.
 [ "$deps" = 0 ] || covered="$covered|$ROOT_MANIFEST"
 [ "$schema" = 0 ] || covered="$covered|^packages/pi-session-neon/migrations/"
-[ "$docs" = 0 ] || covered="$covered|$AGENT_CONTEXT"
+[ "$docs" = 0 ] || covered="$covered|$AGENT_CONTEXT|$README_DOC"
 [ "$contracts" = 0 ] || covered="$covered|$CONTRACTS"
 surviving="$changed"
 [ -z "$deleted" ] || surviving="$(grep -vxF -f <(printf '%s\n' "$deleted") <<<"$changed" || true)"
