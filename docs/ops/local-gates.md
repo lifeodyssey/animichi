@@ -321,7 +321,10 @@ path needs no package gate. A sibling such as `.gitignore-extra` remains unowned
 `supabase/**` is the archived historical migration directory (#1000), not a live surface, so it
 needs no package gate. `recovery/**` is the archived forensic snapshot of 2026-08 — evidence
 kept for reference, not live code — so it needs no package gate either; its behavior is pinned by
-`scripts/local-gates/pre-push-affected-recovery.test.sh`.
+`scripts/local-gates/pre-push-affected-recovery.test.sh`. The whitelist exemption is what passes
+a push confined to it with no bucket fired only for non-README files: a path there ending in
+`README.md` is owned per file by the docs bucket (the table above), so it passes
+through the four documentation checks rather than untouched.
 
 `.env.example` and `.env.test.example` are the root env SHEETS — operator documentation rather
 than code, and the file an operator copies to a `.env.test` that is gitignored and never tracked.

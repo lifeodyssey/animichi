@@ -46,16 +46,13 @@ green.
 
 The pre-push gate (`scripts/local-gates/pre-push-affected.sh`) refuses a changed path that no
 selected package, fired bucket or `NO_PACKAGE` entry owns, with "no gate covers"
-(`docs/ops/local-gates.md`, "Failure handling"). `recovery/` is tracked
-(`scripts/local-gates/check-root-allowlist.sh` names it) and, apart from its READMEs, was owned by
-none of them until the owner decided it joins the whitelist as the archived `supabase/` directory
-does — it is the 2026-08 forensic snapshot archive, not live code, so it is now a `NO_PACKAGE`
-entry with its prefix boundary pinned by `pre-push-affected-recovery.test.sh`. The failure before
-that — every non-README file under `recovery/` failing closed, even after 2026-12 made any tracked
-path ending in `README.md` covered per file by the docs bucket — is what made #2072 take out its
-commit removing a machine-local path from a note under `recovery/`. Before planning
-a change outside every package, check that the gate covers the path, and split out what it does
-not cover rather than route around the gate.
+(`docs/ops/local-gates.md`, "Failure handling" — the whitelist, its entries and the rationale
+behind each live there; read it before assuming a directory is or is not owned). The failure
+behind this lesson: every non-README file under `recovery/` failed closed, even after 2026-12
+made any tracked path ending in `README.md` covered per file by the docs bucket — and that is
+what made #2072 take out its commit removing a machine-local path from a note under `recovery/`.
+Before planning a change outside every package, check that the gate covers the path, and split
+out what it does not cover rather than route around the gate.
 
 ## A pre-push timeout is not yet a flake (2026-11-19)
 

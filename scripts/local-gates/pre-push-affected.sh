@@ -23,6 +23,10 @@ cd "$(git rev-parse --show-toplevel)"
 # scan, which reads the staged diff and does not route (#1813);
 # `supabase/` is the archived historical migration dir (#1000), not a live surface;
 # `recovery/` is the archived forensic snapshot of 2026-08, likewise not live code.
+# The no-package, no-bucket exemption those two entries give covers a directory's
+# non-README files: a path ending in `README.md` under either one is still owned
+# per file by the docs bucket (`README_DOC` below), so a push confined to such a
+# README passes through the docs checks rather than through no bucket at all.
 NO_PACKAGE='^(docs/|\.claude/|\.semgrep|codecov\.yml$|\.codacy\.yml$|\.sonarcloud\.properties$|osv-scanner\.toml$|\.gitleaks\.toml$|supabase/|recovery/|\.pre-commit-config\.yaml$|commitlint\.config\.js$|Makefile$|\.gitignore$|Gemfile$|Gemfile\.lock$|\.ruby-version$|\.nvmrc$|\.env\.example$|\.env\.test\.example$|[^/]+\.md$)'
 ROOT_MANIFEST='^(pnpm-lock\.yaml|package\.json|pnpm-workspace\.yaml|\.npmrc)$'
 # The contracts bucket (#1883): the three families CI's `contracts` job owns and

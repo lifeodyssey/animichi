@@ -15,6 +15,13 @@ Captured before importing or rebasing any visual-restore work.
 
 No reset, clean, rebase, or source-worktree mutation was performed while taking this snapshot.
 
+This file was edited after capture: the source worktree's machine-local absolute path was removed
+as a hygiene fix. The digest `evidence-sha256.txt` records for `recovery/pr-1164/README.md`
+therefore describes the file as captured and intentionally no longer matches it — the inventory
+is a frozen 2026-08 forensic record, has no verification consumer anywhere in the repository
+(several of its other entries drifted with mainline edits long before this one), and is left
+untouched rather than rewritten after the fact.
+
 ## Verification evidence
 
 - Mutation probe (`apps/web/src/features/config/use-theme.ts`): inverted the
