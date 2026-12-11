@@ -47,13 +47,26 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
   end
 
   def test_rejects_extra_egress_call_in_run_ingest
-    with_tree do |root|
-      rewrite(
-        root, RUN_INGEST,
-        "const points = await fetchAnitabiPoints(bangumiId, upstream).then(",
-        "await fetchAnitabiPoints(bangumiId, upstream);\n  const points = await fetchAnitabiPoints(bangumiId, upstream).then(",
-      )
-      reject_tree(root, "extra egress call in run-ingest.ts", "60 works x 2 req/work = 120/100")
+    anchor = "const points = await fetchAnitabiPoints(bangumiId, upstream).then("
+    [
+      ["direct extra call", [[anchor, "await fetchAnitabiPoints(bangumiId, upstream);\n  #{anchor}"]]],
+      ["namespace member call", [
+        ["import { canSpendWork", "import * as sources from \"./sources\";\nimport { canSpendWork"],
+        [anchor, "await sources.fetchAnitabiLite(bangumiId, upstream);\n  #{anchor}"],
+      ]],
+      ["aliased relative specifier", [
+        ["import { canSpendWork", "import { fetchAnitabiLite as peek } from \"../ingest/sources\";\nimport { canSpendWork"],
+        [anchor, "await peek(bangumiId, upstream);\n  #{anchor}"],
+      ]],
+      ["repeated local helper", [
+        ["const fetched = await fetchSources(bangumiId, upstream);",
+         "await fetchSources(bangumiId, upstream);\n  const fetched = await fetchSources(bangumiId, upstream);"],
+      ]],
+    ].each do |label, edits|
+      with_tree do |root|
+        edits.each { |needle, replacement| rewrite(root, RUN_INGEST, needle, replacement) }
+        reject_tree(root, "#{label} in run-ingest.ts", "60 works x 2 req/work = 120/100")
+      end
     end
   end
 
@@ -79,28 +92,18 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
     end
   end
 
-  def test_rejects_namespace_member_egress_call_in_run_ingest
-    with_tree do |root|
-      rewrite(root, RUN_INGEST, "import { canSpendWork", "import * as sources from \"./sources\";\nimport { canSpendWork")
-      rewrite(root, RUN_INGEST, "const points = await fetchAnitabiPoints(bangumiId, upstream).then(",
-              "await sources.fetchAnitabiLite(bangumiId, upstream);\n  const points = await fetchAnitabiPoints(bangumiId, upstream).then(")
-      reject_tree(root, "namespace member egress call in run-ingest.ts", "60 works x 2 req/work = 120/100")
-    end
-  end
-
-  def test_rejects_direct_signed_egress_fetch_bypass_in_ingest
-    with_tree do |root|
-      write_file(root, "workers/catalog/src/ingest/bypass-signed.ts",
-                 "import { signedEgressFetch } from './anitabi-egress';\nexport const run = () => signedEgressFetch('k', fetch);\n")
-      reject_tree(root, "direct signedEgressFetch bypass in ingest/", "signedEgressFetch")
-    end
-  end
-
-  def test_rejects_direct_fetch_anitabi_bypass_in_ingest
-    with_tree do |root|
-      write_file(root, "workers/catalog/src/ingest/bypass-fetch.ts",
-                 "export const run = (id: string) => fetchAnitabi('points', id, {});\n")
-      reject_tree(root, "direct fetchAnitabi bypass in ingest/", "fetchAnitabi")
+  def test_rejects_chokepoint_bypasses_in_ingest
+    {
+      "signedEgressFetch" => "import { signedEgressFetch } from './anitabi-egress';\nexport const run = () => signedEgressFetch('k', fetch);\n",
+      "fetchAnitabi" => "export const run = (id: string) => fetchAnitabi('points', id, {});\n",
+      "direct Anitabi origin" => "export const run = (id: string) => fetch(`https://api.anitabi.cn/bangumi/${id}/lite`);\n",
+      "direct egress origin" => "export const run = () => fetch('https://animichi-anitabi-egress.fly.dev/anitabi/points/1');\n",
+      "ANITABI_EGRESS_BASE_URL" => "import { ANITABI_EGRESS_BASE_URL } from './anitabi-egress';\nexport const run = () => fetch(ANITABI_EGRESS_BASE_URL);\n",
+    }.each do |consequence, source|
+      with_tree do |root|
+        write_file(root, "workers/catalog/src/ingest/bypass.ts", source)
+        reject_tree(root, "chokepoint bypass (#{consequence}) in ingest/", consequence)
+      end
     end
   end
 
