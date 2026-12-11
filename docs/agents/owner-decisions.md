@@ -192,3 +192,18 @@ start.
 A card gets at most eight review rounds; if round eight still fails, the evidence goes back to
 the owner. This repository and zdev run one pipeline and one set of rules. This replaced the
 September limit of three (history in `docs/agents/delivery-flow.md`).
+
+## Catalog worker coverage expanded to all source files (2026-11-20)
+
+`workers/catalog/vitest.config.ts` previously excluded six directories (`src/ingest`, `src/enrich`,
+`src/publish`, `src/media`, `src/import`, `src/scheduled`) from worker coverage instrumentation,
+even though most of the worker test suite already exercises those directories directly. On
+2026-11-20 the owner approved removing that exclusion so Istanbul instruments all of `src/**/*.ts`
+and re-baselining the global floor to the full-source measured percentages (91/89/90/85 for
+lines/functions/statements/branches, floored from 91.52%/89.55%/90.34%/85.24%), rather than
+comparing the expanded scope against the narrower 94/95/92/78 floor (some files in `src/media` and
+`src/ingest` are exercised only by the Docker integration suite, so per-directory globs for those
+six directories were omitted). To keep the ratchet intact on the previously instrumented scope
+(root `src/*.ts` plus `adapters`, `application`, `db`, and `domain`), a single-key glob threshold
+(`src/{*.ts,{adapters,application,db,domain}/**/*.ts}`) holds that subset at its measured floor
+(98/99/97/92, above the prior 94/95/92/78 floor). Both tiers remain ratchet-up only.

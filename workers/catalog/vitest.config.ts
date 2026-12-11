@@ -4,8 +4,8 @@ import { cloudflareTest } from "@cloudflare/vitest-pool-workers";
 import { defineConfig } from "vitest/config";
 
 /**
- * Worker test config (vitest 4 + vitest-pool-workers 0.22). The pool is applied
- * as a plugin via `cloudflareTest(...)` (the `defineWorkersConfig` /
+ * Worker test config (vitest 4 + @cloudflare/vitest-pool-workers). The pool is
+ * applied as a plugin via `cloudflareTest(...)` (the `defineWorkersConfig` /
  * `poolOptions.workers` API was removed in the v3→v4 migration).
  *
  * Covers tests that import the Hono app and exercise it inside the workerd
@@ -56,7 +56,7 @@ export default defineConfig({
   resolve: { alias: { pg: PG_POOL_STUB, "pg-cursor": PG_POOL_STUB } },
   test: {
     include: ["test/**/*.worker.test.ts"],
-    // The 41-file pool shares one machine; module imports are slow enough that
+    // The worker pool shares one machine; module imports are slow enough that
     // vitest's 5s default budget blew out (scheduling, not test runtime).
     testTimeout: 20_000,
     coverage: {
@@ -64,19 +64,24 @@ export default defineConfig({
       // available — istanbul is the supported provider for vitest-pool-workers.
       provider: "istanbul",
       include: ["src/**/*.ts"],
-      // Database-only modules (ingest/enrich/publish/media/import/scheduled) are
-      // exercised by the *.integration.test.ts container suite against a real database +
-      // the import-integration suite (AC4 atomic switch), not the workerd pool,
-      // so they are excluded from this worker-runtime coverage scope.
-      exclude: ["src/ingest/**", "src/enrich/**", "src/publish/**", "src/media/**", "src/import/**", "src/scheduled/**"],
       reporter: ["text", "lcov"],
-      // Ratcheted to the measured floor (94.69/95.63/92.69/78.37). UP only —
-      // never lower these to make a change fit.
+      // Expanded on 2026-11-20 (owner decision) to instrument all of `src/**/*.ts`
+      // after removing the 6-directory exclude list; global thresholds were
+      // re-baselined to the full-source measured floor (91.52/89.55/90.34/85.24)
+      // while the original scope keeps its own glob floor (98.73/99.04/97.95/92.69,
+      // above the prior 94/95/92/78 floor). UP only — never lower these to make a
+      // change fit.
       thresholds: {
-        lines: 94,
-        functions: 95,
-        statements: 92,
-        branches: 78,
+        lines: 91,
+        functions: 89,
+        statements: 90,
+        branches: 85,
+        "src/{*.ts,{adapters,application,db,domain}/**/*.ts}": {
+          lines: 98,
+          functions: 99,
+          statements: 97,
+          branches: 92,
+        },
       },
     },
   },
