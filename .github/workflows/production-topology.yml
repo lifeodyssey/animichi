@@ -71,7 +71,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@dded702b094698505298fa97dd589e6cd7f0db38 # v1.347.0
       - name: Refuse while a full promotion is running
         run: ruby .github/scripts/release/refuse-during-promotion.rb
       - name: Resolve the selected artifact
@@ -117,7 +117,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@dded702b094698505298fa97dd589e6cd7f0db38 # v1.347.0
       - name: Resolve the selected artifact
         id: selection
         env:
@@ -147,14 +147,14 @@ jobs:
       - name: Verify the staging receipt
         run: ruby .github/scripts/release/verify-staged-receipt.rb content
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Verify selected deploy configurations
         run: node .github/scripts/release/verify-config.mjs
-      - uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+      - uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           pulumi-version-file: .pulumi.version
       - name: Log into Pulumi Cloud
@@ -182,7 +182,7 @@ jobs:
       # no stack outputs. With `apply` false this is the run's whole output. No `--plan` binds the
       # apply to it: Pulumi documents update plans as experimental and opt-in (ADR 0010).
       - name: Preview topology
-        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           command: preview
           stack-name: lifeodyssey/prod
@@ -195,7 +195,7 @@ jobs:
         run: ruby .github/scripts/release/refuse-during-promotion.rb
       - name: Apply topology
         if: ${{ inputs.apply }}
-        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        uses: pulumi/actions@0ce33695f880624d4f27bd6db25e680c7df4d551 # v7.2.0
         with:
           command: up
           stack-name: lifeodyssey/prod
@@ -218,7 +218,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - uses: ruby/setup-ruby@dded702b094698505298fa97dd589e6cd7f0db38 # v1.347.0
       - name: Publish the failure alert
         env:
           GH_TOKEN: ${{ github.token }}
