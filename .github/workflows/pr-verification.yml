@@ -401,6 +401,7 @@ jobs:
       - name: Verify repository configuration
         run: |
           set -euo pipefail
+          bundle exec ruby test/repo-config/anitabi-egress-ceiling-mutation.test.rb
           bundle exec ruby test/repo-config/anitabi-egress-ceiling.test.rb
           bundle exec ruby test/repo-config/anitabi-egress-deploy.test.rb
           bundle exec ruby test/repo-config/anitabi-egress-disclosure.test.rb
