@@ -47,8 +47,8 @@ module AnitabiEgressCeiling
 
     def declared_crons
       @declared_crons ||= begin
-        names = cron_config_code.scan(/^export\s+const\s+(\w+_CRON)\s*=/).flatten
-        crons = cron_config_code.scan(/^export\s+const\s+(\w+_CRON)\s*=\s*["']([^"']+)["'];/).to_h
+        names = cron_config_code.scan(/^export\s+const\s+(\w+_CRON)\b/).flatten
+        crons = cron_config_code.scan(/^export\s+const\s+(\w+_CRON)(?:\s*:[^=;\n]+)?\s*=\s*["']([^"']+)["'];/).to_h
         unparsed = names - crons.keys
         raise Error, "#{CRON_CONFIG} declares non-literal cron constants: #{unparsed.join(', ')}" unless unparsed.empty?
 
@@ -60,7 +60,14 @@ module AnitabiEgressCeiling
     end
 
     def declared_caps
-      cron_config_code.scan(/^export\s+const\s+(\w*CAP\w*)\s*=/).flatten
+      cron_config_code.scan(/^export\s+const\s+(\w*CAP\w*)\b/).flatten
+    end
+
+    def cap_of(name)
+      match = cron_config_code.match(/^export\s+const\s+#{name}(?:\s*:[^=;\n]+)?\s*=\s*(\d+);/)
+      raise Error, "#{CRON_CONFIG} no longer declares integer cap #{name}" unless match
+
+      Integer(match[1], 10)
     end
 
     def placed_caps
@@ -122,13 +129,6 @@ module AnitabiEgressCeiling
       return seed_list_works if bound == :seed_list
 
       bound.sum { |name| cap_of(name) }
-    end
-
-    def cap_of(name)
-      match = cron_config_code.match(/^export\s+const\s+#{name}\s*=\s*(\d+);/)
-      raise Error, "#{CRON_CONFIG} no longer declares integer cap #{name}" unless match
-
-      Integer(match[1], 10)
     end
 
     def seed_list_works

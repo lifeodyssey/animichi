@@ -15,6 +15,8 @@
 #      conservative maximum, guarded by a choke-point check over `ingest/` and
 #      `scheduled/`.
 require "minitest/autorun"
+require "fileutils"
+require "tmpdir"
 require_relative "anitabi_egress_ceiling"
 
 class AnitabiEgressCeilingTest < Minitest::Test
@@ -102,7 +104,82 @@ class AnitabiEgressCeilingTest < Minitest::Test
     end
   end
 
+  def test_typescript_scanner_parses_generic_inline_return_and_arrow_helpers
+    code = <<~TS
+      async function warmLite<T>(id: string): { ok: boolean } { await fetchAnitabi("lite", id, {}); return { ok: true }; }
+      const fetchExtra = (id: string) => fetchAnitabi("lite", id, {});
+      export const customArrow = async <T>(id: string): { ok: boolean } => { await fetchAnitabi("lite", id, {}); return { ok: true }; };
+      const bag = { run() { const hidden = () => fetchAnitabi("lite", "1", {}); return hidden(); } };
+    TS
+    parsed = AnitabiEgressCeiling::TypeScriptSource.functions(code)
+    assert_equal %w[customArrow fetchExtra warmLite], parsed.keys.sort
+    assert parsed["customArrow"][:exported]
+    parsed.each_value { |info| assert_includes info[:body], 'fetchAnitabi("lite"' }
+  end
+
+  def test_egress_scan_tracks_const_arrow_helpers_and_fails_closed_on_unattributed_refs
+    with_synthetic_tree(
+      AnitabiEgressCeiling::SOURCES => <<~TS,
+        import { signedEgressFetch } from "./anitabi-egress";
+        const warmLite = (id: string) => fetchAnitabi("lite", id);
+        export async function fetchAnitabiPoints(id: string) { await warmLite(id); return fetchAnitabi("points", id); }
+        export async function fetchAnitabiLite(id: string) { return fetchAnitabi("lite", id); }
+        async function fetchAnitabi(op: string, id: string) { return signedEgressFetch(op, id); }
+      TS
+      AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS[0] => 'import { fetchAnitabiPoints } from "./sources"; fetchAnitabiPoints("1");',
+      AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS[1] => 'import { fetchAnitabiPoints, fetchAnitabiLite } from "./sources"; const ref = fetchAnitabiLite; fetchAnitabiPoints("1");',
+    ) do |root|
+      scan = AnitabiEgressCeiling::IngestEgressScan.new(root)
+      assert_equal 2, scan.fetcher_costs.fetch("fetchAnitabiPoints")
+      assert_includes scan.chokepoint_violations.join("\n"), "fetchAnitabiLite"
+    end
+  end
+
+  def test_egress_scan_fails_closed_on_unattributed_fetch_anitabi_in_sources
+    with_synthetic_tree(
+      AnitabiEgressCeiling::SOURCES => <<~TS,
+        import { signedEgressFetch } from "./anitabi-egress";
+        const bag = { warm: (id: string) => fetchAnitabi("lite", id) };
+        export async function fetchAnitabiPoints(id: string) { await bag.warm(id); return fetchAnitabi("points", id); }
+        export async function fetchAnitabiLite(id: string) { return fetchAnitabi("lite", id); }
+        async function fetchAnitabi(op: string, id: string) { return signedEgressFetch(op, id); }
+      TS
+      AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS[0] => 'import { fetchAnitabiPoints } from "./sources"; fetchAnitabiPoints("1");',
+      AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS[1] => 'import { fetchAnitabiPoints } from "./sources"; fetchAnitabiPoints("1");',
+    ) do |root|
+      violations = AnitabiEgressCeiling::IngestEgressScan.new(root).chokepoint_violations
+      assert_includes violations.join("\n"), "fetchAnitabi"
+    end
+  end
+
+  def test_cron_config_parser_handles_type_annotated_caps_and_crons
+    with_synthetic_tree(
+      AnitabiEgressCeiling::CRON_CONFIG => <<~TS,
+        export const DAILY_DISCOVER_CRON: string = "0 6 * * *";
+        export const EXTRA_CRON: string = "0 12 * * *";
+        export const DAILY_WORK_CAP: number = 35;
+        export const EXTRA_CAP: number = 10;
+      TS
+    ) do |root|
+      synthetic = AnitabiEgressCeiling::BudgetAudit.new(root)
+      assert_equal({ "DAILY_DISCOVER_CRON" => "0 6 * * *", "EXTRA_CRON" => "0 12 * * *" }, synthetic.declared_crons)
+      assert_equal %w[DAILY_WORK_CAP EXTRA_CAP], synthetic.declared_caps.sort
+      assert_equal 35, synthetic.cap_of("DAILY_WORK_CAP")
+    end
+  end
+
   private
+
+  def with_synthetic_tree(files)
+    Dir.mktmpdir("anitabi-egress-unit-") do |root|
+      files.each do |relative, content|
+        path = File.join(root, relative)
+        FileUtils.mkdir_p(File.dirname(path))
+        File.write(path, content)
+      end
+      yield root
+    end
+  end
 
   def audit
     @audit ||= AnitabiEgressCeiling::BudgetAudit.new(ROOT)

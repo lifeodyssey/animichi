@@ -7,31 +7,22 @@ require "minitest/autorun"
 require "fileutils"
 require "open3"
 require "tmpdir"
+require_relative "anitabi_egress_ceiling"
 
 class AnitabiEgressCeilingMutationTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   CONTRACT = "test/repo-config/anitabi-egress-ceiling.test.rb"
-  SUPPORT = %w[
-    test/repo-config/anitabi_egress_ceiling.rb
-    test/repo-config/anitabi_egress_scan.rb
-    test/repo-config/anitabi_egress_schedule.rb
-  ].freeze
-  CRON_CONFIG = "workers/catalog/src/cron-config.ts"
-  WRANGLER = "workers/catalog/wrangler.toml"
-  INGEST_BANGUMI = "workers/catalog/src/ingest/ingest-bangumi.ts"
-  RUN_INGEST = "workers/catalog/src/ingest/run-ingest.ts"
-  SOURCES = "workers/catalog/src/ingest/sources.ts"
+  INGEST_BANGUMI, RUN_INGEST = AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS
   STATIC_FILES = [
     CONTRACT,
-    *SUPPORT,
-    "apps/anitabi-egress/anitabi-api-surface.json",
-    "apps/anitabi-egress/fly.toml",
-    WRANGLER,
-    CRON_CONFIG,
+    AnitabiEgressCeiling::CAPTURE,
+    AnitabiEgressCeiling::FLY_CONFIG,
+    AnitabiEgressCeiling::WRANGLER_CONFIG,
+    AnitabiEgressCeiling::CRON_CONFIG,
   ].freeze
   SOURCE_GLOBS = [
-    "workers/catalog/src/ingest/**/*.ts",
-    "workers/catalog/src/scheduled/**/*.ts",
+    "test/repo-config/anitabi_egress_*.rb",
+    *AnitabiEgressCeiling::CHOKEPOINT_DIRS.map { |dir| "#{dir}/**/*.ts" },
   ].freeze
 
   def test_baseline_passes_and_reports_worst_rolling_window_summary
@@ -69,11 +60,31 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
   def test_rejects_extra_egress_call_in_fetch_anitabi_points
     with_tree do |root|
       rewrite(
-        root, SOURCES,
+        root, AnitabiEgressCeiling::SOURCES,
         'const body = await fetchAnitabi("points", bangumiId, cfg);',
         'await fetchAnitabi("lite", bangumiId, cfg); const body = await fetchAnitabi("points", bangumiId, cfg);',
       )
       reject_tree(root, "extra egress call in sources.ts:fetchAnitabiPoints", "60 works x 2 req/work = 120/100")
+    end
+  end
+
+  def test_rejects_private_helper_egress_call_in_sources
+    with_tree do |root|
+      helper = 'async function warmLite<T>(id: string, cfg: SourceConfig): { ok: boolean } ' \
+               '{ await fetchAnitabi("lite", id, cfg); return { ok: true }; }'
+      rewrite(root, AnitabiEgressCeiling::SOURCES, 'const body = await fetchAnitabi("points", bangumiId, cfg);',
+              'await warmLite(bangumiId, cfg); const body = await fetchAnitabi("points", bangumiId, cfg);')
+      rewrite(root, AnitabiEgressCeiling::SOURCES, "function parseLite(", "#{helper}\nfunction parseLite(")
+      reject_tree(root, "private helper egress call in sources.ts", "60 works x 2 req/work = 120/100")
+    end
+  end
+
+  def test_rejects_namespace_member_egress_call_in_run_ingest
+    with_tree do |root|
+      rewrite(root, RUN_INGEST, "import { canSpendWork", "import * as sources from \"./sources\";\nimport { canSpendWork")
+      rewrite(root, RUN_INGEST, "const points = await fetchAnitabiPoints(bangumiId, upstream).then(",
+              "await sources.fetchAnitabiLite(bangumiId, upstream);\n  const points = await fetchAnitabiPoints(bangumiId, upstream).then(")
+      reject_tree(root, "namespace member egress call in run-ingest.ts", "60 works x 2 req/work = 120/100")
     end
   end
 
@@ -95,14 +106,14 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
 
   def test_rejects_daily_work_cap_raised_to_76
     with_tree do |root|
-      rewrite(root, CRON_CONFIG, "export const DAILY_WORK_CAP = 35;", "export const DAILY_WORK_CAP = 76;")
+      rewrite(root, AnitabiEgressCeiling::CRON_CONFIG, "export const DAILY_WORK_CAP = 35;", "export const DAILY_WORK_CAP = 76;")
       reject_tree(root, "DAILY_WORK_CAP raised to 76", "101 works x 1 req/work = 101/100")
     end
   end
 
   def test_rejects_wrangler_cron_added_to_exceed_rolling_ceiling
     with_tree do |root|
-      rewrite(root, WRANGLER,
+      rewrite(root, AnitabiEgressCeiling::WRANGLER_CONFIG,
               'crons = ["0 4 * * *", "0 6 * * *", "17 * * * *"]',
               'crons = ["0 4 * * *", "0 6 * * *", "0 6 * * *", "0 6 * * *", "17 * * * *"]')
       reject_tree(root, "added daily crons in wrangler.toml exceeding 100", "130 works x 1 req/work = 130/100")
@@ -111,15 +122,17 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
 
   def test_rejects_wrangler_cron_shifted_to_exceed_rolling_ceiling
     with_tree do |root|
-      rewrite(root, WRANGLER, '"17 * * * *"', '"*/10 * * * *"')
-      rewrite(root, CRON_CONFIG, 'export const TTL_REFRESH_CRON = "17 * * * *";', 'export const TTL_REFRESH_CRON = "*/10 * * * *";')
+      rewrite(root, AnitabiEgressCeiling::WRANGLER_CONFIG, '"17 * * * *"', '"*/10 * * * *"')
+      rewrite(root, AnitabiEgressCeiling::CRON_CONFIG,
+              'export const TTL_REFRESH_CRON = "17 * * * *";',
+              'export const TTL_REFRESH_CRON = "*/10 * * * *";')
       reject_tree(root, "TTL_REFRESH_CRON shifted to every 10 minutes", "110 works x 1 req/work = 110/100")
     end
   end
 
   def test_rejects_unmapped_cron_in_wrangler_toml
     with_tree do |root|
-      rewrite(root, WRANGLER,
+      rewrite(root, AnitabiEgressCeiling::WRANGLER_CONFIG,
               'crons = ["0 4 * * *", "0 6 * * *", "17 * * * *"]',
               'crons = ["0 4 * * *", "0 6 * * *", "17 * * * *", "5 * * * *"]')
       reject_tree(root, "unmapped cron in wrangler.toml", "5 * * * *")
@@ -128,9 +141,9 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
 
   def test_rejects_unplaced_cap_constant_in_cron_config
     with_tree do |root|
-      rewrite(root, CRON_CONFIG,
+      rewrite(root, AnitabiEgressCeiling::CRON_CONFIG,
               "export const DAILY_WORK_CAP = 35;",
-              "export const DAILY_WORK_CAP = 35;\nexport const EXTRA_BATCH_CAP = 5;")
+              "export const DAILY_WORK_CAP = 35;\nexport const EXTRA_BATCH_CAP: number = 5;")
       reject_tree(root, "unplaced *CAP* constant in cron-config.ts", "EXTRA_BATCH_CAP")
     end
   end
