@@ -21,8 +21,13 @@ cd "$(git rev-parse --show-toplevel)"
 # documentation: the root-allowlist check owns their top-level ENTRY, not their
 # contents, and a credential pasted into one is caught by the pre-commit secret
 # scan, which reads the staged diff and does not route (#1813);
-# `supabase/` is the archived historical migration dir (#1000), not a live surface.
-NO_PACKAGE='^(docs/|\.claude/|\.semgrep|codecov\.yml$|\.codacy\.yml$|\.sonarcloud\.properties$|osv-scanner\.toml$|\.gitleaks\.toml$|supabase/|\.pre-commit-config\.yaml$|commitlint\.config\.js$|Makefile$|\.gitignore$|Gemfile$|Gemfile\.lock$|\.ruby-version$|\.nvmrc$|\.env\.example$|\.env\.test\.example$|[^/]+\.md$)'
+# `supabase/` is the archived historical migration dir (#1000), not a live surface;
+# `recovery/` is the archived forensic snapshot of 2026-08, likewise not live code.
+# The no-package, no-bucket exemption those two entries give covers a directory's
+# non-README files: a path ending in `README.md` under either one is still owned
+# per file by the docs bucket (`README_DOC` below), so a push confined to such a
+# README passes through the docs checks rather than through no bucket at all.
+NO_PACKAGE='^(docs/|\.claude/|\.semgrep|codecov\.yml$|\.codacy\.yml$|\.sonarcloud\.properties$|osv-scanner\.toml$|\.gitleaks\.toml$|supabase/|recovery/|\.pre-commit-config\.yaml$|commitlint\.config\.js$|Makefile$|\.gitignore$|Gemfile$|Gemfile\.lock$|\.ruby-version$|\.nvmrc$|\.env\.example$|\.env\.test\.example$|[^/]+\.md$)'
 ROOT_MANIFEST='^(pnpm-lock\.yaml|package\.json|pnpm-workspace\.yaml|\.npmrc)$'
 # The contracts bucket (#1883): the three families CI's `contracts` job owns and
 # no workspace package does — `.github/**` is what every `.github/test/*.test.rb`
@@ -46,8 +51,9 @@ AGENT_CONTEXT='^(.*/)?(AGENTS|CLAUDE|CONTEXT)\.md$'
 # its package. Like AGENT_CONTEXT, README_DOC is added to `covered` below: the
 # four documentation checks own a README wherever it lives — check-agents-refs.sh
 # reads every tracked one, and CI's `docs` job runs them — so an unowned one
-# (`recovery/pr-1164/README.md`) is a covered change rather than a push that
-# prints docs=1 and still fails closed. The ownership is the README's alone: a
+# (`nowhere/thing/README.md` — a directory no package, bucket or whitelist entry
+# owns) is a covered change rather than a push that prints docs=1 and still
+# fails closed. The ownership is the README's alone: a
 # file beside it that is not one still fails closed. The dated-history READMEs
 # that gate skips (`docs/archive/`, a dated `docs/iterations/` directory) sit
 # under `docs/`, which this bucket already selects, so their exclusion is the
