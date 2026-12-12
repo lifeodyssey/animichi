@@ -119,3 +119,44 @@ void test("the turn is readable back by conversation id, with its run's terminal
   assert.deepEqual(history.messages.map((message) => message.role).slice(0, 1), ["user"]);
   assert.equal(history.run?.status, "succeeded");
 });
+
+interface AnswerRow { response_data: { intent?: string; message?: string } | null }
+interface HistoryRead {
+  messages: AnswerRow[];
+  tool_results?: { run_id: string | null; tool_name: string; is_error: boolean; result: string | null }[] | null;
+  calls?: { run_id: string | null; kind: string; provider: string | null; model: string | null;
+    usage: { input: number; output: number; total_tokens: number; cost: number } }[] | null;
+  runs?: { run_id: string; status: string; reason?: string }[] | null;
+}
+
+/** The turn's history page, read back the way the browser reads it. */
+async function readHistory(): Promise<HistoryRead> {
+  const sessionId = turn.sessionId;
+  assert.ok(sessionId);
+  const response = await laneFetch(`/v1/conversations/${encodeURIComponent(sessionId)}/messages`, {
+    headers: { Authorization: `Bearer ${bearer()}` },
+    signal: AbortSignal.timeout(READ_DEADLINE_MS),
+  });
+  assert.equal(response.status, 200);
+  return response.json<HistoryRead>();
+}
+
+void test("the history read projects every tool result and the scrubbed structured answer (#2004)", async () => {
+  const history = await readHistory();
+  assert.ok(Array.isArray(history.tool_results) && history.tool_results.length > 0, "every tool result of the turn is projected");
+  assert.ok(history.tool_results.some((row) => row.tool_name === RESOLVE_TOOL), "the resolve call appears in tool_results");
+  const scrubbed = history.tool_results.filter((row) => !row.is_error);
+  assert.ok(scrubbed.every((row) => row.result !== null && !row.result.includes("result_ref")), "scrubbed JSON text, never raw internal handles");
+  const answer = history.messages.find((message) => message.response_data !== null)?.response_data;
+  assert.equal(typeof answer?.message, "string", "response_data carries the scrubbed structured answer");
+  assert.equal(typeof answer?.intent, "string");
+});
+
+void test("the history read projects per-call usage and the run's outcome (#2004)", async () => {
+  const history = await readHistory();
+  assert.ok(Array.isArray(history.calls) && history.calls.length > 0, "per-call usage rows are projected");
+  const assistants = history.calls.filter((call) => call.kind === "assistant");
+  assert.ok(assistants.length > 0 && assistants.every((call) => typeof call.provider === "string" && typeof call.model === "string"));
+  assert.ok(assistants.every((call) => call.usage.total_tokens > 0), "each generation reports its own non-zero usage");
+  assert.ok(Array.isArray(history.runs) && history.runs.some((run) => run.status === "succeeded"));
+});

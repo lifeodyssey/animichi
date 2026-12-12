@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
-import { pool } from "./postgres.ts";
+import { pool, SESSION } from "./postgres.ts";
 import { businessWorker, submission } from "./worker.ts";
 
 /**
@@ -56,4 +56,34 @@ void test("an abandoned client turn settles inside its budget instead of waiting
   assert.deepEqual(await terminalStatuses(turn.operation_id), ["aborted"]);
   const requests = await worker.dispatchFetch("https://host.test/provider-report", { method: "POST", body: JSON.stringify(submission) });
   assert.deepEqual(await requests.json(), { requests: 1 }, "The budget boundary must stop the turn before a second model request");
+});
+
+void test("a deadline-ended turn's completed-call usage and failure reason survive its retry in the history read", { timeout: 90_000 }, async (context) => {
+  const { worker } = await businessWorker(context, { TEST_TURN_DEADLINE_MS: String(DEADLINE_MS), TEST_DEADLINE_COMPLETED_FIRST: "true" });
+  const { settled } = await settlementObserver(context);
+  const abandoned = await worker.dispatchFetch("https://host.test/abandon", { method: "POST", body: JSON.stringify(submission) });
+  assert.equal(abandoned.status, 200, await abandoned.clone().text());
+  assert.equal(await settled, true, "The deadline turn must settle with no client left on the watch");
+  const admitted = await admittedTurn();
+  const timedOut = admitted.find((row) => row.reason === "deadline_exceeded");
+  assert.ok(timedOut, "the first asking ends deadline_exceeded");
+  // The same question asked again after the failure: the transcript folds the timed-out asking away, and the
+  // per-turn record is exactly what must not fold with it (#2004, way 4).
+  const retry = await worker.dispatchFetch("https://host.test/abandon", { method: "POST", body: JSON.stringify({ ...submission, clientMessageId: "second" }) });
+  assert.equal(retry.status, 200, await retry.clone().text());
+  const historyResponse = await worker.dispatchFetch(`https://host.test/v1/conversations/${SESSION}/messages`);
+  assert.equal(historyResponse.status, 200, await historyResponse.clone().text());
+  interface CallRow { run_id: string | null; kind: string; usage: { input: number; output: number; total_tokens: number } }
+  const history = await historyResponse.json() as {
+    messages: { role: string; content: string }[];
+    runs: { run_id: string; status: string; reason?: string }[];
+    calls: CallRow[];
+    tool_results: { tool_name: string; is_error: boolean }[];
+  };
+  const failed = history.runs.find((run) => run.run_id === timedOut.operation_id);
+  assert.deepEqual({ status: failed?.status, reason: failed?.reason }, { status: "failed", reason: "deadline_exceeded" });
+  const recorded = history.calls.filter((call) => call.run_id === timedOut.operation_id && call.usage.total_tokens > 0);
+  assert.ok(recorded.length > 0, "the completed first call's non-zero usage row survives the retry folding");
+  assert.ok(history.calls.some((call) => call.kind === "assistant"), "assistant generations join their usage rows");
+  assert.equal(history.tool_results.some((row) => row.tool_name === "search_nearby"), true, "even the error tool result is projected");
 });

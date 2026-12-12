@@ -1,21 +1,24 @@
-import { operationMeta, operationResult, type Entry, type SessionReader, type OperationResultRecord } from "@earendil-works/pi-agent-core/harness/session";
+import { operationMeta, operationResult, type Entry, type OperationMeta, type SessionReader, type OperationResultRecord } from "@earendil-works/pi-agent-core/harness/session";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 
 type OperationRange = Pick<OperationResultRecord, "operationId" | "fromTipId" | "tipId">;
 
-/** Which run each entry belongs to, and the runs that ended without completing. */
-export interface HistoryOperations { byEntry: ReadonlyMap<string, string>; unfinished: ReadonlySet<string> }
+/** Which run each entry belongs to, the runs that ended without completing, and the scans the run projection joins. */
+export interface HistoryOperations { byEntry: ReadonlyMap<string, string>; unfinished: ReadonlySet<string>;
+  active: readonly OperationMeta[]; results: readonly OperationResultRecord[] }
 
-/** The SDK atomically replaces metadata with a result. Read metadata first so a finishing run cannot disappear between reads. */
+/** The SDK atomically replaces metadata with a result. Read metadata first so a finishing run cannot disappear
+ * between reads — and never short-circuit an empty branch, whose active or zero-entry runs are still runs. */
 export async function historyOperations(storage: SessionReader, entries: readonly Entry[], context: Context): Promise<HistoryOperations> {
-  if (!entries.length) return { byEntry: new Map(), unfinished: new Set() };
-  const active = await storage.scanValues(operationMeta(""), context);
+  const scannedMeta = await storage.scanValues(operationMeta(""), context);
   const results = (await storage.scanValues(operationResult(""), context)).map(({ value }) => value).filter((value) => value.kind === "run");
-  const operations = new Map<string, OperationRange>(active.filter(({ value }) => value.lane === "main" && value.intent.kind === "run")
-    .map(({ value }) => [value.operationId, { operationId: value.operationId, fromTipId: value.sourceTipId, tipId: entries.at(-1)?.id ?? null }]));
+  const active = scannedMeta.map(({ value }) => value).filter((value) => value.lane === "main" && value.intent.kind === "run");
+  if (!entries.length) return { byEntry: new Map(), unfinished: new Set(), active, results };
+  const operations = new Map<string, OperationRange>(active
+    .map((value) => [value.operationId, { operationId: value.operationId, fromTipId: value.sourceTipId, tipId: entries.at(-1)?.id ?? null }]));
   for (const value of results) operations.set(value.operationId, value);
   const unfinished = new Set(results.filter((value) => value.status !== "completed").map((value) => value.operationId));
-  return { byEntry: await identifyOperationEntries(storage, entries, [...operations.values()], context), unfinished };
+  return { byEntry: await identifyOperationEntries(storage, entries, [...operations.values()], context), unfinished, active, results };
 }
 
 async function identifyOperationEntries(storage: SessionReader, entries: readonly Entry[], operations: readonly OperationRange[], context: Context) {
