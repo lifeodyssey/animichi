@@ -1,4 +1,5 @@
 export { createCatalogClient } from "./catalog-client.ts";
+export { TOOL_CATALOG_OPERATIONS, assertDeclaredCatalogCalls, assertToolCatalogDeclarations, type CatalogOperation } from "./tool-catalog-operations.ts";
 export { NATIVE_TOOLS, NATIVE_TOOL_ORDER } from "./native-tools.ts";
 export { searchBangumi } from "./search-bangumi.ts";
 export { planRoute } from "./plan-route.ts";
