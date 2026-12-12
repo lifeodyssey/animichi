@@ -5,7 +5,9 @@ import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import type { SecretScrub, ScrubbableValue } from "../egress/secret-scrub.ts";
 
 export const SAFE_FAILURE = "Something went wrong. Please try again.";
-const PRIVATE_FIELD = /secret|authorization|api.?key|token|password|credential|source_ref|result_ref|execution|frozenSummary|executedFacts|closure/i;
+// `byok` matches material keys (`byok_key`, `x-byok-base-url`) only because they name it in the key; the
+// billing-tier label `payer: "byok"` is a value, not a key, and crosses the boundary untouched (#2004).
+const PRIVATE_FIELD = /secret|authorization|api.?key|token|password|credential|byok|private.?key|source_ref|result_ref|execution|frozenSummary|executedFacts|closure/i;
 
 /** Only JSON primitives cross the view boundary; credentials and internal handles never do. */
 export function publicValue(value: unknown, scrub: SecretScrub): ScrubbableValue {

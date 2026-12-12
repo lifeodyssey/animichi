@@ -56,7 +56,13 @@ void test("native history shows the closing answer once, however many repeats cl
   const [answer] = answers;
   assert.ok(answer !== undefined);
   assert.equal(answer.role, "assistant");
-  assert.deepEqual(answer.response_data, { intent: "search_bangumi", success: true });
+  const closureData = answer.response_data;
+  assert.ok(closureData);
+  assert.equal(closureData.intent, "search_bangumi");
+  assert.equal(closureData.success, true);
+  assert.match(closureData.message ?? "", /still syncing/);
+  assert.equal(closureData.status, undefined);
+  assert.ok(closureData.data && typeof closureData.data === "object" && "results" in closureData.data);
   assert.equal(history.run?.status, "succeeded");
   await harness.close(context);
 });
@@ -102,7 +108,13 @@ void test("native history keeps the route that replaced a closing answer the tur
   const { live, history } = await answersOf([...prematureClosure(), planNewestSearch, planNewestSearch, planNewestSearch]);
   assert.match(live ?? "", /Here is the planned route/);
   assert.deepEqual(history.map((message) => message.content), [live]);
-  assert.deepEqual(history[0]?.response_data, { intent: "plan_route", success: true });
+  const routeData = history[0]?.response_data;
+  assert.ok(routeData);
+  assert.equal(routeData.intent, "plan_route");
+  assert.equal(routeData.success, true);
+  assert.match(routeData.message ?? "", /planned route/);
+  const data = routeData.data;
+  assert.ok(data !== null && data !== undefined && typeof data === "object" && "itinerary" in data);
 });
 
 void test("native history keeps the model's own answer over a closing answer the turn outlived", async () => {

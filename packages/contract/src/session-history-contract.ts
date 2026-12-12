@@ -19,7 +19,16 @@
 
 import { z } from "zod";
 
-/** One persisted transcript row (role, content, envelope, timestamp). */
+/**
+ * One persisted transcript row (role, content, envelope, timestamp).
+ *
+ * `response_data` mirrors the scrubbed structured answer the stream publishes
+ * (`workers/api/src/agent/views/public-content.ts`): every field is additive
+ * and optional, so the exact two-key shape a page served before the widened
+ * projection keeps parsing — and is still what the projection emits for a
+ * prose row, which has no structured answer at all. The internal envelope
+ * fields (`session`, `route_history`, `debug`, `errors`) never enter it.
+ */
 export const SessionHistoryMessage = z.object({
   role: z.string(),
   operation_id: z.string().optional(),
@@ -27,6 +36,11 @@ export const SessionHistoryMessage = z.object({
   response_data: z.object({
     intent: z.string().nullish(),
     success: z.boolean().nullish(),
+    status: z.string().nullish(),
+    message: z.string().nullish(),
+    data: z.record(z.string(), z.unknown()).nullable().optional(),
+    ui: z.object({ component: z.string() }).nullable().optional(),
+    generated_title: z.string().nullable().optional(),
   }).nullable().optional(),
   created_at: z.string(),
 });
@@ -90,6 +104,69 @@ export const SessionHistoryStep = z.object({
 export type SessionHistoryStep = z.infer<typeof SessionHistoryStep>;
 
 /**
+ * One tool result the session recorded on the `"main"` branch (#2004).
+ *
+ * Unlike `SessionHistoryStep`, which exists only where the durable
+ * `ExecutionWitness` matched an executed call, this row covers every
+ * persisted `toolResult` entry — including validation refusals, unknown
+ * tools and aborted calls pi wrote `isError: true` without ever running
+ * `after_tool`. `result` is the scrubbed, reference-free projection of the
+ * entry's details as JSON text (never the raw internal content text, which
+ * carries `result_ref`/`itinerary_ref` handles); it is null for error
+ * results and entries without details, because an internal exception string
+ * is not a payload the browser may read. `run_id` is nullable on purpose:
+ * forked sessions copy entries but no operation records, so their results
+ * cannot name the run that produced them.
+ */
+export const SessionHistoryToolResult = z.object({
+  run_id: z.string().nullable(),
+  entry_id: z.string(),
+  seq: z.number().int().nonnegative(),
+  tool_call_id: z.string(),
+  tool_name: z.string(),
+  is_error: z.boolean(),
+  result: z.string().nullable(),
+});
+export type SessionHistoryToolResult = z.infer<typeof SessionHistoryToolResult>;
+
+/**
+ * Per-call (never cumulative, never payer-adjusted) usage pi recorded
+ * (`@earendil-works/pi-ai` `Usage`), camelCase flattened to snake_case.
+ * `cost` is the raw recorded `cost.total`, not a billing-tier adjustment:
+ * rows whose `adjustment` flag is set never enter this projection at all.
+ */
+export const SessionHistoryUsage = z.object({
+  input: z.number().int().nonnegative(),
+  output: z.number().int().nonnegative(),
+  cache_read: z.number().int().nonnegative(),
+  cache_write: z.number().int().nonnegative(),
+  total_tokens: z.number().int().nonnegative(),
+  cost: z.number().nonnegative(),
+});
+export type SessionHistoryUsage = z.infer<typeof SessionHistoryUsage>;
+
+/**
+ * One model call recorded on the `"main"` branch (#2004): an assistant
+ * generation (`kind: "assistant"`, identity from the message itself) or a
+ * tool-side completion like `translate_anime_title`'s fallback
+ * (`kind: "tool"`, identity from the persisted details). `provider`/`model`
+ * are nullable only because rows persisted before the fallback recorded its
+ * identity carry neither; every row written since does. `run_id` is
+ * nullable for the same fork reason as `SessionHistoryToolResult`.
+ */
+export const SessionHistoryCall = z.object({
+  run_id: z.string().nullable(),
+  entry_id: z.string(),
+  seq: z.number().int().nonnegative(),
+  kind: z.enum(["assistant", "tool"]),
+  tool_name: z.string().optional(),
+  provider: z.string().nullable(),
+  model: z.string().nullable(),
+  usage: SessionHistoryUsage,
+});
+export type SessionHistoryCall = z.infer<typeof SessionHistoryCall>;
+
+/**
  * The `GET /v1/conversations/{id}/messages` payload (SESSION-1 #959).
  *
  * `run` is additive (W1-5 #1254): `null` when the session has never opened a
@@ -112,6 +189,21 @@ export const GetSessionHistoryResponse = z.object({
   next_offset: z.number().int().nonnegative().nullable(),
   run: SessionRunStatus.nullable().optional(),
   steps: z.array(SessionHistoryStep).nullable().optional(),
+  /**
+   * Every tool result on the `"main"` branch, session-wide and unpaginated
+   * (#2004): usage and run outcomes of failed, aborted, deadline-ended or
+   * retried turns are never hidden behind the transcript's retry folding,
+   * and never split inconsistently across pages.
+   */
+  tool_results: z.array(SessionHistoryToolResult).nullable().optional(),
+  /** Every recorded per-call usage row of the `"main"` branch (#2004). */
+  calls: z.array(SessionHistoryCall).nullable().optional(),
+  /**
+   * The status and failure reason of every run of the `"main"` branch,
+   * ordered by start time (#2004); the singular `run` stays the latest one
+   * for backward compatibility.
+   */
+  runs: z.array(SessionRunStatus).nullable().optional(),
 });
 export type GetSessionHistoryResponse = z.infer<typeof GetSessionHistoryResponse>;
 

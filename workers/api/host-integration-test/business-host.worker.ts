@@ -13,6 +13,8 @@ import { businessOperations } from "./business-operations.ts";
 import { gateNativeResultReads, loseNativeReply } from "./lost-reply.ts";
 import { recoveryScanInterval, RETRY_DELAY_MS } from "./wake-cadence.ts";
 import type { ModelAdmissionRequest } from "../src/agent/admission/types.ts";
+import { neonAgentTurnTier } from "../src/gateway/agent-turn.ts";
+import type { Env } from "../src/env.ts";
 
 /** The lifecycle cases authorize no tool; the deadline case needs one permitted, locally-answerable call. */
 function lifecycleTools(session: Session) {
@@ -44,12 +46,15 @@ function wait(ms: number) {
  * expired: the next boundary — never a wall-clock race with the response — is what must end the turn. A
  * boundary that published no budget holds nothing, and the boundary that follows then spends a live one.
  */
-function deadlineResponses(): FauxResponseStep[] {
+function deadlineResponses(completedFirst: boolean): FauxResponseStep[] {
   const held: FauxResponseStep = async (_context, options) => {
     await wait((options?.timeoutMs ?? 0) + PAST_BUDGET_MS);
     return fauxAssistantMessage(fauxToolCall("search_nearby", {}), { stopReason: "toolUse" });
   };
-  return [held, fauxAssistantMessage("a request past the deadline must never be issued")];
+  // The deadline-coverage lane needs one completed call with recorded usage before a later call is aborted,
+  // so the history read can be checked for exposing the spend of a turn that never finished (#2004).
+  const completed = fauxAssistantMessage(fauxToolCall("search_nearby", {}), { stopReason: "toolUse" });
+  return [...(completedFirst ? [completed] : []), held, fauxAssistantMessage("a request past the deadline must never be issued")];
 }
 
 /** Only runtime resources/provider transport are supplied here; production submit/wake own every business action. */
@@ -90,7 +95,7 @@ export class BusinessHost extends SessionAgent {
 
   /** Only this lane's binding picks the slow script; every other lifecycle case keeps the shared one. */
   #providerScript(): FauxResponseStep[] {
-    if (this.env.TEST_TURN_DEADLINE_MS !== undefined) return deadlineResponses();
+    if (this.env.TEST_TURN_DEADLINE_MS !== undefined) return deadlineResponses(this.env.TEST_DEADLINE_COMPLETED_FIRST === "true");
     return this.env.TEST_RETRY === "true"
       ? [fauxAssistantMessage("", { stopReason: "error", errorMessage: "429 rate limit" }), fauxAssistantMessage("Retried")]
       : [fauxAssistantMessage("Completed"), fauxAssistantMessage("Second completed")];
@@ -147,8 +152,20 @@ export class BusinessHost extends SessionAgent {
   }
 }
 
+const tier = neonAgentTurnTier();
+
+/** The transcript is a database read the gateway tier serves without the Durable Object, exactly like the
+ * production route; the lane forwards it the same already-verified identity its posts arrive with. */
+function transcriptResponse(request: Request, env: Env): Promise<Response> | undefined {
+  const match = /^\/v1\/conversations\/([^/]+)\/messages$/.exec(new URL(request.url).pathname);
+  if (request.method !== "GET" || !match) return undefined;
+  return tier.transcript(env, request, { userId: "anon_00000000000000000000000000001546", userType: "anonymous" }, match[1] ?? "");
+}
+
 export default {
-  async fetch(request: Request, env: { SESSION: DurableObjectNamespace<BusinessHost> }) {
+  async fetch(request: Request, env: Env & { SESSION: DurableObjectNamespace<BusinessHost> }) {
+    const transcript = transcriptResponse(request, env);
+    if (transcript !== undefined) return transcript;
     const input = await request.json<ModelAdmissionRequest>();
     const host = await sessionAgentStub(env.SESSION, input.sessionId);
     if (new URL(request.url).pathname === "/initialize") return new Response("initialized");
