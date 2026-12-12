@@ -18,9 +18,37 @@
     "/v1/chat": {
       "post": {
         "summary": "chat turn",
+        "description": "Submit one chat turn (a model turn, or a deterministic selection turn when the body carries selection fields). The optional `x-turn-id` header is the caller's idempotency key: resubmitting a request with the same key inside the same session replays the original turn instead of opening a second one. Leading and trailing whitespace is trimmed; an absent or whitespace-only header counts as absent, and the server mints a fresh key for it so nothing can replay. A key longer than 200 characters after trimming is refused with 422 and never truncated. The key is scoped per session, and model turns and selection turns share one key space. Reusing the key with a different kind or different content (the digest covers payer, text, modelIdentity, locale, origin for model turns and payer, selection for selection turns) is a 409 conflict — use a new key; a 409 may also mean another turn in the session is still unfinished. Replaying a still-queued model turn answers 202 with the same run id; replaying an accepted or settled turn answers 200 with the original stream; replaying a refused turn answers 403 with the same error code. A refused replay carrying anonymous_quota_exhausted, user_quota_exhausted, user_budget_exhausted carries a quota_resets_at recomputed at replay time.",
+        "parameters": [
+          {
+            "name": "x-turn-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "description": "Optional idempotency key for the turn: resubmitting the same key in the same session replays the original turn instead of opening a second one."
+          }
+        ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "The turn is streaming, or an already accepted/settled turn is being replayed: the original UIMessage stream."
+          },
+          "202": {
+            "description": "The turn was admitted (or a same-key replay of a still-queued admission): `{ session_id, run_id, operation_id, streaming: false }` — poll or reconnect for the stream."
+          },
+          "403": {
+            "description": "The turn was refused, or a same-key replay of a refused turn: the same wire error.code as the original refusal (anon_quota_exhausted, anon_budget_exhausted, user_quota_exhausted, user_budget_exhausted, or operation_refused)."
+          },
+          "404": {
+            "description": "The session is not owned by this identity (or does not exist for a selection turn)."
+          },
+          "409": {
+            "description": "A turn conflicts: the key was reused with different content, another turn is still running in this session, or the same selection turn is still unfinished."
+          },
+          "422": {
+            "description": "The request could not be read as a turn, including an `x-turn-id` key longer than 200 characters after trimming."
           }
         }
       }

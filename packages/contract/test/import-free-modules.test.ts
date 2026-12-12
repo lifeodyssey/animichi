@@ -49,6 +49,7 @@ const WORKER_READ_MODULES = [
   "src/internal-binding.ts",
   "src/neon-auth.ts",
   "src/public-catalog.ts",
+  "src/turn-idempotency.ts",
 ];
 
 /** `import … from "x"` and `export … from "x"`, `type` forms excluded. The

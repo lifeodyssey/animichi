@@ -16,6 +16,7 @@
     "./session-history-contract": "./src/session-history-contract.ts",
     "./access-service-token": "./src/access-service-token.ts",
     "./agent-paths": "./src/agent-paths.ts",
+    "./turn-idempotency": "./src/turn-idempotency.ts",
     "./public-catalog": "./src/public-catalog.ts",
     "./route-planning": "./src/route-planning.ts",
     "./agent-step-origin": "./src/agent-step-origin.ts",
