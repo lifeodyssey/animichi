@@ -27,6 +27,12 @@ void test("bundlers, eval and conformance implementations stay outside the Worke
   assert.doesNotMatch(bundle.code, /esbuild\/lib\/main\.js|esbuild version/);
 });
 
+void test("turn idempotency documentation stays outside the deployed Worker", () => {
+  const idempotencyModule = Object.keys(bundle.metafile.inputs).find((path) => path.endsWith("/contract/src/turn-idempotency.ts"));
+  assert.equal(idempotencyModule, undefined, "the turn idempotency contract belongs outside the Worker module graph");
+  assert.equal(/TURN_ID_OPENAPI_DESCRIPTION|Submit one chat turn/.test(bundle.code), false, "OpenAPI prose belongs outside the Worker bundle");
+});
+
 // #1605 AC3: the deployed entry's MODULE GRAPH carries no container SDK and
 // exports no container class — the assertion #1589 specified for the migrator
 // (`workers/migrator/test/deployment-contract.test.ts`), on the exact artifact

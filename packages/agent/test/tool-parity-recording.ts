@@ -2,16 +2,19 @@
  * The recording catalog transport behind the tool/catalog parity tests
  * (issue #2001). Every answer is schema-valid for the operation its path
  * names — the client's `ResponseValidationPlugin` would reject anything
- * else — and the operation is recorded by resolving the request's path back
- * to its `catalogContract` key, so the recorded vocabulary is the contract's,
- * not the tool's. An unmapped path fails loudly: a call outside the five
- * operations the tools use cannot pass silently.
+ * else. Unmapped requests are recorded by path before rejection so a tool
+ * cannot hide an undeclared call by handling the transport error.
  */
+import assert from "node:assert/strict";
+import type { SuiteContext, TestContext } from "node:test";
+import { getOrThrow } from "@earendil-works/pi-agent-core";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
 import { fauxAssistantMessage, fauxToolCall, type FauxResponseStep, type JsonObject } from "@earendil-works/pi-ai";
+import { fixture, harnessFor } from "./native-tool-fixture.ts";
 
 export const POINT = { id: "point-1", name: "Station", bangumi_id: "123", screenshot_url: "", latitude: 35, longitude: 139 };
 
-export const PATH_OPERATIONS: Readonly<Record<string, string>> = {
+const PATH_OPERATIONS: Readonly<Record<string, string>> = {
   "/catalog/resolve": "resolve",
   "/catalog/points-by-bangumi-id": "pointsByBangumiId",
   "/catalog/nearby": "nearby",
@@ -20,7 +23,7 @@ export const PATH_OPERATIONS: Readonly<Record<string, string>> = {
 };
 
 /** Schema-valid responses one behavior can override per operation. */
-export function catalogResponses(overrides: Readonly<Record<string, unknown>> = {}): Readonly<Record<string, unknown>> {
+function catalogResponses(overrides: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
   return {
     resolve: { outcome: "resolved", match: { bangumi_id: "123", title: "君の名は。", title_cn: "你的名字。" } },
     pointsByBangumiId: { rows: [POINT], synced_at: "2026-09-10" },
@@ -36,14 +39,58 @@ export function recordingTransport(overrides: Readonly<Record<string, unknown>> 
   const operations: string[] = [];
   const responses = catalogResponses(overrides);
   const fetch = (request: Request) => {
-    const operation = PATH_OPERATIONS[new URL(request.url).pathname];
-    if (!operation) return Promise.reject(new Error(`Unexpected catalog path: ${new URL(request.url).pathname}`));
-    operations.push(operation);
+    const { pathname } = new URL(request.url);
+    const operation = PATH_OPERATIONS[pathname];
+    operations.push(operation ?? pathname);
+    if (!operation) return Promise.reject(new Error(`Unexpected catalog path: ${pathname}`));
     const body = responses[operation];
     if (!body) return Promise.reject(new Error(`No recorded response for ${operation}`));
     return Promise.resolve(Response.json(body));
   };
   return { fetch, operations };
+}
+
+export function forbidNetwork(test: SuiteContext | TestContext) {
+  assert.ok("mock" in test, "the network guard must run for an individual test");
+  const fetch = test.mock.method(globalThis, "fetch", () => Promise.reject(new Error("parity tests never reach a real upstream")));
+  test.after(() => {
+    fetch.mock.restore();
+    assert.equal(fetch.mock.callCount(), 0, "unexpected globalThis.fetch calls");
+  });
+}
+
+type ParityHarness = Awaited<ReturnType<typeof harnessFor>>["harness"];
+type Tool = NonNullable<Parameters<typeof harnessFor>[2]>[number];
+type Repo = Awaited<ReturnType<typeof fixture>>["repo"];
+
+export async function drive(tool: Tool, name: string, args: JsonObject, overrides: Readonly<Record<string, unknown>> = {}) {
+  const transport = recordingTransport(overrides);
+  const { repo, toolContext } = await fixture(transport.fetch);
+  const { harness } = await harnessFor(toolContext, toolTurn(name, args), [tool]);
+  await driveToolTurn(harness, repo, name);
+  return transport.operations;
+}
+
+export async function driveToolTurn(harness: ParityHarness, repo: Repo, ...toolNames: string[]) {
+  try {
+    await assertToolResults(harness, toolNames);
+  } finally {
+    try { await harness.close(BACKGROUND_CONTEXT); }
+    finally { await repo.close(BACKGROUND_CONTEXT); }
+  }
+}
+
+async function assertToolResults(harness: ParityHarness, toolNames: string[]) {
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  const existing = await lane.findEntries({ type: "message" }, BACKGROUND_CONTEXT);
+  getOrThrow(await lane.prompt("go", undefined, BACKGROUND_CONTEXT));
+  const entries = await lane.findEntries({ type: "message", order: "oldestFirst" }, BACKGROUND_CONTEXT);
+  const results = entries.slice(existing.length).flatMap((entry) =>
+    entry.type === "message" && entry.message.role === "toolResult" ? [entry.message] : []);
+  assert.deepEqual(results.map((result) => result.toolName), toolNames);
+  for (const result of results) {
+    assert.notEqual(result.isError, true, `${result.toolName} returned an error: ${JSON.stringify(result.content)}`);
+  }
 }
 
 /** One model turn scripted to call `name` once with `args`, then finish. */
@@ -52,7 +99,7 @@ export function toolTurn(name: string, args: JsonObject): FauxResponseStep[] {
 }
 
 /** Just the scripted tool-call step, for turns that call the same tool several times. */
-export function toolCallStep(name: string, args: JsonObject): FauxResponseStep {
+export function toolCallStep(name: string, args: JsonObject) {
   return fauxAssistantMessage(fauxToolCall(name, args), { stopReason: "toolUse" });
 }
 
