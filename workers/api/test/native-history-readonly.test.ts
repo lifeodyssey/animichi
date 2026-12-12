@@ -11,8 +11,9 @@ import { readHistoryStorage, readNativeHistory } from "../src/agent/views/histor
 import { DoubledStorage } from "./doubles/history-storage.ts";
 
 // SUT: the history read is a READ (#2004). Storage that throws on any write
-// still answers; the one batched admission query is a count, not a per-run
-// walk; and the scan state the read leaves behind is the state it found.
+// still answers; admission reads are one session-scoped batch however many
+// runs the session holds; and the scan state the read leaves behind is the
+// state it found.
 
 const META = { id: "readonly-session", createdAt: 0, storageVersion: 1 };
 
@@ -44,62 +45,104 @@ function readonlyStorage(storage: DoubledStorage) {
   return readonly;
 }
 
-void test("the projection never writes: read-only storage answers, and the stats are untouched", async (t) => {
+void test("the projection never writes: read-only storage answers, and the scan state is untouched", async (t) => {
   const storage = await driven(t);
-  const before = await storage.getStats(context);
+  const statsBefore = await storage.getStats(context);
+  const usageBefore = await storage.scanUsage({ order: "asc" }, context);
   const read = await readHistoryStorage(readonlyStorage(storage), { offset: 0, limit: 100 }, context);
   assert.equal(read.runs?.length, 1);
   assert.equal(read.calls?.length, 1);
   assert.equal(read.tool_results?.length, 1);
-  assert.deepEqual(await storage.getStats(context), before);
-  assert.deepEqual(await storage.scanUsage({ order: "asc" }, context), await storage.scanUsage({ order: "asc" }, context));
+  assert.deepEqual(await storage.getStats(context), statsBefore, "stats before the read are stats after it");
+  assert.deepEqual(await storage.scanUsage({ order: "asc" }, context), usageBefore, "the usage scan before the read is the usage scan after it");
 });
 
-/** A database double whose orm answers everything empty, counting admission scans and refusing every write. */
-function readonlyDatabase(client: AdmissionDatabase, admissions: object[]) {
-  const counts = { admissionReads: 0 };
+interface ScalarSeed { namespace: string; key: string; value: unknown; seq: number }
+
+/**
+ * A database double over seeded scalar values, empty record tables and admission rows: every ORM admission
+ * read is counted with its filter, every mutation throws, and raw scans answer from the seeds. The seeds
+ * hold an empty branch (a null tip) whose terminal runs are discovered through the admission record alone.
+ */
+function readonlyDatabase(client: AdmissionDatabase, admissions: object[], scalars: ScalarSeed[]) {
+  const admissionReads: { via: string; filter: unknown }[] = [];
   const writing = () => { throw new Error("read-only database: mutation attempted"); };
-  const chain = (count: boolean): object => new Proxy({}, {
+  const scalar = (filter: unknown) => {
+    const match = typeof filter === "object" && filter !== null ? filter as Partial<ScalarSeed> : {};
+    return scalars.find((seed) => seed.namespace === match.namespace && seed.key === match.key);
+  };
+  const chain = (table: string): object => new Proxy({}, {
     get(_target, property) {
-      if (property === "all") return () => { if (count) counts.admissionReads += 1; return Promise.resolve(count ? admissions : []); };
-      if (property === "first") return () => Promise.resolve(null);
-      if (["create", "createMany", "update", "updateMany", "delete", "deleteMany", "upsert"].includes(String(property))) return writing;
-      return () => chain(count);
+      const name = String(property);
+      if (name === "where") return (filter: unknown) => {
+        if (table === "AgentAdmission") admissionReads.push({ via: "where", filter });
+        return chain(table);
+      };
+      if (name === "select" || name === "orderBy" || name === "limit") return () => chain(table);
+      if (name === "all") return () => Promise.resolve(table === "AgentAdmission" ? admissions : []);
+      if (name === "first") return (filter: unknown) => {
+        if (table === "AgentAdmission") admissionReads.push({ via: "first", filter });
+        const found = table === "PiScalarValue" && filter !== undefined ? scalar(filter) : undefined;
+        return Promise.resolve(found ? { value: found.value, seq: found.seq } : null);
+      };
+      if (["create", "createMany", "update", "updateMany", "delete", "deleteMany", "upsert"].includes(name)) return writing;
+      return () => chain(table);
     },
   });
-  const table = chain(false);
   const orm = new Proxy({}, {
-    get: (_t, family) => family === "public" ? new Proxy({}, {
-      get: (_table, name) => String(name) === "AgentAdmission" ? chain(true) : table,
-    }) : undefined,
+    get: (_t, family) => family === "public" ? new Proxy({}, { get: (_table, name) => chain(String(name)) }) : undefined,
   });
   const runtime = () => ({ query: (plan: unknown) => {
     const sql = JSON.stringify(plan);
     if (sql.includes("FROM sessions")) return Promise.resolve([{ owner: "owner-1" }]);
+    if (sql.includes('"value":"pi.result"')) {
+      return Promise.resolve(scalars.filter((seed) => seed.namespace === "pi.result").map((seed) => ({ key: seed.key, seq: seed.seq, value: seed.value })));
+    }
+    if (sql.includes('"value":"pi.op.meta"')) return Promise.resolve([]);
     if (sql.includes("jsonb_build_object")) return Promise.resolve([{ stats: { messageCount: 0, usage: {} } }]);
     return Promise.resolve([]);
   }, mutate: writing });
-  return { counts, db: { raw: client.raw, orm, runtime, transaction: writing } as unknown as AdmissionDatabase };
+  return { admissionReads, db: { raw: client.raw, orm, runtime, transaction: writing } as unknown as AdmissionDatabase };
 }
 
-void test("readNativeHistory batches its admission reads into one query however many rows it holds", async () => {
+const RUN = (operationId: string, status: string, startedAt: number) => ({
+  namespace: "pi.result", key: operationId, seq: startedAt,
+  value: { operationId, kind: "run", status, fromTipId: null, tipId: null, startedAt, endedAt: startedAt + 1 },
+});
+
+void test("readNativeHistory batches admission reads and enriches every terminal run from the one batch", async () => {
   const client = await nativeClient("postgres://unit:unit@127.0.0.1:1/unit");
   try {
-    const admissions = Array.from({ length: 12 }, (_, index) => ({ operationId: `op-${String(index)}`, rejectionReason: "deadline_exceeded", kind: "model" }));
-    const { counts, db } = readonlyDatabase(client, admissions);
+    const admissions = [
+      { operationId: "op-a", rejectionReason: null, kind: "model" },
+      { operationId: "op-b", rejectionReason: "deadline_exceeded", kind: "model" },
+      { operationId: "op-c", rejectionReason: "deadline_exceeded", kind: "tool" },
+    ];
+    const scalars: ScalarSeed[] = [
+      { namespace: "pi.branch.tip", key: "main", value: null, seq: 1 },
+      { namespace: "pi.lane.state", key: "main", value: { currentOperationId: null, lastOperationId: "op-b", inbox: [] }, seq: 2 },
+      RUN("op-a", "completed", 1), RUN("op-b", "aborted", 2),
+    ];
+    const { admissionReads, db } = readonlyDatabase(client, admissions, scalars);
     const read = await readNativeHistory(db, "session-1", "owner-1", { offset: 0, limit: 10 });
     assert.ok(read !== null);
-    assert.equal(counts.admissionReads, 1, "one batched admission query, never one per run");
-    assert.deepEqual(read.runs, [], "an empty branch discovers no runs");
-    assert.equal(read.messages.length, 0);
+    assert.equal(admissionReads.length, 1, "one batched admission read, never one per run");
+    assert.deepEqual(admissionReads[0], { via: "where", filter: { sessionId: "session-1" } }, "the batch is scoped to this session");
+    assert.deepEqual(read.runs, [
+      { run_id: "op-a", status: "succeeded" },
+      { run_id: "op-b", status: "failed", reason: "deadline_exceeded" },
+    ], "an empty branch still discovers its admitted terminal runs, the business reason enriching the native one");
+    assert.deepEqual(read.run, { run_id: "op-b", status: "failed", reason: "deadline_exceeded" },
+      "the singular latest run is enriched from the same one batch");
+    assert.equal((read.runs ?? []).some((run) => run.run_id === "op-c"), false, "a non-model admission never marks a main run");
   } finally { await client.close(); }
 });
 
 void test("readNativeHistory hides another owner's conversation without touching admissions", async () => {
   const client = await nativeClient("postgres://unit:unit@127.0.0.1:1/unit");
   try {
-    const { counts, db } = readonlyDatabase(client, []);
+    const { admissionReads, db } = readonlyDatabase(client, [], []);
     assert.equal(await readNativeHistory(db, "session-1", "someone-else", { offset: 0, limit: 10 }), null);
-    assert.equal(counts.admissionReads, 0);
+    assert.equal(admissionReads.length, 0);
   } finally { await client.close(); }
 });

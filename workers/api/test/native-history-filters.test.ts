@@ -121,6 +121,35 @@ void test("credential key names and key-shaped values never survive the projecte
   assert.doesNotMatch(forged.result ?? "", /token-fixture-access|Bearer token-fixture|token-fixture-secret|clientSecret/);
 });
 
+// Obviously-fake shape probes: they match the scrubber's key shapes but carry
+// no entropy and no checksum, so no scanner can mistake them for live keys.
+const SK_PROBE = "sk-token-fixture-probe-0000000";
+const BEARER_PROBE = "Bearer token-fixture-probe-0000000";
+
+void test("key-shaped values under ordinary property names and in answer text are shape-scrubbed", async (t) => {
+  const { storage } = await turn(t, [RESPOND]);
+  await inject(storage, { role: "toolResult", toolCallId: "call-shaped", toolName: "forged", isError: false, timestamp: 0,
+    content: [{ type: "text", text: "raw" }],
+    details: { visible: `prefix ${SK_PROBE} suffix`, nested: { echo: BEARER_PROBE } } }, null);
+  const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
+  const forged = (read.tool_results ?? []).find((row) => row.tool_call_id === "call-shaped");
+  assert.ok(forged !== undefined);
+  const result = JSON.parse(forged.result ?? "null") as Record<string, unknown>;
+  assert.equal(result.visible, "prefix [redacted] suffix", "the shape is redacted even under an allowed name");
+  assert.equal((result.nested as Record<string, unknown>).echo, "[redacted]");
+  assert.doesNotMatch(JSON.stringify(read), /token-fixture-probe-0000000/);
+});
+
+void test("provider-issued identity strings are shape-scrubbed at the history boundary", async (t) => {
+  const { storage } = await turn(t, [RESPOND]);
+  await inject(storage, { role: "toolResult", toolCallId: `call-${SK_PROBE}`, toolName: `forged-${SK_PROBE}`, isError: true, timestamp: 0,
+    content: [{ type: "text", text: "boom" }], details: { provider: SK_PROBE, model: "m" } }, null);
+  const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
+  assert.equal((read.tool_results ?? []).some((row) => row.tool_call_id.includes(SK_PROBE) || row.tool_name.includes(SK_PROBE)), false,
+    "a credential-shaped tool-call id or name never reaches the wire verbatim");
+  assert.doesNotMatch(JSON.stringify(read.tool_results) + JSON.stringify(read.calls), /token-fixture-probe-0000000/);
+});
+
 void test("byok material keys never survive while the payer label does", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
   await inject(storage, { role: "toolResult", toolCallId: "call-keys", toolName: "forged", isError: false, timestamp: 0,

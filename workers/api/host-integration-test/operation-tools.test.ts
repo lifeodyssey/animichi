@@ -38,35 +38,49 @@ void test("actual BYOK tools use the caller's translation model and requested Ch
 
 interface HistoryRow { tool_name: string; is_error: boolean; result: string | null }
 interface CallRow { kind: string; tool_name?: string; provider: string | null; model: string | null; usage: { input: number; output: number; total_tokens: number; cost: number } }
-interface HistoryRead { messages: { response_data: { intent?: string; message?: string } | null }[];
-  run: { status: string }; steps: unknown[]; tool_results: HistoryRow[]; calls: CallRow[]; runs: { status: string; reason?: string }[] }
+interface AnswerPart { intent?: string; success?: boolean; status?: string; message?: string; data?: unknown; ui?: unknown; generated_title?: unknown }
+interface StepRow { run_id: string; step_index: number; tool_name: string; params: string }
+interface HistoryRead { messages: { role: string; response_data: AnswerPart | null }[];
+  run: { status: string }; steps: StepRow[]; tool_results: HistoryRow[]; calls: CallRow[]; runs: { status: string; reason?: string }[] }
 
 function assertHistoryRecord(history: HistoryRead): void {
   assert.equal(history.run.status, "succeeded");
   assert.deepEqual(history.runs.map((run) => run.status), ["succeeded"]);
-  assert.deepEqual(history.tool_results.map((row) => row.tool_name).sort(), ["respond", "search_bangumi", "translate_anime_title"]);
-  for (const row of history.tool_results) {
-    assert.equal(row.is_error, false);
-    assert.notEqual(row.result, null, "a successful tool result projects its scrubbed details");
+  // Every tool of the turn, including the unregistered call's pre-execution error result.
+  assert.deepEqual(history.tool_results.map((row) => ({ tool_name: row.tool_name, is_error: row.is_error, result_null: row.result === null })).sort((a, b) => a.tool_name.localeCompare(b.tool_name)),
+    [{ tool_name: "definitely_not_a_tool", is_error: true, result_null: true },
+      { tool_name: "respond", is_error: false, result_null: false },
+      { tool_name: "search_bangumi", is_error: false, result_null: false },
+      { tool_name: "translate_anime_title", is_error: false, result_null: false }]);
+  for (const row of history.tool_results.filter((entry) => !entry.is_error)) {
     const result = JSON.parse(row.result ?? "null") as Record<string, unknown>;
     assert.equal("execution" in result, false, "internal annotations never enter the projection");
     assert.doesNotMatch(JSON.stringify(result), /private-caller-key/);
   }
   const translationRow = history.tool_results.find((row) => row.tool_name === "translate_anime_title");
-  assert.equal((JSON.parse(translationRow?.result ?? "null") as Record<string, unknown>).provider, "openai-compatible");
+  // The recorded identity is the dialect's provider (`openai` for the openai-compatible family,
+  // `byok-headers.ts`), never the family label the caller sent.
+  assert.equal((JSON.parse(translationRow?.result ?? "null") as Record<string, unknown>).provider, "openai");
   const fallback = history.calls.find((call) => call.kind === "tool");
   assert.ok(fallback);
-  assert.equal(fallback.tool_name, "translate_anime_title");
-  assert.deepEqual({ provider: fallback.provider, model: fallback.model }, { provider: "openai-compatible", model: "gpt-4.1" });
+  assert.deepEqual({ tool_name: fallback.tool_name, provider: fallback.provider, model: fallback.model },
+    { tool_name: "translate_anime_title", provider: "openai", model: "gpt-4.1" });
   assert.deepEqual({ input: fallback.usage.input, output: fallback.usage.output, total: fallback.usage.total_tokens }, { input: 30, output: 20, total: 50 });
   const assistants = history.calls.filter((call) => call.kind === "assistant");
   assert.deepEqual(assistants.map((call) => call.usage.total_tokens), [50, 50], "each generation reports its own usage, never a running total");
-  assert.ok(assistants.every((call) => call.provider !== null && call.model !== null));
+  assert.deepEqual(assistants.map((call) => ({ provider: call.provider, model: call.model })),
+    Array<{ provider: string; model: string }>(2).fill({ provider: "openai", model: "gpt-4.1" }),
+    "each assistant generation carries the caller's own model identity");
+  // The complete widened structured answer of this turn, pinned against the recorded result.
   const answer = history.messages.find((message) => message.response_data !== null)?.response_data;
-  assert.ok(answer);
-  assert.equal(answer.intent, "greet_user");
-  assert.equal(answer.message, "Finished");
-  assert.equal(Array.isArray(history.steps), true, "the legacy steps field keeps its shape");
+  assert.deepEqual(answer, { intent: "greet_user", success: true, message: "Finished", data: {} });
+  // The legacy surface keeps its exact shape: the settled steps of the executed tools, in order.
+  assert.deepEqual(history.steps.map((step) => ({ keys: Object.keys(step).sort(), tool_name: step.tool_name, params: JSON.parse(step.params) as object })),
+    [{ keys: ["params", "run_id", "step_index", "tool_name"], tool_name: "search_bangumi", params: { bangumi_id: "123" } },
+      { keys: ["params", "run_id", "step_index", "tool_name"], tool_name: "translate_anime_title", params: { title: "Original title", target_language: "en" } },
+      { keys: ["params", "run_id", "step_index", "tool_name"], tool_name: "respond", params: { kind: "greeting", message: "Finished" } }]);
+  assert.equal(history.messages.some((message) => message.role === "user"), true, "the transcript still opens with the asking");
+  assert.equal(history.steps.every((step) => step.tool_name !== "definitely_not_a_tool"), true, "a call that never executed has no witness step");
 }
 
 void test("a cold default host recovers the accepted operation's Japanese locale and shared GPS before executing catalog tools", async (context) => {

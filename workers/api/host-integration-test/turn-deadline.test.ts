@@ -41,6 +41,20 @@ async function terminalStatuses(operationId: string): Promise<string[]> {
   return (await pool.query<{ status: string }>(plan, [operationId])).rows.map((row) => row.status);
 }
 
+/**
+ * The retry's terminal result is committed after its transcript entries — its user entry included — so
+ * observing it is the durable proof that the folding inputs exist before the history read happens.
+ */
+async function waitForTerminal(operationId: string): Promise<string> {
+  const deadline = Date.now() + BOUND_MS;
+  for (;;) {
+    const [status] = await terminalStatuses(operationId);
+    if (status !== undefined) return status;
+    if (Date.now() > deadline) throw new Error(`the retry never wrote its terminal result for ${operationId}`);
+    await new Promise((resolve) => { setTimeout(resolve, 100); });
+  }
+}
+
 void test("an abandoned client turn settles inside its budget instead of waiting for the provider", { timeout: 90_000 }, async (context) => {
   const { worker } = await businessWorker(context, { TEST_TURN_DEADLINE_MS: String(DEADLINE_MS) });
   const { settled } = await settlementObserver(context);
@@ -68,18 +82,28 @@ void test("a deadline-ended turn's completed-call usage and failure reason survi
   const timedOut = admitted.find((row) => row.reason === "deadline_exceeded");
   assert.ok(timedOut, "the first asking ends deadline_exceeded");
   // The same question asked again after the failure: the transcript folds the timed-out asking away, and the
-  // per-turn record is exactly what must not fold with it (#2004, way 4).
+  // per-turn record is exactly what must not fold with it (#2004, way 4). The retry's terminal result is the
+  // durable observation that its asking is committed — without it this test could read history before the
+  // retry existed and never exercise the folding at all.
   const retry = await worker.dispatchFetch("https://host.test/abandon", { method: "POST", body: JSON.stringify({ ...submission, clientMessageId: "second" }) });
   assert.equal(retry.status, 200, await retry.clone().text());
+  const retried = (await pool.query<AdmittedTurn>(
+    "SELECT operation_id, state, rejection_reason AS reason, quota_refunded_at IS NOT NULL AS refunded FROM agent_admissions WHERE client_message_id = 'second'")).rows[0];
+  assert.ok(retried, "the retry leaves its own admission");
+  assert.equal(await waitForTerminal(retried.operation_id), "completed", "the retry completes before the history read");
   const historyResponse = await worker.dispatchFetch(`https://host.test/v1/conversations/${SESSION}/messages`);
   assert.equal(historyResponse.status, 200, await historyResponse.clone().text());
   interface CallRow { run_id: string | null; kind: string; usage: { input: number; output: number; total_tokens: number } }
   const history = await historyResponse.json() as {
-    messages: { role: string; content: string }[];
+    messages: { role: string; content: string; operation_id?: string }[];
     runs: { run_id: string; status: string; reason?: string }[];
     calls: CallRow[];
     tool_results: { tool_name: string; is_error: boolean }[];
   };
+  const askings = history.messages.filter((message) => message.role === "user");
+  assert.equal(askings.length, 1, "the transcript folds the timed-out asking behind the retry");
+  assert.equal(askings[0]?.operation_id, retried.operation_id, "the visible asking belongs to the retry, not the folded run");
+  assert.equal(history.runs.find((run) => run.run_id === retried.operation_id)?.status, "succeeded", "the retry's own outcome is in the per-run list");
   const failed = history.runs.find((run) => run.run_id === timedOut.operation_id);
   assert.deepEqual({ status: failed?.status, reason: failed?.reason }, { status: "failed", reason: "deadline_exceeded" });
   const recorded = history.calls.filter((call) => call.run_id === timedOut.operation_id && call.usage.total_tokens > 0);

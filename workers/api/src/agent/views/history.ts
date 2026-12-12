@@ -1,17 +1,15 @@
 import { historySteps } from "./history-steps.ts";
 import { historyOperations } from "./history-operations.ts";
-import { ChatResponseDataPart } from "@animichi/contract";
-import { SessionHistoryMessage as SessionHistoryMessageShape } from "@animichi/contract/session-history-contract";
-import type { GetSessionHistoryResponse, RunFailureReason, SessionHistoryMessage, SessionRunStatus } from "@animichi/contract/session-history-contract";
+import type { GetSessionHistoryResponse, SessionHistoryMessage, SessionRunStatus } from "@animichi/contract/session-history-contract";
 import { NeonStorage } from "@animichi/pi-session-neon";
 import { branchTip, laneState, operationResult, type Entry, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-agent-core/harness/context";
 import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import type { AdmissionDatabase } from "../admission/types.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
-import { nativeFailureReason, publicFailureReason } from "./failure-reason.ts";
-import { domainPayload, closurePayload, messageText, publicValue } from "./public-content.ts";
-import { admissionReasons, historyCalls, historyRuns, historyToolResults } from "./history-record.ts";
+import { publicFailureReason } from "./failure-reason.ts";
+import { closurePayload, messageText } from "./public-content.ts";
+import { admissionReasons, historyAnswerMessage, historyCalls, historyRuns, historyToolResults, runStatusOf, withAdmissionReason } from "./history-record.ts";
 
 export interface HistoryPage { offset: number; limit: number }
 const scrub = new SecretScrub();
@@ -29,20 +27,9 @@ export async function readNativeHistory(db: AdmissionDatabase, sessionId: string
       new Set(admissions.flatMap((row) => row.kind === "model" && row.operationId !== null ? [row.operationId] : [])));
     const reasons = admissionReasons(admissions, publicFailureReason);
     return { ...history,
-      run: history.run ? admittedReason(history.run, reasons) : history.run,
-      runs: history.runs?.map((run) => admittedReason(run, reasons)) ?? history.runs };
+      run: history.run ? withAdmissionReason(history.run, reasons) : history.run,
+      runs: history.runs?.map((run) => withAdmissionReason(run, reasons)) ?? history.runs };
   } finally { await storage.close(BACKGROUND_CONTEXT); }
-}
-
-/** A terminal run keeps the reason the business record committed; the browser never sees free text. */
-export function publicRunReason(run: SessionRunStatus | null, rejectionReason: string | null | undefined): SessionRunStatus | null {
-  const reason = publicFailureReason(rejectionReason);
-  return run?.status === "failed" && reason ? { ...run, reason } : run;
-}
-
-function admittedReason(run: SessionRunStatus, reasons: ReadonlyMap<string, RunFailureReason>): SessionRunStatus {
-  const reason = reasons.get(run.run_id);
-  return run.status === "failed" && reason !== undefined ? { ...run, reason } : run;
 }
 
 export async function readHistoryStorage(storage: Storage | Session, page: HistoryPage, context: Context, admittedOperationIds: ReadonlySet<string> = new Set()): Promise<GetSessionHistoryResponse> {
@@ -59,7 +46,7 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
   return { messages: all.slice(page.offset, next).map((item) => item.message), revision: entries.at(-1)?.seq ?? 0,
     next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(shown, pageEntries(shown, all, page)),
     tool_results: historyToolResults(entries, operations.byEntry, scrub),
-    calls: await historyCalls(storage, entries, operations.byEntry, context),
+    calls: await historyCalls(storage, entries, operations.byEntry, context, scrub),
     runs: historyRuns(operations.active, operations.results, state, entries, operations.byEntry, admittedOperationIds) };
 }
 
@@ -83,20 +70,7 @@ async function historyRun(storage: Storage | Session, context: Context): Promise
   const id = state?.currentOperationId ?? state?.lastOperationId;
   if (!id) return null;
   const result = (await storage.getValue(operationResult(id), context))?.value;
-  if (!result) return { run_id: id, status: "running" };
-  if (result.status === "completed") return { run_id: id, status: "succeeded" };
-  return { run_id: id, status: "failed", reason: nativeFailureReason(result.status) };
-}
-
-function publicAnswer(details: unknown, timestamp: number): SessionHistoryMessage[] {
-  const parsed = ChatResponseDataPart.safeParse(domainPayload(details));
-  if (!parsed.success) return [];
-  const { intent, status, message, data, success, ui, generated_title } = parsed.data;
-  // The structured answer crosses the same scrubbed boundary the stream publishes; the internal envelope
-  // (session, route_history, debug, errors) is never part of it, and the contract parse keeps it typed.
-  const response_data = SessionHistoryMessageShape.shape.response_data.parse(
-    publicValue({ intent, status, message, data, success: success ?? true, ui, generated_title }, scrub));
-  return [{ role: "assistant", content: scrub.text(message ?? ""), response_data, created_at: new Date(timestamp).toISOString() }];
+  return runStatusOf(id, result);
 }
 
 interface HistoryItem { entry: Entry; message: SessionHistoryMessage }
@@ -123,12 +97,12 @@ function isToolAnswer({ entry }: HistoryItem): boolean {
 
 function historyMessage(entry: Entry): SessionHistoryMessage[] {
   if (entry.type === "custom") {
-    try { const selected = readSelectionEntry(entry); return selected ? publicAnswer(selected.result.response, entry.timestamp) : []; }
+    try { const selected = readSelectionEntry(entry); return selected ? historyAnswerMessage(selected.result.response, entry.timestamp, scrub) : []; }
     catch { return []; }
   }
   if (entry.type !== "message") return [];
   const message = entry.message;
-  if (message.role === "toolResult") return publicAnswer(message.toolName === "respond" && !message.isError ? message.details : closurePayload(message.details), entry.timestamp);
+  if (message.role === "toolResult") return historyAnswerMessage(message.toolName === "respond" && !message.isError ? message.details : closurePayload(message.details), entry.timestamp, scrub);
   if (message.role !== "user" && message.role !== "assistant") return [];
   return proseMessage(message, entry.timestamp);
 }

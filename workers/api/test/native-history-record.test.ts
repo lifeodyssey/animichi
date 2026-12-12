@@ -6,7 +6,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import { createCatalogClient } from "@animichi/agent/tools";
 import { createOperationModels } from "@animichi/agent/models";
-import { insertUsage } from "@earendil-works/pi-agent-core/harness/session";
+import { insertUsage, operationMeta, operationResult, setValue } from "@earendil-works/pi-agent-core/harness/session";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
 import { DoubledStorage } from "./doubles/history-storage.ts";
 
@@ -111,6 +111,22 @@ void test("the runs list carries the main-lane outcome and the latest stays sing
   assert.ok(only);
   assert.equal(only.status, "succeeded");
   assert.equal(only.run_id, saved.read.run?.run_id);
+});
+
+void test("a run caught mid-commit in both scans ends terminal once, its main metadata confirming attribution", async (t) => {
+  const { storage, read } = await savedConversation(t, lookupThenAnswer);
+  assert.ok(read.runs?.every((run) => run.status === "succeeded"));
+  // A zero-entry run whose terminal transaction replaced its metadata with a result between the two scans:
+  // neither the lane's latest nor admitted, its entries unclaimed — only the metadata this same read saw
+  // still says it ran on main, and that must be enough for the terminal result to supersede the echo.
+  await storage.commit([
+    setValue(operationMeta("op-stuck"), { operationId: "op-stuck", lane: "main", sourceTipId: null, startedAt: 99, intent: { kind: "run", promptEntryIds: [] } }),
+    setValue(operationResult("op-stuck"), { operationId: "op-stuck", kind: "run", status: "failed", fromTipId: null, tipId: null, startedAt: 99, endedAt: 100 }),
+  ], context);
+  const after = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
+  const stuck = (after.runs ?? []).filter((run) => run.run_id === "op-stuck");
+  assert.equal(stuck.length, 1, "the overlapping run is emitted exactly once");
+  assert.deepEqual(stuck[0], { run_id: "op-stuck", status: "failed", reason: "internal_error" }, "the terminal result supersedes the active metadata");
 });
 
 void test("usage rows of a failed turn are never hidden when its question is retried", async (t) => {

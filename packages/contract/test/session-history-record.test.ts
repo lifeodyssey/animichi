@@ -22,45 +22,48 @@ import {
 } from "../src/session-history-contract.js";
 
 const RUN_ID = "0199ab00-1111-7000-8000-000000000001";
+const RUN_ID_2 = "0199ab00-1111-7000-8000-000000000002";
 const ENTRY_ID = "entry-0199ab00";
 
-/** The payload shape served before this card — none of its keys anywhere. */
-function legacyPayload(): unknown {
+/**
+ * The complete legacy payload shape served before this card, pinned as one literal so pagination,
+ * operation ids, steps and every field of a message keep the exact shape a legacy client was written
+ * against. A paginated conversation with two runs: the second page of its transcript, each message
+ * naming the operation that wrote it, and the executed steps of both runs.
+ */
+function legacyPayload() {
   return {
     messages: [
-      { role: "user", content: "秩父の聖地を回りたい", response_data: null, created_at: "2026-08-01T10:00:00Z" },
+      { role: "user", content: "秩父の聖地を回りたい", response_data: null, created_at: "2026-08-01T10:00:00Z", operation_id: RUN_ID },
       {
         role: "assistant",
         content: "ルートを作成しました。",
         response_data: { intent: "search_bangumi", success: true },
         created_at: "2026-08-01T10:00:03Z",
+        operation_id: RUN_ID,
       },
     ],
-    revision: 2,
-    next_offset: null,
+    revision: 42,
+    next_offset: 20,
     run: { run_id: RUN_ID, status: "succeeded", reason: null },
+    steps: [
+      { run_id: RUN_ID, step_index: 0, tool_name: "search_bangumi", params: "{\"bangumi_id\":\"123\"}" },
+      { run_id: RUN_ID, step_index: 1, tool_name: "respond", params: "{\"kind\":\"search\"}" },
+      { run_id: RUN_ID_2, step_index: 0, tool_name: "plan_route", params: "{\"search_result_ref\":\"x\"}" },
+    ],
   };
 }
 
 describe("the legacy surface parses unchanged", () => {
-  it("parses a payload with none of the new fields, the shape recorded before they existed", () => {
+  it("parses the complete pre-widening shape byte-for-byte, none of the new keys anywhere", () => {
     const parsed = GetSessionHistoryResponse.parse(legacyPayload());
     expect(parsed.tool_results).toBeUndefined();
     expect(parsed.calls).toBeUndefined();
     expect(parsed.runs).toBeUndefined();
-    // The baseline: every legacy field pinned byte-for-byte.
-    expect(parsed.messages[0]).toEqual({
-      role: "user", content: "秩父の聖地を回りたい", response_data: null, created_at: "2026-08-01T10:00:00Z",
-    });
-    expect(parsed.messages[1]).toEqual({
-      role: "assistant", content: "ルートを作成しました。", created_at: "2026-08-01T10:00:03Z",
-      response_data: { intent: "search_bangumi", success: true },
-    });
-    expect(parsed.revision).toBe(2);
-    expect(parsed.run).toEqual({ run_id: RUN_ID, status: "succeeded", reason: null });
+    expect(parsed).toEqual(legacyPayload());
   });
 
-  it("parses the explicit nulls the Python route sends for the same page", () => {
+  it("parses the explicit nulls the retired route sent for the same page", () => {
     const parsed = GetSessionHistoryResponse.parse({ ...legacyPayload(), tool_results: null, calls: null, runs: null });
     expect(parsed.tool_results).toBeNull();
     expect(parsed.calls).toBeNull();
