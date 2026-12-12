@@ -5,6 +5,12 @@
  * compat-gated by `vet:baseline` / `vet:openapi`.
  *
  * Run: npm run emit:openapi
+ *
+ * This module performs NO filesystem or stdout writes on import: every write
+ * is guarded behind `process.argv[1] === fileURLToPath(import.meta.url)`
+ * (following `emit-tool-schemas.ts`), so `test/agent-openapi-drift.test.ts`
+ * can import `emitAgentOpenApi` and compare the committed document against a
+ * fresh emission without the import itself overwriting the file first.
  */
 
 import { dirname, join } from "node:path";
@@ -15,7 +21,13 @@ import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import type { AgentPath } from "../src/agent-paths.js";
 import { AGENT_PATHS } from "../src/agent-paths.js";
 import { catalogContract } from "../src/contract.js";
-import type { ApiDocument, WireOperation } from "../src/operation-set.js";
+import type { ApiDocument, WireOperation, WireParameter } from "../src/operation-set.js";
+import {
+  TURN_ID_HEADER,
+  TURN_ID_MAX_CHARS,
+  TURN_ID_OPENAPI_DESCRIPTION,
+  TURN_ID_RESPONSES,
+} from "../src/turn-idempotency.js";
 import { usersContract } from "../src/users-contract.js";
 
 const generator = new OpenAPIGenerator({
@@ -54,58 +66,94 @@ async function emitOpenApi(
   describeEmission(contract, spec);
 }
 
-await emitOpenApi(catalogContract, "openapi.json", {
-  info: {
-    title: "Animichi Catalog Service",
-    version: "0.1.0",
-    description:
-      "Read methods of the TS Catalog service, consumed by the TS agent tier in the edge worker and by apps/web.",
-  },
-});
-
-// The Users document is emitted from the complete users service contract —
-// the same object the Users worker's `implement(usersContract)` router mounts.
-// A phantom procedure (present in the contract but absent from the mounted
-// router) would still surface here, so the Users-side parity check in
-// workers/users/test/operation-parity.worker.test.ts is what closes that gap.
-await emitOpenApi(usersContract, "users-openapi.json", {
-  info: {
-    title: "Animichi Users Service",
-    version: "0.1.0",
-    description: "User-domain routes of the TS Users service, consumed by apps/web.",
-  },
-  components: {
-    securitySchemes: {
-      bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
-    },
-  },
-});
-
 // The Agent boundary document: emitted from the AGENT_PATHS inventory
 // (CONTRACT-1 #938), the same inventory the edge route tables reference.
 function agentOperation(entry: AgentPath): WireOperation {
   return {
     summary: entry.summary,
     ...(entry.runtime ? { "x-runtime": entry.runtime } : {}),
-    responses: { "200": { description: "Successful response" } },
+    ...(entry.method === "POST" && entry.path === "/v1/chat"
+      ? chatTurnIdempotency()
+      : { responses: { "200": { description: "Successful response" } } }),
   };
 }
 
-function agentPaths(): ApiDocument["paths"] {
-  const paths: ApiDocument["paths"] = {};
-  for (const entry of AGENT_PATHS) {
-    paths[entry.path] = { [entry.method.toLowerCase()]: agentOperation(entry) };
-  }
-  return paths;
+/**
+ * The published `x-turn-id` idempotency metadata of `POST /v1/chat` (issue
+ * #2001), composed HERE at emit time — never inside `agent-paths.ts`, whose
+ * runtime readers must not drag this prose into the Worker bundle. Every
+ * string is derived from `src/turn-idempotency.ts`, the machine-readable copy
+ * the `workers/api` parity tests verify against the live implementation.
+ *
+ * Strictly additive for `vet:baseline`: a description, an OPTIONAL header
+ * parameter, and `202`/`4xx` responses (no `requestBody` — declaring it
+ * required would read as the breaking `request-body-required` change).
+ */
+function chatTurnIdempotency(): Pick<WireOperation, "description" | "parameters" | "responses"> {
+  const parameter: WireParameter = {
+    name: TURN_ID_HEADER,
+    in: "header",
+    required: false,
+    schema: { type: "string", maxLength: TURN_ID_MAX_CHARS },
+    description: "Optional idempotency key. Replay requires the same session, turn kind and request digest.",
+  };
+  return {
+    description: TURN_ID_OPENAPI_DESCRIPTION,
+    parameters: [parameter],
+    responses: chatResponses(),
+  };
 }
 
-function emitAgentOpenApi(): ApiDocument {
+function chatResponses(): WireOperation["responses"] {
+  const responses: Record<string, { description: string }> = {};
+  for (const [status, description] of Object.entries(TURN_ID_RESPONSES)) responses[status] = { description };
+  return responses;
+}
+
+/**
+ * The complete Agent boundary document, purely as data (issue #2001):
+ * importing this module MUST NOT write anything, so the drift test can
+ * compare `${JSON.stringify(emitAgentOpenApi(), null, 2)}\n` byte-identically
+ * against the committed `agent-openapi.json`.
+ */
+export function emitAgentOpenApi(): ApiDocument {
+  const paths: ApiDocument["paths"] = {};
+  for (const entry of AGENT_PATHS) paths[entry.path] = { [entry.method.toLowerCase()]: agentOperation(entry) };
   return {
     openapi: "3.1.0",
     info: { title: "Animichi Agent Service", version: "0.1.0" },
-    paths: agentPaths(),
+    paths,
   };
 }
 
-writeSpec(emitAgentOpenApi(), "agent-openapi.json");
-process.stdout.write("Agent methods: " + AGENT_PATHS.map((entry) => `${entry.method} ${entry.path}`).join(", ") + "\n");
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  await emitOpenApi(catalogContract, "openapi.json", {
+    info: {
+      title: "Animichi Catalog Service",
+      version: "0.1.0",
+      description:
+        "Read methods of the TS Catalog service, consumed by the TS agent tier in the edge worker and by apps/web.",
+    },
+  });
+
+  // The Users document is emitted from the complete users service contract —
+  // the same object the Users worker's `implement(usersContract)` router mounts.
+  // A phantom procedure (present in the contract but absent from the mounted
+  // router) would still surface here, so the Users-side parity check in
+  // workers/users/test/operation-parity.worker.test.ts is what closes that gap.
+  await emitOpenApi(usersContract, "users-openapi.json", {
+    info: {
+      title: "Animichi Users Service",
+      version: "0.1.0",
+      description: "User-domain routes of the TS Users service, consumed by apps/web.",
+    },
+    components: {
+      securitySchemes: {
+        bearerAuth: { type: "http", scheme: "bearer", bearerFormat: "JWT" },
+      },
+    },
+  });
+
+  writeSpec(emitAgentOpenApi(), "agent-openapi.json");
+  process.stdout.write("Agent methods: " + AGENT_PATHS.map((entry) => `${entry.method} ${entry.path}`).join(", ") + "\n");
+}

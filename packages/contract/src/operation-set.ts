@@ -28,6 +28,7 @@ export interface ApiOperation {
 /** Structural mirror of one JSON schema node in an emitted document. */
 export interface WireSchema {
   readonly type?: string;
+  readonly maxLength?: number;
   readonly properties?: Record<string, WireSchema>;
   readonly required?: readonly string[];
   readonly items?: WireSchema;
@@ -47,10 +48,21 @@ export interface WireResponse {
   readonly content?: WireContent;
 }
 
+/** One operation parameter, structurally mirroring `parameters[n]` (additive mirror — only what the emitted documents carry). */
+export interface WireParameter {
+  readonly name?: string;
+  readonly in?: string;
+  readonly required?: boolean;
+  readonly description?: string;
+  readonly schema?: WireSchema;
+}
+
 /** Structural mirror of one emitted OpenAPI operation. */
 export interface WireOperation {
   readonly "x-runtime"?: "edge";
   readonly summary?: string;
+  readonly description?: string;
+  readonly parameters?: readonly WireParameter[];
   readonly deprecated?: boolean;
   readonly "x-sunset"?: string;
   readonly security?: readonly unknown[];

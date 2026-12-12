@@ -17,6 +17,7 @@ export * from "./route-planning.js";
 export * from "./agent-contract.js";
 export * from "./session-history-contract.js";
 export * from "./agent-paths.js";
+export * from "./turn-idempotency.js";
 export * from "./operation-set.js";
 export * from "./openapi-changes.js";
 export * from "./openapi-approvals.js";
