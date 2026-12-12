@@ -18,7 +18,7 @@
     "/v1/chat": {
       "post": {
         "summary": "chat turn",
-        "description": "Submit one chat turn (a model turn, or a deterministic selection turn when the body carries selection fields).\n\nThe optional `x-turn-id` header is the caller's idempotency key: resubmitting a request with the same key inside the same session replays the original turn instead of opening a second one.\n\nThe server trims leading and trailing whitespace. An absent or blank header receives a fresh UUID, so each such request gets a new key. A trimmed key longer than 200 characters receives 422 with `detail: \"invalid JSON body\"`.\n\nModel and selection turns share one key space per session. A replay requires the same key, kind and request digest.\n\nThe model digest covers payer, text, modelIdentity, locale, origin in that order. Model identity includes provider, model ID and base URL. Locale defaults to ja. Origin is a latitude and longitude pair when supplied. The selection digest covers payer, selection in that order, using the validated selection.\n\nModel replays return 202 with the original run and operation IDs while queued, 200 with the original event stream after acceptance or settlement, and 403 with the original wire error code after refusal. Model replay streams include x-session-id, x-operation-id, x-vercel-ai-ui-message-stream (v1 for the UI message stream).\n\nRefusal codes are anon_quota_exhausted, anon_budget_exhausted, user_quota_exhausted, user_budget_exhausted, or operation_refused with the persisted reason (unaccepted when absent). Only anon_quota_exhausted, user_quota_exhausted, user_budget_exhausted carry quota_resets_at, which uses the next UTC midnight at replay time.\n\nSelection replays return 200 with the original one-shot event stream after settlement and 409 with selection_refused after refusal. Selection turns have no run ID. A foreign session, or a missing session on selection, receives 404 with `detail: \"Conversation not found.\"`.\n\nA 409 turn_in_flight response has three causes:\n\n- Conflict: the key was already used with a different kind or digest; use a new key.\n- Blocked: another turn in this session is still unfinished; wait for it to finish.\n- Pending selection: this selection turn is still unfinished; retry later.",
+        "description": "Submit one chat turn (a model turn, or a deterministic selection turn when the body carries selection fields).\n\nThe optional `x-turn-id` header is the caller's idempotency key: resubmitting a request with the same key inside the same session replays the original turn instead of opening a second one. Reuse the same `x-session-id` on retries. Without it, the server generates a fresh session ID for each request.\n\nThe server trims leading and trailing whitespace. An absent or blank header receives a fresh UUID, so each such request gets a new key. A trimmed key longer than 200 characters receives 422 with `detail: \"invalid JSON body\"`.\n\nModel and selection turns share one key space per session. A replay requires the same key, kind and request digest.\n\nThe model digest covers payer, text, modelIdentity, locale, origin in that order. Model identity includes provider, model ID and base URL. Locale defaults to ja. Origin is a latitude and longitude pair when supplied. The selection digest covers payer, selection in that order, using the validated selection.\n\nModel replays return 202 with the original run and operation IDs while queued, 200 with the original event stream after acceptance or settlement, and 403 with the original wire error code after refusal. Model replay streams include x-session-id, x-operation-id, x-vercel-ai-ui-message-stream (v1 for the UI message stream).\n\nRefusal codes are anon_quota_exhausted, anon_budget_exhausted, user_quota_exhausted, user_budget_exhausted, or operation_refused with the persisted reason (unaccepted when absent). Only anon_quota_exhausted, user_quota_exhausted, user_budget_exhausted carry quota_resets_at, which uses the next UTC midnight at replay time.\n\nSelection replays return 200 with the original one-shot event stream after settlement and 409 with selection_refused after refusal. A same-key retry of a pending selection resumes it when the execution lane is idle and can return the settled result. Selection turns have no run ID. A foreign session, or a missing session on selection, receives 404 with `detail: \"Conversation not found.\"`.\n\nA 409 turn_in_flight response has three causes:\n\n- Conflict: the key was already used with a different kind or digest; use a new key.\n- Blocked: another turn in this session is still unfinished; wait for it to finish.\n- Pending selection: this selection turn is still unfinished while the execution lane is active; retry later with the same key.",
         "parameters": [
           {
             "name": "x-turn-id",
@@ -28,27 +28,216 @@
               "type": "string",
               "maxLength": 200
             },
-            "description": "Optional idempotency key. Replay requires the same session, turn kind and request digest."
+            "description": "Optional idempotency key. Trim leading and trailing whitespace before validating and sending. Replay requires the same session, turn kind and request digest."
+          },
+          {
+            "name": "x-session-id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Session UUID. For a new model conversation that must be retryable even if the first response is lost, generate a canonical UUID before the initial POST and reuse it on retries. For an existing conversation, send its UUID. When this header is absent or blank, the server generates a fresh session ID for the request."
           }
         ],
         "responses": {
           "200": {
-            "description": "Successful response"
+            "description": "Successful response",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "headers": {
+              "x-session-id": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID of the conversation that owns the turn."
+              },
+              "x-operation-id": {
+                "required": false,
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Operation ID. Present on model streams only."
+              },
+              "x-vercel-ai-ui-message-stream": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "enum": [
+                    "v1"
+                  ]
+                },
+                "description": "UI message stream protocol version."
+              }
+            }
           },
           "202": {
-            "description": "A model turn is queued. A queued replay returns the same session_id, run_id and operation_id, with streaming set to false."
+            "description": "A model turn is queued. A queued replay returns the same session_id, run_id and operation_id, with streaming set to false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "session_id",
+                    "run_id",
+                    "operation_id",
+                    "streaming"
+                  ],
+                  "properties": {
+                    "session_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "run_id": {
+                      "type": "string"
+                    },
+                    "operation_id": {
+                      "type": "string"
+                    },
+                    "streaming": {
+                      "type": "boolean",
+                      "enum": [
+                        false
+                      ]
+                    }
+                  }
+                }
+              }
+            },
+            "headers": {
+              "x-session-id": {
+                "required": true,
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "description": "UUID of the conversation that owns the turn."
+              }
+            }
           },
           "403": {
-            "description": "A model turn was refused. A replay returns the original wire error code."
+            "description": "The request was forbidden. A model turn refusal replay returns the original wire error code.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string"
+                        },
+                        "message": {
+                          "type": "string"
+                        },
+                        "action": {
+                          "type": "string"
+                        },
+                        "reason": {
+                          "type": "string"
+                        },
+                        "data": {
+                          "type": "object",
+                          "required": [
+                            "quota_resets_at"
+                          ],
+                          "properties": {
+                            "quota_resets_at": {
+                              "type": "string",
+                              "format": "date-time"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "404": {
-            "description": "Conversation not found. This includes a selection turn for a nonexistent session."
+            "description": "Conversation not found. This includes a selection turn for a nonexistent session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "detail"
+                  ],
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           },
           "409": {
-            "description": "The turn is in flight (turn_in_flight), or a selection turn was refused (selection_refused)."
+            "description": "The turn is in flight (turn_in_flight), or a selection turn was refused (selection_refused).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "object",
+                      "required": [
+                        "code"
+                      ],
+                      "properties": {
+                        "code": {
+                          "type": "string",
+                          "enum": [
+                            "turn_in_flight",
+                            "selection_refused"
+                          ]
+                        },
+                        "message": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
           },
           "422": {
-            "description": "The body is invalid, including when the trimmed x-turn-id exceeds the character limit."
+            "description": "The body is invalid, including when the trimmed x-turn-id exceeds the character limit.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "detail"
+                  ],
+                  "properties": {
+                    "detail": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }

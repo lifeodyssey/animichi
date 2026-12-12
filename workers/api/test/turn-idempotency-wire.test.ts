@@ -11,6 +11,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  CHAT_SESSION_ID_HEADER,
   OWNERSHIP_REFUSAL,
   TURN_ID_HEADER,
   TURN_ID_MAX_CHARS,
@@ -30,12 +31,31 @@ function chatRequest(headers: Record<string, string> = {}): Request {
   return new Request("https://animichi.test/v1/chat", { method: "POST", body: BODY, headers });
 }
 
-void test("a padded key trims to the same key as its unpadded twin", async () => {
+void test("reusing a caller-generated session UUID keeps retries in the same session", async () => {
+  const headers = { [CHAT_SESSION_ID_HEADER]: SESSION, [TURN_ID_HEADER]: "same-turn" };
+  const first = await submissionOf(chatRequest(headers), ANON, "ja");
+  const retry = await submissionOf(chatRequest(headers), ANON, "ja");
+  assert.equal(first.sessionId, SESSION);
+  assert.equal(retry.sessionId, first.sessionId);
+  assert.equal(retry.clientMessageId, first.clientMessageId);
+});
+
+void test("reusing only the turn key gives each submission a fresh session", async () => {
+  const headers = { [TURN_ID_HEADER]: "same-turn" };
+  const first = await submissionOf(chatRequest(headers), ANON, "ja");
+  const retry = await submissionOf(chatRequest(headers), ANON, "ja");
+  assert.notEqual(retry.sessionId, first.sessionId);
+  assert.equal(retry.clientMessageId, first.clientMessageId);
+});
+
+void test("a padded key trims to the same key as its unpadded twin at the length limit", async () => {
   assert.equal(TURN_ID_NORMALIZATION.trimmed, true);
-  const padded = await submissionOf(chatRequest({ [TURN_ID_HEADER]: "  abc  " }), ANON, "ja");
-  const bare = await submissionOf(chatRequest({ [TURN_ID_HEADER]: "abc" }), ANON, "ja");
-  assert.equal(padded.clientMessageId, "abc");
-  assert.equal(padded.clientMessageId, bare.clientMessageId);
+  const key = "k".repeat(TURN_ID_MAX_CHARS);
+  // Fetch strips ASCII padding itself. Use a no-break space to reach the Worker's trim.
+  const request = chatRequest({ [TURN_ID_HEADER]: `\u00a0${key}\u00a0` });
+  assert.equal(request.headers.get(TURN_ID_HEADER)?.length, TURN_ID_MAX_CHARS + 2);
+  const padded = await submissionOf(request, ANON, "ja");
+  assert.equal(padded.clientMessageId, key);
 });
 
 void test("an absent or whitespace-only key mints a fresh UUID, so nothing can replay", async () => {

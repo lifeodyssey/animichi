@@ -21,9 +21,14 @@ import { ZodToJsonSchemaConverter } from "@orpc/zod/zod4";
 import type { AgentPath } from "../src/agent-paths.js";
 import { AGENT_PATHS } from "../src/agent-paths.js";
 import { catalogContract } from "../src/contract.js";
-import type { ApiDocument, WireOperation, WireParameter } from "../src/operation-set.js";
+import type { ApiDocument, WireOperation, WireParameter, WireResponse, WireSchema } from "../src/operation-set.js";
 import {
+  CHAT_SESSION_ID_DESCRIPTION,
+  CHAT_SESSION_ID_HEADER,
+  MODEL_REPLAY_OUTCOMES,
+  SELECTION_REPLAY_OUTCOMES,
   TURN_ID_HEADER,
+  TURN_ID_HEADER_DESCRIPTION,
   TURN_ID_MAX_CHARS,
   TURN_ID_OPENAPI_DESCRIPTION,
   TURN_ID_RESPONSES,
@@ -78,36 +83,74 @@ function agentOperation(entry: AgentPath): WireOperation {
   };
 }
 
-/**
- * The published `x-turn-id` idempotency metadata of `POST /v1/chat` (issue
- * #2001), composed HERE at emit time — never inside `agent-paths.ts`, whose
- * runtime readers must not drag this prose into the Worker bundle. Every
- * string is derived from `src/turn-idempotency.ts`, the machine-readable copy
- * the `workers/api` parity tests verify against the live implementation.
- *
- * Strictly additive for `vet:baseline`: a description, an OPTIONAL header
- * parameter, and `202`/`4xx` responses (no `requestBody` — declaring it
- * required would read as the breaking `request-body-required` change).
- */
+const STRING = { type: "string" } as const;
+const SESSION_UUID = { type: "string", format: "uuid" } as const;
+const RESPONSE_SESSION = { required: true, schema: SESSION_UUID, description: "UUID of the conversation that owns the turn." };
+
+function optionalHeader(name: string, schema: WireSchema, description: string): WireParameter {
+  return { name, in: "header", required: false, schema, description };
+}
+
+/** Compose the public retry metadata here so the Worker's route inventory stays import-free. */
 function chatTurnIdempotency(): Pick<WireOperation, "description" | "parameters" | "responses"> {
-  const parameter: WireParameter = {
-    name: TURN_ID_HEADER,
-    in: "header",
-    required: false,
-    schema: { type: "string", maxLength: TURN_ID_MAX_CHARS },
-    description: "Optional idempotency key. Replay requires the same session, turn kind and request digest.",
-  };
   return {
     description: TURN_ID_OPENAPI_DESCRIPTION,
-    parameters: [parameter],
+    parameters: [
+      optionalHeader(TURN_ID_HEADER, { ...STRING, maxLength: TURN_ID_MAX_CHARS }, TURN_ID_HEADER_DESCRIPTION),
+      optionalHeader(CHAT_SESSION_ID_HEADER, SESSION_UUID, CHAT_SESSION_ID_DESCRIPTION),
+    ],
     responses: chatResponses(),
   };
 }
 
+function chatStreamResponse(): WireResponse {
+  const [sessionHeader, operationHeader, streamHeader] = MODEL_REPLAY_OUTCOMES.replayed.headers;
+  return {
+    description: TURN_ID_RESPONSES["200"],
+    content: { [MODEL_REPLAY_OUTCOMES.replayed.contentType]: { schema: STRING } },
+    headers: {
+      [sessionHeader]: RESPONSE_SESSION,
+      [operationHeader]: { required: false, schema: STRING, description: "Operation ID. Present on model streams only." },
+      [streamHeader]: { required: true, schema: { ...STRING, enum: ["v1"] }, description: "UI message stream protocol version." },
+    },
+  };
+}
+
+function jsonResponse(status: keyof typeof TURN_ID_RESPONSES, schema: WireSchema): WireResponse {
+  return { description: TURN_ID_RESPONSES[status], content: { "application/json": { schema } } };
+}
+
+function objectSchema(properties: Record<string, WireSchema>, required = Object.keys(properties)): WireSchema {
+  return { type: "object", required, properties };
+}
+
+function queuedResponse(): WireResponse {
+  const schema = objectSchema({ session_id: SESSION_UUID, run_id: STRING, operation_id: STRING,
+    streaming: { type: "boolean", enum: [false] } });
+  return { ...jsonResponse("202", schema), headers: { [CHAT_SESSION_ID_HEADER]: RESPONSE_SESSION } };
+}
+
+function modelRefusalResponse(): WireResponse {
+  const data = objectSchema({ quota_resets_at: { ...STRING, format: "date-time" } });
+  const error = objectSchema({ code: STRING, message: STRING, action: STRING, reason: STRING, data }, ["code"]);
+  return jsonResponse("403", objectSchema({ error }));
+}
+
+function conflictResponse(): WireResponse {
+  const { pending, void: refused } = SELECTION_REPLAY_OUTCOMES;
+  const code = { ...STRING, enum: [pending.wireCode, refused.wireCode] };
+  return jsonResponse("409", objectSchema({ error: objectSchema({ code, message: STRING }, ["code"]) }));
+}
+
 function chatResponses(): WireOperation["responses"] {
-  const responses: Record<string, { description: string }> = {};
-  for (const [status, description] of Object.entries(TURN_ID_RESPONSES)) responses[status] = { description };
-  return responses;
+  return {
+    "200": chatStreamResponse(),
+    "202": queuedResponse(),
+    "403": modelRefusalResponse(),
+    "404": jsonResponse("404", objectSchema({ detail: STRING })),
+    "409": conflictResponse(),
+    "422": jsonResponse("422", objectSchema({ detail: STRING })),
+  };
 }
 
 /**

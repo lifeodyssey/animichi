@@ -15,6 +15,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
+import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 import { catalogContract } from "@animichi/contract/contract";
 import {
   NATIVE_TOOL_ORDER,
@@ -71,27 +73,26 @@ void test("every declared operation exists in the committed contract keys", () =
     ["animeOverview", "geocode", "nearby", "planItinerary", "pointsByBangumiId", "popular", "resolve"]);
 });
 
-const CATALOG_CALLER_MODULES = [
-  "resolve-anime.ts", "search-bangumi.ts", "search-nearby.ts", "plan-route.ts",
-  "translate-anime-title.ts", "web-search.ts", "respond.ts",
-];
+const SOURCE = fileURLToPath(new URL("../src/", import.meta.url));
+const CATALOG_CLIENT = "catalog-client.ts";
+const FETCH_MODULES = new Set([CATALOG_CLIENT, "provider-fetch.ts", "web-search.ts"]);
 
 function sourceOf(module: string): string {
-  return readFileSync(new URL(`../src/${module}`, import.meta.url), "utf8");
+  return readFileSync(join(SOURCE, module), "utf8");
 }
 
-void test("only catalog-client.ts constructs catalog HTTP requests inside src/", () => {
-  const modules = readdirSync(new URL("../src/", import.meta.url)).filter((file) => file.endsWith(".ts"));
-  const violators = modules.filter((file) => file !== "catalog-client.ts" && sourceOf(file).includes("/catalog/"));
-  assert.deepEqual(violators, []);
-});
-
-void test("no production tool module calls raw fetch against catalog endpoints", () => {
-  for (const module of CATALOG_CALLER_MODULES) {
+void test("production sources use the catalog client for catalog HTTP requests", () => {
+  const modules = readdirSync(SOURCE, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && /\.[cm]?ts$/.test(entry.name))
+    .map((entry) => relative(SOURCE, join(entry.parentPath, entry.name)));
+  assert.ok(modules.includes(CATALOG_CLIENT), "found no catalog client in the source tree");
+  const violators = modules.filter((module) => {
     const source = sourceOf(module);
-    assert.equal(/\bfetch\s*\(/.test(source) && module !== "web-search.ts", false, `${module} must not call fetch directly`);
-    assert.equal(source.includes("catalog.internal"), false, `${module} must not name the catalog host`);
-  }
+    const referencesCatalog = /catalog\.internal|\/catalog\//i.test(source);
+    const rawFetch = /\bfetch\s*\(/.test(source);
+    return (module !== CATALOG_CLIENT && referencesCatalog) || (rawFetch && !FETCH_MODULES.has(module));
+  });
+  assert.deepEqual(violators, []);
 });
 
 void test("web_search reaches the web only through tools.webFetch, never the catalog", () => {

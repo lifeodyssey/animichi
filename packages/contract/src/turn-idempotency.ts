@@ -17,8 +17,15 @@
  * `.js` imports, and strictly erasable TypeScript (no enums, no namespaces).
  */
 
+/** The optional session header that scopes turn idempotency. */
+export const CHAT_SESSION_ID_HEADER = "x-session-id";
+
+export const CHAT_SESSION_ID_DESCRIPTION = "Session UUID. For a new model conversation that must be retryable even if the first response is lost, generate a canonical UUID before the initial POST and reuse it on retries. For an existing conversation, send its UUID. When this header is absent or blank, the server generates a fresh session ID for the request.";
+
 /** The optional idempotency-key header of `POST /v1/chat`. */
 export const TURN_ID_HEADER = "x-turn-id";
+
+export const TURN_ID_HEADER_DESCRIPTION = "Optional idempotency key. Trim leading and trailing whitespace before validating and sending. Replay requires the same session, turn kind and request digest.";
 
 /** The longest key, after trimming, the tier accepts (`HEADER_KEY_MAX_CHARS`). */
 export const TURN_ID_MAX_CHARS = 200;
@@ -84,20 +91,22 @@ export const VOID_REPLAY_FALLBACK = { wireCode: "operation_refused", carriesQuot
 
 /**
  * The replay outcomes of a model turn resubmitted with the same key, the same
- * kind, and the same digest. The status is the same across every replay of
- * the same turn, and a `void` replay carries the same wire `error.code`.
+ * kind, and the same digest. The HTTP status depends on the current admission
+ * state. A `void` replay carries the same wire `error.code`.
  */
 export const MODEL_REPLAY_OUTCOMES = {
   /** The original admission is still queued: 202 with the SAME `run_id` / `operation_id`. */
   pending: { status: 202, body: "{ session_id, run_id, operation_id, streaming: false }" },
   /** Accepted or settled: 200 `text/event-stream` replaying the original turn stream. */
-  replayed: { status: 200, contentType: "text/event-stream", headers: ["x-session-id", "x-operation-id", "x-vercel-ai-ui-message-stream"] },
+  replayed: { status: 200, contentType: "text/event-stream", headers: [CHAT_SESSION_ID_HEADER, "x-operation-id", "x-vercel-ai-ui-message-stream"] },
   /** Refused: 403 replaying the same wire error code (`VOID_REPLAY_REASONS` / `VOID_REPLAY_FALLBACK`). */
   void: { status: 403 },
 } as const;
 
 /**
  * The replay outcomes of a selection turn resubmitted with the same key.
+ * A persisted pending selection resumes on an idle execution lane. A selection
+ * that cannot resume while the lane is active returns the `pending` outcome.
  * Selection turns have no `run_id` (`operationId` is null).
  */
 export const SELECTION_REPLAY_OUTCOMES = {
@@ -105,7 +114,7 @@ export const SELECTION_REPLAY_OUTCOMES = {
   settled: { status: 200, contentType: "text/event-stream" },
   /** Refused: 409 `{ error: { code: "selection_refused" } }`. */
   void: { status: 409, wireCode: "selection_refused" },
-  /** Still unfinished: 409 `{ error: { code: "turn_in_flight", message } }`. */
+  /** Unfinished while the execution lane is active: 409 `{ error: { code: "turn_in_flight", message } }`. */
   pending: { status: 409, wireCode: "turn_in_flight" },
 } as const;
 
@@ -124,15 +133,15 @@ export const TURN_IN_FLIGHT_CAUSES = {
   conflict: "the key was already used with a different kind or digest; use a new key",
   /** Another turn in the same session is still unfinished — wait for it to finish before submitting. */
   blocked: "another turn in this session is still unfinished; wait for it to finish",
-  /** The same selection turn is still unfinished — retry later with the same key. */
-  selectionPending: "this selection turn is still unfinished; retry later",
+  /** The same selection turn is unfinished while the execution lane is active. */
+  selectionPending: "this selection turn is still unfinished while the execution lane is active; retry later with the same key",
 } as const;
 
 /** The concise OpenAPI response descriptions of `POST /v1/chat`, keyed by status. */
 export const TURN_ID_RESPONSES = {
   "200": "Successful response",
   "202": "A model turn is queued. A queued replay returns the same session_id, run_id and operation_id, with streaming set to false.",
-  "403": "A model turn was refused. A replay returns the original wire error code.",
+  "403": "The request was forbidden. A model turn refusal replay returns the original wire error code.",
   "404": "Conversation not found. This includes a selection turn for a nonexistent session.",
   "409": "The turn is in flight (turn_in_flight), or a selection turn was refused (selection_refused).",
   "422": "The body is invalid, including when the trimmed x-turn-id exceeds the character limit.",
@@ -145,12 +154,12 @@ export const TURN_ID_RESPONSES = {
  */
 export const TURN_ID_OPENAPI_DESCRIPTION = [
   "Submit one chat turn (a model turn, or a deterministic selection turn when the body carries selection fields).",
-  `The optional \`${TURN_ID_HEADER}\` header is the caller's idempotency key: resubmitting a request with the same key inside the same session replays the original turn instead of opening a second one.`,
+  `The optional \`${TURN_ID_HEADER}\` header is the caller's idempotency key: resubmitting a request with the same key inside the same session replays the original turn instead of opening a second one. Reuse the same \`${CHAT_SESSION_ID_HEADER}\` on retries. Without it, the server generates a fresh session ID for each request.`,
   `The server trims leading and trailing whitespace. An absent or blank header receives a fresh UUID, so each such request gets a new key. A trimmed key longer than ${String(TURN_ID_MAX_CHARS)} characters receives ${String(TURN_ID_NORMALIZATION.overlongRefusedStatus)} with \`detail: "${TURN_ID_NORMALIZATION.overlongRefusedBody.detail}"\`.`,
   "Model and selection turns share one key space per session. A replay requires the same key, kind and request digest.",
   `The model digest covers ${MODEL_DIGEST_FIELDS.join(", ")} in that order. Model identity includes provider, model ID and base URL. Locale defaults to ja. Origin is a latitude and longitude pair when supplied. The selection digest covers ${SELECTION_DIGEST_FIELDS.join(", ")} in that order, using the validated selection.`,
   `Model replays return ${String(MODEL_REPLAY_OUTCOMES.pending.status)} with the original run and operation IDs while queued, ${String(MODEL_REPLAY_OUTCOMES.replayed.status)} with the original event stream after acceptance or settlement, and ${String(MODEL_REPLAY_OUTCOMES.void.status)} with the original wire error code after refusal. Model replay streams include ${MODEL_REPLAY_OUTCOMES.replayed.headers.join(", ")} (v1 for the UI message stream).`,
   `Refusal codes are ${Object.values(VOID_REPLAY_REASONS).map(({ wireCode }) => wireCode).join(", ")}, or ${VOID_REPLAY_FALLBACK.wireCode} with the persisted reason (unaccepted when absent). Only ${Object.values(VOID_REPLAY_REASONS).filter(({ carriesQuotaResetsAt }) => carriesQuotaResetsAt).map(({ wireCode }) => wireCode).join(", ")} carry quota_resets_at, which uses the next UTC midnight at replay time.`,
-  `Selection replays return ${String(SELECTION_REPLAY_OUTCOMES.settled.status)} with the original one-shot event stream after settlement and ${String(SELECTION_REPLAY_OUTCOMES.void.status)} with ${SELECTION_REPLAY_OUTCOMES.void.wireCode} after refusal. Selection turns have no run ID. A foreign session, or a missing session on selection, receives ${String(OWNERSHIP_REFUSAL.status)} with \`detail: "${OWNERSHIP_REFUSAL.body.detail}"\`.`,
+  `Selection replays return ${String(SELECTION_REPLAY_OUTCOMES.settled.status)} with the original one-shot event stream after settlement and ${String(SELECTION_REPLAY_OUTCOMES.void.status)} with ${SELECTION_REPLAY_OUTCOMES.void.wireCode} after refusal. A same-key retry of a pending selection resumes it when the execution lane is idle and can return the settled result. Selection turns have no run ID. A foreign session, or a missing session on selection, receives ${String(OWNERSHIP_REFUSAL.status)} with \`detail: "${OWNERSHIP_REFUSAL.body.detail}"\`.`,
   `A ${String(SELECTION_REPLAY_OUTCOMES.pending.status)} ${SELECTION_REPLAY_OUTCOMES.pending.wireCode} response has three causes:\n\n- Conflict: ${TURN_IN_FLIGHT_CAUSES.conflict}.\n- Blocked: ${TURN_IN_FLIGHT_CAUSES.blocked}.\n- Pending selection: ${TURN_IN_FLIGHT_CAUSES.selectionPending}.`,
 ].join("\n\n");
