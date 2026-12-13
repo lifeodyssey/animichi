@@ -19,8 +19,8 @@
     "lint": "pnpm run lint:oxlint",
     "lint:oxlint": "oxlint --type-aware --deny-warnings .",
     "typecheck": "tsc --noEmit",
-    "test": "mkdir -p coverage && cd ../.. && node --expose-gc --import tsx --test --experimental-test-coverage --test-coverage-include='packages/agent/src/**/*.ts' --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=packages/agent/coverage/lcov.info \"packages/agent/test/*.test.ts\"",
-    "test:integration": "tsc --noEmit -p integration-test/tsconfig.json && tsc --noEmit -p integration-test/worker/tsconfig.json && node --import tsx --test --test-concurrency=1 \"integration-test/*.test.ts\""
+    "test": "mkdir -p coverage junit-results && cd ../.. && node --test --expose-gc --import tsx --experimental-test-coverage --test-coverage-include='packages/agent/src/**/*.ts' --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=95 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=lcov --test-reporter-destination=packages/agent/coverage/lcov.info --test-reporter=junit --test-reporter-destination=packages/agent/junit-results/unit.junit.xml \"packages/agent/test/*.test.ts\"",
+    "test:integration": "tsc --noEmit -p integration-test/tsconfig.json && tsc --noEmit -p integration-test/worker/tsconfig.json && mkdir -p junit-results && node --test --import tsx --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit-results/integration.junit.xml \"integration-test/*.test.ts\""
   },
   "dependencies": {
     "@animichi/contract": "workspace:*",
