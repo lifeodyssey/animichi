@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { getOrThrow } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
-import { insertEntry, insertUsage, operationResult, setValue, branchTip } from "@earendil-works/pi-agent-core/harness/session";
+import { branchTip, insertEntry, insertUsage, operationResult, setValue, StorageBackedSession } from "@earendil-works/pi-agent-core/harness/session";
 import type { CompactionEntry, MessageEntry } from "@earendil-works/pi-agent-core/harness/session";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import { createPilgrimageHarness } from "@animichi/agent/harness";
@@ -21,7 +21,7 @@ const RESPOND = fauxAssistantMessage(fauxToolCall("respond", { kind: "qa", messa
 
 async function turn(t: TestContext, responses: Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0]) {
   const storage = new DoubledStorage({ now: () => 0 });
-  const session = storage.session(META);
+  const session = new StorageBackedSession(META, storage);
   const provider = fauxProvider();
   provider.setResponses(responses);
   const models = createModels();

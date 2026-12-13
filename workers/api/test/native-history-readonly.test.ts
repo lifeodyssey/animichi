@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { getOrThrow } from "@earendil-works/pi-agent-core";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
+import { StorageBackedSession } from "@earendil-works/pi-agent-core/harness/session";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import { createCatalogClient } from "@animichi/agent/tools";
@@ -19,7 +20,7 @@ const META = { id: "readonly-session", createdAt: 0, storageVersion: 1 };
 
 async function driven(t: TestContext) {
   const storage = new DoubledStorage({ now: () => 0 });
-  const session = storage.session(META);
+  const session = new StorageBackedSession(META, storage);
   const provider = fauxProvider();
   provider.setResponses([fauxAssistantMessage(fauxToolCall("respond", { kind: "qa", message: "It is set in Uji." }), { stopReason: "toolUse" })]);
   const models = createModels();

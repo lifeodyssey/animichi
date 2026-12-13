@@ -53,16 +53,22 @@ export async function historyCalls(storage: Storage | Session, entries: readonly
   return rows.flatMap((row) => historyCall(row, byId, byEntry, scrub));
 }
 
-function historyCall(row: UsageRow, byId: ReadonlyMap<string, Extract<Entry, { type: "message" }>>, byEntry: ReadonlyMap<string, string>, scrub: SecretScrub): SessionHistoryCall[] {
+type MessageEntry = Extract<Entry, { type: "message" }>;
+
+function historyCall(row: UsageRow, byId: ReadonlyMap<string, MessageEntry>, byEntry: ReadonlyMap<string, string>, scrub: SecretScrub): SessionHistoryCall[] {
   if (row.adjustment || row.entryId === undefined) return [];
   const entry = byId.get(row.entryId);
   if (!entry) return [];
-  const base = { run_id: byEntry.get(entry.id) ?? null, entry_id: entry.id, seq: row.seq, usage: usageOf(row.usage) };
-  const message = entry.message;
-  if (message.role === "assistant") return [{ ...base, kind: "assistant", provider: scrub.text(message.provider), model: scrub.text(message.model) }];
-  if (message.role !== "toolResult") return [];
-  return [{ ...base, kind: "tool" as const, tool_name: scrub.text(message.toolName),
-    provider: detailIdentity(message.details, "provider", scrub), model: detailIdentity(message.details, "model", scrub) }];
+  const identity = callIdentity(entry.message, scrub);
+  if (!identity) return [];
+  return [{ run_id: byEntry.get(entry.id) ?? null, entry_id: entry.id, seq: row.seq, usage: usageOf(row.usage), ...identity }];
+}
+
+function callIdentity(message: MessageEntry["message"], scrub: SecretScrub): Pick<SessionHistoryCall, "kind" | "tool_name" | "provider" | "model"> | undefined {
+  if (message.role === "assistant") return { kind: "assistant", provider: scrub.text(message.provider), model: scrub.text(message.model) };
+  if (message.role !== "toolResult") return undefined;
+  return { kind: "tool", tool_name: scrub.text(message.toolName),
+    provider: detailIdentity(message.details, "provider", scrub), model: detailIdentity(message.details, "model", scrub) };
 }
 
 function usageOf(usage: UsageRow["usage"]) {
@@ -77,22 +83,27 @@ function detailIdentity(details: unknown, field: "provider" | "model", scrub: Se
   return typeof value === "string" && value.length > 0 ? scrub.text(value) : null;
 }
 
-interface ClaimedRun { operationId: string; startedAt: number; run: SessionRunStatus }
+type StoredRun = HistoryOperations["active"][number] | OperationResultRecord;
 
-/** Runs follow start time. A terminal result wins when the scans also saw its active metadata. */
-export function historyRuns({ active, results, firstSeq }: HistoryOperations, state: LaneState | undefined, admittedIds: ReadonlySet<string>): SessionRunStatus[] {
-  const mainIds = new Set([...firstSeq.keys(), ...admittedIds, ...active.map(({ operationId }) => operationId),
-    state?.currentOperationId, state?.lastOperationId]);
-  const finished = results.filter(({ operationId }) => mainIds.has(operationId));
-  const finishedIds = new Set(finished.map(({ operationId }) => operationId));
-  const running = active.filter(({ operationId }) => !finishedIds.has(operationId));
-  const runs = [...finished.map((result) => ({ ...result, run: runStatusOf(result.operationId, result) })),
-    ...running.map((meta) => ({ ...meta, run: runStatusOf(meta.operationId, undefined) }))];
-  return runs.sort((left, right) => compareRuns(left, right, firstSeq)).map(({ run }) => run);
+/** Runs follow start time, then first entry sequence and operation ID. */
+export function historyRuns(operations: HistoryOperations, state: LaneState | undefined, admittedIds: ReadonlySet<string>): SessionRunStatus[] {
+  return mainRuns(operations, state, admittedIds)
+    .sort((left, right) => compareRuns(left, right, operations.firstSeq))
+    .map((run) => runStatusOf(run.operationId, "status" in run ? run : undefined));
 }
 
-function compareRuns(left: ClaimedRun, right: ClaimedRun, firstSeq: ReadonlyMap<string, number>): number {
-  const sequence = (run: ClaimedRun) => firstSeq.get(run.operationId) ?? Number.MAX_SAFE_INTEGER;
+/** Main-lane metadata also attributes a result seen during the same read. That result supersedes it. */
+function mainRuns({ active, results, firstSeq }: HistoryOperations, state: LaneState | undefined, admittedIds: ReadonlySet<string>): StoredRun[] {
+  const mainIds = new Set([...firstSeq.keys(), ...admittedIds, state?.currentOperationId, state?.lastOperationId]);
+  const runs = new Map<string, StoredRun>(active.map((meta) => [meta.operationId, meta]));
+  for (const result of results) {
+    if (mainIds.has(result.operationId) || runs.has(result.operationId)) runs.set(result.operationId, result);
+  }
+  return [...runs.values()];
+}
+
+function compareRuns(left: StoredRun, right: StoredRun, firstSeq: ReadonlyMap<string, number>): number {
+  const sequence = (run: StoredRun) => firstSeq.get(run.operationId) ?? Number.MAX_SAFE_INTEGER;
   return left.startedAt - right.startedAt || sequence(left) - sequence(right) || left.operationId.localeCompare(right.operationId);
 }
 

@@ -6,7 +6,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import { createCatalogClient } from "@animichi/agent/tools";
 import { createOperationModels } from "@animichi/agent/models";
-import { insertUsage, laneState, operationMeta, operationResult, setValue } from "@earendil-works/pi-agent-core/harness/session";
+import { insertUsage, laneState, operationMeta, operationResult, setValue, StorageBackedSession } from "@earendil-works/pi-agent-core/harness/session";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
 import { DoubledStorage } from "./doubles/history-storage.ts";
 
@@ -32,7 +32,7 @@ interface Saved { storage: DoubledStorage; read: Awaited<ReturnType<typeof readH
 
 async function savedConversation(t: TestContext, responses: Parameters<ReturnType<typeof fauxProvider>["setResponses"]>[0], translate = false): Promise<Saved> {
   const storage = new DoubledStorage({ now: () => 0 });
-  const session = storage.session(META);
+  const session = new StorageBackedSession(META, storage);
   const provider = fauxProvider();
   provider.setResponses(responses);
   const models = createModels();
@@ -154,7 +154,7 @@ void test("usage rows of a failed turn are never hidden when its question is ret
   const failure = fauxAssistantMessage([], { stopReason: "error", errorMessage: "the model went away" });
   const lookup = fauxAssistantMessage([fauxText("Looking it up"), fauxToolCall("plan_route", { search_result_ref: "result-ref-7f3a" }, { id: "call-plan" })], { stopReason: "toolUse" });
   const storage = new DoubledStorage({ now: () => 0 });
-  const session = storage.session(META);
+  const session = new StorageBackedSession(META, storage);
   const provider = fauxProvider();
   provider.setResponses([failure, lookup, failure,
     fauxAssistantMessage(fauxToolCall("respond", { kind: "qa", message: "It is set in Uji." }), { stopReason: "toolUse" })]);
