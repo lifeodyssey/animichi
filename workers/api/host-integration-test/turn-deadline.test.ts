@@ -85,7 +85,7 @@ void test("a deadline-ended turn's completed-call usage and failure reason survi
     messages: { role: string; content: string; operation_id?: string }[];
     runs: { run_id: string; status: string; reason?: string }[];
     calls: CallRow[];
-    tool_results: { tool_name: string; is_error: boolean }[];
+    tool_results: { run_id: string | null; tool_call_id: string; tool_name: string; is_error: boolean; result: string | null }[];
   };
   const askings = history.messages.filter((message) => message.role === "user");
   assert.equal(askings.length, 1, "the transcript folds the timed-out asking behind the retry");
@@ -96,5 +96,7 @@ void test("a deadline-ended turn's completed-call usage and failure reason survi
   const recorded = history.calls.filter((call) => call.run_id === timedOut.operation_id && call.usage.total_tokens > 0);
   assert.ok(recorded.length > 0, "the completed first call's non-zero usage row survives the retry folding");
   assert.ok(history.calls.some((call) => call.kind === "assistant"), "assistant generations join their usage rows");
-  assert.equal(history.tool_results.some((row) => row.tool_name === "search_nearby"), true, "even the error tool result is projected");
+  const refused = history.tool_results.find((row) => row.tool_call_id === "deadline-invalid-radius");
+  assert.deepEqual(refused && { run_id: refused.run_id, tool_name: refused.tool_name, is_error: refused.is_error, result: refused.result },
+    { run_id: timedOut.operation_id, tool_name: "search_nearby", is_error: true, result: null });
 });

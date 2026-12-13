@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT, withCancel } from "@earendil-works/pi-agent-core/harness/context";
-import type { Model } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, type Model } from "@earendil-works/pi-ai";
 import { translateAnimeTitle } from "@animichi/agent/tools";
 import { createOperationModels } from "@animichi/agent/models";
 import { executeTool, fixture } from "./native-tool-fixture.ts";
@@ -84,6 +84,26 @@ void test("caller cancellation reaches an active supplemental provider before th
   caller.cancel(new DOMException("Caller cancelled translation", "AbortError"));
   assert.equal(request.signal.aborted, true);
   await assert.rejects(executed, { name: "AbortError", message: "Caller cancelled translation" });
+});
+
+void test("a completion observed before the translation deadline retains usage when text projection follows cancellation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { repo, toolContext } = await fixture(() => { throw new Error("No catalog request"); });
+  t.after(() => repo.close(BACKGROUND_CONTEXT));
+  const completion = { ...fauxAssistantMessage("Translated title"), usage: {
+    input: 10, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 12,
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
+  } };
+  const models = Object.assign(createModels(), { completeSimple: () => {
+    // Cancel after the completion promise has settled, before the tool can return its result.
+    queueMicrotask(() => { queueMicrotask(() => { t.mock.timers.tick(85_000); }); });
+    return Promise.resolve(completion);
+  } });
+  toolContext.translation = { models, model, payer: "byok" };
+  const { message } = await executeTool(toolContext, "translate_anime_title", { title: "Title", target_language: "en" }, [translateAnimeTitle]);
+  assert.deepEqual(message.usage, completion.usage);
+  assert.deepEqual(message.details, { original: "Title", translated: "Title", source: "untranslated", confidence: 0,
+    payer: "byok", provider: completion.provider, model: completion.model });
 });
 
 void test("completed translation retains native usage and releases its deadline", async (t) => {

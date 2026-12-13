@@ -53,7 +53,10 @@ function deadlineResponses(completedFirst: boolean): FauxResponseStep[] {
   };
   // The deadline-coverage lane needs one completed call with recorded usage before a later call is aborted,
   // so the history read can be checked for exposing the spend of a turn that never finished (#2004).
-  const completed = fauxAssistantMessage(fauxToolCall("search_nearby", {}), { stopReason: "toolUse" });
+  const completed = fauxAssistantMessage([
+    fauxToolCall("search_nearby", {}, { id: "deadline-valid-search" }),
+    fauxToolCall("search_nearby", { radius_m: -1 }, { id: "deadline-invalid-radius" }),
+  ], { stopReason: "toolUse" });
   return [...(completedFirst ? [completed] : []), held, fauxAssistantMessage("a request past the deadline must never be issued")];
 }
 

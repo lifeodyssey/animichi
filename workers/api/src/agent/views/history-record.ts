@@ -10,12 +10,12 @@ import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import { ChatResponseDataPart } from "@animichi/contract";
 import { SessionHistoryMessage as SessionHistoryMessageShape } from "@animichi/contract/session-history-contract";
 import type { RunFailureReason, SessionHistoryCall, SessionHistoryMessage, SessionHistoryToolResult, SessionRunStatus } from "@animichi/contract/session-history-contract";
-import type { Entry, LaneState, OperationMeta, OperationResultRecord, Session, Storage } from "@earendil-works/pi-agent-core/harness/session";
+import type { Entry, LaneState, OperationResultRecord, Session, Storage, UsageRow } from "@earendil-works/pi-agent-core/harness/session";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
-import type { UsageRow } from "@earendil-works/pi-agent-core/harness/session";
 import type { SecretScrub } from "../egress/secret-scrub.ts";
-import { closurePayload, domainPayload, publicValue } from "./public-content.ts";
-import { nativeFailureReason } from "./failure-reason.ts";
+import { closurePayload, domainPayload, publicAnswerFields, publicValue } from "./public-content.ts";
+import { nativeFailureReason, publicFailureReason } from "./failure-reason.ts";
+import type { HistoryOperations } from "./history-operations.ts";
 
 /** Every tool result on the branch — executed calls and pre-execution error results alike. */
 export function historyToolResults(entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, scrub: SecretScrub): SessionHistoryToolResult[] {
@@ -34,7 +34,10 @@ function publicToolResult(entry: Extract<Entry, { type: "message" }>, scrub: Sec
   if (entry.message.role !== "toolResult") return null;
   const details: unknown = entry.message.details;
   if (entry.message.isError || details === undefined) return null;
-  return JSON.stringify(publicValue(domainPayload(details), scrub));
+  const payload = domainPayload(details);
+  if (entry.message.toolName !== "respond") return JSON.stringify(publicValue(payload, scrub));
+  const answer = ChatResponseDataPart.safeParse(payload);
+  return JSON.stringify(publicValue(answer.success ? publicAnswerFields(answer.data) : null, scrub));
 }
 
 /**
@@ -54,14 +57,17 @@ function historyCall(row: UsageRow, byId: ReadonlyMap<string, Extract<Entry, { t
   if (row.adjustment || row.entryId === undefined) return [];
   const entry = byId.get(row.entryId);
   if (!entry) return [];
-  const usage = { input: row.usage.input, output: row.usage.output, cache_read: row.usage.cacheRead,
-    cache_write: row.usage.cacheWrite, total_tokens: row.usage.totalTokens, cost: row.usage.cost.total };
-  const base = { run_id: byEntry.get(entry.id) ?? null, entry_id: entry.id, seq: row.seq, usage };
+  const base = { run_id: byEntry.get(entry.id) ?? null, entry_id: entry.id, seq: row.seq, usage: usageOf(row.usage) };
   const message = entry.message;
   if (message.role === "assistant") return [{ ...base, kind: "assistant", provider: scrub.text(message.provider), model: scrub.text(message.model) }];
   if (message.role !== "toolResult") return [];
   return [{ ...base, kind: "tool" as const, tool_name: scrub.text(message.toolName),
     provider: detailIdentity(message.details, "provider", scrub), model: detailIdentity(message.details, "model", scrub) }];
+}
+
+function usageOf(usage: UsageRow["usage"]) {
+  return { input: usage.input, output: usage.output, cache_read: usage.cacheRead,
+    cache_write: usage.cacheWrite, total_tokens: usage.totalTokens, cost: usage.cost.total };
 }
 
 /** The model identity a tool persisted next to its payer, or null on rows older than that record. */
@@ -71,40 +77,24 @@ function detailIdentity(details: unknown, field: "provider" | "model", scrub: Se
   return typeof value === "string" && value.length > 0 ? scrub.text(value) : null;
 }
 
-interface ClaimedRun { operationId: string; startedAt: number; firstSeq: number | null; run: SessionRunStatus }
+interface ClaimedRun { operationId: string; startedAt: number; run: SessionRunStatus }
 
-/**
- * The status and failure reason of every `"main"`-lane run, active ones last.
- * `OperationResultRecord` carries no lane field and metadata is deleted on terminal commit, so a terminal
- * result counts as a `"main"` run only when it claimed entries of this branch, when it is the lane's latest
- * operation, when admission recorded it as a model operation — every admitted model operation runs on
- * `"main"` — or when the same read saw its `"main"` metadata, which is attribution enough: a run caught
- * mid-commit between the metadata and result scans must still end terminal, never echo as running. A
- * result seen in both scans supersedes its active metadata and is emitted once.
- */
-export function historyRuns(active: readonly OperationMeta[], results: readonly OperationResultRecord[], state: LaneState | undefined,
-  entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, admittedIds: ReadonlySet<string>): SessionRunStatus[] {
-  const firstSeq = new Map<string, number>();
-  for (const entry of entries) {
-    const operationId = byEntry.get(entry.id);
-    if (operationId !== undefined && (firstSeq.get(operationId) ?? Infinity) > entry.seq) firstSeq.set(operationId, entry.seq);
-  }
-  const claimed = new Set([...byEntry.values()]);
-  const mainMetaIds = new Set(active.map((meta) => meta.operationId));
-  const terminal = results.filter((result) => claimed.has(result.operationId) || state?.lastOperationId === result.operationId
-    || admittedIds.has(result.operationId) || mainMetaIds.has(result.operationId));
-  const terminalIds = new Set(terminal.map((result) => result.operationId));
-  const live = active.filter((meta) => meta.lane === "main" && meta.intent.kind === "run" && !terminalIds.has(meta.operationId));
-  const finished: ClaimedRun[] = terminal.map((result) => ({ operationId: result.operationId, startedAt: result.startedAt,
-    firstSeq: firstSeq.get(result.operationId) ?? null, run: runStatusOf(result.operationId, result) }));
-  const running: ClaimedRun[] = live.map((meta) => ({ operationId: meta.operationId, startedAt: meta.startedAt,
-    firstSeq: firstSeq.get(meta.operationId) ?? null, run: { run_id: meta.operationId, status: "running" } }));
-  return [...finished.sort(compareRuns), ...running.sort(compareRuns)].map((claimedRun) => claimedRun.run);
+/** Active runs follow terminal runs. A terminal result wins when the scans also saw its active metadata. */
+export function historyRuns({ active, results, firstSeq }: HistoryOperations, state: LaneState | undefined, admittedIds: ReadonlySet<string>): SessionRunStatus[] {
+  const mainIds = new Set([...firstSeq.keys(), ...admittedIds, ...active.map(({ operationId }) => operationId),
+    state?.currentOperationId, state?.lastOperationId]);
+  const finished = results.filter(({ operationId }) => mainIds.has(operationId));
+  const finishedIds = new Set(finished.map(({ operationId }) => operationId));
+  const running = active.filter(({ operationId }) => !finishedIds.has(operationId));
+  const runs = [...finished.map((result) => ({ ...result, run: runStatusOf(result.operationId, result) })),
+    ...running.map((meta) => ({ ...meta, run: runStatusOf(meta.operationId, undefined) }))];
+  return runs.sort((left, right) => compareRuns(left, right, firstSeq)).map(({ run }) => run);
 }
 
-function compareRuns(left: ClaimedRun, right: ClaimedRun): number {
-  return left.startedAt - right.startedAt || (left.firstSeq ?? Number.MAX_SAFE_INTEGER) - (right.firstSeq ?? Number.MAX_SAFE_INTEGER)
-    || left.operationId.localeCompare(right.operationId);
+function compareRuns(left: ClaimedRun, right: ClaimedRun, firstSeq: ReadonlyMap<string, number>): number {
+  const sequence = (run: ClaimedRun) => firstSeq.get(run.operationId) ?? Number.MAX_SAFE_INTEGER;
+  return Number(left.run.status === "running") - Number(right.run.status === "running")
+    || left.startedAt - right.startedAt || sequence(left) - sequence(right) || left.operationId.localeCompare(right.operationId);
 }
 
 /** Only a result is an ending: a completed operation succeeded, every other terminal status failed.
@@ -153,16 +143,18 @@ function historyAnswer(entry: Entry, scrub: SecretScrub): SessionHistoryMessage 
   if (details === undefined) return undefined;
   const parsed = ChatResponseDataPart.safeParse(domainPayload(details));
   if (!parsed.success) return undefined;
-  const { intent, status, message, data, success, ui, generated_title } = parsed.data;
+  const answer = publicAnswerFields(parsed.data);
   const response_data = SessionHistoryMessageShape.shape.response_data.parse(
-    publicValue({ intent, status, message, data, success: success ?? true, ui, generated_title }, scrub));
-  return { role: "assistant", content: scrub.text(message ?? ""), response_data, created_at: new Date(entry.timestamp).toISOString() };
+    publicValue({ ...answer, success: answer.success ?? true }, scrub));
+  return { role: "assistant", content: scrub.text(answer.message ?? ""), response_data, created_at: new Date(entry.timestamp).toISOString() };
 }
 
+export interface HistoryAdmission { operationId: string | null; rejectionReason: string | null; kind: string }
+
 /** The business record's reason, when the published vocabulary has a word for it, replaces the native one. */
-export function admissionReasons(rows: readonly { operationId: string | null; rejectionReason: string | null }[], publicReason: (reason: string | null | undefined) => RunFailureReason | undefined): ReadonlyMap<string, RunFailureReason> {
+export function admissionReasons(rows: readonly HistoryAdmission[]): ReadonlyMap<string, RunFailureReason> {
   return new Map(rows.flatMap((row) => {
-    const reason = publicReason(row.rejectionReason);
+    const reason = publicFailureReason(row.rejectionReason);
     return row.operationId !== null && reason !== undefined ? [[row.operationId, reason] as const] : [];
   }));
 }

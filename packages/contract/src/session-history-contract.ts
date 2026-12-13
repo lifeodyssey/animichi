@@ -103,6 +103,11 @@ export const SessionHistoryStep = z.object({
 });
 export type SessionHistoryStep = z.infer<typeof SessionHistoryStep>;
 
+function isJsonText(text: string): boolean {
+  try { JSON.parse(text); return true; }
+  catch { return false; }
+}
+
 /**
  * One tool result the session recorded on the `"main"` branch (#2004).
  *
@@ -125,7 +130,7 @@ export const SessionHistoryToolResult = z.object({
   tool_call_id: z.string(),
   tool_name: z.string(),
   is_error: z.boolean(),
-  result: z.string().nullable(),
+  result: z.string().refine(isJsonText, "Expected JSON text").nullable(),
 });
 export type SessionHistoryToolResult = z.infer<typeof SessionHistoryToolResult>;
 

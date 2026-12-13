@@ -1,5 +1,5 @@
 import type { AgentHarnessTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import { awaitWithContext, withCancel } from "@earendil-works/pi-agent-core/harness/context";
+import { awaitWithContext, withCancel, type Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { AssistantMessage } from "@earendil-works/pi-ai";
 import { Type } from "typebox";
 import { authorizeInvocation, type PilgrimageToolContext } from "./tool-context.ts";
@@ -18,7 +18,7 @@ export const translateAnimeTitle: AgentHarnessTool<PilgrimageToolContext, typeof
     try {
       const translated = await awaitWithContext(curatedTitle(tools, params.title, params.target_language, bounded.context.abortSignal), bounded.context);
       if (translated) return translationResult(params.title, translated, "catalog");
-      return await awaitWithContext(modelTranslation(tools, params.title, params.target_language, bounded.context.abortSignal), bounded.context);
+      return await modelTranslation(tools, params.title, params.target_language, bounded.context);
     } finally { clearTimeout(timer); }
   },
 };
@@ -36,18 +36,17 @@ function translationResult(original: string, translated: string, source: "catalo
   return { content: [{ type: "text" as const, text: JSON.stringify(details) }], details };
 }
 
-async function modelTranslation(tools: PilgrimageToolContext, title: string, language: string, signal?: AbortSignal): Promise<AgentToolResult<ReturnType<typeof translationResult>["details"]>> {
+async function modelTranslation(tools: PilgrimageToolContext, title: string, language: string, context: Context): Promise<AgentToolResult<ReturnType<typeof translationResult>["details"]>> {
   if (!tools.translation) return translationResult(title, title, "untranslated");
   const { models, model, payer } = tools.translation;
-  const response = await models.completeSimple(model, { systemPrompt: "Translate anime titles into their official or community-accepted localized title. Return only the translated text, without quotes or explanations.",
+  const signal = context.abortSignal;
+  const completion = models.completeSimple(model, { systemPrompt: "Translate anime titles into their official or community-accepted localized title. Return only the translated text, without quotes or explanations.",
     messages: [{ role: "user", content: `Translate into ${language}:\n${JSON.stringify(title)}`, timestamp: 0 }] }, { signal });
-  signal?.throwIfAborted();
-  const translated = translatedText(response);
-  // The completion was invoked however it ended — error, abort or empty text — so its usage settles against this
-  // entry; the identity of the model that spent it is recorded next to the payer for the history read (#2004).
-  const identity = { provider: response.provider.length > 0 ? response.provider : model.provider, model: response.model.length > 0 ? response.model : model.id };
-  const result = translationResult(title, translated ?? title, translated ? "llm" : "untranslated", payer, identity);
-  return { ...result, usage: response.usage };
+  // Once the completion wins the cancellation race, keep its usage even if the text is already stale.
+  const response = await awaitWithContext(completion, context);
+  const translated = signal?.aborted ? undefined : translatedText(response);
+  const identity = { provider: response.provider || model.provider, model: response.model || model.id };
+  return { ...translationResult(title, translated ?? title, translated ? "llm" : "untranslated", payer, identity), usage: response.usage };
 }
 
 function translatedText(message: AssistantMessage): string | undefined {

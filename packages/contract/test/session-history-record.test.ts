@@ -107,8 +107,12 @@ describe("one tool result of the main branch", () => {
       toolResult({ run_id: null, is_error: true, result: null }));
   });
 
-  it("refuses a result that is not JSON text", () => {
+  it("refuses a result that is not a string", () => {
     expect(() => SessionHistoryToolResult.parse(toolResult({ result: { translated: "x" } }))).toThrow();
+  });
+
+  it("refuses malformed JSON text", () => {
+    expect(SessionHistoryToolResult.safeParse(toolResult({ result: "not-json" })).success).toBe(false);
   });
 });
 

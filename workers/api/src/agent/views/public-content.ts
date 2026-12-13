@@ -19,12 +19,16 @@ export function publicValue(value: unknown, scrub: SecretScrub): ScrubbableValue
   return Object.fromEntries(Object.entries(value).filter(([key, item]) => item !== undefined && !PRIVATE_FIELD.test(key)).map(([key, item]: [string, unknown]) => [key, publicValue(item, scrub)]));
 }
 
+export function publicAnswerFields({ intent, status, message, data, success, ui, generated_title }: ChatResponseDataPart) {
+  return { intent, status, message, data, success, ui, generated_title };
+}
+
 export function responseChunks(details: unknown, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {
   const parsed = ChatResponseDataPart.safeParse(domainPayload(details));
   if (!parsed.success) return [{ type: "error", errorText: SAFE_FAILURE }];
-  const { intent, status, message, data, success, ui, generated_title } = parsed.data;
-  const allowed = publicValue({ intent, status, message, data, success, ui, generated_title, session_id: sessionId }, scrub);
-  return [{ type: "data-response", id: "response", data: { intent } }, { type: "data-response", id: "response", data: allowed }];
+  const answer = publicAnswerFields(parsed.data);
+  const allowed = publicValue({ ...answer, session_id: sessionId }, scrub);
+  return [{ type: "data-response", id: "response", data: { intent: answer.intent } }, { type: "data-response", id: "response", data: allowed }];
 }
 
 export function messageText(message: AgentMessage): string {
@@ -45,9 +49,10 @@ export function closurePayload(details: unknown): unknown {
   return ChatResponseDataPart.safeParse(closure).success ? closure : undefined;
 }
 
-/** Presentation reads domain fields alongside the explicitly declared native annotations. */
+/** Presentation drops internal envelope fields and native annotations before reading domain details. */
 export function domainPayload(details: unknown): unknown {
   if (!details || typeof details !== "object" || Array.isArray(details)) return details;
-  const { execution: _execution, frozenSummary: _summary, executedFacts: _facts, ...payload } = details as Record<string, unknown>;
+  const { session: _session, route_history: _routes, debug: _debug, errors: _errors,
+    execution: _execution, frozenSummary: _summary, executedFacts: _facts, ...payload } = details as Record<string, unknown>;
   return payload;
 }

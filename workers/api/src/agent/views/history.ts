@@ -2,13 +2,12 @@ import { historySteps } from "./history-steps.ts";
 import { historyOperations } from "./history-operations.ts";
 import type { GetSessionHistoryResponse, SessionHistoryMessage, SessionRunStatus } from "@animichi/contract/session-history-contract";
 import { NeonStorage } from "@animichi/pi-session-neon";
-import { branchTip, laneState, operationResult, type Entry, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
+import { branchTip, laneState, operationResult, type Entry, type LaneState, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { AdmissionDatabase } from "../admission/types.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
-import { publicFailureReason } from "./failure-reason.ts";
 import { messageText } from "./public-content.ts";
-import { admissionReasons, historyAnswers, historyCalls, historyRuns, historyToolResults, runStatusOf, withAdmissionReason } from "./history-record.ts";
+import { admissionReasons, historyAnswers, historyCalls, historyRuns, historyToolResults, runStatusOf, withAdmissionReason, type HistoryAdmission } from "./history-record.ts";
 
 export interface HistoryPage { offset: number; limit: number }
 const scrub = new SecretScrub();
@@ -21,33 +20,36 @@ export async function readNativeHistory(db: AdmissionDatabase, sessionId: string
   if (owners[0]?.owner !== identityId) return null;
   const storage = new NeonStorage(db, { sessionId });
   try {
-    const admissions = await db.orm.public.AgentAdmission.where({ sessionId }).select("operationId", "rejectionReason", "kind").all();
-    const history = await readHistoryStorage(storage, page, BACKGROUND_CONTEXT,
-      new Set(admissions.flatMap((row) => row.kind === "model" && row.operationId !== null ? [row.operationId] : [])));
-    const reasons = admissionReasons(admissions, publicFailureReason);
-    return { ...history,
-      run: history.run ? withAdmissionReason(history.run, reasons) : history.run,
-      runs: history.runs?.map((run) => withAdmissionReason(run, reasons)) ?? history.runs };
+    return await readHistoryStorage(storage, page, BACKGROUND_CONTEXT,
+      () => db.orm.public.AgentAdmission.where({ sessionId }).select("operationId", "rejectionReason", "kind").all());
   } finally { await storage.close(BACKGROUND_CONTEXT); }
 }
 
-export async function readHistoryStorage(storage: Storage | Session, page: HistoryPage, context: Context, admittedOperationIds: ReadonlySet<string> = new Set()): Promise<GetSessionHistoryResponse> {
+export async function readHistoryStorage(storage: Storage | Session, page: HistoryPage, context: Context, readAdmissions?: () => PromiseLike<readonly HistoryAdmission[]>): Promise<GetSessionHistoryResponse> {
   const tip = await storage.getValue(branchTip("main"), context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
-  const items = historyItems(entries, operations.byEntry);
-  const retried = retriedRuns(items, operations.unfinished);
-  const shows = (entry: Entry) => !retried.has(operations.byEntry.get(entry.id) ?? "");
+  const state = (await storage.getValue(laneState("main"), context))?.value;
+  // Every admitted model run on main has an admission before its result. Read the batch after those results are captured.
+  const admissions = await readAdmissions?.() ?? [];
+  const admittedIds = new Set(admissions.flatMap((row) => row.kind === "model" && row.operationId !== null ? [row.operationId] : []));
+  const reasons = admissionReasons(admissions);
+  const run = await historyRun(storage, state, context);
+  return { ...transcriptPage(entries, operations.byEntry, operations.unfinished, page), run: run && withAdmissionReason(run, reasons),
+    tool_results: historyToolResults(entries, operations.byEntry, scrub),
+    calls: await historyCalls(storage, entries, operations.byEntry, context, scrub),
+    runs: historyRuns(operations, state, admittedIds).map((item) => withAdmissionReason(item, reasons)) };
+}
+
+function transcriptPage(entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, unfinished: ReadonlySet<string>, page: HistoryPage) {
+  const items = historyItems(entries, byEntry);
+  const retried = retriedRuns(items, unfinished);
+  const shows = (entry: Entry) => !retried.has(byEntry.get(entry.id) ?? "");
   const shown = entries.filter(shows);
   const all = items.filter(({ entry }) => shows(entry));
   const next = page.offset + page.limit;
-  // The per-turn record spans the branch, including runs folded out of the transcript.
-  const state = (await storage.getValue(laneState("main"), context))?.value;
   return { messages: all.slice(page.offset, next).map((item) => item.message), revision: entries.at(-1)?.seq ?? 0,
-    next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(shown, pageEntries(shown, all, page)),
-    tool_results: historyToolResults(entries, operations.byEntry, scrub),
-    calls: await historyCalls(storage, entries, operations.byEntry, context, scrub),
-    runs: historyRuns(operations.active, operations.results, state, entries, operations.byEntry, admittedOperationIds) };
+    next_offset: all.length > next && next <= 1000 ? next : null, steps: historySteps(shown, pageEntries(shown, all, page)) };
 }
 
 /** The rows these entries show, each tagged with the run that wrote it. */
@@ -70,8 +72,7 @@ function pageEntries(entries: readonly Entry[], rows: readonly HistoryItem[], { 
   return entries.slice(positionOf(rows[offset]), positionOf(rows[offset + limit]));
 }
 
-async function historyRun(storage: Storage | Session, context: Context): Promise<SessionRunStatus | null> {
-  const state = (await storage.getValue(laneState("main"), context))?.value;
+async function historyRun(storage: Storage | Session, state: LaneState | undefined, context: Context): Promise<SessionRunStatus | null> {
   const id = state?.currentOperationId ?? state?.lastOperationId;
   if (!id) return null;
   const result = (await storage.getValue(operationResult(id), context))?.value;

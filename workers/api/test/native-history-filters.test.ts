@@ -126,7 +126,9 @@ void test("key-shaped values under ordinary property names and in answer text ar
   const { storage } = await turn(t, [RESPOND]);
   await injectToolResult(storage, { role: "toolResult", toolCallId: "call-shaped", toolName: "respond", isError: false, timestamp: 0,
     content: [{ type: "text", text: "raw" }],
-    details: { intent: "search_nearby", message: `prefix ${SK_PROBE} suffix`, data: { results: { summary: { echo: BEARER_PROBE } } } } });
+    details: { intent: "search_nearby", message: `prefix ${SK_PROBE} suffix`, data: { results: { summary: { echo: BEARER_PROBE } } },
+      session: { internal: "private state" }, route_history: [{ internal: "private route" }], debug: { internal: "private trace" },
+      errors: [{ code: "internal", message: "private diagnostic" }], session_digest: "internal digest", revision: 54 } });
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
   const forged = (read.tool_results ?? []).find((row) => row.tool_call_id === "call-shaped");
   assert.ok(forged !== undefined);
@@ -175,7 +177,8 @@ void test("internal tool annotations never enter the projected result", async (t
   await injectToolResult(storage, { role: "toolResult", toolCallId: "call-annotated", toolName: "forged", isError: false, timestamp: 0,
     content: [{ type: "text", text: "raw internal result_ref-9 handle" }],
     details: { visible: "kept", execution: { toolCallId: "call-annotated", args: {} }, frozenSummary: "s", executedFacts: [],
-      closure: { intent: "x" }, source_ref: "source-ref-1", result_ref: "result-ref-9" } });
+      closure: { intent: "x" }, source_ref: "source-ref-1", result_ref: "result-ref-9",
+      session: { internal: "private state" }, route_history: [{ internal: "private route" }], debug: { internal: "private trace" }, errors: ["private diagnostic"] } });
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
   const forged = (read.tool_results ?? []).find((row) => row.tool_call_id === "call-annotated");
   assert.ok(forged !== undefined);
