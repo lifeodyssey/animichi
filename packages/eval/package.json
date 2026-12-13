@@ -8,7 +8,7 @@
     "lint": "pnpm run lint:oxlint",
     "lint:oxlint": "oxlint --type-aware --deny-warnings .",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test \"test/*.test.ts\"",
+    "test": "mkdir -p junit-results && node --test --import tsx --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit-results/unit.junit.xml \"test/*.test.ts\"",
     "test:native": "node --import tsx --test \"test/native-*.test.ts\"",
     "eval:native": "node --import tsx --import ./scripts/instrument-evals.ts ./scripts/command-task.ts",
     "eval:record-captures": "node --import tsx ./scripts/record-captures.ts",

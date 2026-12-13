@@ -8,8 +8,8 @@
     "lint": "pnpm run lint:oxlint",
     "lint:oxlint": "oxlint --type-aware --deny-warnings .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
-    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "test": "vitest run --reporter=default --reporter=junit --outputFile.junit=junit-results/unit.junit.xml",
+    "test:integration": "vitest run --config vitest.integration.config.ts --reporter=default --reporter=junit --outputFile.junit=junit-results/integration.junit.xml",
     "dev": "wrangler dev",
     "test:worker": "vitest run --coverage"
   },

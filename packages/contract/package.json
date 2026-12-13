@@ -33,7 +33,7 @@
     "lint": "pnpm run lint:oxlint",
     "lint:oxlint": "oxlint --type-aware --deny-warnings .",
     "typecheck": "tsc --noEmit",
-    "test": "vitest run && pnpm run vet:baseline && pnpm run test:openapi-drift",
+    "test": "vitest run --reporter=default --reporter=junit --outputFile.junit=junit-results/unit.junit.xml && pnpm run vet:baseline && pnpm run test:openapi-drift",
     "test:openapi-drift": "pnpm run emit:openapi && bash ../../scripts/local-gates/contract-drift.sh",
     "emit:openapi": "node --import tsx scripts/emit-openapi.ts",
     "emit:tool-schemas": "node --import tsx scripts/emit-tool-schemas.ts",

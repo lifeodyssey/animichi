@@ -235,7 +235,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
-      id-token: write  # tokenless coverage upload (codecov `use_oidc`)
+      id-token: write  # tokenless coverage and test results upload (codecov `use_oidc`)
     strategy:
       fail-fast: false
       matrix:
@@ -281,6 +281,7 @@ jobs:
           curl -sS --retry 10 --retry-delay 1 --retry-all-errors -o /dev/null -D - http://127.0.0.1:8080/ \
             | grep -i '^x-egress-refusal: no-such-operation' || { docker logs egress; exit 1; }
       - name: Run the package's own gates
+        id: gates
         env:
           PACKAGE: ${{ matrix.package }}
           # The baseline is the merge base's copy of the published documents. Both
@@ -325,6 +326,29 @@ jobs:
           flags: ${{ matrix.package }}
           fail_ci_if_error: true
           use_oidc: true
+      # A failed gate can still leave reports. The collector needs the checked-out workspace.
+      - name: Collect test results
+        id: test_results
+        if: ${{ !cancelled() }}
+        env:
+          GATES_OUTCOME: ${{ steps.gates.outcome }}
+          PACKAGE: ${{ matrix.package }}
+        run: |
+          if [[ "$GATES_OUTCOME" != success && "$GATES_OUTCOME" != failure ]]; then
+            echo 'files=' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash .github/scripts/collect-junit-reports.sh --package "$PACKAGE"
+      - name: Publish test results
+        if: ${{ !cancelled() && steps.test_results.outputs.files != '' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: ${{ steps.test_results.outputs.files }}
+          flags: ${{ matrix.package }}
+          report_type: test_results
+          use_oidc: true
+          disable_search: true
+          fail_ci_if_error: true
 
   # Everything left here asserts a property of the committed tree: the text of a
   # workflow or action (group A), an invariant quantified over a `Dir.glob` or
@@ -382,6 +406,8 @@ jobs:
           bundle exec ruby .github/test/pr-verification-login.test.rb
           bundle exec ruby .github/test/pr-verification-plan.test.rb
           bundle exec ruby .github/test/pr-verification-schema.test.rb
+          bundle exec ruby .github/test/pr-verification-test-results-mutation.test.rb
+          bundle exec ruby .github/test/pr-verification-test-results.test.rb
           bundle exec ruby .github/test/pr-verification-toolchain-lane.test.rb
           bundle exec ruby .github/test/pr-verification-workspace.test.rb
           bundle exec ruby .github/test/pr-verification-zizmor.test.rb
@@ -431,6 +457,8 @@ jobs:
           bundle exec ruby test/repo-config/install-build-decisions-mutation.test.rb
           bundle exec ruby test/repo-config/install-build-decisions.test.rb
           bundle exec ruby test/repo-config/integration-lane-selection.test.rb
+          bundle exec ruby test/repo-config/junit-reports-mutation.test.rb
+          bundle exec ruby test/repo-config/junit-reports.test.rb
           bundle exec ruby test/repo-config/lint-scope.test.rb
           bundle exec ruby test/repo-config/no-real-clock-sleep-mutation.test.rb
           bundle exec ruby test/repo-config/no-real-clock-sleep.test.rb
@@ -522,6 +550,9 @@ jobs:
     if: ${{ needs.plan.result == 'success' && (needs.plan.outputs.web == 'true' || needs.plan.outputs.e2e == 'true' || needs.plan.outputs.deps == 'true') && (github.event_name != 'pull_request' || github.event.pull_request.draft == false) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write  # tokenless test results upload (codecov `use_oidc`)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -553,6 +584,7 @@ jobs:
       # therefore the package's own scripts, run the way the matrix runs every
       # other package's.
       - name: Run the browser package's own gates
+        id: gates
         run: |
           set -euo pipefail
           for script in lint typecheck test; do
@@ -587,6 +619,29 @@ jobs:
             echo "(\`.env.test\` supplies the credentials; see docs/ops/auth-migration-neon.md §4 Path A)."
           } >> "$GITHUB_STEP_SUMMARY"
           echo "::warning title=Live login proof not run::e2e/web-neon-login.spec.ts does not run in PR CI (this workflow holds no credentials). Locally: pnpm --filter animichi-e2e run test:login"
+      - name: Collect test results
+        id: test_results
+        if: ${{ !cancelled() }}
+        env:
+          GATES_OUTCOME: ${{ steps.gates.outcome }}
+        run: |
+          if [[ "$GATES_OUTCOME" != success && "$GATES_OUTCOME" != failure ]]; then
+            echo 'files=' >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bash .github/scripts/collect-junit-reports.sh --required \
+            e2e/junit-results/unit.junit.xml \
+            workers/api/junit-results/native-browser.junit.xml
+      - name: Publish test results
+        if: ${{ !cancelled() && steps.test_results.outputs.files != '' }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: ${{ steps.test_results.outputs.files }}
+          flags: animichi-e2e
+          report_type: test_results
+          use_oidc: true
+          disable_search: true
+          fail_ci_if_error: true
 
   # The schema gate (card B5 / #1363). The chain now lives inside a pnpm project, so the
   # affected matrix does see it — but that lane runs the package's own scripts, and neither of
