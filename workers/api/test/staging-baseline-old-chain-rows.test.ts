@@ -74,7 +74,7 @@ NEON_API_KEY=stub
 load_target() { :; }
 stranded_on_atlas() { DROP_MARKER_SCHEMA=true; OLD_CHAIN_APPROVED=true; BACKUP_NAME="${BACKUP}"; }
 refuse_business_rows() { echo "CALL refuse_business_rows" >&2; }
-neonctl() { echo "CALL neonctl $*" >&2; }
+neonctl() { echo "CALL neonctl $*" >&2; [ "$1 $2" != "branches list" ] || echo '[]'; }
 staging_psql() { echo "CALL psql $*" >&2; }
 main`).stderr.split("\n").filter((line) => /^CALL (neonctl branches create|psql \S+ -1|refuse_business_rows)/.test(line));
   assert.equal(writes.length, 3);
