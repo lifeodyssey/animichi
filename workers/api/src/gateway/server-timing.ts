@@ -26,10 +26,10 @@ export interface EdgeSegmentTimer {
   measure<T>(segment: TimedSegment, work: () => PromiseLike<T>): Promise<T>;
 }
 
-/** One timed request's recorded entries, held in Hono context while the route runs. */
+/** One timed request's recorder, held in Hono context while the route runs. */
 export interface EdgeTimingRecorder {
   readonly timer: EdgeSegmentTimer;
-  readonly entries: string[];
+  headerValue(): string | null;
 }
 
 const UNTIMED: EdgeSegmentTimer = {
@@ -54,11 +54,17 @@ async function timed<T>(entries: string[], segment: TimedSegment, work: () => Pr
   }
 }
 
+function formatTimingHeader(entries: readonly string[], startedAt: number): string | null {
+  if (entries.length === 0) return null;
+  return [...entries, metricEntry("edge-total", performance.now() - startedAt)].join(",");
+}
+
 function createRecorder(): EdgeTimingRecorder {
   const entries: string[] = [];
+  const startedAt = performance.now();
   return {
-    entries,
     timer: { measure: (segment, work) => timed(entries, segment, work) },
+    headerValue: () => formatTimingHeader(entries, startedAt),
   };
 }
 
@@ -68,11 +74,11 @@ function isReadableMethod(method: string): boolean {
 
 /**
  * The gateway's `Server-Timing` middleware for staging's public popularity read.
- * Mounted before the route handler, so a thrown binding error answered by
- * `app.onError` still leaves its timing behind, while a 400 rejected before any
- * timed step leaves no header. Uses `c.header(..., { append: true })` so an
- * immutable service-binding response is cloned cleanly and catalog's own
- * `Server-Timing` is preserved.
+ * Mounted outside `headAnswer` and the route handler, so HEAD response cleanup
+ * and thrown binding errors answered by `app.onError` are included in
+ * `edge-total`, while a 400 rejected before any timed step leaves no header.
+ * Uses `c.header(..., { append: true })` so an immutable service-binding
+ * response is cloned cleanly and catalog's own `Server-Timing` is preserved.
  */
 export const popularServerTiming: MiddlewareHandler<{
   Bindings: Env;
@@ -84,11 +90,9 @@ export const popularServerTiming: MiddlewareHandler<{
   }
   const recorder = createRecorder();
   c.set("edgeTiming", recorder);
-  const startedAt = performance.now();
   await next();
-  if (recorder.entries.length === 0) return;
-  recorder.entries.push(metricEntry("edge-total", performance.now() - startedAt));
-  c.header("Server-Timing", recorder.entries.join(","), { append: true });
+  const header = recorder.headerValue();
+  if (header !== null) c.header("Server-Timing", header, { append: true });
 };
 
 /** The segment timer for the request: active on staging's popular read, no-op elsewhere. */

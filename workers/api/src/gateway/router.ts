@@ -38,8 +38,8 @@ export function routingPath(request: Request): string {
 }
 
 export function routeGateway(app: GatewayApp, gates: GatewayDeps): void {
-  app.use("*", headAnswer);
   app.use(TIMED_PUBLIC_CATALOG_PATH, popularServerTiming);
+  app.use("*", headAnswer);
   for (const route of GATEWAY_ROUTES) app.on(route.method, honoPath(route.template), routeHandler(route, gates));
   app.notFound((c) => answered(c, "not-found", () => Promise.resolve(notFoundResponse())));
   app.onError((error, c) => gatewayFailure(error, c.get("requestClass") ?? "not-found"));
