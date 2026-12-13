@@ -7,6 +7,7 @@ import type { CompactionEntry, MessageEntry } from "@earendil-works/pi-agent-cor
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import { createCatalogClient } from "@animichi/agent/tools";
+import { selectionEntryData } from "@animichi/agent/selection-entry";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
 import { DoubledStorage } from "./doubles/history-storage.ts";
 
@@ -35,20 +36,10 @@ async function turn(t: TestContext, responses: Parameters<ReturnType<typeof faux
   return { storage, session };
 }
 
-/** One extra message entry chained onto the branch tip, with optional forged usage. */
-async function inject(storage: DoubledStorage, message: MessageEntry["message"], usageTokens: number | null, customType?: string) {
-  const tip = await storage.scanBranch({ start: (await storage.getValue(branchTip("main"), context))?.value ?? "", order: "newestFirst", limit: 1 }, context);
-  const parentId = tip[0]?.id ?? null;
-  const entry = customType === undefined
-    ? { id: `injected-${String(Date.now())}-${String(Math.random())}`, parentId, type: "message" as const, message }
-    : { id: `injected-c-${String(Math.random())}`, parentId, type: customType as never };
-  const writes: Parameters<DoubledStorage["commit"]>[0] = [insertEntry(entry as never), setValue(branchTip("main"), entry.id)];
-  if (usageTokens !== null) {
-    writes.push(insertUsage({ id: `injected-u-${String(Math.random())}`, entryId: entry.id, adjustment: false,
-      usage: { input: usageTokens, output: 1, cacheRead: 0, cacheWrite: 0, totalTokens: usageTokens + 1, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } } }));
-  }
-  await storage.commit(writes, context);
-  return entry.id;
+async function injectToolResult(storage: DoubledStorage, message: Extract<MessageEntry["message"], { role: "toolResult" }>) {
+  const parentId = (await storage.getValue(branchTip("main"), context))?.value ?? null;
+  const id = "fixture-tool-result";
+  await storage.commit([insertEntry({ id, parentId, type: "message", message }), setValue(branchTip("main"), id)], context);
 }
 
 void test("thinking content never enters a message or any projected field", async (t) => {
@@ -86,10 +77,16 @@ void test("usage rows of adjustments and of no entry are never reported", async 
 void test("custom entries that are not selections never enter the transcript", async (t) => {
   const { storage, session } = await turn(t, [RESPOND]);
   const branch = await session.branch("main", context);
-  await branch?.appendCustomEntry("animichi.internal", { note: "internal-only custom note" }, context);
+  assert.ok(branch);
+  const data = selectionEntryData("fixture-selection", {
+    request: { of: "points", pointIds: [], origin: null, locale: "en" }, step: "plan_selected", status: "empty",
+    clarificationId: null, rows: [], omitted: [], currentAnime: null,
+    response: { intent: "plan_selected", message: "Internal custom answer", status: "empty", data: {} },
+  });
+  await branch.appendCustomEntry("animichi.internal", data, context);
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
-  assert.doesNotMatch(JSON.stringify(read.messages), /internal-only custom note/);
-  assert.equal(read.tool_results?.some((row) => row.result?.includes("internal-only")), false);
+  assert.doesNotMatch(JSON.stringify(read.messages), /Internal custom answer/);
+  assert.equal(read.tool_results?.some((row) => row.result?.includes("Internal custom answer")), false);
 });
 
 void test("another branch's entries, usage and results never enter the main projection", async (t) => {
@@ -107,10 +104,10 @@ void test("another branch's entries, usage and results never enter the main proj
 
 void test("credential key names and key-shaped values never survive the projected result", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
-  await inject(storage, { role: "toolResult", toolCallId: "call-forged", toolName: "forged", isError: false, timestamp: 0,
+  await injectToolResult(storage, { role: "toolResult", toolCallId: "call-forged", toolName: "forged", isError: false, timestamp: 0,
     content: [{ type: "text", text: "raw" }],
-    details: { visible: "kept", api_key: "token-fixture-key", access_token: "token-fixture-access", authorization: "Bearer token-fixture",
-      nested: { clientSecret: "token-fixture-secret", value: "token-fixture-key" }, payer: "byok" } }, null);
+    details: { visible: "kept", api_key: "token-fixture-api", access_token: "token-fixture-access", authorization: "Bearer token-fixture",
+      nested: { clientSecret: "token-fixture-secret", value: "token-fixture-key" }, payer: "byok" } });
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
   const forged = (read.tool_results ?? []).find((row) => row.tool_name === "forged");
   assert.ok(forged !== undefined);
@@ -128,22 +125,22 @@ const BEARER_PROBE = "Bearer token-fixture-probe-0000000";
 
 void test("key-shaped values under ordinary property names and in answer text are shape-scrubbed", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
-  await inject(storage, { role: "toolResult", toolCallId: "call-shaped", toolName: "forged", isError: false, timestamp: 0,
+  await injectToolResult(storage, { role: "toolResult", toolCallId: "call-shaped", toolName: "respond", isError: false, timestamp: 0,
     content: [{ type: "text", text: "raw" }],
-    details: { visible: `prefix ${SK_PROBE} suffix`, nested: { echo: BEARER_PROBE } } }, null);
+    details: { intent: "search_nearby", message: `prefix ${SK_PROBE} suffix`, data: { results: { summary: { echo: BEARER_PROBE } } } } });
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
   const forged = (read.tool_results ?? []).find((row) => row.tool_call_id === "call-shaped");
   assert.ok(forged !== undefined);
-  const result = JSON.parse(forged.result ?? "null") as Record<string, unknown>;
-  assert.equal(result.visible, "prefix [redacted] suffix", "the shape is redacted even under an allowed name");
-  assert.equal((result.nested as Record<string, unknown>).echo, "[redacted]");
+  const projected = { intent: "search_nearby", message: "prefix [redacted] suffix", data: { results: { summary: { echo: "[redacted]" } } } };
+  assert.deepEqual(JSON.parse(forged.result ?? "null"), projected);
+  assert.deepEqual(read.messages.at(-1)?.response_data, { ...projected, success: true });
   assert.doesNotMatch(JSON.stringify(read), /token-fixture-probe-0000000/);
 });
 
 void test("provider-issued identity strings are shape-scrubbed at the history boundary", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
-  await inject(storage, { role: "toolResult", toolCallId: `call-${SK_PROBE}`, toolName: `forged-${SK_PROBE}`, isError: true, timestamp: 0,
-    content: [{ type: "text", text: "boom" }], details: { provider: SK_PROBE, model: "m" } }, null);
+  await injectToolResult(storage, { role: "toolResult", toolCallId: `call-${SK_PROBE}`, toolName: `forged-${SK_PROBE}`, isError: true, timestamp: 0,
+    content: [{ type: "text", text: "boom" }], details: { provider: SK_PROBE, model: "m" } });
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
   assert.equal((read.tool_results ?? []).some((row) => row.tool_call_id.includes(SK_PROBE) || row.tool_name.includes(SK_PROBE)), false,
     "a credential-shaped tool-call id or name never reaches the wire verbatim");
@@ -152,9 +149,9 @@ void test("provider-issued identity strings are shape-scrubbed at the history bo
 
 void test("byok material keys never survive while the payer label does", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
-  await inject(storage, { role: "toolResult", toolCallId: "call-keys", toolName: "forged", isError: false, timestamp: 0,
+  await injectToolResult(storage, { role: "toolResult", toolCallId: "call-keys", toolName: "forged", isError: false, timestamp: 0,
     content: [{ type: "text", text: "raw" }],
-    details: { byok_key: "k", "x-byok-key": "k", "x-byok-base-url": "https://example.invalid", private_key: "k", payer: "byok" } }, null);
+    details: { byok_key: "k", "x-byok-key": "k", "x-byok-base-url": "https://example.invalid", private_key: "k", payer: "byok" } });
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
   const forged = (read.tool_results ?? []).find((row) => row.tool_call_id === "call-keys");
   assert.ok(forged !== undefined);
@@ -164,10 +161,10 @@ void test("byok material keys never survive while the payer label does", async (
 
 void test("internal tool annotations never enter the projected result", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
-  await inject(storage, { role: "toolResult", toolCallId: "call-annotated", toolName: "forged", isError: false, timestamp: 0,
+  await injectToolResult(storage, { role: "toolResult", toolCallId: "call-annotated", toolName: "forged", isError: false, timestamp: 0,
     content: [{ type: "text", text: "raw internal result_ref-9 handle" }],
     details: { visible: "kept", execution: { toolCallId: "call-annotated", args: {} }, frozenSummary: "s", executedFacts: [],
-      closure: { intent: "x" }, source_ref: "source-ref-1", result_ref: "result-ref-9" } }, null);
+      closure: { intent: "x" }, source_ref: "source-ref-1", result_ref: "result-ref-9" } });
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
   const forged = (read.tool_results ?? []).find((row) => row.tool_call_id === "call-annotated");
   assert.ok(forged !== undefined);
@@ -177,9 +174,9 @@ void test("internal tool annotations never enter the projected result", async (t
 
 void test("an error tool result projects a null result and never the raw exception text", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
-  await inject(storage, { role: "toolResult", toolCallId: "call-error", toolName: "forged", isError: true, timestamp: 0,
+  await injectToolResult(storage, { role: "toolResult", toolCallId: "call-error", toolName: "forged", isError: true, timestamp: 0,
     content: [{ type: "text", text: "boom: internal file /var/lib/secrets" }],
-    details: { visible: "kept" } }, null);
+    details: { visible: "kept" } });
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
   const forged = (read.tool_results ?? []).find((row) => row.tool_call_id === "call-error");
   assert.ok(forged !== undefined);

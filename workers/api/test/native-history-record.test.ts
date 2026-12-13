@@ -6,7 +6,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCal
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import { createCatalogClient } from "@animichi/agent/tools";
 import { createOperationModels } from "@animichi/agent/models";
-import { insertUsage, operationMeta, operationResult, setValue } from "@earendil-works/pi-agent-core/harness/session";
+import { insertUsage, laneState, operationMeta, operationResult, setValue } from "@earendil-works/pi-agent-core/harness/session";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
 import { DoubledStorage } from "./doubles/history-storage.ts";
 
@@ -111,6 +111,27 @@ void test("the runs list carries the main-lane outcome and the latest stays sing
   assert.ok(only);
   assert.equal(only.status, "succeeded");
   assert.equal(only.run_id, saved.read.run?.run_id);
+});
+
+void test("record rows span the full branch on every transcript page", async (t) => {
+  const { storage, read } = await savedConversation(t, lookupThenAnswer);
+  const page = await readHistoryStorage(storage, { offset: 1, limit: 1 }, context);
+  assert.deepEqual(page.messages, read.messages.slice(1, 2));
+  assert.deepEqual(page.tool_results, read.tool_results);
+  assert.deepEqual(page.calls, read.calls);
+  assert.deepEqual(page.runs, read.runs);
+});
+
+void test("an empty branch reports the latest zero-entry terminal run and its active run last", async () => {
+  const storage = new DoubledStorage({ now: () => 0 });
+  await storage.commit([
+    setValue(operationMeta("active"), { operationId: "active", lane: "main", sourceTipId: null, startedAt: 1, intent: { kind: "run", promptEntryIds: [] } }),
+    setValue(operationResult("finished"), { operationId: "finished", kind: "run", status: "completed", fromTipId: null, tipId: null, startedAt: 2, endedAt: 3 }),
+    setValue(laneState("main"), { currentOperationId: "active", lastOperationId: "finished", inbox: [] }),
+  ], context);
+  const read = await readHistoryStorage(storage, { offset: 0, limit: 10 }, context);
+  assert.deepEqual(read.messages, []);
+  assert.deepEqual(read.runs, [{ run_id: "finished", status: "succeeded" }, { run_id: "active", status: "running" }]);
 });
 
 void test("a run caught mid-commit in both scans ends terminal once, its main metadata confirming attribution", async (t) => {

@@ -71,17 +71,17 @@ function readonlyDatabase(client: AdmissionDatabase, admissions: object[], scala
     const match = typeof filter === "object" && filter !== null ? filter as Partial<ScalarSeed> : {};
     return scalars.find((seed) => seed.namespace === match.namespace && seed.key === match.key);
   };
-  const chain = (table: string): object => new Proxy({}, {
+  const chain = (table: string, where?: unknown): object => new Proxy({}, {
     get(_target, property) {
       const name = String(property);
-      if (name === "where") return (filter: unknown) => {
-        if (table === "AgentAdmission") admissionReads.push({ via: "where", filter });
-        return chain(table);
+      if (name === "where") return (filter: unknown) => chain(table, filter);
+      if (name === "select" || name === "orderBy" || name === "limit") return () => chain(table, where);
+      if (name === "all") return () => {
+        if (table === "AgentAdmission") admissionReads.push({ via: "all", filter: where });
+        return Promise.resolve(table === "AgentAdmission" ? admissions : []);
       };
-      if (name === "select" || name === "orderBy" || name === "limit") return () => chain(table);
-      if (name === "all") return () => Promise.resolve(table === "AgentAdmission" ? admissions : []);
       if (name === "first") return (filter: unknown) => {
-        if (table === "AgentAdmission") admissionReads.push({ via: "first", filter });
+        if (table === "AgentAdmission") admissionReads.push({ via: "first", filter: filter ?? where });
         const found = table === "PiScalarValue" && filter !== undefined ? scalar(filter) : undefined;
         return Promise.resolve(found ? { value: found.value, seq: found.seq } : null);
       };
@@ -121,13 +121,13 @@ void test("readNativeHistory batches admission reads and enriches every terminal
     const scalars: ScalarSeed[] = [
       { namespace: "pi.branch.tip", key: "main", value: null, seq: 1 },
       { namespace: "pi.lane.state", key: "main", value: { currentOperationId: null, lastOperationId: "op-b", inbox: [] }, seq: 2 },
-      RUN("op-a", "completed", 1), RUN("op-b", "aborted", 2),
+      RUN("op-a", "completed", 1), RUN("op-b", "aborted", 2), RUN("op-c", "aborted", 3),
     ];
     const { admissionReads, db } = readonlyDatabase(client, admissions, scalars);
     const read = await readNativeHistory(db, "session-1", "owner-1", { offset: 0, limit: 10 });
     assert.ok(read !== null);
     assert.equal(admissionReads.length, 1, "one batched admission read, never one per run");
-    assert.deepEqual(admissionReads[0], { via: "where", filter: { sessionId: "session-1" } }, "the batch is scoped to this session");
+    assert.deepEqual(admissionReads[0], { via: "all", filter: { sessionId: "session-1" } }, "the batch is scoped to this session");
     assert.deepEqual(read.runs, [
       { run_id: "op-a", status: "succeeded" },
       { run_id: "op-b", status: "failed", reason: "deadline_exceeded" },

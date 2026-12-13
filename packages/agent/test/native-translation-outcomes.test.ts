@@ -32,3 +32,15 @@ for (const answer of [fauxAssistantMessage(""), fauxAssistantMessage("Failure", 
     await repo.close(BACKGROUND_CONTEXT);
   });
 }
+
+void test("translation retains the configured model identity when the completion omits it", async (t) => {
+  const { repo, toolContext } = await fixture(() => { throw new Error("No catalog call"); });
+  t.after(() => repo.close(BACKGROUND_CONTEXT));
+  const model = fauxProvider().getModel();
+  const completion = { ...fauxAssistantMessage(""), provider: "", model: "" };
+  const models = Object.assign(createModels(), { completeSimple: () => Promise.resolve(completion) });
+  toolContext.translation = { models, model, payer: "byok" };
+  const { message } = await executeTool(toolContext, "translate_anime_title", { title: "Title", target_language: "ja" }, [translateAnimeTitle]);
+  assert.deepEqual(message.details, { original: "Title", translated: "Title", source: "untranslated", confidence: 0, payer: "byok", provider: "faux", model: "faux-1" });
+  assert.deepEqual(message.usage, completion.usage);
+});
