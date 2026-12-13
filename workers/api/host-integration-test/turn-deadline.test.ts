@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
 import { pool, SESSION } from "./postgres.ts";
+import { nextNotification } from "./notification.ts";
 import { businessWorker, submission } from "./worker.ts";
 
 /**
@@ -41,20 +42,6 @@ async function terminalStatuses(operationId: string): Promise<string[]> {
   return (await pool.query<{ status: string }>(plan, [operationId])).rows.map((row) => row.status);
 }
 
-/**
- * The retry's terminal result is committed after its transcript entries — its user entry included — so
- * observing it is the durable proof that the folding inputs exist before the history read happens.
- */
-async function waitForTerminal(operationId: string): Promise<string> {
-  const deadline = Date.now() + BOUND_MS;
-  for (;;) {
-    const [status] = await terminalStatuses(operationId);
-    if (status !== undefined) return status;
-    if (Date.now() > deadline) throw new Error(`the retry never wrote its terminal result for ${operationId}`);
-    await new Promise((resolve) => { setTimeout(resolve, 100); });
-  }
-}
-
 void test("an abandoned client turn settles inside its budget instead of waiting for the provider", { timeout: 90_000 }, async (context) => {
   const { worker } = await businessWorker(context, { TEST_TURN_DEADLINE_MS: String(DEADLINE_MS) });
   const { settled } = await settlementObserver(context);
@@ -81,16 +68,16 @@ void test("a deadline-ended turn's completed-call usage and failure reason survi
   const admitted = await admittedTurn();
   const timedOut = admitted.find((row) => row.reason === "deadline_exceeded");
   assert.ok(timedOut, "the first asking ends deadline_exceeded");
-  // The same question asked again after the failure: the transcript folds the timed-out asking away, and the
-  // per-turn record is exactly what must not fold with it (#2004, way 4). The retry's terminal result is the
-  // durable observation that its asking is committed — without it this test could read history before the
-  // retry existed and never exercise the folding at all.
+  // The terminal commit follows the retry's user entry, so the notification fences the history read.
+  const terminal = await nextNotification(context, "host_test_terminal");
   const retry = await worker.dispatchFetch("https://host.test/abandon", { method: "POST", body: JSON.stringify({ ...submission, clientMessageId: "second" }) });
-  assert.equal(retry.status, 200, await retry.clone().text());
+  assert.equal(retry.status, 200);
+  assert.deepEqual(await retry.json(), { status: 200 });
   const retried = (await pool.query<AdmittedTurn>(
     "SELECT operation_id, state, rejection_reason AS reason, quota_refunded_at IS NOT NULL AS refunded FROM agent_admissions WHERE client_message_id = 'second'")).rows[0];
   assert.ok(retried, "the retry leaves its own admission");
-  assert.equal(await waitForTerminal(retried.operation_id), "completed", "the retry completes before the history read");
+  assert.equal(await terminal.arrived, retried.operation_id, "the retry's terminal commit is visible");
+  assert.deepEqual(await terminalStatuses(retried.operation_id), ["completed"]);
   const historyResponse = await worker.dispatchFetch(`https://host.test/v1/conversations/${SESSION}/messages`);
   assert.equal(historyResponse.status, 200, await historyResponse.clone().text());
   interface CallRow { run_id: string | null; kind: string; usage: { input: number; output: number; total_tokens: number } }

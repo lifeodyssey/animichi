@@ -6,6 +6,7 @@
  * row, and every output is scrubbed through the same boundary the stream
  * uses, so internal handles, credentials and other lanes never cross it.
  */
+import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import { ChatResponseDataPart } from "@animichi/contract";
 import { SessionHistoryMessage as SessionHistoryMessageShape } from "@animichi/contract/session-history-contract";
 import type { RunFailureReason, SessionHistoryCall, SessionHistoryMessage, SessionHistoryToolResult, SessionRunStatus } from "@animichi/contract/session-history-contract";
@@ -13,7 +14,7 @@ import type { Entry, LaneState, OperationMeta, OperationResultRecord, Session, S
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { UsageRow } from "@earendil-works/pi-agent-core/harness/session";
 import type { SecretScrub } from "../egress/secret-scrub.ts";
-import { domainPayload, publicValue } from "./public-content.ts";
+import { closurePayload, domainPayload, publicValue } from "./public-content.ts";
 import { nativeFailureReason } from "./failure-reason.ts";
 
 /** Every tool result on the branch — executed calls and pre-execution error results alike. */
@@ -57,15 +58,10 @@ function historyCall(row: UsageRow, byId: ReadonlyMap<string, Extract<Entry, { t
     cache_write: row.usage.cacheWrite, total_tokens: row.usage.totalTokens, cost: row.usage.cost.total };
   const base = { run_id: byEntry.get(entry.id) ?? null, entry_id: entry.id, seq: row.seq, usage };
   const message = entry.message;
-  if (message.role === "assistant") return [{ ...base, kind: "assistant" as const, provider: scrubbedIdentity(message.provider, scrub), model: scrubbedIdentity(message.model, scrub) }];
+  if (message.role === "assistant") return [{ ...base, kind: "assistant", provider: scrub.text(message.provider), model: scrub.text(message.model) }];
   if (message.role !== "toolResult") return [];
   return [{ ...base, kind: "tool" as const, tool_name: scrub.text(message.toolName),
     provider: detailIdentity(message.details, "provider", scrub), model: detailIdentity(message.details, "model", scrub) }];
-}
-
-/** A provider-issued identity string crosses the boundary shape-scrubbed like every other string. */
-function scrubbedIdentity(value: string, scrub: SecretScrub): string {
-  return scrub.text(value);
 }
 
 /** The model identity a tool persisted next to its payer, or null on rows older than that record. */
@@ -125,20 +121,42 @@ export function withAdmissionReason(run: SessionRunStatus, reasons: ReadonlyMap<
   return run.status === "failed" && reason !== undefined ? { ...run, reason } : run;
 }
 
-/**
- * The scrubbed structured-answer message a tool result or selection entry carries, reusable by the run
- * read exactly as the conversation history read uses it — the answer extraction, selection and closure
- * handling live here once, never re-derived per reader and never dependent on the paginated transcript.
- */
-export function historyAnswerMessage(details: unknown, timestamp: number, scrub: SecretScrub): SessionHistoryMessage[] {
+/** Answers in branch order, before retry folding or pagination. Within a run, newer tool answers replace older ones. */
+export function historyAnswers(entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, scrub: SecretScrub): ReadonlyMap<Entry, SessionHistoryMessage> {
+  const answers = new Map<Entry, SessionHistoryMessage>();
+  const latestToolAnswer = new Map<string, Entry>();
+  for (const entry of entries) {
+    const answer = historyAnswer(entry, scrub);
+    if (!answer) continue;
+    const operationId = byEntry.get(entry.id);
+    if (operationId && entry.type === "message") {
+      answers.delete(latestToolAnswer.get(operationId) ?? entry);
+      latestToolAnswer.set(operationId, entry);
+    }
+    answers.set(entry, operationId ? { ...answer, operation_id: operationId } : answer);
+  }
+  return answers;
+}
+
+function answerPayload(entry: Entry): unknown {
+  if (entry.type === "custom") {
+    try { return readSelectionEntry(entry)?.result.response; }
+    catch { return undefined; }
+  }
+  if (entry.type !== "message" || entry.message.role !== "toolResult") return undefined;
+  const { toolName, isError, details } = entry.message;
+  return toolName === "respond" && !isError ? details : closurePayload(details);
+}
+
+function historyAnswer(entry: Entry, scrub: SecretScrub): SessionHistoryMessage | undefined {
+  const details = answerPayload(entry);
+  if (details === undefined) return undefined;
   const parsed = ChatResponseDataPart.safeParse(domainPayload(details));
-  if (!parsed.success) return [];
+  if (!parsed.success) return undefined;
   const { intent, status, message, data, success, ui, generated_title } = parsed.data;
-  // The structured answer crosses the same scrubbed boundary the stream publishes; the internal envelope
-  // (session, route_history, debug, errors) is never part of it, and the contract parse keeps it typed.
   const response_data = SessionHistoryMessageShape.shape.response_data.parse(
     publicValue({ intent, status, message, data, success: success ?? true, ui, generated_title }, scrub));
-  return [{ role: "assistant", content: scrub.text(message ?? ""), response_data, created_at: new Date(timestamp).toISOString() }];
+  return { role: "assistant", content: scrub.text(message ?? ""), response_data, created_at: new Date(entry.timestamp).toISOString() };
 }
 
 /** The business record's reason, when the published vocabulary has a word for it, replaces the native one. */

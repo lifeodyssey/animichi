@@ -8,7 +8,7 @@ export function operationToolsNetwork(translate: boolean, nearby = false) {
       const body = await request.json<{ tools?: unknown[] }>();
       if (!body.tools?.length) return completion({ content: "Official translated title" }, "stop");
       mainRequests += 1;
-      if (mainRequests > 1) return completion({ tool_calls: [call(0, "respond", { kind: "greeting", message: "Finished" })] });
+      if (mainRequests > 1) return completion({ tool_calls: [call(0, "respond", { kind: translate ? "search" : "greeting", message: "Finished" })] });
       const calls = [call(0, "search_bangumi", { bangumi_id: "123" })];
       if (nearby) calls.push(call(1, "search_nearby", {}));
       if (translate) {

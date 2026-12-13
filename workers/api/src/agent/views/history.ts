@@ -4,12 +4,11 @@ import type { GetSessionHistoryResponse, SessionHistoryMessage, SessionRunStatus
 import { NeonStorage } from "@animichi/pi-session-neon";
 import { branchTip, laneState, operationResult, type Entry, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-agent-core/harness/context";
-import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import type { AdmissionDatabase } from "../admission/types.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
 import { publicFailureReason } from "./failure-reason.ts";
-import { closurePayload, messageText } from "./public-content.ts";
-import { admissionReasons, historyAnswerMessage, historyCalls, historyRuns, historyToolResults, runStatusOf, withAdmissionReason } from "./history-record.ts";
+import { messageText } from "./public-content.ts";
+import { admissionReasons, historyAnswers, historyCalls, historyRuns, historyToolResults, runStatusOf, withAdmissionReason } from "./history-record.ts";
 
 export interface HistoryPage { offset: number; limit: number }
 const scrub = new SecretScrub();
@@ -36,12 +35,13 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
   const tip = await storage.getValue(branchTip("main"), context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
-  const retried = retriedRuns(historyItems(entries, operations.byEntry), operations.unfinished);
-  const shown = entries.filter((entry) => !retried.has(operations.byEntry.get(entry.id) ?? ""));
-  const all = historyItems(shown, operations.byEntry);
+  const items = historyItems(entries, operations.byEntry);
+  const retried = retriedRuns(items, operations.unfinished);
+  const shows = (entry: Entry) => !retried.has(operations.byEntry.get(entry.id) ?? "");
+  const shown = entries.filter(shows);
+  const all = items.filter(({ entry }) => shows(entry));
   const next = page.offset + page.limit;
-  // The per-turn record is session-wide and unfolder: retried or failed runs keep their tool results, their
-  // usage rows and their outcomes even though the transcript hides the asking they belong to.
+  // The per-turn record spans the branch, including runs folded out of the transcript.
   const state = (await storage.getValue(laneState("main"), context))?.value;
   return { messages: all.slice(page.offset, next).map((item) => item.message), revision: entries.at(-1)?.seq ?? 0,
     next_offset: all.length > next && next <= 1000 ? next : null, run: await historyRun(storage, context), steps: historySteps(shown, pageEntries(shown, all, page)),
@@ -52,10 +52,15 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
 
 /** The rows these entries show, each tagged with the run that wrote it. */
 function historyItems(entries: readonly Entry[], byEntry: ReadonlyMap<string, string>): HistoryItem[] {
-  return newestAnswers(entries.flatMap((entry) => {
+  const answers = historyAnswers(entries, byEntry, scrub);
+  return entries.flatMap((entry) => {
+    const answer = answers.get(entry);
+    if (answer) return [{ entry, message: answer }];
+    const message = proseMessage(entry);
+    if (!message) return [];
     const operationId = byEntry.get(entry.id);
-    return historyMessage(entry).map((message) => ({ entry, message: { ...message, ...(operationId ? { operation_id: operationId } : {}) } }));
-  }));
+    return [{ entry, message: operationId ? { ...message, operation_id: operationId } : message }];
+  });
 }
 
 /** Every entry is on one page, shown or not: a page runs from its first row to the next page's, so the steps of a call
@@ -74,11 +79,6 @@ async function historyRun(storage: Storage | Session, context: Context): Promise
 }
 
 interface HistoryItem { entry: Entry; message: SessionHistoryMessage }
-/** The open page replaces a run's answer with each newer one, whoever wrote it; history keeps the same one. */
-function newestAnswers(items: HistoryItem[]): HistoryItem[] {
-  const newest = new Map(items.filter(isToolAnswer).map((item) => [item.message.operation_id, item]));
-  return items.filter((item) => !isToolAnswer(item) || item.message.operation_id === undefined || newest.get(item.message.operation_id) === item);
-}
 /** "Try again" asks a question that ended unfinished once more, in the same words; only the newest asking shows. An
  * unfinished asking's run is left out whole, what it said and the calls it made, when nothing outside that run comes
  * before the next question. A question answered, still running, or followed by another question stays. */
@@ -90,26 +90,12 @@ function isRetried({ message }: HistoryItem, after: readonly HistoryItem[], unfi
   const next = after.findIndex((item) => item.message.role === "user");
   return after[next]?.message.content === message.content && after.slice(0, next).every((item) => item.message.operation_id === message.operation_id);
 }
-/** A tool result only becomes a history message when it carries an answer. */
-function isToolAnswer({ entry }: HistoryItem): boolean {
-  return entry.type === "message" && entry.message.role === "toolResult";
-}
 
-function historyMessage(entry: Entry): SessionHistoryMessage[] {
-  if (entry.type === "custom") {
-    try { const selected = readSelectionEntry(entry); return selected ? historyAnswerMessage(selected.result.response, entry.timestamp, scrub) : []; }
-    catch { return []; }
-  }
-  if (entry.type !== "message") return [];
-  const message = entry.message;
-  if (message.role === "toolResult") return historyAnswerMessage(message.toolName === "respond" && !message.isError ? message.details : closurePayload(message.details), entry.timestamp, scrub);
-  if (message.role !== "user" && message.role !== "assistant") return [];
-  return proseMessage(message, entry.timestamp);
-}
-
-/** What a person or the assistant said. The calls an assistant made are its own working, and a message that only makes
- * them says nothing. */
-function proseMessage(message: Extract<import("@earendil-works/pi-agent-core").AgentMessage, { role: "user" | "assistant" }>, timestamp: number): SessionHistoryMessage[] {
+/** What a person or the assistant said. The calls an assistant made are its own working. */
+function proseMessage(entry: Entry): SessionHistoryMessage | undefined {
+  if (entry.type !== "message") return undefined;
+  const { message, timestamp } = entry;
+  if (message.role !== "user" && message.role !== "assistant") return undefined;
   const content = scrub.text(messageText(message));
-  return content ? [{ role: message.role, content, created_at: new Date(timestamp).toISOString(), response_data: null }] : [];
+  return content ? { role: message.role, content, created_at: new Date(timestamp).toISOString(), response_data: null } : undefined;
 }

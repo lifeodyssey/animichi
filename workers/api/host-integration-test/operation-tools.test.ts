@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
+import type { GetSessionHistoryResponse } from "@animichi/contract/session-history-contract";
+import type { Entry, UsageRow } from "@earendil-works/pi-agent-core/harness/session";
 import { pool, SESSION } from "./postgres.ts";
 import { defaultWorker, chatHeaders, chatBody } from "./default-worker.ts";
 import { operationToolsNetwork } from "./operation-tools-fixture.ts";
@@ -33,54 +35,70 @@ void test("actual BYOK tools use the caller's translation model and requested Ch
   // model identity, and the run's outcome — legacy fields keeping the shape they always had (#2004).
   const historyResponse = await worker.dispatchFetch(`https://host.test/v1/conversations/${SESSION}/messages`);
   assert.equal(historyResponse.status, 200);
-  assertHistoryRecord(await historyResponse.json() as HistoryRead);
+  const records = await pool.query<{ payload: Entry }>("SELECT payload FROM pi_records WHERE session_id=$1 AND kind='entry' ORDER BY seq", [SESSION]);
+  const admission = await pool.query<{ operation_id: string }>("SELECT operation_id FROM agent_admissions WHERE session_id=$1 AND client_message_id='native-first'", [SESSION]);
+  const runId = admission.rows[0]?.operation_id;
+  assert.ok(runId);
+  const history = await historyResponse.json() as GetSessionHistoryResponse;
+  const usage = await pool.query<{ payload: UsageRow }>("SELECT payload FROM pi_records WHERE session_id=$1 AND kind='usage' ORDER BY seq", [SESSION]);
+  assert.deepEqual(history.calls?.map(({ entry_id, seq }) => ({ entry_id, seq })),
+    usage.rows.map(({ payload }) => ({ entry_id: payload.entryId, seq: payload.seq })));
+  assertHistoryRecord(history, runId, records.rows.map(({ payload }) => payload));
 });
 
-interface HistoryRow { tool_name: string; is_error: boolean; result: string | null }
-interface CallRow { kind: string; tool_name?: string; provider: string | null; model: string | null; usage: { input: number; output: number; total_tokens: number; cost: number } }
-interface AnswerPart { intent?: string; success?: boolean; status?: string; message?: string; data?: unknown; ui?: unknown; generated_title?: unknown }
-interface StepRow { run_id: string; step_index: number; tool_name: string; params: string }
-interface HistoryRead { messages: { role: string; response_data: AnswerPart | null }[];
-  run: { status: string }; steps: StepRow[]; tool_results: HistoryRow[]; calls: CallRow[]; runs: { status: string; reason?: string }[] }
-
-function assertHistoryRecord(history: HistoryRead): void {
-  assert.equal(history.run.status, "succeeded");
-  assert.deepEqual(history.runs.map((run) => run.status), ["succeeded"]);
-  // Every tool of the turn, including the unregistered call's pre-execution error result.
-  assert.deepEqual(history.tool_results.map((row) => ({ tool_name: row.tool_name, is_error: row.is_error, result_null: row.result === null })).sort((a, b) => a.tool_name.localeCompare(b.tool_name)),
-    [{ tool_name: "definitely_not_a_tool", is_error: true, result_null: true },
-      { tool_name: "respond", is_error: false, result_null: false },
-      { tool_name: "search_bangumi", is_error: false, result_null: false },
-      { tool_name: "translate_anime_title", is_error: false, result_null: false }]);
-  for (const row of history.tool_results.filter((entry) => !entry.is_error)) {
-    const result = JSON.parse(row.result ?? "null") as Record<string, unknown>;
-    assert.equal("execution" in result, false, "internal annotations never enter the projection");
-    assert.doesNotMatch(JSON.stringify(result), /private-caller-key/);
+function assertHistoryRecord(history: GetSessionHistoryResponse, runId: string, entries: Entry[]): void {
+  const { tool_results: tools, calls } = history;
+  assert.ok(tools);
+  assert.ok(calls);
+  assert.deepEqual(history.runs, [{ run_id: runId, status: "succeeded" }]);
+  assert.deepEqual(tools.map(({ tool_name }) => tool_name).sort(),
+    ["definitely_not_a_tool", "respond", "search_bangumi", "translate_anime_title"]);
+  const errorEntry = entries.find((entry) => entry.type === "message" && entry.message.role === "toolResult" && entry.message.toolName === "definitely_not_a_tool");
+  assert.ok(errorEntry);
+  assert.deepEqual(tools.find(({ tool_name }) => tool_name === "definitely_not_a_tool"), {
+    run_id: runId, entry_id: errorEntry.id, seq: errorEntry.seq, tool_call_id: "native-definitely_not_a_tool",
+    tool_name: "definitely_not_a_tool", is_error: true, result: null,
+  });
+  for (const row of tools.filter(({ tool_name }) => tool_name !== "definitely_not_a_tool")) {
+    assert.equal(row.is_error, false);
+    assert.ok(row.result);
+    assert.doesNotMatch(row.result, /"execution"|private-caller-key/);
   }
-  const translationRow = history.tool_results.find((row) => row.tool_name === "translate_anime_title");
-  // The recorded identity is the dialect's provider (`openai` for the openai-compatible family,
-  // `byok-headers.ts`), never the family label the caller sent.
-  assert.equal((JSON.parse(translationRow?.result ?? "null") as Record<string, unknown>).provider, "openai");
-  const fallback = history.calls.find((call) => call.kind === "tool");
-  assert.ok(fallback);
-  assert.deepEqual({ tool_name: fallback.tool_name, provider: fallback.provider, model: fallback.model },
-    { tool_name: "translate_anime_title", provider: "openai", model: "gpt-4.1" });
-  assert.deepEqual({ input: fallback.usage.input, output: fallback.usage.output, total: fallback.usage.total_tokens }, { input: 30, output: 20, total: 50 });
-  const assistants = history.calls.filter((call) => call.kind === "assistant");
-  assert.deepEqual(assistants.map((call) => call.usage.total_tokens), [50, 50], "each generation reports its own usage, never a running total");
-  assert.deepEqual(assistants.map((call) => ({ provider: call.provider, model: call.model })),
-    Array<{ provider: string; model: string }>(2).fill({ provider: "openai", model: "gpt-4.1" }),
-    "each assistant generation carries the caller's own model identity");
-  // The complete widened structured answer of this turn, pinned against the recorded result.
-  const answer = history.messages.find((message) => message.response_data !== null)?.response_data;
-  assert.deepEqual(answer, { intent: "greet_user", success: true, message: "Finished", data: {} });
-  // The legacy surface keeps its exact shape: the settled steps of the executed tools, in order.
-  assert.deepEqual(history.steps.map((step) => ({ keys: Object.keys(step).sort(), tool_name: step.tool_name, params: JSON.parse(step.params) as object })),
-    [{ keys: ["params", "run_id", "step_index", "tool_name"], tool_name: "search_bangumi", params: { bangumi_id: "123" } },
-      { keys: ["params", "run_id", "step_index", "tool_name"], tool_name: "translate_anime_title", params: { title: "Original title", target_language: "en" } },
-      { keys: ["params", "run_id", "step_index", "tool_name"], tool_name: "respond", params: { kind: "greeting", message: "Finished" } }]);
-  assert.equal(history.messages.some((message) => message.role === "user"), true, "the transcript still opens with the asking");
-  assert.equal(history.steps.every((step) => step.tool_name !== "definitely_not_a_tool"), true, "a call that never executed has no witness step");
+  const translation = tools.find(({ tool_name }) => tool_name === "translate_anime_title");
+  assert.ok(translation);
+  assert.deepEqual(JSON.parse(translation.result ?? "null"), { original: "Original title", translated: "Official translated title",
+    source: "llm", confidence: 0.6, payer: "byok", provider: "openai", model: "gpt-4.1" });
+  const translationCall = calls.find((call) => call.kind === "tool");
+  assert.equal(translationCall?.entry_id, translation.entry_id);
+  const usage = { input: 30, output: 20, cache_read: 0, cache_write: 0, total_tokens: 50, cost: 0 };
+  const assistant = { run_id: runId, kind: "assistant", provider: "openai", model: "gpt-4.1", usage };
+  assert.deepEqual(calls.map(({ entry_id: _entry, seq: _seq, ...call }) => call), [assistant,
+    { ...assistant, kind: "tool", tool_name: "translate_anime_title" }, assistant]);
+  assertLegacyHistory(history, runId, entries);
+}
+
+function assertLegacyHistory(history: GetSessionHistoryResponse, runId: string, entries: Entry[]): void {
+  const tools = entries.flatMap((entry) => entry.type === "message" && entry.message.role === "toolResult" ? [[entry.message.toolName, entry] as const] : []);
+  const byName = new Map(tools);
+  const response = byName.get("respond");
+  const search = byName.get("search_bangumi");
+  const user = entries.find((entry) => entry.type === "message" && entry.message.role === "user");
+  assert.ok(response);
+  assert.ok(search?.message.role === "toolResult");
+  assert.ok(user);
+  const { rows } = search.message.details as { rows: unknown[] };
+  assert.equal(rows.length, 1);
+  assert.deepEqual(history.messages, [
+    { role: "user", content: "Hello", response_data: null, operation_id: runId, created_at: new Date(user.timestamp).toISOString() },
+    { role: "assistant", content: "Finished", operation_id: runId, created_at: new Date(response.timestamp).toISOString(),
+      response_data: { intent: "search_bangumi", success: true, message: "Finished", data: { results: { kind: "bangumi", rows, row_count: 1 } } } },
+  ]);
+  assert.equal(history.revision, entries.at(-1)?.seq);
+  assert.equal(history.next_offset, null);
+  assert.deepEqual(history.run, { run_id: runId, status: "succeeded" });
+  const step = (tool_name: string, params: object) => ({ tool_name, run_id: runId, step_index: byName.get(tool_name)?.seq, params });
+  assert.deepEqual(history.steps?.map((row) => ({ ...row, params: JSON.parse(row.params) as unknown })), [step("search_bangumi", { bangumi_id: "123" }),
+    step("translate_anime_title", { title: "Original title", target_language: "en" }), step("respond", { kind: "search", message: "Finished" })]);
 }
 
 void test("a cold default host recovers the accepted operation's Japanese locale and shared GPS before executing catalog tools", async (context) => {

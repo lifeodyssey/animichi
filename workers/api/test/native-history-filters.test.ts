@@ -118,10 +118,9 @@ void test("credential key names and key-shaped values never survive the projecte
   assert.doesNotMatch(forged.result ?? "", /token-fixture-access|Bearer token-fixture|token-fixture-secret|clientSecret/);
 });
 
-// Obviously-fake shape probes: they match the scrubber's key shapes but carry
-// no entropy and no checksum, so no scanner can mistake them for live keys.
-const SK_PROBE = "sk-token-fixture-probe-0000000";
-const BEARER_PROBE = "Bearer token-fixture-probe-0000000";
+// Synthetic fixtures assembled from the prefixes matched by SecretScrub.
+const SK_PROBE = ["sk", "fixture-fixture-fixture"].join("-");
+const BEARER_PROBE = ["Bearer", "fixture-fixture-fixture"].join(" ");
 
 void test("key-shaped values under ordinary property names and in answer text are shape-scrubbed", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
@@ -134,17 +133,29 @@ void test("key-shaped values under ordinary property names and in answer text ar
   const projected = { intent: "search_nearby", message: "prefix [redacted] suffix", data: { results: { summary: { echo: "[redacted]" } } } };
   assert.deepEqual(JSON.parse(forged.result ?? "null"), projected);
   assert.deepEqual(read.messages.at(-1)?.response_data, { ...projected, success: true });
-  assert.doesNotMatch(JSON.stringify(read), /token-fixture-probe-0000000/);
+  assert.ok(!JSON.stringify(read).includes(BEARER_PROBE));
 });
 
-void test("provider-issued identity strings are shape-scrubbed at the history boundary", async (t) => {
+void test("provider-issued identity strings are shape-scrubbed on error results and recorded calls", async (t) => {
   const { storage } = await turn(t, [RESPOND]);
   await injectToolResult(storage, { role: "toolResult", toolCallId: `call-${SK_PROBE}`, toolName: `forged-${SK_PROBE}`, isError: true, timestamp: 0,
-    content: [{ type: "text", text: "boom" }], details: { provider: SK_PROBE, model: "m" } });
+    content: [{ type: "text", text: "boom" }], details: { provider: SK_PROBE, model: BEARER_PROBE } });
+  const assistant = fauxAssistantMessage("Assistant words");
+  const usage = { input: 10, output: 2, cacheRead: 0, cacheWrite: 0, totalTokens: 12, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+  await storage.commit([
+    insertEntry({ id: "assistant-identity", type: "message", parentId: "fixture-tool-result", message: { ...assistant, provider: SK_PROBE, model: BEARER_PROBE } }),
+    setValue(branchTip("main"), "assistant-identity"),
+    insertUsage({ id: "tool-identity-usage", entryId: "fixture-tool-result", usage, adjustment: false }),
+    insertUsage({ id: "assistant-identity-usage", entryId: "assistant-identity", usage, adjustment: false }),
+  ], context);
   const read = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
-  assert.equal((read.tool_results ?? []).some((row) => row.tool_call_id.includes(SK_PROBE) || row.tool_name.includes(SK_PROBE)), false,
-    "a credential-shaped tool-call id or name never reaches the wire verbatim");
-  assert.doesNotMatch(JSON.stringify(read.tool_results) + JSON.stringify(read.calls), /token-fixture-probe-0000000/);
+  const toolResult = read.tool_results?.find((row) => row.entry_id === "fixture-tool-result");
+  assert.deepEqual({ id: toolResult?.tool_call_id, name: toolResult?.tool_name, result: toolResult?.result },
+    { id: "call-[redacted]", name: "forged-[redacted]", result: null });
+  assert.deepEqual(read.calls?.slice(-2).map(({ tool_name, provider, model }) => ({ tool_name, provider, model })), [
+    { tool_name: "forged-[redacted]", provider: "[redacted]", model: "[redacted]" },
+    { tool_name: undefined, provider: "[redacted]", model: "[redacted]" },
+  ]);
 });
 
 void test("byok material keys never survive while the payer label does", async (t) => {

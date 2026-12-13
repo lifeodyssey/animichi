@@ -56,11 +56,8 @@ function legacyPayload() {
 
 describe("the legacy surface parses unchanged", () => {
   it("parses the complete pre-widening shape byte-for-byte, none of the new keys anywhere", () => {
-    const parsed = GetSessionHistoryResponse.parse(legacyPayload());
-    expect(parsed.tool_results).toBeUndefined();
-    expect(parsed.calls).toBeUndefined();
-    expect(parsed.runs).toBeUndefined();
-    expect(parsed).toEqual(legacyPayload());
+    const legacy = legacyPayload();
+    expect(GetSessionHistoryResponse.parse(legacy)).toStrictEqual(legacy);
   });
 
   it("parses the explicit nulls the retired route sent for the same page", () => {
