@@ -122,7 +122,7 @@ void test("record rows span the full branch on every transcript page", async (t)
   assert.deepEqual(page.runs, read.runs);
 });
 
-void test("an empty branch reports the latest zero-entry terminal run and its active run last", async () => {
+void test("an empty branch orders active and zero-entry terminal runs by start time", async () => {
   const storage = new DoubledStorage({ now: () => 0 });
   await storage.commit([
     setValue(operationMeta("active"), { operationId: "active", lane: "main", sourceTipId: null, startedAt: 1, intent: { kind: "run", promptEntryIds: [] } }),
@@ -131,7 +131,7 @@ void test("an empty branch reports the latest zero-entry terminal run and its ac
   ], context);
   const read = await readHistoryStorage(storage, { offset: 0, limit: 10 }, context);
   assert.deepEqual(read.messages, []);
-  assert.deepEqual(read.runs, [{ run_id: "finished", status: "succeeded" }, { run_id: "active", status: "running" }]);
+  assert.deepEqual(read.runs, [{ run_id: "active", status: "running" }, { run_id: "finished", status: "succeeded" }]);
 });
 
 void test("a run caught mid-commit in both scans ends terminal once, its main metadata confirming attribution", async (t) => {

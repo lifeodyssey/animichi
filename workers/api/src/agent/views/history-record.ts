@@ -79,7 +79,7 @@ function detailIdentity(details: unknown, field: "provider" | "model", scrub: Se
 
 interface ClaimedRun { operationId: string; startedAt: number; run: SessionRunStatus }
 
-/** Active runs follow terminal runs. A terminal result wins when the scans also saw its active metadata. */
+/** Runs follow start time. A terminal result wins when the scans also saw its active metadata. */
 export function historyRuns({ active, results, firstSeq }: HistoryOperations, state: LaneState | undefined, admittedIds: ReadonlySet<string>): SessionRunStatus[] {
   const mainIds = new Set([...firstSeq.keys(), ...admittedIds, ...active.map(({ operationId }) => operationId),
     state?.currentOperationId, state?.lastOperationId]);
@@ -93,8 +93,7 @@ export function historyRuns({ active, results, firstSeq }: HistoryOperations, st
 
 function compareRuns(left: ClaimedRun, right: ClaimedRun, firstSeq: ReadonlyMap<string, number>): number {
   const sequence = (run: ClaimedRun) => firstSeq.get(run.operationId) ?? Number.MAX_SAFE_INTEGER;
-  return Number(left.run.status === "running") - Number(right.run.status === "running")
-    || left.startedAt - right.startedAt || sequence(left) - sequence(right) || left.operationId.localeCompare(right.operationId);
+  return left.startedAt - right.startedAt || sequence(left) - sequence(right) || left.operationId.localeCompare(right.operationId);
 }
 
 /** Only a result is an ending: a completed operation succeeded, every other terminal status failed.
