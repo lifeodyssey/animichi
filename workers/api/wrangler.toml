@@ -101,10 +101,9 @@ main = "src/entry.ts"
 [vars]
 # APP_ENV (issue #498): each ring declares its own value — `[vars]`
 # "development", staging "staging", production "production" — so an environment
-# can never claim another's name. The Python process that read it (and tagged
-# its Logfire traces) is deleted (#1605); the three distinct values stay pinned
-# by `test/wrangler-toml.test.ts` as the #498 regression guard until the
-# Python-tree removal retires the entry (#1607).
+# can never claim another's name. `src/gateway/server-timing.ts` reads it
+# fail-closed (`"staging"` alone writes edge Server-Timing on the public
+# popularity read), and `test/wrangler-toml.test.ts` pins all three values.
 APP_ENV = "development"
 CATALOG_API_URL = "http://catalog.internal"
 ANON_ACCESS_ENABLED = "true"
@@ -282,9 +281,8 @@ destinations = ["animichi-prod-logfire-traces"]
 
 [env.production.vars]
 # APP_ENV (issue #498): the deployed environment's own name — see the default
-# ring's note; the Python process that read it is deleted (#1605), and it was
-# once a fail-closed required key of the container env (`CONTAINER_REQUIRED_KEYS`),
-# which is why a wrong or missing entry was loud rather than silent.
+# ring's note; `src/gateway/server-timing.ts` reads it fail-closed so
+# production writes no edge Server-Timing.
 APP_ENV = "production"
 CATALOG_API_URL = "http://catalog.internal"
 # Visitors may try the chat without an account, within the daily ceilings below
@@ -519,9 +517,9 @@ binding = "DOCS_ASSETS"
 bucket_name = "docs-assets-staging"
 
 [env.staging.vars]
-# APP_ENV (issue #498): staging traces must be distinguishable from production's,
-# so this block declares its own value — see the default ring's note for why the
-# three stay distinct and why the entry is still declared with no reader.
+# APP_ENV (issue #498): staging's own name — `src/gateway/server-timing.ts`
+# reads it fail-closed so staging alone writes edge Server-Timing on the public
+# popularity read, and `test/wrangler-toml.test.ts` pins all three rings.
 APP_ENV = "staging"
 CATALOG_API_URL = "http://catalog.internal"
 # CORS_ALLOWED_ORIGIN — the Python agent service's CORS allowlist (#527/#528,

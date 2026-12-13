@@ -94,6 +94,11 @@ retired run engine and envelope paths have no forwarding modules.
   and public catalog forwards send it on `X-Request-Id` (`@animichi/contract/internal-binding`) and
   the response returns it under that name. A structured record wraps its fields in
   `withRequestId(...)`, which adds `request_id` inside a request and nothing outside one.
+- **`Server-Timing` on staging's popular read** (`src/gateway/server-timing.ts`). On staging alone
+  (`APP_ENV === "staging"`, fail-closed), `GET`/`HEAD /catalog/public/popular` appends the gateway's
+  segments (`edge-rate-limit`, `edge-catalog`, `edge-total`) beside catalog's `db-connect`,
+  `db-query` and `total`, as metric names and milliseconds only. Production, development and an
+  unset `APP_ENV` write no edge `Server-Timing`.
 - Routing is Hono's: each route is one entry of `src/gateway/route-table.ts` (method, path
   template, record class, rate cell, service), mounted by `src/gateway/router.ts`; `app.ts` only
   wires it up. A route's rate cell (`src/gateway/rate-policy.ts`) is part of its entry, so routing

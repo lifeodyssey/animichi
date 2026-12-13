@@ -44,14 +44,16 @@ export function imageResponse({ env, request, ctx }: RouteCall): Promise<Respons
   return handleImageProxy(request, ctx, env.DOCS_ASSETS);
 }
 
-export async function publicCatalogResponse({ env, request, route }: RouteCall): Promise<Response> {
+export async function publicCatalogResponse({ env, request, route, timing }: RouteCall): Promise<Response> {
   const { pathname, searchParams } = new URL(request.url);
   if (unexpectedPublicCatalogQueryParam(pathname, [...searchParams.keys()]) !== null) {
     return gatewayRejection("unexpected_query", 400, "This route does not accept that query parameter.");
   }
-  const guarded = await guardPolicy(env, route.rate, publicReadKey(request), authRateLimitConfigFrom(env));
+  const guarded = await timing.measure("edge-rate-limit", () =>
+    guardPolicy(env, route.rate, publicReadKey(request), authRateLimitConfigFrom(env)),
+  );
   if (guarded !== null) return guarded;
-  return forwardPublicCatalog(env, request);
+  return timing.measure("edge-catalog", () => forwardPublicCatalog(env, request));
 }
 
 export async function usersResponse({ env, request, ctx, gates, route }: RouteCall): Promise<Response> {
