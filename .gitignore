@@ -79,6 +79,7 @@ data/raw/
 
 # Test outputs
 test_results.json
+junit-results/
 e2e/.auth/
 
 # Git worktrees

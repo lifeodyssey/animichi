@@ -76,6 +76,11 @@ required() {
 # shellcheck source=infra/database-access/reset-staging-baseline.old-chain.sh
 . "$ROOT/infra/database-access/reset-staging-baseline.old-chain.sh"
 
+# The backup branch's lookup, reuse and creation: `backup_exists`, `backup_holds_marker` and
+# `ensure_backup`, where the lookup's failure refuses the reset rather than reading as absence.
+# shellcheck source=infra/database-access/reset-staging-baseline.backup.sh
+. "$ROOT/infra/database-access/reset-staging-baseline.backup.sh"
+
 # neonctl at the version the root lockfile resolved for infra's catalog range, installed by
 # CD's root frozen install before this step, its analytics off; every Neon call goes through here.
 neonctl() { pnpm --dir "$ROOT/infra" exec neonctl --no-analytics "$@"; }
@@ -234,31 +239,6 @@ refuse_business_rows() {
   local unapproved
   unapproved="$(LC_ALL=C comm -23 <(grep . <<<"$ROWS" | LC_ALL=C sort) <(LC_ALL=C sort <<<"$APPROVED"))"
   [[ -z "$unapproved" ]] || fail "refusing reset: business rows in ${unapproved//$'\n'/, }, which $APPROVED_ROWS does not approve"
-}
-
-BACKUP_CREATED_AT=""
-backup_exists() {
-  BACKUP_CREATED_AT="$(neonctl branches list --project-id "$PROJECT_ID" --output json \
-    | jq -r --arg name "$BACKUP_NAME" 'first(.[] | select(.name == $name) | .created_at)')"
-  [[ -n "$BACKUP_CREATED_AT" ]]
-}
-
-# A backup a retried run finds is reused, but one taken before the marker schema's last write
-# cannot give that write back: dropping the schema under it would be a one-way door (#1781).
-MARKER_SCHEMA_LAST_WRITE="greatest((SELECT max(updated_at) FROM $MARKER_SCHEMA.marker),
-  (SELECT max(created_at) FROM $MARKER_SCHEMA.ledger), (SELECT max(created_at) FROM $MARKER_SCHEMA.contract))"
-backup_holds_marker() {
-  [[ "$DROP_MARKER_SCHEMA" == true ]] || return 0
-  [[ "$BACKUP_CREATED_AT" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9:]+)$ ]] \
-    || fail "refusing reset: cannot read when $BACKUP_NAME was taken: $BACKUP_CREATED_AT"
-  query_bool "SELECT '$BACKUP_CREATED_AT'::timestamptz >= $MARKER_SCHEMA_LAST_WRITE" \
-    || fail "refusing reset: $BACKUP_NAME was taken at $BACKUP_CREATED_AT, before the $MARKER_SCHEMA writes it would have to restore"
-}
-
-ensure_backup() {
-  if backup_exists; then backup_holds_marker; return; fi
-  neonctl branches create --project-id "$PROJECT_ID" \
-    --parent "$BRANCH_ID" --name "$BACKUP_NAME" --no-compute --output json >/dev/null
 }
 
 # Two transactions, one per role (#1949): the marker schema's drop runs as its owner, then the

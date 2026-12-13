@@ -101,7 +101,15 @@ fi
 echo "branches $2" >> "${CALL_LOG:?}"
 [ "$2" != create ] || PGPASSWORD=gate psql -h 127.0.0.1 -p "${PORT:?}" -U postgres -d "${CASE_DB:?}" -qtAc \
   "SELECT coalesce(to_regnamespace('prisma_contract')::text, 'absent')" > "$CALL_LOG.backup-saw"
-[ "$2" != list ] || echo "${BRANCH_LIST:-[]}"
+# BRANCH_LIST_EXIT models the lookup itself failing — a Neon API, network or auth error answers
+# non-zero — where BRANCH_LIST alone can only shape what a successful lookup answers. The answer
+# is printed exactly as the case wrote it: `${BRANCH_LIST-[]}` keeps an explicitly empty answer
+# empty (a `:-` default would read it as unset and answer `[]` for it), and printf adds nothing —
+# an echo's newline would make the zero-byte answer impossible to write.
+if [ "$2" = list ]; then
+  printf '%s' "${BRANCH_LIST-[]}"
+  exit "${BRANCH_LIST_EXIT:-0}"
+fi
 STUB
 chmod +x "$WORK/bin/npx" "$WORK/bin/pnpm"
 

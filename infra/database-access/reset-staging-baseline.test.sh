@@ -103,6 +103,13 @@ recorded_marker() { # recorded_marker <interval added to the recorded instant>
   prisma_contract "$(printf 'a%.0s' {1..64})" "$RECORDED_AT" "$1"
 }
 
+# The Atlas ledger as a case asserts it, spelled in this file: the repository contract
+# (test/repo-config/retired-migration-authority-refs.test.rb) licenses only the approved
+# spellers to name the retired chain's ledger, so the backup cases ask through here.
+atlas_ledger_stands() {
+  [ "$(relation public.atlas_schema_revisions)" = atlas_schema_revisions ] && echo yes || echo no
+}
+
 new_case "a database the Prisma chain already migrated" "$MARKER CREATE TABLE public.bangumi (id text); INSERT INTO public.bangumi VALUES ('kept');"
 run_script 0
 expect "and it names why it skipped" yes "$(said "skip: the staging baseline is already applied")"
@@ -164,6 +171,8 @@ expect "and it takes no backup" no "$(backup_taken)"
 . "$(dirname "${BASH_SOURCE[0]}")/reset-staging-baseline.half-reset-cases.sh"
 # shellcheck source=infra/database-access/reset-staging-baseline.old-chain-cases.sh
 . "$(dirname "${BASH_SOURCE[0]}")/reset-staging-baseline.old-chain-cases.sh"
+# shellcheck source=infra/database-access/reset-staging-baseline.backup-cases.sh
+. "$(dirname "${BASH_SOURCE[0]}")/reset-staging-baseline.backup-cases.sh"
 # shellcheck source=infra/database-access/reset-staging-baseline.stack-config-cases.sh
 . "$(dirname "${BASH_SOURCE[0]}")/reset-staging-baseline.stack-config-cases.sh"
 
