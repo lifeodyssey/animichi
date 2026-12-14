@@ -43,6 +43,12 @@ import { rawSql } from '@prisma/orm-postgres/migration';
  * Rows written before the column existed (attempt_id NULL) are untouched by
  * (ii) and (iii), so the old image's own claim → replay → reclaim → commit
  * flow keeps working over a migrated database for its whole retirement.
+ *
+ * In the three-way interleave "old A → new B → rollback old C", old A and
+ * old C both omit `attempt_id`, so the row trigger cannot tell the two old
+ * callers apart. The committed-row immutability guard still guarantees that
+ * the database holds at most one route: the first committer wins and the
+ * later transaction rolls back in full, never producing a double write.
  */
 export const SAVED_ROUTE_IDEMPOTENCY_GUARD = rawSql({
   id: 'saved-route-idempotency-attempt-guard',

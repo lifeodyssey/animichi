@@ -104,11 +104,13 @@ interface IdempotencyKey { ownerUserId: string; op: string; key: string }
 /** The write facts of one claim. `now` is the action's own clock (ms) — NOT
  * re-derived from `expiresAt`, so the stale-takeover predicate stays
  * independent of the retention constant. The claim INSERT also stamps it as
- * the new row's `created_at`: the mixed-version guard freezes a tokened
- * in-progress row against re-dating UPDATEs, so the liveness instant the
- * takeover predicate will judge must be written when the row is born — not
- * picked up later from the column's default (reclaim, which refreshes a row,
- * stamps the same column the same way). */
+ * the new row's `created_at`: the liveness instant the takeover predicate
+ * will judge must be written when the row is born — not picked up later
+ * from the column's default (reclaim, which refreshes a row, stamps the same
+ * column the same way). Under the mixed-version guard, an old-image
+ * takeover of a tokened in-progress row sets `NEW.attempt_id` to NULL, which
+ * fences the previous new-image attempt: its late commit matches no row and
+ * rolls back. */
 interface ClaimParams extends IdempotencyKey {
   fingerprint: string; expiresAt: string; now: number;
 }

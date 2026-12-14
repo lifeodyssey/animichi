@@ -79,38 +79,43 @@ async function assertNewLateCommitLoses(
   expect(await routeIds(audit)).toEqual(expectedRoutes);
 }
 
-async function runDualActive(order: "new-first" | "old-first"): Promise<void> {
-  const claim = await claimThenOldReclaim();
-  try {
-    let oldRoute: SavedRoute;
-    if (order === "new-first") {
-      await assertNewLateCommitLoses(claim, []);
-      oldRoute = await oldCommit(oldImage, ROUTE_CASE, claim.reclaimAt);
-    } else {
-      oldRoute = await oldCommit(oldImage, ROUTE_CASE, claim.reclaimAt);
-      expect(await routeIds(audit)).toEqual([oldRoute.id]);
-      await assertNewLateCommitLoses(claim, [oldRoute.id]);
-    }
-    expect(await routeIds(audit)).toEqual([oldRoute.id]);
-    expect(await ledgerRow(audit)).toMatchObject({
-      state: "committed", result_id: oldRoute.id, attempt_id: null,
-    });
-    const replayedAt = claim.reclaimAt + 1_000;
-    expect((await saveNew(newImage, ROUTE_CASE, replayedAt)).id).toBe(oldRoute.id);
-    expect(await oldImageReplayId(audit, ROUTE_CASE)).toBe(oldRoute.id);
-    expect(await routeIds(audit)).toEqual([oldRoute.id]);
-  } finally {
-    claim.holder.release();
-    await claim.holderSettled;
-  }
+async function assertCommittedReplay(claim: FencedClaim, oldRoute: SavedRoute): Promise<void> {
+  expect(await routeIds(audit)).toEqual([oldRoute.id]);
+  expect(await ledgerRow(audit)).toMatchObject({
+    state: "committed", result_id: oldRoute.id, attempt_id: null,
+  });
+  const replayedAt = claim.reclaimAt + 1_000;
+  expect((await saveNew(newImage, ROUTE_CASE, replayedAt)).id).toBe(oldRoute.id);
+  expect(await oldImageReplayId(audit, ROUTE_CASE)).toBe(oldRoute.id);
+  expect(await routeIds(audit)).toEqual([oldRoute.id]);
+}
+
+async function releaseClaim(claim: FencedClaim): Promise<void> {
+  claim.holder.release();
+  await claim.holderSettled;
 }
 
 databaseDescribe("the symmetric reclaim fencing", () => {
   it("rolls the new image's late commit back when it fires before the old writer commits", async () => {
-    await runDualActive("new-first");
+    const claim = await claimThenOldReclaim();
+    try {
+      await assertNewLateCommitLoses(claim, []);
+      const oldRoute = await oldCommit(oldImage, ROUTE_CASE, claim.reclaimAt);
+      await assertCommittedReplay(claim, oldRoute);
+    } finally {
+      await releaseClaim(claim);
+    }
   });
 
   it("rolls the new image's late commit back when the old writer commits first", async () => {
-    await runDualActive("old-first");
+    const claim = await claimThenOldReclaim();
+    try {
+      const oldRoute = await oldCommit(oldImage, ROUTE_CASE, claim.reclaimAt);
+      expect(await routeIds(audit)).toEqual([oldRoute.id]);
+      await assertNewLateCommitLoses(claim, [oldRoute.id]);
+      await assertCommittedReplay(claim, oldRoute);
+    } finally {
+      await releaseClaim(claim);
+    }
   });
 });

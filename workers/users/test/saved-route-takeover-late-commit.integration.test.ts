@@ -122,32 +122,37 @@ async function stalledHolderLosesAgainstInFlightTakeover(): Promise<void> {
   const holder = heldCommit(first);
   const holderSave = save(first, holder.store, NOW);
   const holderSettled = Promise.allSettled([holderSave]);
-  const takeover = heldCommit(second);
-  const takeoverSave = save(second, takeover.store, TAKEOVER_AT);
-  const takeoverSettled = Promise.allSettled([takeoverSave]);
   try {
     await holder.claimed;
-    // The takeover reclaims the stale claim and is held before its own commit:
-    // the ledger is the takeover's in-flight claim, and nothing has committed.
-    await takeover.claimed;
-    // The stalled holder wakes NOW and must be rejected on the attempt
-    // comparison alone — no committed row exists to answer with.
-    holder.release();
-    await expect(holderSave).rejects.toMatchObject({ code: "IDEMPOTENCY_IN_FLIGHT", status: 409 });
-    expect(await countRoutes()).toBe(0);
-    const inFlight = await ledgerRow();
-    expect(inFlight).toMatchObject({ state: "in_progress", result_id: null });
-    expect(typeof inFlight.attempt_id).toBe("string");
-    // Released, the takeover commits the one route this key will ever carry.
-    takeover.release();
-    const takeoverRoute = await takeoverSave;
-    expect(await countRoutes()).toBe(1);
-    expect(await ledgerRow()).toEqual({ state: "committed", result_id: takeoverRoute.id, attempt_id: null });
+    // The takeover starts only after the holder's initial INSERT has landed,
+    // so the takeover cannot claim the key first and starve the holder.
+    const takeover = heldCommit(second);
+    const takeoverSave = save(second, takeover.store, TAKEOVER_AT);
+    const takeoverSettled = Promise.allSettled([takeoverSave]);
+    try {
+      // The takeover reclaims the stale claim and is held before its own commit:
+      // the ledger is the takeover's in-flight claim, and nothing has committed.
+      await takeover.claimed;
+      // The stalled holder wakes NOW and must be rejected on the attempt
+      // comparison alone — no committed row exists to answer with.
+      holder.release();
+      await expect(holderSave).rejects.toMatchObject({ code: "IDEMPOTENCY_IN_FLIGHT", status: 409 });
+      expect(await countRoutes()).toBe(0);
+      const inFlight = await ledgerRow();
+      expect(inFlight).toMatchObject({ state: "in_progress", result_id: null });
+      expect(typeof inFlight.attempt_id).toBe("string");
+      // Released, the takeover commits the one route this key will ever carry.
+      takeover.release();
+      const takeoverRoute = await takeoverSave;
+      expect(await countRoutes()).toBe(1);
+      expect(await ledgerRow()).toEqual({ state: "committed", result_id: takeoverRoute.id, attempt_id: null });
+    } finally {
+      takeover.release();
+      await takeoverSettled;
+    }
   } finally {
     holder.release();
-    takeover.release();
     await holderSettled;
-    await takeoverSettled;
   }
 }
 
