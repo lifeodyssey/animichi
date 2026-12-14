@@ -54,8 +54,21 @@ function causedBy(cause: Error): Error {
 function claimParams() {
   return {
     ownerUserId: "user-a", op: OP, key: KEY, fingerprint: FINGERPRINT,
-    expiresAt: new Date(NOW + IDEMPOTENCY_RETENTION_MS).toISOString(),
+    expiresAt: new Date(NOW + IDEMPOTENCY_RETENTION_MS).toISOString(), now: NOW,
   };
+}
+
+/** Narrow a claim's outcome to the fresh claim this file drives at; the
+ * exists arm is a fixture bug here, so the assert names the branch it refuses. */
+type ClaimOutcome = Awaited<ReturnType<NeonIdempotencyStore["claim"]>>;
+
+function assertClaimed(
+  outcome: ClaimOutcome,
+): asserts outcome is { kind: "claimed"; attemptId: string } {
+  if (outcome.kind !== "claimed") throw new Error(`expected a fresh claim, got ${outcome.kind}`);
+  if (!(typeof outcome.attemptId === "string" && outcome.attemptId.length > 0)) {
+    throw new Error("expected a non-empty attemptId");
+  }
 }
 
 /** One ledger row, with only the facts a test cares about spelled out. */
@@ -65,6 +78,7 @@ function ledgerRow(overrides: Partial<FakeLedgerRow> = {}): FakeLedgerRow {
     state: "in_progress", result: null, result_id: null,
     created_at: new Date(NOW).toISOString(),
     expires_at: new Date(NOW + IDEMPOTENCY_RETENTION_MS).toISOString(),
+    attempt_id: null,
     ...overrides,
   };
 }
@@ -112,12 +126,17 @@ describe("a claim's conflict is read from the driver failure", () => {
   it("reads the follow-up statement as its own, not as the refused claim again", async () => {
     const store = claimRefusedAsConflict();
     const outcome = await new NeonIdempotencyStore(store.prisma).claim(claimParams());
-    expect(outcome).toEqual({ kind: "claimed" });
+    assertClaimed(outcome);
+    expect(outcome.attemptId).toMatch(/^[0-9a-f-]{36}$/);
     // The refused INSERT is counted, so the read that follows it is the SECOND
     // statement and its hook fires at index 1 rather than re-firing at index 0.
+    // The vanished row then has the claim re-INSERTED (a claim the caller is
+    // told it holds must exist), and that third statement runs its hook at
+    // index 2 — again not re-firing the refusal at index 0.
     expect(store.queries).toEqual([
       { kind: "insert", table: LEDGER },
       { kind: "select", table: LEDGER },
+      { kind: "insert", table: LEDGER },
     ]);
   });
 
