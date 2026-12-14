@@ -63,7 +63,7 @@ async function snapshotBodies(store: ObjectStore, snapshotId: string): Promise<M
   for (const key of keys) {
     const entry = await store.get(key);
     expect(entry, key).not.toBeNull();
-    if (entry !== null) bodies.set(key, entry.body);
+    bodies.set(key, objectBody(entry));
   }
   return bodies;
 }
