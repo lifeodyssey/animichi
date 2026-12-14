@@ -21,8 +21,6 @@ import {
  * 24 h retention-expiry paths must recover, and the old and new images must
  * replay the same route id from the one committed row.
  */
-type Interruption = "before-route" | "after-ledger-update";
-
 let oldImage: UsersSeam;
 let newImage: UsersSeam;
 let audit: UsersSeam;
@@ -43,12 +41,16 @@ beforeEach(async () => {
   await emptySavedRoutes(audit.prisma);
 });
 
-function interruptedStore(seam: UsersSeam, mode: Interruption): AtomicCommitStore {
-  if (mode === "before-route") {
-    return {
-      insertRouteAndCommit: () => Promise.reject(new Error("simulated interruption before route write")),
-    };
-  }
+const TIMEOUT_OFFSET_MS = 60_000;
+const RETENTION_OFFSET_MS = 90_000_000;
+
+function beforeRouteInterruptStore(): AtomicCommitStore {
+  return {
+    insertRouteAndCommit: () => Promise.reject(new Error("simulated interruption before route write")),
+  };
+}
+
+function afterLedgerRollbackStore(seam: UsersSeam): AtomicCommitStore {
   return {
     insertRouteAndCommit: async (params) => seam.prisma.transaction(async (tx) => {
       const row = await firstRow(tx, insertSavedRoutePlan(seam.prisma.builder, {
@@ -67,17 +69,21 @@ function interruptedStore(seam: UsersSeam, mode: Interruption): AtomicCommitStor
         .where((fields, fns) => fns.eq(fields.attempt_id, params.attemptId))
         .returning("key")
         .build());
-      if (updated.length !== 1) throw new Error("interrupted ledger update matched no row");
+      expect(updated).toHaveLength(1);
       throw new Error("simulated rollback after route insert and ledger update");
     }),
   };
 }
 
-async function assertRecovery(mode: Interruption, offsetMs: number): Promise<void> {
+async function assertOldImageRecovery(
+  store: AtomicCommitStore,
+  expectedInterruption: RegExp,
+  offsetMs: number,
+): Promise<void> {
   const claimedAt = Date.now();
   await expect(
-    saveNewWith(newImage, interruptedStore(newImage, mode), ROUTE_CASE, claimedAt),
-  ).rejects.toThrow(/simulated (interruption before route write|rollback after route insert and ledger update)/);
+    saveNewWith(newImage, store, ROUTE_CASE, claimedAt),
+  ).rejects.toThrow(expectedInterruption);
   const interrupted = await ledgerRow(audit);
   expect(interrupted).toMatchObject({ state: "in_progress", result_id: null });
   expect(typeof interrupted.attempt_id).toBe("string");
@@ -95,20 +101,36 @@ async function assertRecovery(mode: Interruption, offsetMs: number): Promise<voi
   expect(await routeIds(audit)).toEqual([oldRoute.id]);
 }
 
+async function assertBeforeRouteRecovery(offsetMs: number): Promise<void> {
+  await assertOldImageRecovery(
+    beforeRouteInterruptStore(),
+    /simulated interruption before route write/,
+    offsetMs,
+  );
+}
+
+async function assertAfterLedgerRollbackRecovery(offsetMs: number): Promise<void> {
+  await assertOldImageRecovery(
+    afterLedgerRollbackStore(newImage),
+    /simulated rollback after route insert and ledger update/,
+    offsetMs,
+  );
+}
+
 databaseDescribe("rollback recovery to the old image", () => {
   it("recovers an interruption before any route write past the 10s timeout", async () => {
-    await assertRecovery("before-route", 60_000);
+    await assertBeforeRouteRecovery(TIMEOUT_OFFSET_MS);
   });
 
   it("recovers an interruption before any route write past the 24h expiry", async () => {
-    await assertRecovery("before-route", 90_000_000);
+    await assertBeforeRouteRecovery(RETENTION_OFFSET_MS);
   });
 
   it("recovers a rolled-back route insert and ledger update past the 10s timeout", async () => {
-    await assertRecovery("after-ledger-update", 60_000);
+    await assertAfterLedgerRollbackRecovery(TIMEOUT_OFFSET_MS);
   });
 
   it("recovers a rolled-back route insert and ledger update past the 24h expiry", async () => {
-    await assertRecovery("after-ledger-update", 90_000_000);
+    await assertAfterLedgerRollbackRecovery(RETENTION_OFFSET_MS);
   });
 });
