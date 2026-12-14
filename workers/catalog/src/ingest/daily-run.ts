@@ -119,8 +119,8 @@ const PUBLISHED_MARKER = 1;
 export interface RunPorts {
   /** Read the stable run row (idempotency gate). */
   readRun: (runId: string) => Promise<RunSnapshot | null>;
-  /** Reserve the run row atomically; false when another invocation owns it. */
-  beginRun: (runId: string) => Promise<boolean>;
+  /** Reserve the run row atomically; returns its persisted start time, or false when another invocation owns it. */
+  beginRun: (runId: string) => Promise<number | null | false>;
   /** Persist a run snapshot transition. */
   recordRun: (runId: string, snapshot: RunSnapshot) => Promise<void>;
   /** Ingest one work; consumes budget and reports a per-source outcome. */
@@ -152,17 +152,23 @@ export async function runDailyIngestWith(
   if (resume.kind === "skip") return resume.existing;
   const carried = carriedFailures(existing, resume.kind);
   if (resume.kind === "stale") await ports.markRunFailed(plan.runId, carried);
-  if (!(await ports.beginRun(plan.runId))) return inFlight();
-  const snapshot = await runAttempt(ports, plan, resume.published);
+  const startedAtMs = await ports.beginRun(plan.runId);
+  if (startedAtMs === false) return inFlight();
+  const snapshot = await runAttempt(ports, plan, resume.published, startedAtMs);
   return recordAttempt(ports, plan.runId, snapshot, carried);
 }
 
 /** Ingest the due works this run id has not published yet; the status counts this attempt alone. */
-async function runAttempt(ports: RunPorts, plan: RunPlan, published: ReadonlyMap<string, number>): Promise<AttemptSnapshot> {
+async function runAttempt(
+  ports: RunPorts,
+  plan: RunPlan,
+  published: ReadonlyMap<string, number>,
+  startedAtMs: number | null,
+): Promise<AttemptSnapshot> {
   const budget = new Budget(plan.policy.budget);
   const merged = mergeDiscovery(plan.knownIds, plan.discovery, plan.policy.newWorkCap);
   const due = selectDueWorks(plan.tiered, tiersFromConfig(plan.policy.tierIntervals), plan.epochMs, plan.policy.budget.workLimit);
-  const snapshot = freshSnapshot(merged, published);
+  const snapshot = freshSnapshot(merged, startedAtMs, published);
   await executeDue(ports, plan, pendingOf(due, published), snapshot, budget);
   snapshot.status = finalStatus(due.length, snapshot);
   return snapshot;
@@ -186,7 +192,11 @@ async function recordAttempt(
 }
 
 /** A zeroed snapshot for a fresh run, seeding the works an earlier attempt published. */
-function freshSnapshot(targets: DiscoveryResult, seed: ReadonlyMap<string, number> = emptyPublished()): AttemptSnapshot {
+function freshSnapshot(
+  targets: DiscoveryResult,
+  startedAtMs: number | null,
+  seed: ReadonlyMap<string, number> = emptyPublished(),
+): AttemptSnapshot {
   return {
     status: "running",
     targets,
@@ -195,13 +205,13 @@ function freshSnapshot(targets: DiscoveryResult, seed: ReadonlyMap<string, numbe
     firstExhausted: null,
     failures: [],
     published: Object.fromEntries(seed),
-    startedAtMs: null,
+    startedAtMs,
   };
 }
 
 /** A minimal snapshot for a run owned by another live invocation. */
 function inFlight(): RunSnapshot {
-  return { ...freshSnapshot({ works: [], uniqueSeen: 0, knownCount: 0, newCount: 0, cappedCount: 0 }), status: "running" };
+  return { ...freshSnapshot({ works: [], uniqueSeen: 0, knownCount: 0, newCount: 0, cappedCount: 0 }, null), status: "running" };
 }
 
 /** A zeroed per-source ledger for the two upstream sources. */
