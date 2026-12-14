@@ -46,9 +46,8 @@ const SHAPE_ROWS: readonly [string, string, string][] = [
   ["an OpenAI key", `Incorrect API key provided: ${OPENAI_KEY}`, `Incorrect API key provided: ${REDACTED}`],
   ["an Anthropic key", `invalid x-api-key ${ANTHROPIC_KEY}`, `invalid x-api-key ${REDACTED}`],
   ["a Google key", `API key not valid: ${GOOGLE_KEY}`, `API key not valid: ${REDACTED}`],
-  // The `sk-` pattern runs before the `Bearer` one and eats the value first;
-  // the key is gone either way, so the next row is what pins `Bearer` itself.
-  ["a Bearer-wrapped OpenAI key", `authorization: Bearer ${OPENAI_KEY}`, `authorization: Bearer ${REDACTED}`],
+  // Authorization redaction covers the full scheme and credential, so neither the key nor `Bearer` remains.
+  ["a Bearer-wrapped OpenAI key", `authorization: Bearer ${OPENAI_KEY}`, `authorization: ${REDACTED}`],
   ["an opaque bearer token", `authorization: Bearer ${OPAQUE_KEY}`, `authorization: ${REDACTED}`],
 ];
 

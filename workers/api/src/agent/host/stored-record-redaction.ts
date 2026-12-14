@@ -1,5 +1,6 @@
 import type { NewEntry } from "@earendil-works/pi-agent-core/harness/session";
 import type { KeyLiterals } from "../egress/key-literals.ts";
+import { operationInputSchema } from "./operation-tool-settings.ts";
 
 /**
  * Redacts the bound key literals from the content of a stored pi record and keeps its identity fields as committed,
@@ -75,15 +76,60 @@ const VALUE_RULES = new Map<string, Redaction>([
 /** pi's values stored as committed, each with the reason. */
 const STORED_AS_COMMITTED = new Map<string, string>([
   ["pi.branch.tip", "an entry id, no message content"],
-  ["pi.lane.config", "the lane's model and tool selection, no message content"],
   ["pi.lane.state", "operation and entry ids, no message content"],
-  ["pi.op.meta", "identity pi compares with the operation's state on restore"],
 ]);
 
-/** Every value namespace with reviewed handling: a redaction rule, or a reason to store it as committed. */
-export const REVIEWED_VALUE_NAMESPACES: ReadonlySet<string> = new Set([...VALUE_RULES.keys(), ...STORED_AS_COMMITTED.keys()]);
+/**
+ * pi values whose identity fields must keep their committed shape while reflected credentials are scrubbed — with
+ * bound keys or without them. Generic key-name rewriting here would corrupt model ids and operation ids.
+ */
+export const REFLECTED_VALUE_NAMESPACES: ReadonlySet<string> = new Set(["pi.lane.config", "pi.op.meta"]);
+
+type IdentityPath = readonly string[];
+const MODEL_IDENTITY: readonly IdentityPath[] = [["model", "provider"], ["model", "modelId"]];
+const REFLECTED_IDENTITY_PATHS: ReadonlyMap<string, readonly IdentityPath[]> = new Map([
+  ["pi.lane.config", [...MODEL_IDENTITY, ["thinkingLevel"], ["activeToolNames"]]],
+  ["pi.op.meta", [...MODEL_IDENTITY, ["operationId"], ["lane"], ["sourceTipId"], ["startedAt"], ["intent", "promptEntryIds"]]],
+]);
+
+function restoreIdentityPath(source: unknown, target: unknown, path: IdentityPath): void {
+  const [head, ...tail] = path;
+  if (head === undefined || !isRecord(target) || !isRecord(source)) return;
+  if (tail.length === 0) {
+    if (head in source) target[head] = source[head];
+    return;
+  }
+  restoreIdentityPath(source[head], target[head], tail);
+}
+
+function redactReflected(namespace: string, value: unknown, literals: KeyLiterals): unknown {
+  const redacted = literals.reflectedValue(value);
+  for (const path of REFLECTED_IDENTITY_PATHS.get(namespace) ?? []) restoreIdentityPath(value, redacted, path);
+  return redacted;
+}
+
+/**
+ * Application-owned native values with a strict schema rule kept apart from the pi SDK namespace enumeration. Only
+ * verified structured fields survive, so a bound key's literal is never substituted into JSON property names.
+ */
+const APPLICATION_VALUE_RULES = new Map<string, Redaction>([
+  ["animichi.operation.input", (value, literals) => {
+    const parsed = operationInputSchema.safeParse(value);
+    return parsed.success ? parsed.data : literals.failClosedValue(value);
+  }],
+]);
+
+/** Every pi SDK value namespace with reviewed handling: a redaction rule, reflected scrub, or a reason to keep it. */
+export const REVIEWED_VALUE_NAMESPACES: ReadonlySet<string> = new Set([
+  ...VALUE_RULES.keys(), ...STORED_AS_COMMITTED.keys(), ...REFLECTED_VALUE_NAMESPACES,
+]);
 
 /** The value set at `namespace`, with its content redacted. */
 export function redactValue(namespace: string, value: unknown, literals: KeyLiterals): unknown {
-  return VALUE_RULES.get(namespace)?.(value, literals) ?? value;
+  const application = APPLICATION_VALUE_RULES.get(namespace);
+  if (application) return application(value, literals);
+  const rule = VALUE_RULES.get(namespace);
+  if (rule) return rule(value, literals);
+  if (REFLECTED_VALUE_NAMESPACES.has(namespace)) return redactReflected(namespace, value, literals);
+  return STORED_AS_COMMITTED.has(namespace) ? value : literals.failClosedValue(value);
 }
