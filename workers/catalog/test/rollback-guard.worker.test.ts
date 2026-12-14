@@ -24,11 +24,21 @@ const REFUSED: readonly { case: string; headers: Record<string, string> }[] = [
   { case: "a wrong token of another length", headers: { authorization: "Bearer ops" } },
 ];
 
-/** The env of a deployment holding two published snapshots (`snap-daily-2` current) and `token`. */
-async function publishedEnv(token: Env["SNAPSHOT_ADMIN_TOKEN"]): Promise<Env> {
+/**
+ * The env of a deployment holding two published snapshots (the second one
+ * current) and `token`; carries the attempt ids so assertions can pin which
+ * immutable snapshot is current before and after a rollback.
+ */
+interface PublishedEnv {
+  env: Env;
+  firstId: string;
+  secondId: string;
+}
+
+async function publishedEnv(token: Env["SNAPSHOT_ADMIN_TOKEN"]): Promise<PublishedEnv> {
   const bucket = makeSnapshotBucket();
-  await publishTwoSnapshots(bucket);
-  return { ENVIRONMENT: "test", SNAPSHOT_BUCKET: bucket, SNAPSHOT_ADMIN_TOKEN: token };
+  const { firstId, secondId } = await publishTwoSnapshots(bucket);
+  return { env: { ENVIRONMENT: "test", SNAPSHOT_BUCKET: bucket, SNAPSHOT_ADMIN_TOKEN: token }, firstId, secondId };
 }
 
 function rollback(env: Env, headers: Record<string, string>): Promise<Response> {
@@ -43,26 +53,26 @@ async function currentSnapshotId(env: Env): Promise<string> {
 
 describe("the rollback guard with a token configured", () => {
   it.each(REFUSED)("answers 401 unauthorized to $case and keeps the current snapshot", async ({ headers }) => {
-    const env = await publishedEnv(TOKEN);
+    const { env, secondId } = await publishedEnv(TOKEN);
     const res = await rollback(env, headers);
     expect(res.status).toBe(401);
     expect(await res.json()).toEqual({ error: "unauthorized" });
-    expect(await currentSnapshotId(env)).toBe("snap-daily-2");
+    expect(await currentSnapshotId(env)).toBe(secondId);
   });
 
   it("rolls back to the previous snapshot for the right token", async () => {
-    const env = await publishedEnv(TOKEN);
+    const { env, firstId } = await publishedEnv(TOKEN);
     const res = await rollback(env, { authorization: `Bearer ${TOKEN}` });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ snapshotId: "snap-daily-1", sourceRunId: "daily-1" });
-    expect(await currentSnapshotId(env)).toBe("snap-daily-1");
+    expect(await res.json()).toMatchObject({ snapshotId: firstId, sourceRunId: "daily-1" });
+    expect(await currentSnapshotId(env)).toBe(firstId);
   });
 
   it("rolls back for the right token read from a Secrets Store binding", async () => {
-    const env = await publishedEnv({ get: () => Promise.resolve(TOKEN) });
+    const { env, firstId } = await publishedEnv({ get: () => Promise.resolve(TOKEN) });
     const res = await rollback(env, { authorization: `Bearer ${TOKEN}` });
     expect(res.status).toBe(200);
-    expect(await currentSnapshotId(env)).toBe("snap-daily-1");
+    expect(await currentSnapshotId(env)).toBe(firstId);
   });
 });
 
@@ -75,7 +85,8 @@ const CHALLENGED: readonly { case: string; headers: Record<string, string>; chal
 
 describe("the rollback guard's RFC 6750 and RFC 7235 behaviour", () => {
   it.each(CHALLENGED)("sends the challenge $challenge with the 401 for $case", async ({ headers, challenge }) => {
-    const res = await rollback(await publishedEnv(TOKEN), headers);
+    const { env } = await publishedEnv(TOKEN);
+    const res = await rollback(env, headers);
     expect(res.status).toBe(401);
     expect(res.headers.get("WWW-Authenticate")).toBe(challenge);
   });
@@ -83,10 +94,10 @@ describe("the rollback guard's RFC 6750 and RFC 7235 behaviour", () => {
   it.each([`bearer ${TOKEN}`, `BEARER ${TOKEN}`, `Bearer  ${TOKEN}`])(
     "rolls back for the right token under the scheme spelling %j, matched case-insensitively and after one or more spaces",
     async (authorization) => {
-      const env = await publishedEnv(TOKEN);
+      const { env, firstId } = await publishedEnv(TOKEN);
       const res = await rollback(env, { authorization });
       expect(res.status).toBe(200);
-      expect(await currentSnapshotId(env)).toBe("snap-daily-1");
+      expect(await currentSnapshotId(env)).toBe(firstId);
     },
   );
 });
@@ -96,10 +107,10 @@ describe("the rollback guard with no token configured", () => {
     { case: "no token", token: undefined },
     { case: "an empty token", token: "" },
   ])("answers 503 snapshot rollback not configured for $case, even to a bearer token, and keeps the current snapshot", async ({ token }) => {
-    const env = await publishedEnv(token);
+    const { env, secondId } = await publishedEnv(token);
     const res = await rollback(env, { authorization: `Bearer ${TOKEN}` });
     expect(res.status).toBe(503);
     expect(await res.json()).toEqual({ error: "snapshot rollback not configured" });
-    expect(await currentSnapshotId(env)).toBe("snap-daily-2");
+    expect(await currentSnapshotId(env)).toBe(secondId);
   });
 });

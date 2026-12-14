@@ -26,7 +26,7 @@ function fakeBucket(): R2Bucket {
     },
     list: (opts: { prefix?: string } = {}) => {
       const keys = [...blobs.keys()].filter((k) => k.startsWith(opts.prefix ?? "")).sort();
-      return Promise.resolve({ objects: keys.map((key) => ({ key, size: blobs.get(key)?.byteLength ?? 0 })), truncated: false });
+      return Promise.resolve({ objects: keys.map((key) => ({ key, size: blobs.get(key)?.byteLength ?? 0, uploaded: new Date() })), truncated: false });
     },
     delete: (key: string) => { blobs.delete(key); return Promise.resolve(); },
   } as unknown as R2Bucket;
@@ -37,24 +37,31 @@ function entrypoint(bucket: R2Bucket): SnapshotReadEntrypoint {
   return new SnapshotReadEntrypoint({} as unknown as ExecutionContext, env);
 }
 
-async function seed(bucket: R2Bucket): Promise<void> {
+/**
+ * Publish one snapshot for `daily-2026-08-14` into `bucket` and return its
+ * immutable snapshot id, so tests build object keys from the attempt that
+ * actually activated instead of assuming a date-derived id.
+ */
+async function seed(bucket: R2Bucket): Promise<string> {
   const query = fakeTableRows({ bangumi: [{ id: "w1", title: "Lucky Star" }] });
-  await publishSnapshot({ query, store: r2ObjectStore(bucket) }, { sourceRunId: "daily-2026-08-14", createdAt: "2026-08-14T00:00:00Z" });
+  const result = await publishSnapshot({ query, store: r2ObjectStore(bucket) }, { sourceRunId: "daily-2026-08-14", createdAt: "2026-08-14T00:00:00Z" });
+  if (result.status !== "published") throw new Error("test fixture publish did not activate");
+  return result.snapshot.snapshotId;
 }
 
 describe("SnapshotReadEntrypoint (AC2)", () => {
   it("reads the current snapshot manifest, read-only", async () => {
     const bucket = fakeBucket();
-    await seed(bucket);
+    const snapshotId = await seed(bucket);
     const manifest = await entrypoint(bucket).currentManifest();
-    expect(manifest?.snapshotId).toBe("snap-daily-2026-08-14");
+    expect(manifest?.snapshotId).toBe(snapshotId);
     expect(manifest?.sourceRunId).toBe("daily-2026-08-14");
   });
 
   it("reads snapshot objects by key", async () => {
     const bucket = fakeBucket();
-    await seed(bucket);
-    const entry = await entrypoint(bucket).readObject("snapshots/snap-daily-2026-08-14/data/works.json");
+    const snapshotId = await seed(bucket);
+    const entry = await entrypoint(bucket).readObject(`snapshots/${snapshotId}/data/works.json`);
     expect(entry).not.toBeNull();
     const text = entry ? new TextDecoder().decode(entry.body) : "";
     expect(text).toContain("Lucky Star");
@@ -67,10 +74,10 @@ describe("SnapshotReadEntrypoint (AC2)", () => {
 
   it("the staging source adapter wraps the service read surface only", async () => {
     const bucket = fakeBucket();
-    await seed(bucket);
+    const snapshotId = await seed(bucket);
     const source = serviceSnapshotSource(entrypoint(bucket));
     const manifest = await source.currentManifest();
-    const entry = await source.readObject("snapshots/snap-daily-2026-08-14/data/works.json");
+    const entry = await source.readObject(`snapshots/${snapshotId}/data/works.json`);
     expect(manifest?.sourceRunId).toBe("daily-2026-08-14");
     expect(entry).not.toBeNull();
   });

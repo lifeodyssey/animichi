@@ -26,19 +26,24 @@ describe("publishSnapshot atomic activation (AC3 support)", () => {
     const { store, keys } = inMemoryObjectStore();
     const query = fakeTableRows({});
     await publishSnapshot({ query, store }, INPUT, reject());
-    expect(await readPointer(store)).toEqual({ current: null, previous: null });
+    expect(await readPointer(store)).toMatchObject({ current: null, previous: null });
     expect(keys()).toEqual([]);
   });
 
-  it("a same-run-id re-publish that fails validation never deletes the live snapshot", async () => {
+  it("a same-day re-publish that fails validation never deletes the live snapshot", async () => {
     const { store, keys } = inMemoryObjectStore();
     const query = fakeTableRows({ bangumi: [{ id: "w1" }] });
     const first = await publishSnapshot({ query, store }, INPUT);
     expect(first.status).toBe("published");
-    const liveDataKeys = keys().filter((key) => key.startsWith("snapshots/snap-daily-1/data/"));
+    if (first.status !== "published") return;
+    const livePrefix = `snapshots/${first.snapshot.snapshotId}/data/`;
+    const liveDataKeys = keys().filter((key) => key.startsWith(livePrefix));
     expect(liveDataKeys.length).toBeGreaterThan(0);
-    await publishSnapshot({ query, store }, INPUT, reject());
-    expect(await readPointer(store)).toEqual({ current: "snap-daily-1", previous: null });
+    // A genuinely new attempt for the same run id carries a new createdAt — the
+    // unchanged-input retry is the replay path and never reaches validation.
+    const rerun: PublishInput = { sourceRunId: "daily-1", createdAt: "2026-08-14T01:00:00Z" };
+    await publishSnapshot({ query, store }, rerun, reject());
+    expect(await readPointer(store)).toMatchObject({ current: first.snapshot.snapshotId, previous: null });
     for (const key of liveDataKeys) expect(keys()).toContain(key);
   });
 
@@ -51,10 +56,11 @@ describe("publishSnapshot atomic activation (AC3 support)", () => {
     expect(beforePrevious.previous).toBeNull();
     const second = await publishSnapshot({ query, store }, { sourceRunId: "daily-2", createdAt: "2026-08-15T00:00:00Z" });
     expect(second.status).toBe("published");
+    if (first.status !== "published" || second.status !== "published") return;
     const after = await readPointer(store);
-    expect(after).toEqual({ current: "snap-daily-2", previous: "snap-daily-1" });
-    expect(keys()).toContain("snapshots/snap-daily-1/data/works.json");
-    expect(keys()).toContain("snapshots/snap-daily-2/manifest.json");
+    expect(after).toMatchObject({ current: second.snapshot.snapshotId, previous: first.snapshot.snapshotId });
+    expect(keys()).toContain(`snapshots/${first.snapshot.snapshotId}/manifest.json`);
+    expect(keys()).toContain(`snapshots/${second.snapshot.snapshotId}/manifest.json`);
   });
 });
 
