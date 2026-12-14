@@ -86,10 +86,17 @@ interface HistoryItem { entry: Entry; message: SessionHistoryMessage }
 function retriedRuns(items: readonly HistoryItem[], unfinished: ReadonlySet<string>): ReadonlySet<string> {
   return new Set(items.flatMap((item, index) => isRetried(item, items.slice(index + 1), unfinished) ? [item.message.operation_id ?? ""] : []));
 }
-function isRetried({ message }: HistoryItem, after: readonly HistoryItem[], unfinished: ReadonlySet<string>): boolean {
+function originalUserText(item: HistoryItem): string {
+  return item.entry.type === "message" ? messageText(item.entry.message) : item.message.content;
+}
+
+function isRetried(item: HistoryItem, after: readonly HistoryItem[], unfinished: ReadonlySet<string>): boolean {
+  const { message } = item;
   if (message.role !== "user" || message.operation_id === undefined || !unfinished.has(message.operation_id)) return false;
-  const next = after.findIndex((item) => item.message.role === "user");
-  return after[next]?.message.content === message.content && after.slice(0, next).every((item) => item.message.operation_id === message.operation_id);
+  const next = after.findIndex((candidate) => candidate.message.role === "user");
+  const nextItem = after[next];
+  if (!nextItem || originalUserText(nextItem) !== originalUserText(item)) return false;
+  return after.slice(0, next).every((candidate) => candidate.message.operation_id === message.operation_id);
 }
 
 /** What a person or the assistant said. The calls an assistant made are its own working. */

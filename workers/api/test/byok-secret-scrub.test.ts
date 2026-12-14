@@ -57,6 +57,13 @@ for (const [label, text, expected] of SHAPE_ROWS) {
   });
 }
 
+void test("a query value stops before a literal fragment while an encoded hash stays redacted", () => {
+  assert.equal(shapes.text("https://example.com/route?api_key=sample#walking"), "https://example.com/route?api_key=[redacted]#walking");
+  assert.equal(shapes.text("https://example.com/route?api_key=sample%23walking#walking"), "https://example.com/route?api_key=[redacted]#walking");
+  assert.equal(shapes.text("api_key=sample#walking"), "api_key=[redacted]");
+  assert.equal(shapes.text("password=sample#walking"), "password=[redacted]");
+});
+
 void test("a key with no recognisable shape is redacted by its literal value", () => {
   const opaque = new SecretScrub([OPAQUE_KEY]);
   assert.equal(shapes.text(`rejected token ${OPAQUE_KEY}`).includes(OPAQUE_KEY), true);

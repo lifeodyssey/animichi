@@ -50,6 +50,10 @@ const ASSIGNMENT_VALUE = new RegExp(
   `^(?!(?:[a-z][a-z0-9+.-]*:)?//)(?!(?:${AUTH_SCHEME}\\s+)?\\[redacted\\])(?:bearer\\s+)?(?:\\[redacted\\]|[^\\s,;&"'}\\]]+)`,
   "i",
 );
+const URL_ASSIGNMENT_VALUE = new RegExp(
+  `^(?!(?:[a-z][a-z0-9+.-]*:)?//)(?!(?:${AUTH_SCHEME}\\s+)?\\[redacted\\])(?:bearer\\s+)?(?:\\[redacted\\]|[^\\s,;&"'}\\]#]+)`,
+  "i",
+);
 
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/gi;
 
@@ -115,31 +119,67 @@ export function isSecretName(name: string): boolean {
   return isBareKeyName(tokens, last);
 }
 
-function secretValueEnd(value: string, start: number): number | null {
-  const matched = ASSIGNMENT_VALUE.exec(value.slice(start));
+interface AssignmentSpan { readonly matchStart: number; readonly valueEnd: number; readonly prefix: string }
+interface AssignmentOutput { readonly text: string; readonly emitted: number }
+
+function queryPrefixAt(value: string, matchStart: number): string {
+  const before = value.slice(0, matchStart);
+  const start = Math.max(before.lastIndexOf(" "), before.lastIndexOf("\n"), before.lastIndexOf("\t"), before.lastIndexOf('"'), before.lastIndexOf("'"));
+  return before.slice(start + 1);
+}
+
+function isQueryAssignment(value: string, boundary: string, matchStart: number): boolean {
+  if (boundary === "?") return true;
+  if (boundary !== "&") return false;
+  return queryPrefixAt(value, matchStart).includes("?");
+}
+
+function secretValueEnd(value: string, start: number, query: boolean): number | null {
+  const pattern = query ? URL_ASSIGNMENT_VALUE : ASSIGNMENT_VALUE;
+  const matched = pattern.exec(value.slice(start));
   return matched ? start + matched[0].length : null;
+}
+
+function assignmentParts(match: RegExpExecArray) {
+  const boundary = match[1] ?? "", name = match[2] ?? "", delimiter = match[3] ?? "";
+  return { boundary, name, delimiter, valueStart: match.index + match[0].length };
+}
+
+function skipAssignment(head: RegExp, index: number): null {
+  head.lastIndex = index;
+  return null;
+}
+
+function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): AssignmentSpan | null {
+  const { boundary, name, delimiter, valueStart } = assignmentParts(match);
+  const skip = match.index + boundary.length + name.length;
+  if (!isSecretName(name)) return skipAssignment(head, skip);
+  const end = secretValueEnd(value, valueStart, isQueryAssignment(value, boundary, match.index));
+  if (end === null) return skipAssignment(head, skip);
+  head.lastIndex = end;
+  return { matchStart: match.index, valueEnd: end, prefix: `${boundary}${name}${delimiter}` };
+}
+
+function nextAssignmentSpan(value: string, head: RegExp): AssignmentSpan | null {
+  for (let match = head.exec(value); match !== null; match = head.exec(value)) {
+    const span = spanOfMatch(value, head, match);
+    if (span !== null) return span;
+  }
+  return null;
+}
+
+function appendAssignment(output: AssignmentOutput, value: string, span: AssignmentSpan): AssignmentOutput {
+  return { text: `${output.text}${value.slice(output.emitted, span.matchStart)}${span.prefix}${REDACTED}`, emitted: span.valueEnd };
 }
 
 /** Scans assignments left to right, consuming a value only for secret names. */
 function redactAssignments(value: string): string {
   const head = new RegExp(ASSIGNMENT_HEAD_SOURCE, "gi");
-  let result = "";
-  let emitted = 0;
-  for (let match = head.exec(value); match !== null; match = head.exec(value)) {
-    const boundary = match[1] ?? "";
-    const name = match[2] ?? "";
-    const delimiter = match[3] ?? "";
-    const valueStart = match.index + match[0].length;
-    const end = isSecretName(name) ? secretValueEnd(value, valueStart) : null;
-    if (end === null) {
-      head.lastIndex = match.index + boundary.length + name.length;
-      continue;
-    }
-    result += `${value.slice(emitted, match.index)}${boundary}${name}${delimiter}${REDACTED}`;
-    emitted = end;
-    head.lastIndex = end;
+  let output: AssignmentOutput = { text: "", emitted: 0 };
+  for (let span = nextAssignmentSpan(value, head); span !== null; span = nextAssignmentSpan(value, head)) {
+    output = appendAssignment(output, value, span);
   }
-  return result + value.slice(emitted);
+  return output.text + value.slice(output.emitted);
 }
 
 /** Redacts provider-shaped credentials and URL userinfo without interpreting ordinary assignments. */

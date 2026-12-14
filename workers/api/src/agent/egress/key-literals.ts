@@ -40,28 +40,21 @@ function contentRules(text: (value: string) => string): TreeRules {
 
 function failClosedRules(text: (value: string) => string): TreeRules {
   return {
-    text,
-    key: text,
-    field: (key, _value, recurse) => isSecretName(key) ? REDACTED : recurse(),
-    tuple: (name) => [text(name), REDACTED],
-    attributes: true,
-    attributeText: text,
-    preserve: true,
+    text, key: text, field: (key, _value, recurse) => isSecretName(key) ? REDACTED : recurse(),
+    tuple: (name) => [text(name), REDACTED], attributes: true, attributeText: text, preserve: true,
   };
+}
+
+function reflectedField(key: string, value: unknown, fieldText: (value: string) => string, recurse: () => unknown): unknown {
+  if (isSecretName(key)) return REDACTED;
+  if (isCredentialReflectionField(key) && typeof value === "string") return fieldText(value);
+  return recurse();
 }
 
 function reflectedRules(identityText: (value: string) => string, fieldText: (value: string) => string, attributeText: (value: string) => string): TreeRules {
   return {
-    text: identityText,
-    field: (key, value, recurse) => {
-      if (isSecretName(key)) return REDACTED;
-      if (isCredentialReflectionField(key) && typeof value === "string") return fieldText(value);
-      return recurse();
-    },
-    tuple: (name) => [identityText(name), REDACTED],
-    attributes: true,
-    attributeText,
-    preserve: true,
+    text: identityText, field: (key, value, recurse) => reflectedField(key, value, fieldText, recurse),
+    tuple: (name) => [identityText(name), REDACTED], attributes: true, attributeText, preserve: true,
   };
 }
 

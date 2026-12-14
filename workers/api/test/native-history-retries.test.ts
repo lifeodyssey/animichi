@@ -5,6 +5,7 @@ import { MemorySessionRepo, type Session } from "@earendil-works/pi-agent-core/h
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type FauxResponseStep } from "@earendil-works/pi-ai";
 import { createPilgrimageHarness } from "@animichi/agent/harness";
 import { createCatalogClient } from "@animichi/agent/tools";
+import { REDACTED } from "../src/agent/egress/secret-scrub.ts";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
 
 // SUT: what a saved conversation shows of a question asked again after it
@@ -107,6 +108,13 @@ for (const limit of [1, 2, 3, 100]) {
     });
   });
 }
+
+void test("a failed question and a different one that redacts to the same text both show", async (t) => {
+  const first = "Find anime songs in key: C minor", second = "Find anime songs in key: D minor";
+  const session = await conversation(t, [first, second], [failure, respond("It is set in Uji.")]);
+  const redacted = `Find anime songs in key: ${REDACTED} minor`;
+  assert.deepEqual((await pages(session, 100)).rows, [`user: ${redacted}`, `user: ${redacted}`, "assistant: It is set in Uji."]);
+});
 
 void test("a later question retried after it failed leaves its failed run's steps off the first page", async (t) => {
   const session = await conversation(t, [OTHER, QUESTION, QUESTION], [respond("Kyoto Animation."), lookup, failure, respond("It is set in Uji.")]);
