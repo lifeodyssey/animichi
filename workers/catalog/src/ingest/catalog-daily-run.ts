@@ -48,7 +48,10 @@ export async function catalogDailyRun(
   const plan: RunPlan = { runId, epochMs, discovery: inputs.discovery, knownIds: inputs.knownIds, tiered: inputs.tiered, policy };
   const ports = catalogPorts(query, runId, policy.keepHistory, upstream);
   const run = await runDailyIngestWith({ ...ports, ingestWork: alarmingIngest(query, ports.ingestWork) }, plan);
-  return { status: run.status, runId, createdAt: new Date(epochMs).toISOString() };
+  // A completed run reused from the store keeps its persisted start time so a
+  // same-day retry replays that run's publish instead of minting a new snapshot.
+  const createdAtMs = run.startedAtMs ?? epochMs;
+  return { status: run.status, runId, createdAt: new Date(createdAtMs).toISOString() };
 }
 
 /**

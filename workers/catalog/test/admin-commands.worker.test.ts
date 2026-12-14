@@ -17,6 +17,7 @@ import {
 import { canaryPolicy, canarySelection } from "../src/import/admin-commands";
 import type { CatalogPrisma } from "../src/db/prisma";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
+import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 
 const query: CatalogPrisma = unreachableCatalogPrisma();
 const CONN_STR = "postgresql://user:password@catalog.example/animichi";
@@ -56,7 +57,7 @@ describe("authorized admin command (AC5)", () => {
     const runner = vi.fn<AdminDeps["runFull"]>().mockResolvedValue(COMPLETE);
     const deps: AdminDeps = { runFull: runner, runCanary: vi.fn() };
     const testApp = new Hono<{ Bindings: Env }>();
-    const store = { put: vi.fn(), get: vi.fn(), list: vi.fn(), delete: vi.fn() } as import("../src/publish/object-store").ObjectStore;
+    const store = inMemoryObjectStore().store;
     mountAdminRoutes(testApp, options({ deps, nowClock: () => 1_700_000_000_000, resolveStore: () => store }));
     const res = await testApp.request("/catalog/admin/full-ingest", {
       method: "POST",

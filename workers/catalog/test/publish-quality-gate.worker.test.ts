@@ -41,7 +41,8 @@ describe("publish quality gate — coordinate rejection AC", () => {
     const query = fakeTableRows({ points: rows });
     const result = await publishSnapshot({ query, store, alerts: recorder.alerts }, FIRST_PUBLISH);
     expect(result.status).toBe("published");
-    expect(await publishedSpotIds(store, "snap-daily-1")).toEqual(["p-good"]);
+    if (result.status !== "published") return;
+    expect(await publishedSpotIds(store, result.snapshot.snapshotId)).toEqual(["p-good"]);
     expect(recorder.reports[0]?.rejectedSpots).toEqual([
       { spotId: "p-null-island", bangumiId: "w1", reason: "unpublishable-coordinates" },
       { spotId: "p-over-range", bangumiId: "w1", reason: "unpublishable-coordinates" },
@@ -61,7 +62,8 @@ describe("publish quality gate — duplicate merge AC", () => {
     const query = fakeTableRows({ points: rows });
     const result = await publishSnapshot({ query, store, alerts: recorder.alerts }, FIRST_PUBLISH);
     expect(result.status).toBe("published");
-    expect(await publishedSpotIds(store, "snap-daily-1")).toEqual(["p-kept", "p-other-episode"]);
+    if (result.status !== "published") return;
+    expect(await publishedSpotIds(store, result.snapshot.snapshotId)).toEqual(["p-kept", "p-other-episode"]);
     expect(recorder.reports[0]?.duplicateMerges).toEqual([
       { keptSpotId: "p-kept", mergedSpotIds: ["p-near-dup"] },
     ]);
@@ -77,7 +79,7 @@ describe("publish quality gate — zero spots AC", () => {
     expect(result.status).toBe("published");
     if (result.status !== "published") return;
     expect(result.snapshot.counts.points).toBe(0);
-    expect(await publishedSpotIds(store, "snap-daily-1")).toEqual([]);
+    expect(await publishedSpotIds(store, result.snapshot.snapshotId)).toEqual([]);
     expect(recorder.reports).toEqual([
       { rejectedSpots: [], duplicateMerges: [], spotCountDrifts: [] },
     ]);
