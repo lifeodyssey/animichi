@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-agent-core/harness/context";
 import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
-import { operationResult } from "@earendil-works/pi-agent-core/harness/session";
+import { branchTip, insertEntry, laneState, operationResult, setValue } from "@earendil-works/pi-agent-core/harness/session";
 import { fixture, harnessFor } from "../../../packages/agent/test/native-tool-fixture.ts";
 import { resolveAnime } from "@animichi/agent/tools";
 import { readHistoryStorage } from "../src/agent/views/history.ts";
+import { DoubledStorage } from "./doubles/history-storage.ts";
 
 async function runningOperation() {
   const paused = Promise.withResolvers<boolean>();
@@ -57,7 +58,9 @@ void test("a later sibling branch result cannot claim messages on the displayed 
   const run = await runningOperation();
   t.after(run.close);
   await run.finish();
-  const sibling = await run.session.createBranch("sibling", null, context);
+  const tip = (await run.session.getValue(branchTip("main"), context))?.value;
+  assert.ok(tip);
+  const sibling = await run.session.createBranch("sibling", tip, context);
   const entryId = await sibling.appendMessage(fauxAssistantMessage("Other branch"), context);
   await run.session.setValue(operationResult("sibling-operation"), {
     operationId: "sibling-operation", kind: "run", status: "completed", fromTipId: null,
@@ -66,4 +69,33 @@ void test("a later sibling branch result cannot claim messages on the displayed 
   const history = await readHistoryStorage(run.session, { offset: 0, limit: 100 }, context);
   assert.ok(history.messages.every((message) => message.operation_id === "race-operation"));
   assert.ok(history.messages.every((message) => message.content !== "Other branch"));
+  assert.deepEqual(history.runs, [{ run_id: "race-operation", status: "succeeded" }]);
 });
+
+void test("runs completed during the read remain attributable after main advances twice", async () => {
+  const storage = new DoubledStorage({ now: () => 0 });
+  const scan = storage.scanValues.bind(storage);
+  storage.scanValues = async (key, ctx) => {
+    if (key.namespace === "pi.result") await finishTwoRuns(storage);
+    return scan(key, ctx);
+  };
+  const history = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
+  assert.deepEqual(history.messages, [], "the transcript still uses the captured tip");
+  assert.deepEqual(history.runs, [
+    { run_id: "first", status: "succeeded" }, { run_id: "second", status: "succeeded" },
+  ]);
+});
+
+async function finishTwoRuns(storage: DoubledStorage) {
+  await finishRun(storage, "first", null, 1);
+  await finishRun(storage, "second", "first-entry", 2);
+}
+
+async function finishRun(storage: DoubledStorage, operationId: string, fromTipId: string | null, startedAt: number) {
+  const tipId = `${operationId}-entry`;
+  await storage.commit([
+    insertEntry({ id: tipId, parentId: fromTipId, type: "message", message: fauxAssistantMessage(operationId) }),
+    setValue(branchTip("main"), tipId), setValue(laneState("main"), { currentOperationId: null, lastOperationId: operationId, inbox: [] }),
+    setValue(operationResult(operationId), { operationId, kind: "run", status: "completed", fromTipId, tipId, startedAt, endedAt: startedAt + 1 }),
+  ], context);
+}
