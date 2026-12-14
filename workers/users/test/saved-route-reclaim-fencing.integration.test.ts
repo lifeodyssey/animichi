@@ -1,5 +1,5 @@
 import type { SavedRoute } from "@animichi/contract";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, beforeEach, expect, it } from "vitest";
 import { databaseDescribe, emptySavedRoutes, openUsersPrisma, type UsersSeam } from "./integration-db";
 import {
   ROUTE_CASE,
@@ -64,8 +64,9 @@ async function claimThenOldReclaim(): Promise<FencedClaim> {
   expect(await oldReclaim(oldImage, ROUTE_CASE, reclaimAt)).toEqual({ attempt_id: null });
   const handedOver = await ledgerRow(audit);
   expect(handedOver).toMatchObject({ state: "in_progress", attempt_id: null });
-  if (handedOver.created_at === null) throw new Error("reclaim did not stamp created_at");
-  expect(new Date(handedOver.created_at).getTime()).toBe(reclaimAt);
+  const createdAt = handedOver.created_at;
+  assert.isNotNull(createdAt, "reclaim did not stamp created_at");
+  expect(new Date(createdAt).getTime()).toBe(reclaimAt);
   return { holder, holderSave, holderSettled, reclaimAt };
 }
 

@@ -1,4 +1,5 @@
 import { SavedRoute, type SaveSavedRouteInput } from "@animichi/contract";
+import { assert } from "vitest";
 import { NeonAtomicCommitStore } from "../src/adapters/neon-atomic-commit";
 import { NeonIdempotencyStore } from "../src/adapters/neon-idempotency-store";
 import { firstRow } from "../src/adapters/neon-saved-route-repo";
@@ -71,11 +72,9 @@ export async function ledgerRow(seam: UsersSeam) {
       .select("state", "result_id", "attempt_id", "created_at")
       .build(),
   );
-  if (rows.length !== 1) {
-    throw new Error("expected one idempotency ledger row, found " + String(rows.length));
-  }
+  assert.equal(rows.length, 1, "expected one idempotency ledger row, found " + String(rows.length));
   const [row] = rows;
-  if (row === undefined) throw new Error("expected one idempotency ledger row");
+  assert.isDefined(row, "expected one idempotency ledger row");
   return row;
 }
 
@@ -83,8 +82,9 @@ export async function ledgerRow(seam: UsersSeam) {
  * never from this process's `Date.now()` compared with the DB clock. */
 export async function clockAfterLedgerWrite(seam: UsersSeam, offsetMs: number): Promise<number> {
   const row = await ledgerRow(seam);
-  if (row.created_at === null) throw new Error("ledger row has no created_at");
-  return new Date(row.created_at).getTime() + offsetMs;
+  const createdAt = row.created_at;
+  assert.isNotNull(createdAt, "ledger row has no created_at");
+  return new Date(createdAt).getTime() + offsetMs;
 }
 
 /** The old image's replay: read the committed snapshot by composite key. */
@@ -98,11 +98,10 @@ export async function oldImageReplayId(seam: UsersSeam, routeCase: RouteCase): P
       .build(),
   );
   const [row] = rows;
-  if (row === undefined) throw new Error("expected one idempotency ledger row for old-image replay");
+  assert.isDefined(row, "expected one idempotency ledger row for old-image replay");
   const parsed = SavedRoute.safeParse(row.result);
-  if (!parsed.success || parsed.data.id !== row.result_id) {
-    throw new Error("the old image's replay did not find the committed route snapshot");
-  }
+  assert.isTrue(parsed.success, "the old image's replay did not find the committed route snapshot");
+  assert.equal(parsed.data.id, row.result_id, "the old image's replay did not find the committed route snapshot");
   return parsed.data.id;
 }
 

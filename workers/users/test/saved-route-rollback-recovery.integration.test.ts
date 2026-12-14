@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, beforeEach, expect, it } from "vitest";
 import { firstRow, insertSavedRoutePlan, toSavedRoute } from "../src/adapters/neon-saved-route-repo";
 import type { AtomicCommitStore } from "../src/application/save-saved-route-idempotent";
 import { databaseDescribe, emptySavedRoutes, openUsersPrisma, type UsersSeam } from "./integration-db";
@@ -58,7 +58,7 @@ function afterLedgerRollbackStore(seam: UsersSeam): AtomicCommitStore {
         status: params.input.status, saved_at: params.savedAt,
         updated_at: new Date(params.now).toISOString(),
       }));
-      if (row === undefined) throw new Error("saved route insert returned no row");
+      assert.isDefined(row, "saved route insert returned no row");
       const snapshot = toSavedRoute(row);
       const updated = await tx.query(seam.prisma.builder.public.saved_route_idempotency
         .update({ state: "committed", result: snapshot, result_id: snapshot.id, attempt_id: null })

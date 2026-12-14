@@ -40,9 +40,6 @@ const ROUTE = {
   id: ROUTE_ID, title: "Tokyo", point_ids: ["p1"], status: "saved" as const,
   saved_at: null, updated_at: new Date(NOW).toISOString(),
 };
-/** The follow-up read: the second statement of both flows below. */
-const FOLLOW_UP_READ = 1;
-
 /** One ledger row, with only the facts a test cares about spelled out. */
 function ledgerRow(overrides: Partial<FakeLedgerRow> = {}): FakeLedgerRow {
   return {
@@ -55,11 +52,11 @@ function ledgerRow(overrides: Partial<FakeLedgerRow> = {}): FakeLedgerRow {
 
 /** A committed, in-retention ledger row; the fake deletes it before the read. */
 function storeLosingTheRow(): FakeUsersPrisma {
-  const store = fakeUsersPrisma([], {
-    beforePlan: (index) => {
-      if (index === FOLLOW_UP_READ) store.idemRows.clear();
-    },
-  });
+  const hooks: (() => void)[] = [
+    () => undefined,
+    () => { store.idemRows.clear(); },
+  ];
+  const store = fakeUsersPrisma([], { beforePlan: (index) => hooks[index]?.() });
   const row = ledgerRow({ state: "committed", result: ROUTE, result_id: ROUTE_ID });
   store.idemRows.set(ledgerKey(row.owner_user_id, row.op, row.key), row);
   return store;
@@ -81,10 +78,15 @@ type ClaimOutcome = Awaited<ReturnType<NeonIdempotencyStore["reclaim"]>>;
 function assertClaimed(
   outcome: ClaimOutcome,
 ): asserts outcome is { kind: "claimed"; attemptId: string } {
-  if (outcome.kind !== "claimed") throw new Error(`expected a fresh claim, got ${outcome.kind}`);
-  if (!(typeof outcome.attemptId === "string" && outcome.attemptId.length > 0)) {
-    throw new Error("expected a non-empty attemptId");
-  }
+  expect(outcome.kind).toBe("claimed");
+  const attemptId = (outcome as { attemptId?: unknown }).attemptId;
+  expect(typeof attemptId).toBe("string");
+  expect(attemptId).not.toBe("");
+}
+
+/** An explicit ordered action table for statement index `index`. */
+function orderedHooks(...hooks: (() => void)[]): (index: number) => void {
+  return (index) => hooks[index]?.();
 }
 
 describe("a ledger row that vanishes between two statements of one claim", () => {
@@ -126,11 +128,13 @@ describe("a conflicting row that never settles", () => {
     // Every INSERT conflicts and every follow-up read finds nothing: the
     // anomaly that would otherwise spin the promise "claimed" forever. Indexes
     // alternate INSERT (even) / read (odd) across the whole retry loop.
-    const store = fakeUsersPrisma([], {
-      beforePlan: (index) => {
-        if (index % 2 === 0) throw uniqueViolationOnLedger();
-      },
-    });
+    const conflict = (): void => { throw uniqueViolationOnLedger(); };
+    const read = (): void => undefined;
+    const hooks = Array.from(
+      { length: MAX_CLAIM_CONFLICT_RETRIES },
+      () => [conflict, read],
+    ).flat();
+    const store = fakeUsersPrisma([], { beforePlan: orderedHooks(...hooks) });
     await expect(new NeonIdempotencyStore(store.prisma).claim({
       ownerUserId: "user-a", op: OP, key: KEY, fingerprint: FINGERPRINT, expiresAt: EXPIRES_AT, now: NOW,
     })).rejects.toMatchObject({ code: "IDEMPOTENCY_IN_FLIGHT" });
@@ -142,16 +146,18 @@ describe("a conflicting row that never settles", () => {
     const opponentAttempt = "00000000-0000-4000-8000-000000000002";
     const opponent = ledgerRow({ state: "in_progress", attempt_id: opponentAttempt });
     const store = fakeUsersPrisma([], {
-      beforePlan: (index) => {
+      beforePlan: orderedHooks(
         // Round 1: the INSERT conflicts with a row the read then finds gone.
-        if (index === 0) throw uniqueViolationOnLedger();
+        () => { throw uniqueViolationOnLedger(); },
+        () => undefined,
         // Round 2: the opponent has refilled the key under its own attempt,
         // so the re-INSERT conflicts again and the read settles on its row.
-        if (index === 2) {
+        () => {
           store.idemRows.set(ledgerKey(opponent.owner_user_id, opponent.op, opponent.key), opponent);
           throw uniqueViolationOnLedger();
-        }
-      },
+        },
+        () => undefined,
+      ),
     });
     const outcome = await new NeonIdempotencyStore(store.prisma).claim({
       ownerUserId: "user-a", op: OP, key: KEY, fingerprint: FINGERPRINT, expiresAt: EXPIRES_AT, now: NOW,

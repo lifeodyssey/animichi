@@ -74,14 +74,12 @@ describe("AC2 atomicity: insert and ledger commit are indivisible", () => {
     // The ledger commit is the second statement of the pair. Without the
     // transaction the route row would survive it, leaving an orphan the
     // ledger never committed to.
-    const store = fakeUsersPrisma([], {
-      beforePlan: (index, queries) => {
-        const statement = queries[index];
-        if (statement?.kind === "update" && statement.table === "saved_route_idempotency") {
-          throw new Error("ledger commit unavailable");
-        }
-      },
-    });
+    const hooks: (() => void)[] = [
+      () => undefined,
+      () => undefined,
+      () => { throw new Error("ledger commit unavailable"); },
+    ];
+    const store = fakeUsersPrisma([], { beforePlan: (index) => hooks[index]?.() });
     await expect(save(store, "user-a", INPUT, KEY)).rejects.toThrow("ledger commit unavailable");
     expect(store.rows).toHaveLength(0);
     expect([...store.idemRows.values()].some((row) => row.state === "committed")).toBe(false);

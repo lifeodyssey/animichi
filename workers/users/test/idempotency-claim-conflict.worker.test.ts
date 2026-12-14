@@ -36,7 +36,6 @@ const FINGERPRINT = canonicalFingerprint(INPUT);
 /** The ledger's composite key lives on this table, and the claim's INSERT is the
  * first statement every flow in this file runs. */
 const LEDGER = "saved_route_idempotency";
-const CLAIM_INSERT = 0;
 
 /** The raw `pg` failure: the SQLSTATE under `code`, beside the table it names. */
 function pgUniqueViolation(table: string): Error {
@@ -65,10 +64,10 @@ type ClaimOutcome = Awaited<ReturnType<NeonIdempotencyStore["claim"]>>;
 function assertClaimed(
   outcome: ClaimOutcome,
 ): asserts outcome is { kind: "claimed"; attemptId: string } {
-  if (outcome.kind !== "claimed") throw new Error(`expected a fresh claim, got ${outcome.kind}`);
-  if (!(typeof outcome.attemptId === "string" && outcome.attemptId.length > 0)) {
-    throw new Error("expected a non-empty attemptId");
-  }
+  expect(outcome.kind).toBe("claimed");
+  const attemptId = (outcome as { attemptId?: unknown }).attemptId;
+  expect(typeof attemptId).toBe("string");
+  expect(attemptId).not.toBe("");
 }
 
 /** One ledger row, with only the facts a test cares about spelled out. */
@@ -93,21 +92,15 @@ function claimCollidingWith(options: Parameters<typeof fakeUsersPrisma>[1] = {})
 
 /** A claim whose INSERT fails outright, with no row behind the failure. */
 function claimFailingWith(failure: Error): FakeUsersPrisma {
-  return fakeUsersPrisma([], {
-    beforePlan: (index) => {
-      if (index === CLAIM_INSERT) throw failure;
-    },
-  });
+  const hooks: (() => void)[] = [() => { throw failure; }];
+  return fakeUsersPrisma([], { beforePlan: (index) => hooks[index]?.() });
 }
 
 /** A claim whose INSERT is refused as a conflict, with no row behind it — what a
  * concurrent writer that claimed the key and then dropped the row leaves. */
 function claimRefusedAsConflict(): FakeUsersPrisma {
-  return fakeUsersPrisma([], {
-    beforePlan: (index) => {
-      if (index === CLAIM_INSERT) throw pgUniqueViolation(LEDGER);
-    },
-  });
+  const hooks: (() => void)[] = [() => { throw pgUniqueViolation(LEDGER); }];
+  return fakeUsersPrisma([], { beforePlan: (index) => hooks[index]?.() });
 }
 
 describe("a claim's conflict is read from the driver failure", () => {

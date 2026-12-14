@@ -1,5 +1,5 @@
 import type { SavedRoute, SaveSavedRouteInput } from "@animichi/contract";
-import { describe, expect, it } from "vitest";
+import { assert, describe, expect, it } from "vitest";
 import { NeonAtomicCommitStore } from "../src/adapters/neon-atomic-commit";
 import { NeonIdempotencyStore } from "../src/adapters/neon-idempotency-store";
 import { saveSavedRouteIdempotent, type AtomicCommitStore } from "../src/application/save-saved-route-idempotent";
@@ -71,7 +71,7 @@ function save(
 
 function singleLedger(store: FakeUsersPrisma) {
   const row = [...store.idemRows.values()][0];
-  if (row === undefined) throw new Error("expected one idempotency ledger row");
+  assert.isDefined(row, "expected one idempotency ledger row");
   return row;
 }
 

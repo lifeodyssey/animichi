@@ -1,5 +1,5 @@
 import type { SaveSavedRouteInput, SavedRoute } from "@animichi/contract";
-import { expect } from "vitest";
+import { assert, expect } from "vitest";
 import type { UsersPrisma, UsersStatementBuilder } from "../src/db/prisma";
 import { firstRow, insertSavedRoutePlan, toSavedRoute } from "../src/adapters/neon-saved-route-repo";
 import { IDEMPOTENCY_EXECUTION_TIMEOUT_MS } from "../src/domain/saved-route-idempotency";
@@ -78,7 +78,7 @@ export async function oldImageCommit(prisma: UsersPrisma, params: OldImageCommit
       saved_at: savedAtForStatus(params.input.status, null, new Date(params.now).toISOString()),
       updated_at: new Date(params.now).toISOString(),
     }));
-    if (row === undefined) throw new Error("saved route insert returned no row");
+    assert.isDefined(row, "saved route insert returned no row");
     const snapshot = toSavedRoute(row);
     await tx.query(oldCommitLedgerPlan(prisma.builder, params, snapshot));
     return snapshot;
@@ -88,15 +88,15 @@ export async function oldImageCommit(prisma: UsersPrisma, params: OldImageCommit
 /** Every message the driver wrapped an error in, walking its cause chain —
  * the guard's RAISE text can sit at any depth. */
 export function errorText(error: unknown): string {
-  const messages: string[] = [];
-  let node: unknown = error;
-  while (typeof node === "object" && node !== null && messages.length < 8) {
-    const candidate = node as { message?: unknown; cause?: unknown };
-    if (typeof candidate.message === "string") messages.push(candidate.message);
-    if (candidate.cause === node) break;
-    node = candidate.cause;
-  }
-  return messages.join(" | ");
+  const pending: unknown[] = [error];
+  const messages: unknown[] = [];
+  Array.from({ length: 8 }, () => {
+    const node = pending.shift();
+    const candidate = node as { message?: unknown; cause?: unknown } | undefined;
+    messages.push(candidate?.message);
+    pending.push(candidate?.cause);
+  });
+  return messages.filter((message): message is string => typeof message === "string").join(" | ");
 }
 
 /** A write the database guard must reject: accepted writes fail the assertion

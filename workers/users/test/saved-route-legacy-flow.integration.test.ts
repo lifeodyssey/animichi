@@ -1,5 +1,5 @@
 import type { SaveSavedRouteInput, SavedRoute } from "@animichi/contract";
-import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
+import { afterAll, assert, beforeAll, beforeEach, expect, it } from "vitest";
 import { NeonAtomicCommitStore } from "../src/adapters/neon-atomic-commit";
 import { NeonIdempotencyStore } from "../src/adapters/neon-idempotency-store";
 import { saveSavedRouteIdempotent } from "../src/application/save-saved-route-idempotent";
@@ -68,9 +68,9 @@ async function ledgerRow(): Promise<{ state: string; result_id: string | null; a
   const rows = await audit.prisma.executor.query(
     audit.prisma.builder.public.saved_route_idempotency.select("state", "result_id", "attempt_id").build(),
   );
-  if (rows.length !== 1) throw new Error("expected one idempotency ledger row, found " + String(rows.length));
+  assert.equal(rows.length, 1, "expected one idempotency ledger row, found " + String(rows.length));
   const [row] = rows;
-  if (row === undefined) throw new Error("expected one idempotency ledger row");
+  assert.isDefined(row, "expected one idempotency ledger row");
   return row;
 }
 
