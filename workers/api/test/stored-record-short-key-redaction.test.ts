@@ -74,7 +74,7 @@ void test("KeyLiterals redacts query and bearer credentials before replacing sho
   assertShapeOrder(new KeyLiterals(["k"]).failClosedText(query), "opaque-unbound-credential");
   assertShapeOrder(new KeyLiterals(["e"]).failClosedText(query), "opaque-unbound-credential");
   assertShapeOrder(new KeyLiterals(["k"]).failClosedText(bearer), "opaque-unbound");
-  assertShapeOrder(new KeyLiterals(["e"]).failClosedText(bearer), "opaque-unbound");
+  assert.equal(new KeyLiterals(["e"]).failClosedText(bearer), "Authorization: [redacted]");
 });
 
 void test("SecretScrub redacts query and bearer credentials before replacing short k and e", () => {
@@ -83,7 +83,7 @@ void test("SecretScrub redacts query and bearer credentials before replacing sho
   assertShapeOrder(new SecretScrub(["k"]).text(query), "opaque-unbound-credential");
   assertShapeOrder(new SecretScrub(["e"]).text(query), "opaque-unbound-credential");
   assertShapeOrder(new SecretScrub(["k"]).text(bearer), "opaque-unbound");
-  assertShapeOrder(new SecretScrub(["e"]).text(bearer), "opaque-unbound");
+  assert.equal(new SecretScrub(["e"]).text(bearer), "Authorization: [redacted]");
 });
 
 void test("literal replacement leaves existing redaction markers intact", () => {

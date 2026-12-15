@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
+import { StorageBackedSession, laneConfig } from "@earendil-works/pi-agent-core/harness/session";
+import { KeyLiterals } from "../src/agent/egress/key-literals.ts";
+import { SecretScrub } from "../src/agent/egress/secret-scrub.ts";
+import { KeyRedactingStorage } from "../src/agent/host/key-redacting-storage.ts";
+import { nativeByokModels } from "../src/agent/host/native-models.ts";
+import { OperationCredentials } from "../src/agent/host/operation-credentials.ts";
+import { guardedStore } from "./doubles/guarded-store.ts";
+
+const REDACTED = "[redacted]";
+const COOKIE = "Cookie: session=opaque-session; auth=opaque-auth";
+const SET_COOKIE = "Set-Cookie: session=opaque-session; auth=opaque-auth; HttpOnly";
+const refuseFetch = () => Promise.reject(new Error("No provider traffic is expected"));
+
+async function bindKey(credentials: OperationCredentials, secret: string, operationId: string): Promise<void> {
+  const credential = await nativeByokModels({ family: "openai-compatible", provider: "openai", modelId: "gpt-4.1",
+    baseUrl: "https://api.openai.com/v1", secret }, refuseFetch);
+  credentials.bind(operationId, credential);
+}
+
+async function multiKeySession(): Promise<StorageBackedSession> {
+  const { store } = await guardedStore([]);
+  const credentials = new OperationCredentials();
+  await bindKey(credentials, "k", "operation-k");
+  await bindKey(credentials, "e", "operation-e");
+  const storage = new KeyRedactingStorage(store.received, () => credentials.literals());
+  return new StorageBackedSession(store.metadata, storage);
+}
+
+void test("multi-key literal replacement is single pass for both redactors", () => {
+  assert.equal(new KeyLiterals(["k", "e"]).failClosedText("k"), REDACTED);
+  assert.equal(new SecretScrub(["k", "e"]).text("k"), REDACTED);
+  assert.equal(new KeyLiterals(["k", "e", "r", "d", "a"]).failClosedText("k"), REDACTED);
+  assert.equal(new SecretScrub(["k", "e", "r", "d", "a"]).text("k"), REDACTED);
+});
+
+void test("two bound short keys round-trip custom lane config redacted", async () => {
+  const session = await multiKeySession();
+  const config = { model: { provider: "openai", modelId: "gpt-4.1" }, thinkingLevel: "off" as const,
+    activeToolNames: ["read"], custom: "k" };
+  await session.setValue(laneConfig("main"), config, BACKGROUND_CONTEXT);
+  const stored = await session.getValue(laneConfig("main"), BACKGROUND_CONTEXT);
+  assert.ok(stored);
+  assert.equal((stored.value as unknown as Record<string, unknown>).custom, REDACTED);
+});
+
+void test("Cookie and Set-Cookie headers redact complete values", () => {
+  assert.equal(KeyLiterals.NONE.failClosedText(COOKIE), "Cookie: [redacted]");
+  assert.equal(new SecretScrub([]).text(COOKIE), "Cookie: [redacted]");
+  assert.equal(new SecretScrub([]).text(SET_COOKIE), "Set-Cookie: [redacted]");
+});
+
+void test("Cookie header redaction preserves JSON string quotes", () => {
+  const source = JSON.stringify({ header: COOKIE });
+  const output = new SecretScrub([]).text(source);
+  const parsed = JSON.parse(output) as { header: string };
+  assert.equal(parsed.header, "Cookie: [redacted]");
+  assert.equal(output.includes("opaque-session"), false);
+  assert.equal(output.includes("opaque-auth"), false);
+});

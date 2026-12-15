@@ -1,4 +1,4 @@
-import { isSecretName, mapCredentialTree, redactCredentialShapes, REDACTED, type TreeRules } from "./secret-scrub.ts";
+import { isSecretName, literalPatternOf, mapCredentialTree, redactCredentialShapes, redactLiteralForms, REDACTED, type TreeRules } from "./secret-scrub.ts";
 
 /** The key as written, and as written inside a JSON string. */
 function storedForms(secret: string): string[] {
@@ -36,15 +36,17 @@ export class KeyLiterals {
   static readonly NONE = new KeyLiterals([]);
   readonly #secrets: readonly string[];
   readonly #forms: readonly string[];
+  readonly #pattern: RegExp | null;
   constructor(secrets: readonly string[]) {
     this.#secrets = secrets.map((secret) => secret.trim()).filter((secret) => secret.length > 0);
     this.#forms = [...new Set(this.#secrets.flatMap(storedForms))].sort((left, right) => right.length - left.length);
+    this.#pattern = literalPatternOf(this.#forms);
   }
   static union(sets: readonly KeyLiterals[]): KeyLiterals { return new KeyLiterals(sets.flatMap((set) => set.#secrets)); }
   get isEmpty(): boolean { return this.#secrets.length === 0; }
   /** `value` with every form of every key replaced by the redaction marker. */
   text(value: string): string {
-    return this.#forms.reduce((carried, form) => carried.split(form).join(REDACTED), value);
+    return redactLiteralForms(value, this.#pattern);
   }
   /** `value` with every string inside it redacted, property names included. */
   value(value: unknown): unknown { return mapCredentialTree(value, contentRules((item) => this.text(item))); }
@@ -58,8 +60,7 @@ export class KeyLiterals {
   }
   /** `value` with literal keys, provider-shaped keys, URL credentials and credential assignments redacted. */
   failClosedText(value: string): string {
-    const shapes = redactCredentialShapes(value);
-    return shapes.split(REDACTED).map((part) => this.text(part)).join(REDACTED);
+    return this.text(redactCredentialShapes(value));
   }
   /** How many trailing characters of `text` could begin a key. */
   heldTail(text: string): number { return Math.max(0, ...this.#forms.map((form) => partialFormAt(text, form))); }

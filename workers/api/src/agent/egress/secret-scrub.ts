@@ -73,6 +73,7 @@ const URL_ASSIGNMENT_VALUE = new RegExp(
 );
 
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/gi;
+const COOKIE_HEADER = /(\b(?:set-)?cookie\s*:\s*)[^\r\n"']+/gi;
 
 interface AssignmentSpan { readonly matchStart: number; readonly valueEnd: number; readonly prefix: string }
 interface AssignmentOutput { readonly text: string; readonly emitted: number }
@@ -146,7 +147,8 @@ export function redactCredentialValues(value: string): string {
 
 /** Redacts provider-shaped credentials, `name=value` assignments (headers and URL queries) and URL userinfo. */
 export function redactCredentialShapes(value: string): string {
-  return redactAssignments(redactCredentialValues(value));
+  const cookies = value.replace(COOKIE_HEADER, `$1${REDACTED}`);
+  return redactAssignments(redactCredentialValues(cookies));
 }
 
 /**
@@ -155,30 +157,32 @@ export function redactCredentialShapes(value: string): string {
  * a short key is a bad key, not a key that may leak. Blank is the one
  * exclusion, because an empty pattern matches between every character — and
  * `EgressPolicy` already refuses a blank key before a scrub is ever needed.
+ * Longer literals go first so one key never matches a prefix of another.
  */
-function literalPatternsOf(secrets: readonly string[]): RegExp[] {
-  return secrets
-    .map((secret) => secret.trim())
-    .filter((secret) => secret.length > 0)
-    .map((secret) => new RegExp(escapeForRegex(secret), "g"));
+export function literalPatternOf(literals: readonly string[]): RegExp | null {
+  const forms = [...new Set(literals.filter((literal) => literal.length > 0))]
+    .sort((left, right) => right.length - left.length)
+    .map(escapeForRegex);
+  return forms.length === 0 ? null : new RegExp(forms.join("|"), "g");
+}
+
+/** Replaces literals once per non-marker segment so output markers are never rescanned. */
+export function redactLiteralForms(value: string, pattern: RegExp | null): string {
+  if (pattern === null) return value;
+  return value.split(REDACTED).map((part) => part.replace(pattern, REDACTED)).join(REDACTED);
 }
 
 export class SecretScrub {
-  private readonly patterns: readonly RegExp[];
+  private readonly pattern: RegExp | null;
   readonly redactionTailLength: number;
 
   constructor(secrets: readonly string[] = []) {
-    this.patterns = literalPatternsOf(secrets);
+    this.pattern = literalPatternOf(secrets.map((secret) => secret.trim()));
     this.redactionTailLength = Math.max(256, ...secrets.map((secret) => secret.length));
   }
 
   text(value: string): string {
-    const shapes = redactCredentialShapes(value);
-    return shapes.split(REDACTED).map((part) => this.#replaceLiterals(part)).join(REDACTED);
-  }
-
-  #replaceLiterals(value: string): string {
-    return this.patterns.reduce((carried, pattern) => carried.replace(pattern, REDACTED), value);
+    return redactLiteralForms(redactCredentialShapes(value), this.pattern);
   }
 
   /** Deep-scrubs every string in a structure bound for a log or a span. */
