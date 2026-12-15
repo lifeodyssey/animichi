@@ -69,3 +69,35 @@ void test("history readback redacts prose secret parameters after note=", async 
   await assertProseRedacted("note=", "api_key");
   await assertProseRedacted("note=", "access_token");
 });
+
+void test("history readback redacts quoted credential values", async () => {
+  const password = 'PASSWORD="correct horse battery staple"';
+  const punctuation = '{"api_key":"secret,part2;more"}';
+  const escaped = JSON.stringify({ api_key: 'secret "quoted", part2; end', unit: 1 });
+  assert.equal(await readUserIdMessage(password), 'PASSWORD="[redacted]"');
+  assert.equal(await readUserIdMessage(punctuation), '{"api_key":"[redacted]"}');
+  assert.equal(await readUserIdMessage(escaped), '{"api_key":"[redacted]","unit":1}');
+});
+
+void test("history readback preserves empty quoted credentials", async () => {
+  const password = 'PASSWORD=""';
+  const cookie = '{"Cookie":""}';
+  assert.equal(await readUserIdMessage(password), password);
+  assert.equal(await readUserIdMessage(cookie), cookie);
+});
+
+void test("history readback preserves non-string JSON secret fields", async () => {
+  const cookie = '{"Cookie":null}';
+  const setCookie = '{"Set-Cookie":null}';
+  const apiKey = '{"api_key":null}';
+  const boolean = '{"api_key":true}';
+  assert.equal(await readUserIdMessage(cookie), cookie);
+  assert.equal(await readUserIdMessage(setCookie), setCookie);
+  assert.equal(await readUserIdMessage(apiKey), apiKey);
+  assert.equal(await readUserIdMessage(boolean), boolean);
+});
+
+void test("history readback keeps unclosed JSON cookie lines intact", async () => {
+  const source = '{"Cookie":"\nThe next line says "try again".';
+  assert.equal(await readUserIdMessage(source), source);
+});

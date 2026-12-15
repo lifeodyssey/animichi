@@ -14,6 +14,11 @@ const COOKIE = "Cookie: session=opaque-session; auth=opaque-auth";
 const SET_COOKIE = "Set-Cookie: session=opaque-session; auth=opaque-auth; HttpOnly";
 const refuseFetch = () => Promise.reject(new Error("No provider traffic is expected"));
 
+function assertBothRedactors(input: string, expected: string): void {
+  assert.equal(new SecretScrub([]).text(input), expected);
+  assert.equal(KeyLiterals.NONE.failClosedText(input), expected);
+}
+
 async function bindKey(credentials: OperationCredentials, secret: string, operationId: string): Promise<void> {
   const credential = await nativeByokModels({ family: "openai-compatible", provider: "openai", modelId: "gpt-4.1",
     baseUrl: "https://api.openai.com/v1", secret }, refuseFetch);
@@ -122,4 +127,65 @@ void test("empty cookie header never swallows the next line", () => {
   const text = "cookie:\nnext line stays";
   assert.equal(new SecretScrub([]).text(text), text);
   assert.equal(KeyLiterals.NONE.failClosedText(text), text);
+});
+
+void test("quoted credential values redact complete content", () => {
+  const doubleQuoted = 'PASSWORD="correct horse battery staple"';
+  const singleQuoted = "PASSWORD='correct horse battery staple'";
+  assertBothRedactors(doubleQuoted, 'PASSWORD="[redacted]"');
+  assertBothRedactors(singleQuoted, "PASSWORD='[redacted]'");
+});
+
+void test("quoted JSON credential values with punctuation stay valid", () => {
+  const source = '{"api_key":"secret,part2;more"}';
+  assertBothRedactors(source, '{"api_key":"[redacted]"}');
+  assert.deepEqual(JSON.parse(new SecretScrub([]).text(source)), { api_key: "[redacted]" });
+  assert.deepEqual(JSON.parse(KeyLiterals.NONE.failClosedText(source)), { api_key: "[redacted]" });
+});
+
+void test("escaped quoted JSON credential values stay valid", () => {
+  const source = JSON.stringify({ api_key: 'secret "quoted", part2; end', unit: 1 });
+  assertBothRedactors(source, '{"api_key":"[redacted]","unit":1}');
+  assert.deepEqual(JSON.parse(new SecretScrub([]).text(source)), { api_key: "[redacted]", unit: 1 });
+  assert.deepEqual(JSON.parse(KeyLiterals.NONE.failClosedText(source)), { api_key: "[redacted]", unit: 1 });
+});
+
+void test("empty quoted credential values stay untouched", () => {
+  const password = 'PASSWORD=""';
+  const json = '{"api_key":""}';
+  assertBothRedactors(password, password);
+  assertBothRedactors(json, json);
+  assertBothRedactors('PASSWORD="secret value"', 'PASSWORD="[redacted]"');
+});
+
+void test("empty JSON cookie fields stay untouched", () => {
+  const cookie = '{"Cookie":""}';
+  const setCookie = '{"Set-Cookie":""}';
+  assertBothRedactors(cookie, cookie);
+  assertBothRedactors(setCookie, setCookie);
+});
+
+void test("unclosed JSON cookie fields never consume the next line", () => {
+  const cookie = '{"Cookie":"\nThe next line says "try again".';
+  const setCookie = '{"Set-Cookie":"\nThe next line says "try again".';
+  assertBothRedactors(cookie, cookie);
+  assertBothRedactors(setCookie, setCookie);
+});
+
+void test("null JSON secret fields stay legal JSON", () => {
+  const cookie = '{"Cookie":null}';
+  const setCookie = '{"Set-Cookie":null}';
+  const apiKey = '{"api_key":null}';
+  assertBothRedactors(cookie, cookie);
+  assertBothRedactors(setCookie, setCookie);
+  assertBothRedactors(apiKey, apiKey);
+});
+
+void test("non-string JSON credential values stay legal JSON", () => {
+  const boolean = '{"api_key":true}';
+  const number = '{"api_key":42}';
+  const object = '{"api_key":{}}';
+  assertBothRedactors(boolean, boolean);
+  assertBothRedactors(number, number);
+  assertBothRedactors(object, object);
 });

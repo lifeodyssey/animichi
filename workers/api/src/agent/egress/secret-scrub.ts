@@ -74,7 +74,7 @@ const URL_ASSIGNMENT_VALUE = new RegExp(
 
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/gi;
 const COOKIE_HEADER = /(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\s=;,"\r\n']+=[^\r\n"']+/gi;
-const JSON_COOKIE_FIELD = /("(?:set-)?cookie"[ \t]*:[ \t]*")(?:\\.|[^"\\])*(")/gi;
+const JSON_COOKIE_FIELD = /("(?:set-)?cookie"[ \t]*:[ \t]*")(?:\\.|[^"\\\r\n])+(")/gi;
 const COOKIE_HEADER_NAMES: ReadonlySet<string> = new Set(["cookie", "set-cookie"]);
 
 interface AssignmentSpan { readonly matchStart: number; readonly valueEnd: number; readonly prefix: string }
@@ -92,10 +92,24 @@ function isQueryAssignment(value: string, boundary: string, matchStart: number):
   return queryPrefixAt(value, matchStart).includes("?");
 }
 
-function secretValueEnd(value: string, start: number, query: boolean): number | null {
+function quotedValueEnd(value: string, start: number, quote: string): number | null {
+  const pattern = quote === '"' ? /^(?:\\.|[^"\\\r\n])+"/ : /^(?:\\.|[^'\\\r\n])+'/;
+  const matched = pattern.exec(value.slice(start));
+  return matched ? start + matched[0].length - 1 : null;
+}
+
+function secretValueEnd(value: string, start: number, query: boolean, delimiter: string): number | null {
+  const quote = /["']$/.test(delimiter) ? delimiter.slice(-1) : "";
+  if (quote !== "") return quotedValueEnd(value, start, quote);
   const pattern = query ? URL_ASSIGNMENT_VALUE : ASSIGNMENT_VALUE;
   const matched = pattern.exec(value.slice(start));
   return matched ? start + matched[0].length : null;
+}
+
+function isJsonNonStringValue(boundary: string, delimiter: string): boolean {
+  const quotedKey = boundary === '"' || boundary === "'";
+  const jsonKey = quotedKey && delimiter.startsWith(boundary) && delimiter.includes(":");
+  return jsonKey && !/["']$/.test(delimiter);
 }
 
 function assignmentParts(match: RegExpExecArray) {
@@ -130,7 +144,8 @@ function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): Assig
   const { boundary, name, delimiter, valueStart } = assignmentParts(match);
   const skip = match.index + boundary.length + name.length;
   if (!isSecretName(name) || isCookieHeaderColon(value, match)) return skipAssignment(head, skip);
-  const end = secretValueEnd(value, valueStart, isQueryAssignment(value, boundary, match.index));
+  if (isJsonNonStringValue(boundary, delimiter)) return skipAssignment(head, skip);
+  const end = secretValueEnd(value, valueStart, isQueryAssignment(value, boundary, match.index), delimiter);
   if (end === null) return skipAssignment(head, skip);
   head.lastIndex = end;
   return { matchStart: match.index, valueEnd: end, prefix: `${boundary}${name}${delimiter}` };
