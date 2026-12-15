@@ -74,6 +74,7 @@ const URL_ASSIGNMENT_VALUE = new RegExp(
 
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/gi;
 const COOKIE_HEADER = /(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\s=;,"\r\n']+=[^\r\n"']+/gi;
+const JSON_COOKIE_FIELD = /("(?:set-)?cookie"[ \t]*:[ \t]*")[^"\r\n]+(")/gi;
 const COOKIE_HEADER_NAMES: ReadonlySet<string> = new Set(["cookie", "set-cookie"]);
 
 interface AssignmentSpan { readonly matchStart: number; readonly valueEnd: number; readonly prefix: string }
@@ -107,14 +108,16 @@ function skipAssignment(head: RegExp, index: number): null {
   return null;
 }
 
-function isCookieHeaderColon(name: string, delimiter: string): boolean {
-  return delimiter.includes(":") && COOKIE_HEADER_NAMES.has(name.toLowerCase());
+function isCookieHeaderColon(value: string, name: string, delimiter: string, valueStart: number): boolean {
+  if (!delimiter.includes(":") || !COOKIE_HEADER_NAMES.has(name.toLowerCase())) return false;
+  if (delimiter.includes("\n") || delimiter.includes("\r")) return true;
+  return /^[a-z]+(?=[ \t]+[a-z])/i.test(value.slice(valueStart));
 }
 
 function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): AssignmentSpan | null {
   const { boundary, name, delimiter, valueStart } = assignmentParts(match);
   const skip = match.index + boundary.length + name.length;
-  if (!isSecretName(name) || isCookieHeaderColon(name, delimiter)) return skipAssignment(head, skip);
+  if (!isSecretName(name) || isCookieHeaderColon(value, name, delimiter, valueStart)) return skipAssignment(head, skip);
   const end = secretValueEnd(value, valueStart, isQueryAssignment(value, boundary, match.index));
   if (end === null) return skipAssignment(head, skip);
   head.lastIndex = end;
@@ -152,7 +155,9 @@ export function redactCredentialValues(value: string): string {
 
 /** Redacts provider-shaped credentials, `name=value` assignments (headers and URL queries) and URL userinfo. */
 export function redactCredentialShapes(value: string): string {
-  const cookies = value.replace(COOKIE_HEADER, `$1${REDACTED}`);
+  const cookies = value
+    .replace(COOKIE_HEADER, `$1${REDACTED}`)
+    .replace(JSON_COOKIE_FIELD, `$1${REDACTED}$2`);
   return redactAssignments(redactCredentialValues(cookies));
 }
 

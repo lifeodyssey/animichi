@@ -61,6 +61,24 @@ void test("Cookie header redaction preserves JSON string quotes", () => {
   assert.equal(output.includes("opaque-auth"), false);
 });
 
+void test("single-value unquoted cookie still redacts", () => {
+  assert.equal(new SecretScrub([]).text("cookie: secret_token"), "cookie: [redacted]");
+  assert.equal(KeyLiterals.NONE.failClosedText("cookie: secret_token"), "cookie: [redacted]");
+  assert.equal(new SecretScrub([]).text("cookie: mytoken123"), "cookie: [redacted]");
+  assert.equal(new SecretScrub([]).text("cookie: opaque-token"), "cookie: [redacted]");
+  assert.equal(new SecretScrub([]).text("cookie: onlytoken"), "cookie: [redacted]");
+  assert.equal(new SecretScrub([]).text("cookie=secret"), "cookie=[redacted]");
+});
+
+void test("JSON quoted Cookie fields redact complete values", () => {
+  const cookie = JSON.stringify({ Cookie: "session=opaque-session; auth=opaque-auth" });
+  const setCookie = JSON.stringify({ "Set-Cookie": "session=opaque-session; HttpOnly" });
+  assert.equal(new SecretScrub([]).text(cookie), '{"Cookie":"[redacted]"}');
+  assert.equal(KeyLiterals.NONE.failClosedText(cookie), '{"Cookie":"[redacted]"}');
+  assert.equal(new SecretScrub([]).text(setCookie), '{"Set-Cookie":"[redacted]"}');
+  assert.equal(KeyLiterals.NONE.failClosedText(setCookie), '{"Set-Cookie":"[redacted]"}');
+});
+
 void test("ordinary chat cookie colon is left untouched", () => {
   const sentence = "Try the local cookie: a crisp butter biscuit sold near the station.";
   assert.equal(new SecretScrub([]).text(sentence), sentence);
