@@ -1,5 +1,7 @@
 import type { NewEntry } from "@earendil-works/pi-agent-core/harness/session";
 import type { KeyLiterals } from "../egress/key-literals.ts";
+import { mapCredentialTree } from "../egress/credential-tree.ts";
+import { operationInputSchema } from "./operation-tool-settings.ts";
 
 /**
  * Redacts the bound key literals from the content of a stored pi record and keeps its identity fields as committed,
@@ -11,12 +13,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const content: Redaction = (value, literals) => literals.value(value);
+function freeText(value: unknown, literals: KeyLiterals): unknown {
+  const text = (item: string) => literals.storedText(item);
+  return mapCredentialTree(value, { text, key: text });
+}
+
+const content: Redaction = (value, literals) => freeText(value, literals);
 const NO_RULES = new Map<string, Redaction>();
 
 /** `kept` fields stay, a field with a rule follows it, and every other field is content. */
 function redactFields(value: unknown, literals: KeyLiterals, kept: ReadonlySet<string>, rules: ReadonlyMap<string, Redaction>): unknown {
-  if (!isRecord(value)) return literals.value(value);
+  if (!isRecord(value)) return content(value, literals);
   return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, kept.has(key) ? field : (rules.get(key) ?? content)(field, literals)]));
 }
 
@@ -34,7 +41,7 @@ const ENTRY_IDENTITY = new Set(["id", "parentId", "seq", "timestamp", "type", "c
 
 /** A text, thinking, tool-call or image block, its content redacted. */
 export const redactBlock: Redaction = (block, literals) => redactFields(block, literals, BLOCK_IDENTITY, NO_RULES);
-const redactContent: Redaction = (blocks, literals) => Array.isArray(blocks) ? blocks.map((block: unknown) => redactBlock(block, literals)) : literals.value(blocks);
+const redactContent: Redaction = (blocks, literals) => Array.isArray(blocks) ? blocks.map((block: unknown) => redactBlock(block, literals)) : content(blocks, literals);
 const MESSAGE_RULES = new Map<string, Redaction>([["content", redactContent]]);
 /** Any AgentMessage: its content blocks, error text, details and summaries are content. */
 export const redactMessage: Redaction = (message, literals) => redactFields(message, literals, MESSAGE_IDENTITY, MESSAGE_RULES);
@@ -75,15 +82,69 @@ const VALUE_RULES = new Map<string, Redaction>([
 /** pi's values stored as committed, each with the reason. */
 const STORED_AS_COMMITTED = new Map<string, string>([
   ["pi.branch.tip", "an entry id, no message content"],
-  ["pi.lane.config", "the lane's model and tool selection, no message content"],
   ["pi.lane.state", "operation and entry ids, no message content"],
-  ["pi.op.meta", "identity pi compares with the operation's state on restore"],
 ]);
 
-/** Every value namespace with reviewed handling: a redaction rule, or a reason to store it as committed. */
-export const REVIEWED_VALUE_NAMESPACES: ReadonlySet<string> = new Set([...VALUE_RULES.keys(), ...STORED_AS_COMMITTED.keys()]);
+/**
+ * pi values whose identity fields must keep their committed shape while reflected credentials are scrubbed — with
+ * bound keys or without them. Generic key-name rewriting here would corrupt model ids and operation ids.
+ */
+export const REFLECTED_VALUE_NAMESPACES: ReadonlySet<string> = new Set(["pi.lane.config", "pi.op.meta"]);
+
+type IdentityPath = readonly string[];
+const MODEL_IDENTITY: readonly IdentityPath[] = [["model", "provider"], ["model", "modelId"]];
+const REFLECTED_IDENTITY_PATHS: ReadonlyMap<string, readonly IdentityPath[]> = new Map([
+  ["pi.lane.config", [...MODEL_IDENTITY, ["thinkingLevel"], ["activeToolNames"]]],
+  ["pi.op.meta", [...MODEL_IDENTITY, ["operationId"], ["lane"], ["sourceTipId"], ["startedAt"], ["intent", "promptEntryIds"], ["intent", "kind"]]],
+]);
+
+const LANE_CONFIG_KEYS: ReadonlySet<string> = new Set(["model", "provider", "modelId", "thinkingLevel", "activeToolNames"]);
+const OPERATION_META_KEYS: ReadonlySet<string> = new Set([...LANE_CONFIG_KEYS, "operationId", "lane", "sourceTipId",
+  "startedAt", "intent", "kind", "promptEntryIds", "customInstructions", "targetId", "summarize", "label",
+  "usage", "inputTokens", "outputTokens", "totalTokens", "input", "output", "cacheRead", "cacheWrite", "cost", "total"]);
+const REFLECTED_STRUCTURAL_KEYS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["pi.lane.config", LANE_CONFIG_KEYS],
+  ["pi.op.meta", OPERATION_META_KEYS],
+]);
+
+function restoreIdentityPath(source: unknown, target: unknown, path: IdentityPath): void {
+  const [head, ...tail] = path;
+  if (head === undefined || !isRecord(target) || !isRecord(source)) return;
+  if (tail.length === 0) {
+    if (head in source) target[head] = source[head];
+    return;
+  }
+  restoreIdentityPath(source[head], target[head], tail);
+}
+
+function redactReflected(namespace: string, value: unknown, literals: KeyLiterals): unknown {
+  const redacted = literals.reflectedValue(value, REFLECTED_STRUCTURAL_KEYS.get(namespace));
+  for (const path of REFLECTED_IDENTITY_PATHS.get(namespace) ?? []) restoreIdentityPath(value, redacted, path);
+  return redacted;
+}
+
+/**
+ * Application-owned native values with a strict schema rule kept apart from the pi SDK namespace enumeration. Only
+ * verified structured fields survive, so a bound key's literal is never substituted into JSON property names.
+ */
+const APPLICATION_VALUE_RULES = new Map<string, Redaction>([
+  ["animichi.operation.input", (value, literals) => {
+    const parsed = operationInputSchema.safeParse(value);
+    return parsed.success ? parsed.data : literals.failClosedValue(value);
+  }],
+]);
+
+/** Every pi SDK value namespace with reviewed handling: a redaction rule, reflected scrub, or a reason to keep it. */
+export const REVIEWED_VALUE_NAMESPACES: ReadonlySet<string> = new Set([
+  ...VALUE_RULES.keys(), ...STORED_AS_COMMITTED.keys(), ...REFLECTED_VALUE_NAMESPACES,
+]);
 
 /** The value set at `namespace`, with its content redacted. */
 export function redactValue(namespace: string, value: unknown, literals: KeyLiterals): unknown {
-  return VALUE_RULES.get(namespace)?.(value, literals) ?? value;
+  const application = APPLICATION_VALUE_RULES.get(namespace);
+  if (application) return application(value, literals);
+  const rule = VALUE_RULES.get(namespace);
+  if (rule) return rule(value, literals);
+  if (REFLECTED_VALUE_NAMESPACES.has(namespace)) return redactReflected(namespace, value, literals);
+  return STORED_AS_COMMITTED.has(namespace) ? value : literals.failClosedValue(value);
 }
