@@ -44,6 +44,26 @@ void test("history readback redacts prose secret parameters for note and params"
   await assertProseRedacted("params: ", "access_token");
 });
 
+void test("history readback keeps escaped JSON cookie fields valid", async () => {
+  const cookie = JSON.stringify({ Cookie: 'session="demo"; theme=light', unit: 1 });
+  const setCookie = JSON.stringify({ "Set-Cookie": 'session="demo"; HttpOnly', unit: 1 });
+  const cookieOut = await readUserIdMessage(cookie);
+  const setCookieOut = await readUserIdMessage(setCookie);
+  assert.equal(cookieOut, '{"Cookie":"[redacted]","unit":1}');
+  assert.equal(setCookieOut, '{"Set-Cookie":"[redacted]","unit":1}');
+  assert.deepEqual(JSON.parse(cookieOut as string), { Cookie: "[redacted]", unit: 1 });
+  assert.deepEqual(JSON.parse(setCookieOut as string), { "Set-Cookie": "[redacted]", unit: 1 });
+});
+
+void test("history readback preserves prose cookie descriptions", async () => {
+  const first = "Try the local cookie: delicious!";
+  const other = "Try the local cookie: a crisp vanilla wafer.";
+  const chinese = "Try the local cookie: 焦糖味。";
+  assert.equal(await readUserIdMessage(first), first);
+  assert.equal(await readUserIdMessage(other), other);
+  assert.equal(await readUserIdMessage(chinese), chinese);
+});
+
 void test("history readback redacts prose secret parameters after note=", async () => {
   await assertProseRedacted("note=", "key");
   await assertProseRedacted("note=", "api_key");

@@ -74,7 +74,7 @@ const URL_ASSIGNMENT_VALUE = new RegExp(
 
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/gi;
 const COOKIE_HEADER = /(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\s=;,"\r\n']+=[^\r\n"']+/gi;
-const JSON_COOKIE_FIELD = /("(?:set-)?cookie"[ \t]*:[ \t]*")[^"\r\n]+(")/gi;
+const JSON_COOKIE_FIELD = /("(?:set-)?cookie"[ \t]*:[ \t]*")(?:\\.|[^"\\])*(")/gi;
 const COOKIE_HEADER_NAMES: ReadonlySet<string> = new Set(["cookie", "set-cookie"]);
 
 interface AssignmentSpan { readonly matchStart: number; readonly valueEnd: number; readonly prefix: string }
@@ -108,16 +108,28 @@ function skipAssignment(head: RegExp, index: number): null {
   return null;
 }
 
-function isCookieHeaderColon(value: string, name: string, delimiter: string, valueStart: number): boolean {
+function linePrefixAt(value: string, index: number): string {
+  const lineStart = Math.max(value.lastIndexOf("\n", index - 1), value.lastIndexOf("\r", index - 1)) + 1;
+  return value.slice(lineStart, index);
+}
+
+function isSingleLineToken(value: string, start: number): boolean {
+  const line = value.slice(start).split(/[\r\n]/, 1)[0] ?? "";
+  return /^\S+(?:[ \t]*)$/.test(line);
+}
+
+function isCookieHeaderColon(value: string, match: RegExpExecArray): boolean {
+  const { boundary, name, delimiter, valueStart } = assignmentParts(match);
   if (!delimiter.includes(":") || !COOKIE_HEADER_NAMES.has(name.toLowerCase())) return false;
   if (delimiter.includes("\n") || delimiter.includes("\r")) return true;
-  return /^[a-z]+(?=[ \t]+[a-z])/i.test(value.slice(valueStart));
+  const lineStart = /^[ \t]*$/.test(linePrefixAt(value, match.index + boundary.length));
+  return !lineStart || !isSingleLineToken(value, valueStart);
 }
 
 function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): AssignmentSpan | null {
   const { boundary, name, delimiter, valueStart } = assignmentParts(match);
   const skip = match.index + boundary.length + name.length;
-  if (!isSecretName(name) || isCookieHeaderColon(value, name, delimiter, valueStart)) return skipAssignment(head, skip);
+  if (!isSecretName(name) || isCookieHeaderColon(value, match)) return skipAssignment(head, skip);
   const end = secretValueEnd(value, valueStart, isQueryAssignment(value, boundary, match.index));
   if (end === null) return skipAssignment(head, skip);
   head.lastIndex = end;

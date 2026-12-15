@@ -85,6 +85,39 @@ void test("ordinary chat cookie colon is left untouched", () => {
   assert.equal(KeyLiterals.NONE.failClosedText(sentence), sentence);
 });
 
+void test("JSON Cookie with escaped quotes stays valid JSON", () => {
+  const source = JSON.stringify({ Cookie: 'session="demo"; theme=light', unit: 1 });
+  const scrub = new SecretScrub([]).text(source);
+  const literals = KeyLiterals.NONE.failClosedText(source);
+  assert.equal(scrub, '{"Cookie":"[redacted]","unit":1}');
+  assert.equal(literals, scrub);
+  assert.deepEqual(JSON.parse(scrub), { Cookie: "[redacted]", unit: 1 });
+});
+
+void test("JSON Set-Cookie with escaped quotes stays valid JSON", () => {
+  const source = JSON.stringify({ "Set-Cookie": 'session="demo"; HttpOnly', unit: 1 });
+  const scrub = new SecretScrub([]).text(source);
+  const literals = KeyLiterals.NONE.failClosedText(source);
+  assert.equal(scrub, '{"Set-Cookie":"[redacted]","unit":1}');
+  assert.equal(literals, scrub);
+  assert.deepEqual(JSON.parse(scrub), { "Set-Cookie": "[redacted]", unit: 1 });
+});
+
+void test("prose cookie descriptions stay untouched", () => {
+  const first = "Try the local cookie: delicious!";
+  const second = "Try the local cookie: a crisp vanilla wafer.";
+  assert.equal(new SecretScrub([]).text(first), first);
+  assert.equal(KeyLiterals.NONE.failClosedText(first), first);
+  assert.equal(new SecretScrub([]).text(second), second);
+  assert.equal(KeyLiterals.NONE.failClosedText(second), second);
+});
+
+void test("prose cookie Chinese description stays untouched", () => {
+  const text = "Try the local cookie: 焦糖味。";
+  assert.equal(new SecretScrub([]).text(text), text);
+  assert.equal(KeyLiterals.NONE.failClosedText(text), text);
+});
+
 void test("empty cookie header never swallows the next line", () => {
   const text = "cookie:\nnext line stays";
   assert.equal(new SecretScrub([]).text(text), text);
