@@ -18,9 +18,12 @@ function contentRules(text: (value: string) => string): TreeRules {
   return { text, key: text };
 }
 
-function failClosedRules(text: (value: string) => string): TreeRules {
+const NO_STRUCTURAL_KEYS: ReadonlySet<string> = new Set();
+
+function failClosedRules(text: (value: string) => string, structuralKeys: ReadonlySet<string>): TreeRules {
   return {
-    text, key: text, field: (key, _value, recurse) => isSecretName(key) ? REDACTED : recurse(),
+    text, key: (key) => structuralKeys.has(key) ? key : text(key),
+    field: (key, _value, recurse) => isSecretName(key) && !structuralKeys.has(key) ? REDACTED : recurse(),
     tuple: (name) => [text(name), REDACTED], attributes: true, attributeText: text, preserve: true,
   };
 }
@@ -47,10 +50,12 @@ export class KeyLiterals {
   value(value: unknown): unknown { return mapCredentialTree(value, contentRules((item) => this.text(item))); }
   /** `value` fail-closed for storage: literals, provider key shapes, credential assignments and secret-named fields. */
   failClosedValue(value: unknown): unknown {
-    return mapCredentialTree(value, failClosedRules((item) => this.failClosedText(item)));
+    return mapCredentialTree(value, failClosedRules((item) => this.failClosedText(item), NO_STRUCTURAL_KEYS));
   }
-  /** `value` with reflected credentials redacted; stored-record-restoration keeps known identity fields exact. */
-  reflectedValue(value: unknown): unknown { return this.failClosedValue(value); }
+  /** `value` with reflected credentials redacted; known structural property names keep their spelling. */
+  reflectedValue(value: unknown, structuralKeys: ReadonlySet<string> = NO_STRUCTURAL_KEYS): unknown {
+    return mapCredentialTree(value, failClosedRules((item) => this.failClosedText(item), structuralKeys));
+  }
   /** `value` with literal keys, provider-shaped keys, URL credentials and credential assignments redacted. */
   failClosedText(value: string): string { return redactCredentialShapes(this.text(value)); }
   /** How many trailing characters of `text` could begin a key. */

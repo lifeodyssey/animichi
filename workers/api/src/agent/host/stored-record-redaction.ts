@@ -89,7 +89,16 @@ type IdentityPath = readonly string[];
 const MODEL_IDENTITY: readonly IdentityPath[] = [["model", "provider"], ["model", "modelId"]];
 const REFLECTED_IDENTITY_PATHS: ReadonlyMap<string, readonly IdentityPath[]> = new Map([
   ["pi.lane.config", [...MODEL_IDENTITY, ["thinkingLevel"], ["activeToolNames"]]],
-  ["pi.op.meta", [...MODEL_IDENTITY, ["operationId"], ["lane"], ["sourceTipId"], ["startedAt"], ["intent", "promptEntryIds"]]],
+  ["pi.op.meta", [...MODEL_IDENTITY, ["operationId"], ["lane"], ["sourceTipId"], ["startedAt"], ["intent", "promptEntryIds"], ["intent", "kind"]]],
+]);
+
+const LANE_CONFIG_KEYS: ReadonlySet<string> = new Set(["model", "provider", "modelId", "thinkingLevel", "activeToolNames"]);
+const OPERATION_META_KEYS: ReadonlySet<string> = new Set([...LANE_CONFIG_KEYS, "operationId", "lane", "sourceTipId",
+  "startedAt", "intent", "kind", "promptEntryIds", "customInstructions", "targetId", "summarize", "label",
+  "usage", "inputTokens", "outputTokens", "totalTokens", "input", "output", "cacheRead", "cacheWrite", "cost", "total"]);
+const REFLECTED_STRUCTURAL_KEYS: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ["pi.lane.config", LANE_CONFIG_KEYS],
+  ["pi.op.meta", OPERATION_META_KEYS],
 ]);
 
 function restoreIdentityPath(source: unknown, target: unknown, path: IdentityPath): void {
@@ -103,7 +112,7 @@ function restoreIdentityPath(source: unknown, target: unknown, path: IdentityPat
 }
 
 function redactReflected(namespace: string, value: unknown, literals: KeyLiterals): unknown {
-  const redacted = literals.reflectedValue(value);
+  const redacted = literals.reflectedValue(value, REFLECTED_STRUCTURAL_KEYS.get(namespace));
   for (const path of REFLECTED_IDENTITY_PATHS.get(namespace) ?? []) restoreIdentityPath(value, redacted, path);
   return redacted;
 }

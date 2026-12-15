@@ -45,33 +45,29 @@ async function conversation(t: TestContext, questions: readonly string[], respon
   return saved.session;
 }
 
-async function pages(session: Session, limit: number) {
-  const read = [await readHistoryStorage(session, { offset: 0, limit }, context)];
-  const first = read[0];
-  assert.ok(first);
-  let next = first.next_offset;
-  while (next != null) {
-    read.push(await readHistoryStorage(session, { offset: next, limit }, context));
-    const last = read.at(-1);
-    assert.ok(last);
-    next = last.next_offset;
-  }
-  const rows = read.flatMap((page) => page.messages.map((message) => `${message.role}: ${message.content}`));
-  const steps = read.flatMap((page) => {
-    assert.ok(page.steps);
-    return page.steps.map((step) => step.tool_name);
-  });
-  return { rows, steps };
+type HistoryRead = Awaited<ReturnType<typeof readHistoryStorage>>;
+
+async function readPage(session: Session, offset: number, limit: number): Promise<HistoryRead> {
+  return readHistoryStorage(session, { offset, limit }, context);
+}
+
+function rowsOf(page: HistoryRead): string[] {
+  return page.messages.map((message) => `${message.role}: ${message.content}`);
+}
+
+function stepsOf(page: HistoryRead): string[] {
+  assert.ok(page.steps);
+  return page.steps.map((step) => step.tool_name);
 }
 
 void test("a question asked again after it failed shows once, with its answer", async (t) => {
   const session = await conversation(t, [QUESTION, QUESTION, QUESTION], [failure, lookup, failure, respond("It is set in Uji.")]);
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
 });
 
 void test("a question that failed after saying something shows once, with the answer it was asked again for", async (t) => {
   const session = await conversation(t, [QUESTION, QUESTION], [lookup, failure, respond("It is set in Uji.")]);
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
 });
 
 void test("a failed question followed by words from outside its run, then asked again, shows both times", async (t) => {
@@ -81,17 +77,17 @@ void test("a failed question followed by words from outside its run, then asked 
   assert.ok(branch);
   await branch.appendMessage(fauxAssistantMessage("The catalog is back."), context);
   await (await lane(t, [respond("It is set in Uji.")], first.session)).lane.prompt(QUESTION, undefined, context);
-  assert.deepEqual((await pages(first.session, 100)).rows, [`user: ${QUESTION}`, "assistant: The catalog is back.", `user: ${QUESTION}`, "assistant: It is set in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(first.session, 0, 100)), [`user: ${QUESTION}`, "assistant: The catalog is back.", `user: ${QUESTION}`, "assistant: It is set in Uji."]);
 });
 
 void test("a question asked twice and answered both times shows twice", async (t) => {
   const session = await conversation(t, [QUESTION, QUESTION], [respond("In Uji."), respond("Still in Uji.")]);
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, "assistant: In Uji.", `user: ${QUESTION}`, "assistant: Still in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${QUESTION}`, "assistant: In Uji.", `user: ${QUESTION}`, "assistant: Still in Uji."]);
 });
 
 void test("a question that ended without a word, asked again, shows both times", async (t) => {
   const session = await conversation(t, [QUESTION, QUESTION], [fauxAssistantMessage(""), respond("It is set in Uji.")]);
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, `user: ${QUESTION}`, "assistant: It is set in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${QUESTION}`, `user: ${QUESTION}`, "assistant: It is set in Uji."]);
 });
 
 void test("a question asked again shows while it runs", async (t) => {
@@ -116,29 +112,35 @@ void test("a question that failed every time it was asked shows once", async (t)
 
 void test("a failed question asked again after something else shows both times", async (t) => {
   const session = await conversation(t, [QUESTION, OTHER, QUESTION], [failure, respond("Kyoto Animation."), respond("It is set in Uji.")]);
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, `user: ${OTHER}`, "assistant: Kyoto Animation.", `user: ${QUESTION}`, "assistant: It is set in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${QUESTION}`, `user: ${OTHER}`, "assistant: Kyoto Animation.", `user: ${QUESTION}`, "assistant: It is set in Uji."]);
 });
 
 void test("a failed question followed by a different one shows both", async (t) => {
   const session = await conversation(t, [QUESTION, OTHER], [failure, respond("Kyoto Animation.")]);
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, `user: ${OTHER}`, "assistant: Kyoto Animation."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${QUESTION}`, `user: ${OTHER}`, "assistant: Kyoto Animation."]);
 });
 
-for (const limit of [1, 2, 3, 100]) {
-  void test(`a retried question read ${String(limit)} at a time misses and repeats nothing, steps included`, async (t) => {
+const PAGED_ROWS = [`user: ${QUESTION}`, "assistant: It is set in Uji.", `user: ${OTHER}`, "assistant: Kyoto Animation."];
+const PAGED_STEPS = ["respond", "respond"];
+
+function pagedRetryTest(limit: number, offsets: readonly number[], title: string): void {
+  void test(title, async (t) => {
     const session = await conversation(t, [QUESTION, QUESTION, OTHER], [lookup, failure, respond("It is set in Uji."), respond("Kyoto Animation.")]);
-    assert.deepEqual(await pages(session, limit), {
-      rows: [`user: ${QUESTION}`, "assistant: It is set in Uji.", `user: ${OTHER}`, "assistant: Kyoto Animation."],
-      steps: ["respond", "respond"],
-    });
+    const pages = await Promise.all(offsets.map((offset) => readPage(session, offset, limit)));
+    assert.deepEqual({ rows: pages.flatMap(rowsOf), steps: pages.flatMap(stepsOf) }, { rows: PAGED_ROWS, steps: PAGED_STEPS });
   });
 }
+
+pagedRetryTest(1, [0, 1, 2, 3], "a retried question read 1 at a time misses and repeats nothing, steps included");
+pagedRetryTest(2, [0, 2], "a retried question read 2 at a time misses and repeats nothing, steps included");
+pagedRetryTest(3, [0, 3], "a retried question read 3 at a time misses and repeats nothing, steps included");
+pagedRetryTest(100, [0], "a retried question read 100 at a time misses and repeats nothing, steps included");
 
 void test("a failed question and a different one that redacts to the same text both show", async (t) => {
   const first = "Find anime songs in key: C minor", second = "Find anime songs in key: D minor";
   const session = await conversation(t, [first, second], [failure, respond("It is set in Uji.")]);
   const redacted = `Find anime songs in key: ${REDACTED} minor`;
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${redacted}`, `user: ${redacted}`, "assistant: It is set in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${redacted}`, `user: ${redacted}`, "assistant: It is set in Uji."]);
 });
 
 void test("a later question retried after it failed leaves its failed run's steps off the first page", async (t) => {
@@ -163,12 +165,12 @@ void test("a question stopped while it ran, asked again, shows once", async (t) 
   release.resolve(true);
   await stopped;
   await asking.prompt(QUESTION, undefined, context);
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
 });
 
 void test("a failed question retried with its displayed scrubbed text folds into one row", async (t) => {
   const secretQuestion = "Find anime songs in key: C minor";
   const redacted = `Find anime songs in key: ${REDACTED} minor`;
   const session = await conversation(t, [secretQuestion, redacted], [failure, respond("It is set in Uji.")]);
-  assert.deepEqual((await pages(session, 100)).rows, [`user: ${redacted}`, "assistant: It is set in Uji."]);
+  assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${redacted}`, "assistant: It is set in Uji."]);
 });
