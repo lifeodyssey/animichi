@@ -1,6 +1,4 @@
-import {
-  escapeForRegex, isSecretName, mapCredentialTree, redactCredentialShapes, redactCredentialValues, REDACTED, type TreeRules,
-} from "./secret-scrub.ts";
+import { isSecretName, mapCredentialTree, redactCredentialShapes, REDACTED, type TreeRules } from "./secret-scrub.ts";
 
 /** The key as written, and as written inside a JSON string. */
 function storedForms(secret: string): string[] {
@@ -16,24 +14,6 @@ function partialFormAt(text: string, form: string): number {
   return 0;
 }
 
-function delimitedLiteralText(value: string, form: string): string {
-  const pattern = new RegExp(`(^|[^a-zA-Z0-9])${escapeForRegex(form)}(?![a-zA-Z0-9])`, "g");
-  return value.replace(pattern, `$1${REDACTED}`);
-}
-
-function withDelimitedForms(value: string, forms: readonly string[]): string {
-  return forms.reduce((carried, form) => delimitedLiteralText(carried, form), value);
-}
-
-function reflectedFieldText(value: string, forms: readonly string[]): string {
-  return withDelimitedForms(redactCredentialShapes(value), forms);
-}
-
-function isCredentialReflectionField(key: string): boolean {
-  const normalized = key.toLowerCase().replace(/[^a-zA-Z0-9]/g, "");
-  return normalized === "baseurl" || normalized === "url" || normalized === "uri" || normalized === "endpoint";
-}
-
 function contentRules(text: (value: string) => string): TreeRules {
   return { text, key: text };
 }
@@ -42,19 +22,6 @@ function failClosedRules(text: (value: string) => string): TreeRules {
   return {
     text, key: text, field: (key, _value, recurse) => isSecretName(key) ? REDACTED : recurse(),
     tuple: (name) => [text(name), REDACTED], attributes: true, attributeText: text, preserve: true,
-  };
-}
-
-function reflectedField(key: string, value: unknown, fieldText: (value: string) => string, recurse: () => unknown): unknown {
-  if (isSecretName(key)) return REDACTED;
-  if (isCredentialReflectionField(key) && typeof value === "string") return fieldText(value);
-  return recurse();
-}
-
-function reflectedRules(identityText: (value: string) => string, fieldText: (value: string) => string, attributeText: (value: string) => string): TreeRules {
-  return {
-    text: identityText, field: (key, value, recurse) => reflectedField(key, value, fieldText, recurse),
-    tuple: (name) => [identityText(name), REDACTED], attributes: true, attributeText, preserve: true,
   };
 }
 
@@ -82,11 +49,8 @@ export class KeyLiterals {
   failClosedValue(value: unknown): unknown {
     return mapCredentialTree(value, failClosedRules((item) => this.failClosedText(item)));
   }
-  /** `value` with reflected credentials redacted while identity fields keep their committed shape. */
-  reflectedValue(value: unknown): unknown {
-    const field = (item: string) => reflectedFieldText(item, this.#forms);
-    return mapCredentialTree(value, reflectedRules(redactCredentialValues, field, (item) => this.failClosedText(item)));
-  }
+  /** `value` with reflected credentials redacted; stored-record-restoration keeps known identity fields exact. */
+  reflectedValue(value: unknown): unknown { return this.failClosedValue(value); }
   /** `value` with literal keys, provider-shaped keys, URL credentials and credential assignments redacted. */
   failClosedText(value: string): string { return redactCredentialShapes(this.text(value)); }
   /** How many trailing characters of `text` could begin a key. */

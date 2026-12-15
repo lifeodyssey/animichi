@@ -60,8 +60,9 @@ void test("operation input survives a single-character key and round-trips throu
     sessionId: session.metadata.id, identityId: "member", payer: "anon", clientMessageId: "message", text: "hello",
     locale: "ja", origin,
   }, BACKGROUND_CONTEXT);
-  const stored = (await session.getValue(value<unknown>("animichi.operation.input", operationId), BACKGROUND_CONTEXT))?.value;
-  assert.deepEqual(stored, { locale: "ja", origin });
+  const storedRecord = await session.getValue(value<unknown>("animichi.operation.input", operationId), BACKGROUND_CONTEXT);
+  assert.ok(storedRecord);
+  assert.deepEqual(storedRecord.value, { locale: "ja", origin });
 
   const resources = { db: { orm: { public: { AgentAdmission: { where: () => ({ first: () => Promise.resolve({ payer: "anon" }) }) } } } },
     server: { available: false } } as unknown as Parameters<typeof operationToolsContext>[0];
@@ -79,10 +80,14 @@ void test("real lane configs with token, authorization and sk-shaped model ids s
     const first = await AgentHarness.create({ session, models: byok.models, model: byok.model }, BACKGROUND_CONTEXT);
     const firstLane = await first.harness.lane("main", BACKGROUND_CONTEXT);
     await firstLane.setModel({ provider: "openai", modelId }, BACKGROUND_CONTEXT);
-    const readBack = (await session.getValue(laneConfig("main"), BACKGROUND_CONTEXT))?.value;
+    const readBackRecord = await session.getValue(laneConfig("main"), BACKGROUND_CONTEXT);
+    assert.ok(readBackRecord);
+    const readBack = readBackRecord.value;
     assert.deepEqual(readBack, { model: { provider: "openai", modelId }, thinkingLevel: "off", activeToolNames: [] });
     assert.ok(readBack);
-    assert.equal(byok.models.getModel(readBack.model.provider, readBack.model.modelId)?.id, modelId);
+    const reopenModel = byok.models.getModel(readBack.model.provider, readBack.model.modelId);
+    assert.ok(reopenModel);
+    assert.equal(reopenModel.id, modelId);
     const currentModel = await firstLane.getModel(BACKGROUND_CONTEXT);
     assert.ok(currentModel);
     assert.equal(currentModel.id, modelId);
@@ -104,6 +109,7 @@ void test("a lane config redacts reflected credentials while keeping every ident
     baseUrl: `https://api.openai.com/v1/${BOUND_KEY}?key=${UNBOUND_KEY}`,
     headers: [{ name: `x-api-key-${BOUND_KEY}`, value: UNBOUND_KEY }],
     extra: `echo ${OPENAI_SHAPE} authorization: Bearer ${UNBOUND_KEY}`,
+    note: `note ${BOUND_KEY}`, count: 7, label: "Uji",
     thinkingLevel: "off", activeToolNames: ["read", "grep"],
   }, literals);
   assert.deepEqual(redacted, {
@@ -111,6 +117,7 @@ void test("a lane config redacts reflected credentials while keeping every ident
     baseUrl: `https://api.openai.com/v1/${REDACTED}?key=${REDACTED}`,
     headers: [{ name: `x-api-key-${REDACTED}`, value: REDACTED }],
     extra: `echo ${REDACTED} authorization: ${REDACTED}`,
+    note: `note ${REDACTED}`, count: 7, label: "Uji",
     thinkingLevel: "off", activeToolNames: ["read", "grep"],
   });
 });
@@ -120,15 +127,18 @@ void test("real operation metadata keeps its identity through storage while refl
     intent: { kind: "run" as const, promptEntryIds: ["entry-1", "entry-2"] } };
   const { session } = await guardedStore([BOUND_KEY]);
   await session.setValue(operationMeta("operation-1"), meta, BACKGROUND_CONTEXT);
-  assert.deepEqual((await session.getValue(operationMeta("operation-1"), BACKGROUND_CONTEXT))?.value, meta);
+  const restoredMeta = await session.getValue(operationMeta("operation-1"), BACKGROUND_CONTEXT);
+  assert.ok(restoredMeta);
+  assert.deepEqual(restoredMeta.value, meta);
   const tricky = { ...meta, operationId: "operation/sk-translator", lane: "lane/authorization:small",
     sourceTipId: "entry/token:small",
     intent: { kind: "run" as const, promptEntryIds: ["entry/sk-translator", "entry/authorization:small"] },
-    apiKey: UNBOUND_KEY, extra: `echo ${OPENAI_SHAPE}`, headers: [{ name: `x-api-key-${BOUND_KEY}`, value: UNBOUND_KEY }],
+    apiKey: UNBOUND_KEY, extra: `echo ${OPENAI_SHAPE}`, note: `note ${BOUND_KEY}`, count: 7,
+    headers: [{ name: `x-api-key-${BOUND_KEY}`, value: UNBOUND_KEY }],
     model: { provider: `openai:${OPENAI_SHAPE}`, modelId: "team/authorization:small", apiKey: UNBOUND_KEY,
       baseUrl: `https://api.openai.com/v1/${BOUND_KEY}?api_key=${UNBOUND_KEY}` } };
   assert.deepEqual(redactValue("pi.op.meta", tricky, literals), {
-    ...tricky, apiKey: REDACTED, extra: `echo ${REDACTED}`,
+    ...tricky, apiKey: REDACTED, extra: `echo ${REDACTED}`, note: `note ${REDACTED}`, count: 7,
     headers: [{ name: `x-api-key-${REDACTED}`, value: REDACTED }],
     model: { provider: `openai:${OPENAI_SHAPE}`, modelId: "team/authorization:small", apiKey: REDACTED,
       baseUrl: `https://api.openai.com/v1/${REDACTED}?api_key=${REDACTED}` },

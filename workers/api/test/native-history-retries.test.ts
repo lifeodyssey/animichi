@@ -17,9 +17,12 @@ const failure = fauxAssistantMessage([], { stopReason: "error", errorMessage: "t
 /** A run that says something and calls a tool; the response after it decides how the run ends. */
 const lookup = fauxAssistantMessage([fauxText("Looking it up"), fauxToolCall("plan_route", { search_result_ref: "result-ref-7f3a" }, { id: "call-plan" })], { stopReason: "toolUse" });
 
-/** A lane answering with these responses, in order, on a new session or on the one given. */
-async function lane(t: TestContext, responses: FauxResponseStep[], given?: Session) {
-  const session = given ?? await new MemorySessionRepo({ now: () => 0 }).create({ id: "history-retries" }, context);
+async function openSession(): Promise<Session> {
+  return new MemorySessionRepo({ now: () => 0 }).create({ id: "history-retries" }, context);
+}
+
+/** A lane answering with these responses, in order, on the session given. */
+async function lane(t: TestContext, responses: FauxResponseStep[], session: Session) {
   const provider = fauxProvider(), models = createModels();
   provider.setResponses(responses);
   models.setProvider(provider.provider);
@@ -30,17 +33,35 @@ async function lane(t: TestContext, responses: FauxResponseStep[], given?: Sessi
   return { session, lane: await harness.lane("main", context) };
 }
 
+/** A lane answering with these responses, in order, on a new session. */
+async function newLane(t: TestContext, responses: FauxResponseStep[]) {
+  return lane(t, responses, await openSession());
+}
+
 /** A conversation whose questions have all ended, answered or not. */
 async function conversation(t: TestContext, questions: readonly string[], responses: FauxResponseStep[]): Promise<Session> {
-  const saved = await lane(t, responses);
+  const saved = await newLane(t, responses);
   for (const question of questions) await saved.lane.prompt(question, undefined, context);
   return saved.session;
 }
 
 async function pages(session: Session, limit: number) {
   const read = [await readHistoryStorage(session, { offset: 0, limit }, context)];
-  for (let next = read[0]?.next_offset; next != null; next = read.at(-1)?.next_offset) read.push(await readHistoryStorage(session, { offset: next, limit }, context));
-  return { rows: read.flatMap((page) => page.messages.map((message) => `${message.role}: ${message.content}`)), steps: read.flatMap((page) => page.steps ?? []).map((step) => step.tool_name) };
+  const first = read[0];
+  assert.ok(first);
+  let next = first.next_offset;
+  while (next != null) {
+    read.push(await readHistoryStorage(session, { offset: next, limit }, context));
+    const last = read.at(-1);
+    assert.ok(last);
+    next = last.next_offset;
+  }
+  const rows = read.flatMap((page) => page.messages.map((message) => `${message.role}: ${message.content}`));
+  const steps = read.flatMap((page) => {
+    assert.ok(page.steps);
+    return page.steps.map((step) => step.tool_name);
+  });
+  return { rows, steps };
 }
 
 void test("a question asked again after it failed shows once, with its answer", async (t) => {
@@ -54,9 +75,11 @@ void test("a question that failed after saying something shows once, with the an
 });
 
 void test("a failed question followed by words from outside its run, then asked again, shows both times", async (t) => {
-  const first = await lane(t, [failure]);
+  const first = await newLane(t, [failure]);
   await first.lane.prompt(QUESTION, undefined, context);
-  await (await first.session.branch("main", context))?.appendMessage(fauxAssistantMessage("The catalog is back."), context);
+  const branch = await first.session.branch("main", context);
+  assert.ok(branch);
+  await branch.appendMessage(fauxAssistantMessage("The catalog is back."), context);
   await (await lane(t, [respond("It is set in Uji.")], first.session)).lane.prompt(QUESTION, undefined, context);
   assert.deepEqual((await pages(first.session, 100)).rows, [`user: ${QUESTION}`, "assistant: The catalog is back.", `user: ${QUESTION}`, "assistant: It is set in Uji."]);
 });
@@ -73,20 +96,22 @@ void test("a question that ended without a word, asked again, shows both times",
 
 void test("a question asked again shows while it runs", async (t) => {
   const reached = Promise.withResolvers<boolean>(), release = Promise.withResolvers<boolean>();
-  const { session, lane: asking } = await lane(t, [failure, async () => { reached.resolve(true); await release.promise; return respond("It is set in Uji."); }]);
+  const { session, lane: asking } = await newLane(t, [failure, async () => { reached.resolve(true); await release.promise; return respond("It is set in Uji."); }]);
   await asking.prompt(QUESTION, undefined, context);
   const running = asking.prompt(QUESTION, undefined, context);
   await reached.promise;
   const { messages, run } = await readHistoryStorage(session, { offset: 0, limit: 100 }, context);
+  assert.ok(run);
   release.resolve(true);
   await running;
-  assert.deepEqual(messages.map((message) => [message.content, message.operation_id]), [[QUESTION, run?.run_id]]);
+  assert.deepEqual(messages.map((message) => [message.content, message.operation_id]), [[QUESTION, run.run_id]]);
 });
 
 void test("a question that failed every time it was asked shows once", async (t) => {
   const session = await conversation(t, [QUESTION, QUESTION, QUESTION], [failure, failure, failure]);
   const { messages, run } = await readHistoryStorage(session, { offset: 0, limit: 100 }, context);
-  assert.deepEqual(messages.map((message) => [message.content, message.operation_id]), [[QUESTION, run?.run_id]]);
+  assert.ok(run);
+  assert.deepEqual(messages.map((message) => [message.content, message.operation_id]), [[QUESTION, run.run_id]]);
 });
 
 void test("a failed question asked again after something else shows both times", async (t) => {
@@ -120,18 +145,30 @@ void test("a later question retried after it failed leaves its failed run's step
   const session = await conversation(t, [OTHER, QUESTION, QUESTION], [respond("Kyoto Animation."), lookup, failure, respond("It is set in Uji.")]);
   const first = await readHistoryStorage(session, { offset: 0, limit: 2 }, context);
   assert.deepEqual(first.messages.map((message) => message.content), [OTHER, "Kyoto Animation."]);
-  assert.deepEqual(first.steps?.map((step) => [step.tool_name, step.run_id]), [["respond", first.messages[0]?.operation_id]]);
+  const steps = first.steps;
+  const firstMessage = first.messages[0];
+  assert.ok(steps);
+  assert.ok(firstMessage);
+  assert.deepEqual(steps.map((step) => [step.tool_name, step.run_id]), [["respond", firstMessage.operation_id]]);
 });
 
 void test("a question stopped while it ran, asked again, shows once", async (t) => {
   const reached = Promise.withResolvers<boolean>(), release = Promise.withResolvers<boolean>();
-  const { session, lane: asking } = await lane(t, [async () => { reached.resolve(true); await release.promise; return lookup; }, respond("It is set in Uji.")]);
+  const { session, lane: asking } = await newLane(t, [async () => { reached.resolve(true); await release.promise; return lookup; }, respond("It is set in Uji.")]);
   const stopped = asking.prompt(QUESTION, undefined, context);
   await reached.promise;
   const { run } = await readHistoryStorage(session, { offset: 0, limit: 100 }, context);
-  await asking.requestAbort(run?.run_id ?? "", context);
+  assert.ok(run);
+  await asking.requestAbort(run.run_id, context);
   release.resolve(true);
   await stopped;
   await asking.prompt(QUESTION, undefined, context);
   assert.deepEqual((await pages(session, 100)).rows, [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
+});
+
+void test("a failed question retried with its displayed scrubbed text folds into one row", async (t) => {
+  const secretQuestion = "Find anime songs in key: C minor";
+  const redacted = `Find anime songs in key: ${REDACTED} minor`;
+  const session = await conversation(t, [secretQuestion, redacted], [failure, respond("It is set in Uji.")]);
+  assert.deepEqual((await pages(session, 100)).rows, [`user: ${redacted}`, "assistant: It is set in Uji."]);
 });

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { REDACTED, SecretScrub } from "../src/agent/egress/secret-scrub.ts";
+import { REDACTED, SecretScrub, redactCredentialShapes } from "../src/agent/egress/secret-scrub.ts";
 
 // W0-S5 (#1248): the last red line — a key must not survive into a log line,
 // a span attribute or an error body. Every shape below is one the three BYOK
@@ -119,4 +119,12 @@ void test("an Error's name and message are scrubbed together", () => {
 void test("a thrown non-Error is still turned into scrubbed text", () => {
   assert.equal(shapes.errorText(`raw ${GOOGLE_KEY}`), `raw ${REDACTED}`);
   assert.equal(shapes.errorText({ nested: "object" }), "unknown error");
+});
+
+void test("secret assignments redact URL-like values while ordinary URLs stay intact", () => {
+  assert.equal(redactCredentialShapes("api_key=https://secret.example/x"), `api_key=${REDACTED}`);
+  assert.equal(redactCredentialShapes("token=//secret-val"), `token=${REDACTED}`);
+  assert.equal(redactCredentialShapes("url: https://example.com/a"), "url: https://example.com/a");
+  assert.equal(redactCredentialShapes("https://example.com/route?api_key=sample#walking"), `https://example.com/route?api_key=${REDACTED}#walking`);
+  assert.equal(redactCredentialShapes("https://example.com/?api_key=s%23ample#frag"), `https://example.com/?api_key=${REDACTED}#frag`);
 });

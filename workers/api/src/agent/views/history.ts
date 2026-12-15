@@ -90,12 +90,23 @@ function originalUserText(item: HistoryItem): string {
   return item.entry.type === "message" ? messageText(item.entry.message) : item.message.content;
 }
 
+interface UserTexts { readonly raw: string; readonly scrubbed: string }
+
+function userTexts(item: HistoryItem): UserTexts {
+  const raw = originalUserText(item);
+  return { raw, scrubbed: scrub.text(raw) };
+}
+
+function asksSameQuestion(failed: UserTexts, next: UserTexts): boolean {
+  return next.raw === failed.raw || next.raw === failed.scrubbed;
+}
+
 function isRetried(item: HistoryItem, after: readonly HistoryItem[], unfinished: ReadonlySet<string>): boolean {
   const { message } = item;
   if (message.role !== "user" || message.operation_id === undefined || !unfinished.has(message.operation_id)) return false;
   const next = after.findIndex((candidate) => candidate.message.role === "user");
   const nextItem = after[next];
-  if (!nextItem || originalUserText(nextItem) !== originalUserText(item)) return false;
+  if (!nextItem || !asksSameQuestion(userTexts(item), userTexts(nextItem))) return false;
   return after.slice(0, next).every((candidate) => candidate.message.operation_id === message.operation_id);
 }
 

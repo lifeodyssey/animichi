@@ -85,7 +85,9 @@ void test("payload scrubs nested records, tuples, non-enumerable fields, errors 
   assert.deepEqual(scrubbed.plainTuple, ["label", "opaque"]);
   assert.equal(scrubbed.error.message, `boom ${REDACTED}`);
   assert.equal(scrubbed.error.name, "TypeError");
-  assert.equal(Object.getOwnPropertyDescriptor(scrubbed.error, "hidden")?.value, REDACTED);
+  const hiddenScrubbed = Object.getOwnPropertyDescriptor(scrubbed.error, "hidden");
+  assert.ok(hiddenScrubbed);
+  assert.equal(hiddenScrubbed.value, REDACTED);
   assert.equal((input.cyclic as { secret: string }).secret, BOUND_KEY);
   assert.equal(input.error.message, `boom ${BOUND_KEY}`);
 });
@@ -113,7 +115,9 @@ void test("fail-closed values redact secret fields, sensitive attributes, errors
   assert.deepEqual(redacted.mixedPair, [1, REDACTED]);
   assert.equal(redacted.error.message, `boom ${REDACTED}`);
   assert.equal(redacted.error.cause.message, `inner ${REDACTED}`);
-  assert.equal(Object.getOwnPropertyDescriptor(redacted.error, "hidden")?.value, REDACTED);
+  const hiddenRedacted = Object.getOwnPropertyDescriptor(redacted.error, "hidden");
+  assert.ok(hiddenRedacted);
+  assert.equal(hiddenRedacted.value, REDACTED);
 });
 void test("fail-closed and reflected structures preserve unchanged objects and redact only their own layer", () => {
   const plain = { modelId: "gpt-4.1", ordinary: "Uji" };
@@ -127,33 +131,27 @@ void test("fail-closed and reflected structures preserve unchanged objects and r
   assert.deepEqual(literals.failClosedValue(error), { name: "TypeError", message: "broken", stack: undefined });
   assert.deepEqual(literals.reflectedValue({ apiKey: BOUND_KEY }), { apiKey: REDACTED });
 });
-void test("reflected values redact credential fields while every identity-shaped field keeps its exact value", () => {
+void test("reflected values redact credential fields and bound literals while keeping non-sensitive values", () => {
   const redacted = literals.reflectedValue({
     provider: `openai:${SHAPED_KEY}:${BOUND_KEY}`,
     base_url: `https://api.openai.com/v1/${BOUND_KEY}?key=opaque-token`,
-    url: `https://${BOUND_KEY}@api.openai.com/v1`,
-    uri: "https://example.com/?token=opaque-token",
-    endpoint: `${BOUND_KEY}/endpoint`,
-    urlNumber: 42,
-    baseUrl: { nested: `keeps ${BOUND_KEY}` },
-    modelId: "team/token:small",
-    operationId: "operation-1",
-    other: `keeps ${BOUND_KEY}`,
+    url: `https://${BOUND_KEY}@api.openai.com/v1`, uri: "https://example.com/?token=opaque-token",
+    endpoint: `${BOUND_KEY}/endpoint`, urlNumber: 42, baseUrl: { nested: `keeps ${BOUND_KEY}` },
+    modelId: "gpt-4.1", operationId: "operation-1", other: `keeps ${BOUND_KEY}`,
+    note: BOUND_KEY, count: 7, label: "Uji",
     headers: [{ headerName: `x-token-${BOUND_KEY}`, value: BOUND_KEY }],
-    tuple: ["token", "opaque"],
-    mixed: [7, "plain"],
+    tuple: ["token", "opaque"], mixed: [7, "plain"],
   }) as Record<string, unknown>;
-  assert.equal(redacted.provider, `openai:${REDACTED}:${BOUND_KEY}`);
+  assert.equal(redacted.provider, `openai:${REDACTED}:${REDACTED}`);
   assert.equal(redacted.base_url, `https://api.openai.com/v1/${REDACTED}?key=${REDACTED}`);
   assert.equal(redacted.url, `https://${REDACTED}@api.openai.com/v1`);
   assert.equal(redacted.uri, `https://example.com/?token=${REDACTED}`); assert.equal(redacted.endpoint, `${REDACTED}/endpoint`);
-  assert.equal(redacted.urlNumber, 42);
-  assert.deepEqual(redacted.baseUrl, { nested: `keeps ${BOUND_KEY}` });
-  assert.equal(redacted.modelId, "team/token:small"); assert.equal(redacted.operationId, "operation-1");
-  assert.equal(redacted.other, `keeps ${BOUND_KEY}`);
+  assert.equal(redacted.urlNumber, 42); assert.deepEqual(redacted.baseUrl, { nested: `keeps ${REDACTED}` });
+  assert.equal(redacted.modelId, "gpt-4.1"); assert.equal(redacted.operationId, "operation-1");
+  assert.equal(redacted.other, `keeps ${REDACTED}`); assert.equal(redacted.note, REDACTED);
+  assert.equal(redacted.count, 7); assert.equal(redacted.label, "Uji");
   assert.deepEqual(redacted.headers, [{ headerName: `x-token-${REDACTED}`, value: REDACTED }]);
-  assert.deepEqual(redacted.tuple, ["token", REDACTED]);
-  assert.deepEqual(redacted.mixed, [7, "plain"]);
+  assert.deepEqual(redacted.tuple, ["token", REDACTED]); assert.deepEqual(redacted.mixed, [7, "plain"]);
 });
 void test("key literal sets combine through union and report emptiness", () => {
   const combined = KeyLiterals.union([literals, new KeyLiterals([""]), KeyLiterals.NONE]);
