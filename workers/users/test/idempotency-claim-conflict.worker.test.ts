@@ -36,7 +36,6 @@ const FINGERPRINT = canonicalFingerprint(INPUT);
 /** The ledger's composite key lives on this table, and the claim's INSERT is the
  * first statement every flow in this file runs. */
 const LEDGER = "saved_route_idempotency";
-const CLAIM_INSERT = 0;
 
 /** The raw `pg` failure: the SQLSTATE under `code`, beside the table it names. */
 function pgUniqueViolation(table: string): Error {
@@ -54,8 +53,21 @@ function causedBy(cause: Error): Error {
 function claimParams() {
   return {
     ownerUserId: "user-a", op: OP, key: KEY, fingerprint: FINGERPRINT,
-    expiresAt: new Date(NOW + IDEMPOTENCY_RETENTION_MS).toISOString(),
+    expiresAt: new Date(NOW + IDEMPOTENCY_RETENTION_MS).toISOString(), now: NOW,
   };
+}
+
+/** Narrow a claim's outcome to the fresh claim this file drives at; the
+ * exists arm is a fixture bug here, so the assert names the branch it refuses. */
+type ClaimOutcome = Awaited<ReturnType<NeonIdempotencyStore["claim"]>>;
+
+function assertClaimed(
+  outcome: ClaimOutcome,
+): asserts outcome is { kind: "claimed"; attemptId: string } {
+  expect(outcome.kind).toBe("claimed");
+  const attemptId = (outcome as { attemptId?: unknown }).attemptId;
+  expect(typeof attemptId).toBe("string");
+  expect(attemptId).not.toBe("");
 }
 
 /** One ledger row, with only the facts a test cares about spelled out. */
@@ -65,6 +77,7 @@ function ledgerRow(overrides: Partial<FakeLedgerRow> = {}): FakeLedgerRow {
     state: "in_progress", result: null, result_id: null,
     created_at: new Date(NOW).toISOString(),
     expires_at: new Date(NOW + IDEMPOTENCY_RETENTION_MS).toISOString(),
+    attempt_id: null,
     ...overrides,
   };
 }
@@ -79,21 +92,15 @@ function claimCollidingWith(options: Parameters<typeof fakeUsersPrisma>[1] = {})
 
 /** A claim whose INSERT fails outright, with no row behind the failure. */
 function claimFailingWith(failure: Error): FakeUsersPrisma {
-  return fakeUsersPrisma([], {
-    beforePlan: (index) => {
-      if (index === CLAIM_INSERT) throw failure;
-    },
-  });
+  const hooks: (() => void)[] = [() => { throw failure; }];
+  return fakeUsersPrisma([], { beforePlan: (index) => hooks[index]?.() });
 }
 
 /** A claim whose INSERT is refused as a conflict, with no row behind it — what a
  * concurrent writer that claimed the key and then dropped the row leaves. */
 function claimRefusedAsConflict(): FakeUsersPrisma {
-  return fakeUsersPrisma([], {
-    beforePlan: (index) => {
-      if (index === CLAIM_INSERT) throw pgUniqueViolation(LEDGER);
-    },
-  });
+  const hooks: (() => void)[] = [() => { throw pgUniqueViolation(LEDGER); }];
+  return fakeUsersPrisma([], { beforePlan: (index) => hooks[index]?.() });
 }
 
 describe("a claim's conflict is read from the driver failure", () => {
@@ -112,12 +119,17 @@ describe("a claim's conflict is read from the driver failure", () => {
   it("reads the follow-up statement as its own, not as the refused claim again", async () => {
     const store = claimRefusedAsConflict();
     const outcome = await new NeonIdempotencyStore(store.prisma).claim(claimParams());
-    expect(outcome).toEqual({ kind: "claimed" });
+    assertClaimed(outcome);
+    expect(outcome.attemptId).toMatch(/^[0-9a-f-]{36}$/);
     // The refused INSERT is counted, so the read that follows it is the SECOND
     // statement and its hook fires at index 1 rather than re-firing at index 0.
+    // The vanished row then has the claim re-INSERTED (a claim the caller is
+    // told it holds must exist), and that third statement runs its hook at
+    // index 2 — again not re-firing the refusal at index 0.
     expect(store.queries).toEqual([
       { kind: "insert", table: LEDGER },
       { kind: "select", table: LEDGER },
+      { kind: "insert", table: LEDGER },
     ]);
   });
 

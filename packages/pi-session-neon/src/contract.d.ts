@@ -25,7 +25,7 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'b379566afa3d988c6c46b5671061e493a09aeaa4f2312320249315dfa19548e0'>;
+  StorageHashBase<'6c3fe696c2909582f730a9487d35ef60ccd5472749c2b926135376a335f3d20e'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -552,6 +552,7 @@ export namespace Models {
     readonly [RelationKeys]?: 'bangumi' | 'savedRoute';
   };
   export type public_SavedRouteIdempotency = {
+    attemptId: FieldOutputTypes['public']['SavedRouteIdempotency']['attemptId'];
     createdAt: FieldOutputTypes['public']['SavedRouteIdempotency']['createdAt'];
     expiresAt: FieldOutputTypes['public']['SavedRouteIdempotency']['expiresAt'];
     fingerprint: FieldOutputTypes['public']['SavedRouteIdempotency']['fingerprint'];
@@ -1915,6 +1916,12 @@ type ContractBase = Omit<
             };
             readonly saved_route_idempotency: {
               columns: {
+                readonly attempt_id: {
+                  readonly dataType: 'pg/uuid';
+                  readonly codecId: 'pg/uuid@1';
+                  readonly nullable: true;
+                  readonly many: false;
+                };
                 readonly created_at: {
                   readonly dataType: 'pg/timestamptz';
                   readonly codecId: 'pg/timestamptz-string@1';
@@ -3403,6 +3410,10 @@ type ContractBase = Omit<
           };
           readonly SavedRouteIdempotency: {
             readonly fields: {
+              readonly attemptId: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/uuid@1' };
+              };
               readonly createdAt: {
                 readonly nullable: true;
                 readonly type: {
@@ -3451,6 +3462,7 @@ type ContractBase = Omit<
               readonly table: 'saved_route_idempotency';
               readonly namespaceId: 'public';
               readonly fields: {
+                readonly attemptId: { readonly column: 'attempt_id' };
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly expiresAt: { readonly column: 'expires_at' };
                 readonly fingerprint: { readonly column: 'fingerprint' };

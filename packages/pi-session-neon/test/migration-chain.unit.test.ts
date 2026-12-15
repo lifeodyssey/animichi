@@ -32,7 +32,7 @@ void test("the package owns one contiguous migration chain ending at the contrac
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
-  assert.equal(names.length, 4);
+  assert.equal(names.length, 5);
   const manifests = await Promise.all(names.map(async (name) => {
     const path = join(migrationRoot, name, "migration.json");
     return JSON.parse(await readFile(path, "utf8")) as MigrationManifest;
@@ -41,16 +41,19 @@ void test("the package owns one contiguous migration chain ending at the contrac
   const second = manifests[1];
   const third = manifests[2];
   const fourth = manifests[3];
+  const fifth = manifests[4];
   assert.ok(first);
   assert.ok(second);
   assert.ok(third);
   assert.ok(fourth);
+  assert.ok(fifth);
   assert.equal(first.from, null);
   assert.match(first.to, /^[a-f0-9]{64}$/);
   assert.equal(second.from, first.to);
   assert.equal(third.from, second.to);
   assert.equal(fourth.from, third.to);
-  assert.equal(fourth.to, contractJson.storage.storageHash);
+  assert.equal(fifth.from, fourth.to);
+  assert.equal(fifth.to, contractJson.storage.storageHash);
 });
 
 void test("the baseline owns extension checks and no retired coordinate synchronizer", async () => {

@@ -107,7 +107,7 @@ function insertLedgerRow(values: Row, returning: readonly string[], tables: Fake
   if (tables.ledger.has(key)) throw failure?.(IDEMPOTENCY_TABLE) ?? new FakeUniqueViolation(IDEMPOTENCY_TABLE);
   const row = {
     owner_user_id: "", op: "", key: "", fingerprint: "", state: "in_progress",
-    result: null, result_id: null, created_at: DEFAULT_NOW, expires_at: DEFAULT_NOW, ...values,
+    result: null, result_id: null, created_at: DEFAULT_NOW, expires_at: DEFAULT_NOW, attempt_id: null, ...values,
   } as unknown as FakeLedgerRow;
   tables.ledger.set(key, row);
   return [project(row as unknown as Row, returning)];

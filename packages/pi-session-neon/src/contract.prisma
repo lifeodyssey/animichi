@@ -313,6 +313,9 @@ model SavedRouteIdempotency {
   resultId    Uuid?              @map("result_id")
   createdAt   TimestamptzString? @default(now()) @map("created_at")
   expiresAt   TimestamptzString  @map("expires_at")
+  /// The attempt this in-flight claim belongs to: each claim or takeover
+  /// rewrites it, and the atomic commit refuses to land for any other one.
+  attemptId   Uuid?              @map("attempt_id")
 
   @@id([ownerUserId, op, key])
   @@index([expiresAt], map: "idx_saved_route_idempotency_expires")
