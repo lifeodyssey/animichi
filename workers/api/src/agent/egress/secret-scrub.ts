@@ -33,7 +33,7 @@ export type ScrubbableValue =
   | ScrubbableRecord;
 
 import { isSecretName, mapCredentialTree, REDACTED, type TreeRules } from "./credential-tree.ts";
-import { cookieSpans } from "./cookie-spans.ts";
+import { cookieSpans, multiParamAuthorizationSpans } from "./cookie-spans.ts";
 import { isEscapedQuoteAt, literalSpans, matchSpan, redactSpans, regexSpans, type ScrubSpan } from "./scrub-spans.ts";
 
 export { isSecretName, isSensitiveAttribute, mapCredentialTree, propertyEntries, REDACTED, type TreeRules } from "./credential-tree.ts";
@@ -213,7 +213,7 @@ function assignmentSpans(value: string): ScrubSpan[] {
 }
 
 function authorizationSpans(value: string): ScrubSpan[] {
-  return regexSpans(value, AUTHORIZATION_VALUE, (match) => matchSpan(match, (match[1] ?? "").length));
+  return [...regexSpans(value, AUTHORIZATION_VALUE, (match) => matchSpan(match, (match[1] ?? "").length)), ...multiParamAuthorizationSpans(value)];
 }
 
 function userinfoSpans(value: string): ScrubSpan[] {

@@ -107,3 +107,32 @@ void test("double-escaped quote inside an escaped quoted assignment is skipped",
   assertBothRedactors(source, expected);
   assert.deepEqual(JSON.parse(new SecretScrub([]).text(source)), { note: 'Password="[redacted]" rest' });
 });
+
+void test("word-internal apostrophe does not open a container across lines", () => {
+  const crlf = "Here's the Cookie: theme=light\r\nNext stop: Kyoto Museum";
+  const lf = "Here's the Cookie: theme=light\nNext stop: Kyoto Museum";
+  assertBothRedactors(crlf, "Here's the Cookie: [redacted]\r\nNext stop: Kyoto Museum");
+  assertBothRedactors(lf, "Here's the Cookie: [redacted]\nNext stop: Kyoto Museum");
+});
+
+void test("Authorization Digest redacts the complete parameterized value", () => {
+  const digest = 'Authorization: Digest username="alice", nonce="opaque", response="sensitive-response"';
+  assert.equal(new SecretScrub([]).text(digest), "Authorization: [redacted]");
+  assert.equal(KeyLiterals.NONE.failClosedText(digest), "Authorization: [redacted]");
+  assert.equal(KeyLiterals.NONE.storedText(digest), "Authorization: [redacted]");
+});
+
+void test("Authorization parameter schemes keep URL and line boundaries", () => {
+  const oauth = 'Authorization: OAuth realm="https://example.com", oauth_consumer_key="key", oauth_signature="sig"';
+  const aws = 'Authorization: AWS4-HMAC-SHA256 Credential=AKIA/2026/us-east-1/s3/aws4_request, SignedHeaders=host, Signature=sig';
+  const curl = `curl -H 'Authorization: Digest username="alice", response="secret"' https://example.com/`;
+  assertBothRedactors(oauth, "Authorization: [redacted]");
+  assertBothRedactors(aws, "Authorization: [redacted]");
+  assertBothRedactors(curl, "curl -H 'Authorization: [redacted]' https://example.com/");
+});
+
+void test("JSON Authorization Digest keeps valid JSON and sibling fields", () => {
+  const json = JSON.stringify({ header: 'Authorization: Digest username="alice", response="secret"' });
+  assertBothRedactors(json, '{"header":"Authorization: [redacted]"}');
+  assert.deepEqual(JSON.parse(new SecretScrub([]).text(json)), { header: "Authorization: [redacted]" });
+});

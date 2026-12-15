@@ -25,20 +25,41 @@ export async function readNativeHistory(db: AdmissionDatabase, sessionId: string
   } finally { await storage.close(BACKGROUND_CONTEXT); }
 }
 
+interface HistoryPageInput {
+  readonly entries: readonly Entry[];
+  readonly operations: Awaited<ReturnType<typeof historyOperations>>;
+  readonly state: LaneState | undefined;
+  readonly page: HistoryPage;
+  readonly context: Context;
+  readonly admittedIds: ReadonlySet<string>;
+  readonly reasons: ReturnType<typeof admissionReasons>;
+  readonly run: SessionRunStatus | null;
+}
+
+async function readAdmissionMeta(readAdmissions?: () => PromiseLike<readonly HistoryAdmission[]>) {
+  const admissions = await readAdmissions?.() ?? [];
+  const admittedIds = new Set(admissions.flatMap((row) => row.kind === "model" && row.operationId !== null ? [row.operationId] : []));
+  return { admittedIds, reasons: admissionReasons(admissions) };
+}
+
 export async function readHistoryStorage(storage: Storage | Session, page: HistoryPage, context: Context, readAdmissions?: () => PromiseLike<readonly HistoryAdmission[]>): Promise<GetSessionHistoryResponse> {
   const tip = await storage.getValue(branchTip("main"), context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
   const state = (await storage.getValue(laneState("main"), context))?.value;
-  // Every admitted model run on main has an admission before its result. Read the batch after those results are captured.
-  const admissions = await readAdmissions?.() ?? [];
-  const admittedIds = new Set(admissions.flatMap((row) => row.kind === "model" && row.operationId !== null ? [row.operationId] : []));
-  const reasons = admissionReasons(admissions);
+  const { admittedIds, reasons } = await readAdmissionMeta(readAdmissions);
   const run = await historyRun(storage, state, context);
-  return { ...transcriptPage(entries, operations.byEntry, operations.unfinished, page), run: run && withAdmissionReason(run, reasons),
-    tool_results: historyToolResults(entries, operations.byEntry, scrub),
-    calls: await historyCalls(storage, entries, operations.byEntry, context, scrub),
-    runs: historyRuns(operations, state, admittedIds).map((item) => withAdmissionReason(item, reasons)) };
+  return historyPageOf(storage, { entries, operations, state, page, context, admittedIds, reasons, run });
+}
+
+async function historyPageOf(storage: Storage | Session, input: HistoryPageInput): Promise<GetSessionHistoryResponse> {
+  const { entries, operations, state, page, context, admittedIds, reasons, run } = input;
+  const { byEntry, unfinished } = operations;
+  const toolResults = historyToolResults(entries, byEntry, scrub);
+  const calls = await historyCalls(storage, entries, byEntry, context, scrub);
+  const runWithReason = run && withAdmissionReason(run, reasons);
+  const runs = historyRuns(operations, state, admittedIds).map((item) => withAdmissionReason(item, reasons));
+  return { ...transcriptPage(entries, byEntry, unfinished, page), run: runWithReason, tool_results: toolResults, calls, runs };
 }
 
 function transcriptPage(entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, unfinished: ReadonlySet<string>, page: HistoryPage) {
@@ -53,15 +74,20 @@ function transcriptPage(entries: readonly Entry[], byEntry: ReadonlyMap<string, 
 }
 
 /** The rows these entries show, each tagged with the run that wrote it. */
+function historyItem(entry: Entry, answers: ReturnType<typeof historyAnswers>, byEntry: ReadonlyMap<string, string>): HistoryItem | null {
+  const answer = answers.get(entry);
+  if (answer) return { entry, message: answer };
+  const message = proseMessage(entry);
+  if (!message) return null;
+  const operationId = byEntry.get(entry.id);
+  return { entry, message: operationId ? { ...message, operation_id: operationId } : message };
+}
+
 function historyItems(entries: readonly Entry[], byEntry: ReadonlyMap<string, string>): HistoryItem[] {
   const answers = historyAnswers(entries, byEntry, scrub);
   return entries.flatMap((entry) => {
-    const answer = answers.get(entry);
-    if (answer) return [{ entry, message: answer }];
-    const message = proseMessage(entry);
-    if (!message) return [];
-    const operationId = byEntry.get(entry.id);
-    return [{ entry, message: operationId ? { ...message, operation_id: operationId } : message }];
+    const item = historyItem(entry, answers, byEntry);
+    return item ? [item] : [];
   });
 }
 
