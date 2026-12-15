@@ -8,11 +8,18 @@ function lineStartAt(value: string, index: number): number {
   return Math.max(value.lastIndexOf("\n", index - 1), value.lastIndexOf("\r", index - 1)) + 1;
 }
 
-function openingContainerQuote(value: string, index: number): string {
-  const quote = value[index];
-  if ((quote !== '"' && quote !== "'") || isEscapedQuoteAt(value, index)) return "";
-  const before = value.slice(lineStartAt(value, index), index).replace(/\\./g, "");
-  return before.split(quote).length % 2 === 1 ? quote : "";
+function quoteAfter(quote: string, value: string, index: number): string {
+  const char = value[index];
+  if (quote === "'") return char === "'" ? "" : quote;
+  if (quote === '"') return char === '"' && !isEscapedQuoteAt(value, index) ? "" : quote;
+  if (char === "'") return "'";
+  return char === '"' && !isEscapedQuoteAt(value, index) ? '"' : "";
+}
+
+function containerQuoteAt(value: string, index: number): string {
+  let quote = "";
+  for (let cursor = lineStartAt(value, index); cursor < index; cursor += 1) quote = quoteAfter(quote, value, cursor);
+  return quote;
 }
 
 function lineEnd(value: string, start: number): number {
@@ -23,13 +30,13 @@ function lineEnd(value: string, start: number): number {
 
 function containerEnd(value: string, start: number, quote: string): number {
   for (let cursor = start; cursor < value.length; cursor += 1) {
-    if (value[cursor] === quote && !isEscapedQuoteAt(value, cursor)) return cursor;
+    if (value[cursor] === quote && (quote === "'" || !isEscapedQuoteAt(value, cursor))) return cursor;
   }
   return value.length;
 }
 
 function headerEnd(value: string, cookieStart: number, valueStart: number): number {
-  const quote = openingContainerQuote(value, cookieStart - 1);
+  const quote = containerQuoteAt(value, cookieStart);
   return quote === "" ? lineEnd(value, valueStart) : containerEnd(value, valueStart, quote);
 }
 

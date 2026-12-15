@@ -56,8 +56,8 @@ function markerSpans(value: string): ScrubSpan[] {
   return spans;
 }
 
-function overlapsAny(span: ScrubSpan, barriers: readonly ScrubSpan[]): boolean {
-  return barriers.some((barrier) => span.start < barrier.end && span.end > barrier.start);
+function insideAny(span: ScrubSpan, markers: readonly ScrubSpan[]): boolean {
+  return markers.some((marker) => span.start >= marker.start && span.end <= marker.end);
 }
 
 export function isEscapedQuoteAt(value: string, index: number): boolean {
@@ -79,7 +79,7 @@ export function literalSpans(value: string, literals: readonly string[]): ScrubS
   const schemeWords = schemeWordSpans(value);
   const forms = [...new Set(literals)].filter((literal) => literal.length > 0);
   const matches = forms.flatMap((literal) => literalMatches(value, literal));
-  return matches.filter((span) => !overlapsAny(span, markers) && !isProtectedLiteral(span, schemeWords));
+  return matches.filter((span) => !insideAny(span, markers) && !isProtectedLiteral(span, schemeWords));
 }
 
 const AUTH_SCHEME_WORD = /\b(?:basic|bearer|digest|negotiate|token)(?=\s)/gi;

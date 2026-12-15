@@ -1,4 +1,4 @@
-import { isSecretName, mapCredentialTree, redactCredentialText, redactLiteralForms, REDACTED, type TreeRules } from "./secret-scrub.ts";
+import { isSecretName, mapCredentialTree, redactCredentialText, redactLiteralForms, redactStoredText, REDACTED, type TreeRules } from "./secret-scrub.ts";
 
 /** The key as written, and as written inside a JSON string. */
 function storedForms(secret: string): string[] {
@@ -29,8 +29,9 @@ function failClosedRules(text: (value: string) => string, structuralKeys: Readon
 }
 
 /**
- * The BYOK keys bound to a session's operations: the literals a stored write never holds. A session without a bound
- * key, or whose writes never hold it, stores exactly what it stored before.
+ * The BYOK keys bound to a session's operations. Stored content redacts bound literals together with high-confidence
+ * credential shapes (provider tokens, Authorization/Cookie headers, URL userinfo), while ordinary text such as
+ * `key: C minor` and public URL query values stay as written. A session without a bound key stores entries unchanged.
  */
 export class KeyLiterals {
   static readonly NONE = new KeyLiterals([]);
@@ -59,6 +60,10 @@ export class KeyLiterals {
   /** `value` with literal keys, provider-shaped keys, URL credentials and credential assignments redacted. */
   failClosedText(value: string): string {
     return redactCredentialText(value, this.#forms);
+  }
+  /** `value` with bound literals and high-confidence credentials redacted for storage. */
+  storedText(value: string): string {
+    return redactStoredText(value, this.#forms);
   }
   /** How many trailing characters of `text` could begin a key. */
   heldTail(text: string): number { return Math.max(0, ...this.#forms.map((form) => partialFormAt(text, form))); }

@@ -12,20 +12,25 @@ function userEntry(id: string, text: string) {
   return insertEntry({ id, parentId: null, type: "message", message: { role: "user", content: text, timestamp: 0 } });
 }
 
-async function readStoredUserText(secrets: readonly string[], id: string, text: string): Promise<string | undefined> {
-  const { committed } = await guardedStore(secrets);
+async function storedUserText(secrets: readonly string[], id: string, text: string) {
+  const { store, committed } = await guardedStore(secrets);
   await committed.commit([userEntry(id, text), setValue(branchTip("main"), id)], BACKGROUND_CONTEXT);
+  const entries = await store.received.getEntries([id], BACKGROUND_CONTEXT);
+  const entry = entries.get(id);
+  assert.ok(entry?.type === "message" && entry.message.role === "user");
+  const content = entry.message.content;
+  assert.ok(typeof content === "string");
   const read = await readHistoryStorage(committed, { offset: 0, limit: 5 }, BACKGROUND_CONTEXT);
-  return read.messages[0]?.content;
+  return { raw: content, shown: read.messages[0]?.content };
 }
 
 void test("bound short keys shape-redact stored message content before readback", async () => {
-  assert.equal(await readStoredUserText(["e"], "shape-e", SHAPE), REDACTED);
-  assert.equal(await readStoredUserText(["k"], "shape-k", SHAPE), REDACTED);
-  assert.equal(await readStoredUserText(["e", "k"], "shape-ek", SHAPE), REDACTED);
+  assert.deepEqual(await storedUserText(["e"], "shape-e", SHAPE), { raw: REDACTED, shown: REDACTED });
+  assert.deepEqual(await storedUserText(["k"], "shape-k", SHAPE), { raw: REDACTED, shown: REDACTED });
+  assert.deepEqual(await storedUserText(["e", "k"], "shape-ek", SHAPE), { raw: REDACTED, shown: REDACTED });
 });
 
 void test("overlapping bound literals redact stored message content before readback", async () => {
-  assert.equal(await readStoredUserText(["ABC", "BCD"], "cross-ab", "+ABCD!"), "+[redacted]!");
-  assert.equal(await readStoredUserText(["BCD", "ABC"], "cross-ba", "+ABCD!"), "+[redacted]!");
+  assert.deepEqual(await storedUserText(["ABC", "BCD"], "cross-ab", "+ABCD!"), { raw: "+[redacted]!", shown: "+[redacted]!" });
+  assert.deepEqual(await storedUserText(["BCD", "ABC"], "cross-ba", "+ABCD!"), { raw: "+[redacted]!", shown: "+[redacted]!" });
 });

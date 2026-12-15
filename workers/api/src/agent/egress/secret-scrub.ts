@@ -109,10 +109,22 @@ function quotedValueEnd(value: string, start: number, quote: string): number | n
   return matched ? start + matched[0].length - 1 : null;
 }
 
+function sameLevelEscapedQuote(value: string, index: number): boolean {
+  let slashes = 0;
+  for (let cursor = index; cursor >= 0 && value[cursor] === "\\"; cursor -= 1) slashes += 1;
+  return slashes % 4 === 1;
+}
+
+function firstClosingEscapedQuote(value: string, start: number, limit: number): number {
+  for (let cursor = start; cursor + 1 < limit; cursor += 1) {
+    if (value[cursor] === "\\" && value[cursor + 1] === '"' && sameLevelEscapedQuote(value, cursor)) return cursor;
+  }
+  return -1;
+}
+
 function escapedQuotedSpan(value: string, start: number): ScrubSpan | null {
   if (!value.startsWith('\\"', start)) return null;
-  const limit = nextUnescapedDoubleQuote(value, start + 2);
-  const close = lastEscapedDoubleQuote(value, start + 2, limit);
+  const close = firstClosingEscapedQuote(value, start + 2, nextUnescapedDoubleQuote(value, start));
   return close === -1 || close === start + 2 ? null : { start: start + 2, end: close };
 }
 
@@ -121,14 +133,6 @@ function nextUnescapedDoubleQuote(value: string, start: number): number {
     if (value[cursor] === '"' && !isEscapedQuoteAt(value, cursor)) return cursor;
   }
   return value.length;
-}
-
-function lastEscapedDoubleQuote(value: string, start: number, end: number): number {
-  let found = -1;
-  for (let cursor = start; cursor + 1 < end; cursor += 1) {
-    if (value[cursor] === "\\" && value[cursor + 1] === '"') found = cursor;
-  }
-  return found;
 }
 
 function secretValueRange(value: string, start: number, query: boolean, delimiter: string): ScrubSpan | null {
@@ -228,9 +232,18 @@ function shapeSpans(value: string): ScrubSpan[] {
   return [...cookieSpans(value), ...credentialValueSpans(value), ...assignmentSpans(value)];
 }
 
+function storedShapeSpans(value: string): ScrubSpan[] {
+  return [...cookieSpans(value), ...credentialValueSpans(value)];
+}
+
 /** Redacts provider-shaped credentials and URL userinfo without interpreting ordinary assignments. */
 export function redactCredentialValues(value: string): string {
   return redactSpans(value, credentialValueSpans(value));
+}
+
+/** Redacts stored free text: bound literals plus high-confidence credentials, never ordinary assignments. */
+export function redactStoredText(value: string, literals: readonly string[]): string {
+  return redactSpans(value, [...storedShapeSpans(value), ...literalSpans(value, literals)]);
 }
 
 /** Redacts provider-shaped credentials, `name=value` assignments (headers and URL queries) and URL userinfo. */

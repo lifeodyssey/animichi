@@ -14,7 +14,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function freeText(value: unknown, literals: KeyLiterals): unknown {
-  const text = (item: string) => literals.failClosedText(item);
+  const text = (item: string) => literals.storedText(item);
   return mapCredentialTree(value, { text, key: text });
 }
 

@@ -76,3 +76,34 @@ void test("empty escaped and plain JSON assignments stay intact", () => {
   assertBothRedactors(plain, plain);
   assert.deepEqual(JSON.parse(new SecretScrub([]).text(escaped)), { command: 'export PASSWORD=""', shell: "bash" });
 });
+
+void test("literal keys crossing an existing redaction marker still redact", () => {
+  const key = "prefix[redacted]suffix";
+  assert.equal(new KeyLiterals([key]).text(key), REDACTED);
+  assert.equal(new KeyLiterals([key]).failClosedText(key), REDACTED);
+  assert.equal(new KeyLiterals(["e", "k"]).text("[redacted]"), "[redacted]");
+  assert.equal(new KeyLiterals(["e", "k"]).failClosedText("[redacted]"), "[redacted]");
+});
+
+void test("cookie header stops at a quote opened earlier on the line", () => {
+  const json = '{"message":"Received Cookie: session=demo","status":200}';
+  const expected = '{"message":"Received Cookie: [redacted]","status":200}';
+  assertBothRedactors(json, expected);
+  const parsed = JSON.parse(new SecretScrub([]).text(json)) as { status: number };
+  assert.equal(parsed.status, 200);
+  const curl = "curl -H 'prefix Cookie: session=demo' https://example.com/";
+  assertBothRedactors(curl, "curl -H 'prefix Cookie: [redacted]' https://example.com/");
+});
+
+void test("escaped quoted assignment stops at the first closing quote", () => {
+  const source = JSON.stringify({ note: 'Password="demo" for "Kyoto Museum"' });
+  assertBothRedactors(source, '{"note":"Password=\\"[redacted]\\" for \\"Kyoto Museum\\""}');
+  assert.deepEqual(JSON.parse(new SecretScrub([]).text(source)), { note: 'Password="[redacted]" for "Kyoto Museum"' });
+});
+
+void test("double-escaped quote inside an escaped quoted assignment is skipped", () => {
+  const source = JSON.stringify({ note: 'Password="hello\\"world" rest' });
+  const expected = JSON.stringify({ note: 'Password="[redacted]" rest' });
+  assertBothRedactors(source, expected);
+  assert.deepEqual(JSON.parse(new SecretScrub([]).text(source)), { note: 'Password="[redacted]" rest' });
+});
