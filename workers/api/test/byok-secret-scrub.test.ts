@@ -92,15 +92,13 @@ void test("diagnostic text around the key is preserved", () => {
   assert.equal(scrubbed, `401 Unauthorized from api.openai.com: ${REDACTED} is revoked`);
 });
 
+function providerErrorPayload() {
+  return { provider: "openai", status: 401, retried: false, cause: null,
+    attempts: [{ header: `Bearer ${OPENAI_KEY}` }, { token: OPAQUE_KEY }] };
+}
+
 void test("a log payload is scrubbed all the way down", () => {
-  const scrub = new SecretScrub([OPAQUE_KEY]);
-  const scrubbed = scrub.payload({
-    provider: "openai",
-    attempts: [{ header: `Bearer ${OPENAI_KEY}` }, { token: OPAQUE_KEY }],
-    status: 401,
-    retried: false,
-    cause: null,
-  });
+  const scrubbed = new SecretScrub([OPAQUE_KEY]).payload(providerErrorPayload());
   assert.equal(JSON.stringify(scrubbed).includes(OPENAI_KEY), false);
   assert.equal(JSON.stringify(scrubbed).includes(OPAQUE_KEY), false);
 });

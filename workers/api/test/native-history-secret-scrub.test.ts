@@ -33,12 +33,18 @@ async function assertProseRedacted(prefix: string, name: string): Promise<void> 
 void test("history readback redacts a secret parameter after prose while keeping trailing business fields", async () => {
   const prose = "note: api_key=synthetic&cache_key=Kyoto";
   assert.equal(await readUserIdMessage(prose), "note: api_key=[redacted]&cache_key=Kyoto");
+});
+
+void test("history readback redacts prose secret parameters for note and params", async () => {
   await assertProseRedacted("note: ", "key");
   await assertProseRedacted("note: ", "api_key");
   await assertProseRedacted("note: ", "access_token");
   await assertProseRedacted("params: ", "key");
   await assertProseRedacted("params: ", "api_key");
   await assertProseRedacted("params: ", "access_token");
+});
+
+void test("history readback redacts prose secret parameters after note=", async () => {
   await assertProseRedacted("note=", "key");
   await assertProseRedacted("note=", "api_key");
   await assertProseRedacted("note=", "access_token");

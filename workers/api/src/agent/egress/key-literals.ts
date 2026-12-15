@@ -57,7 +57,10 @@ export class KeyLiterals {
     return mapCredentialTree(value, failClosedRules((item) => this.failClosedText(item), structuralKeys));
   }
   /** `value` with literal keys, provider-shaped keys, URL credentials and credential assignments redacted. */
-  failClosedText(value: string): string { return redactCredentialShapes(this.text(value)); }
+  failClosedText(value: string): string {
+    const shapes = redactCredentialShapes(value);
+    return shapes.split(REDACTED).map((part) => this.text(part)).join(REDACTED);
+  }
   /** How many trailing characters of `text` could begin a key. */
   heldTail(text: string): number { return Math.max(0, ...this.#forms.map((form) => partialFormAt(text, form))); }
 }

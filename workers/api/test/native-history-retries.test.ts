@@ -60,6 +60,25 @@ function stepsOf(page: HistoryRead): string[] {
   return page.steps.map((step) => step.tool_name);
 }
 
+async function retryWhileRunning(t: TestContext) {
+  const reached = Promise.withResolvers<boolean>(), release = Promise.withResolvers<boolean>();
+  const step = async () => { reached.resolve(true); await release.promise; return respond("It is set in Uji."); };
+  const { session, lane: asking } = await newLane(t, [failure, step]);
+  await asking.prompt(QUESTION, undefined, context);
+  const running = asking.prompt(QUESTION, undefined, context);
+  await reached.promise;
+  return { session, running, release };
+}
+
+async function stopWhileRunning(t: TestContext) {
+  const reached = Promise.withResolvers<boolean>(), release = Promise.withResolvers<boolean>();
+  const step = async () => { reached.resolve(true); await release.promise; return lookup; };
+  const { session, lane: asking } = await newLane(t, [step, respond("It is set in Uji.")]);
+  const stopped = asking.prompt(QUESTION, undefined, context);
+  await reached.promise;
+  return { session, asking, stopped, release };
+}
+
 void test("a question asked again after it failed shows once, with its answer", async (t) => {
   const session = await conversation(t, [QUESTION, QUESTION, QUESTION], [failure, lookup, failure, respond("It is set in Uji.")]);
   assert.deepEqual(rowsOf(await readPage(session, 0, 100)), [`user: ${QUESTION}`, "assistant: It is set in Uji."]);
@@ -91,11 +110,7 @@ void test("a question that ended without a word, asked again, shows both times",
 });
 
 void test("a question asked again shows while it runs", async (t) => {
-  const reached = Promise.withResolvers<boolean>(), release = Promise.withResolvers<boolean>();
-  const { session, lane: asking } = await newLane(t, [failure, async () => { reached.resolve(true); await release.promise; return respond("It is set in Uji."); }]);
-  await asking.prompt(QUESTION, undefined, context);
-  const running = asking.prompt(QUESTION, undefined, context);
-  await reached.promise;
+  const { session, running, release } = await retryWhileRunning(t);
   const { messages, run } = await readHistoryStorage(session, { offset: 0, limit: 100 }, context);
   assert.ok(run);
   release.resolve(true);
@@ -156,10 +171,7 @@ void test("a later question retried after it failed leaves its failed run's step
 });
 
 void test("a question stopped while it ran, asked again, shows once", async (t) => {
-  const reached = Promise.withResolvers<boolean>(), release = Promise.withResolvers<boolean>();
-  const { session, lane: asking } = await newLane(t, [async () => { reached.resolve(true); await release.promise; return lookup; }, respond("It is set in Uji.")]);
-  const stopped = asking.prompt(QUESTION, undefined, context);
-  await reached.promise;
+  const { session, asking, stopped, release } = await stopWhileRunning(t);
   const { run } = await readHistoryStorage(session, { offset: 0, limit: 100 }, context);
   assert.ok(run);
   await asking.requestAbort(run.run_id, context);

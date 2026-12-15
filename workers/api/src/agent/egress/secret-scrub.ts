@@ -173,8 +173,12 @@ export class SecretScrub {
   }
 
   text(value: string): string {
-    const literal = this.patterns.reduce((carried, pattern) => carried.replace(pattern, REDACTED), value);
-    return redactCredentialShapes(literal);
+    const shapes = redactCredentialShapes(value);
+    return shapes.split(REDACTED).map((part) => this.#replaceLiterals(part)).join(REDACTED);
+  }
+
+  #replaceLiterals(value: string): string {
+    return this.patterns.reduce((carried, pattern) => carried.replace(pattern, REDACTED), value);
   }
 
   /** Deep-scrubs every string in a structure bound for a log or a span. */

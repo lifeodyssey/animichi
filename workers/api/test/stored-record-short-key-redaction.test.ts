@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
 import { laneConfig, operationMeta } from "@earendil-works/pi-agent-core/harness/session";
+import { KeyLiterals } from "../src/agent/egress/key-literals.ts";
+import { SecretScrub } from "../src/agent/egress/secret-scrub.ts";
 import { historyOperations } from "../src/agent/views/history-operations.ts";
 import { guardedStore } from "./doubles/guarded-store.ts";
 
@@ -58,4 +60,37 @@ void test("single-character keys keep reflected lane config structure and redact
 void test("single-character keys keep operation metadata readable and redact other fields", async () => {
   await assertMetaRoundTrip("e");
   await assertMetaRoundTrip("i");
+});
+
+function assertShapeOrder(output: string, leaked: string): void {
+  assert.equal(output.includes(leaked), false);
+  assert.equal(output.includes("[r[redacted]"), false);
+  assert.equal(output.includes(REDACTED), true);
+}
+
+void test("KeyLiterals redacts query and bearer credentials before replacing short k and e", () => {
+  const query = "https://example.com/?api_key=opaque-unbound-credential";
+  const bearer = "Authorization: Bearer opaque-unbound";
+  assertShapeOrder(new KeyLiterals(["k"]).failClosedText(query), "opaque-unbound-credential");
+  assertShapeOrder(new KeyLiterals(["e"]).failClosedText(query), "opaque-unbound-credential");
+  assertShapeOrder(new KeyLiterals(["k"]).failClosedText(bearer), "opaque-unbound");
+  assertShapeOrder(new KeyLiterals(["e"]).failClosedText(bearer), "opaque-unbound");
+});
+
+void test("SecretScrub redacts query and bearer credentials before replacing short k and e", () => {
+  const query = "https://example.com/?api_key=opaque-unbound-credential";
+  const bearer = "Authorization: Bearer opaque-unbound";
+  assertShapeOrder(new SecretScrub(["k"]).text(query), "opaque-unbound-credential");
+  assertShapeOrder(new SecretScrub(["e"]).text(query), "opaque-unbound-credential");
+  assertShapeOrder(new SecretScrub(["k"]).text(bearer), "opaque-unbound");
+  assertShapeOrder(new SecretScrub(["e"]).text(bearer), "opaque-unbound");
+});
+
+void test("literal replacement leaves existing redaction markers intact", () => {
+  const marker = "[redacted]";
+  const query = "api_key=opaque-unbound-credential";
+  assert.equal(new KeyLiterals(["e", "d", "r", "redacted"]).failClosedText(marker), marker);
+  assert.equal(new SecretScrub(["e", "d", "r", "redacted"]).text(marker), marker);
+  assert.equal(new KeyLiterals(["redacted"]).failClosedText(query), "api_key=[redacted]");
+  assert.equal(new SecretScrub(["redacted"]).text(query), "api_key=[redacted]");
 });
