@@ -73,7 +73,8 @@ const URL_ASSIGNMENT_VALUE = new RegExp(
 );
 
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/gi;
-const COOKIE_HEADER = /(\b(?:set-)?cookie\s*:\s*)[^\r\n"']+/gi;
+const COOKIE_HEADER = /(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\s=;,"\r\n']+=[^\r\n"']+/gi;
+const COOKIE_HEADER_NAMES: ReadonlySet<string> = new Set(["cookie", "set-cookie"]);
 
 interface AssignmentSpan { readonly matchStart: number; readonly valueEnd: number; readonly prefix: string }
 interface AssignmentOutput { readonly text: string; readonly emitted: number }
@@ -106,10 +107,14 @@ function skipAssignment(head: RegExp, index: number): null {
   return null;
 }
 
+function isCookieHeaderColon(name: string, delimiter: string): boolean {
+  return delimiter.includes(":") && COOKIE_HEADER_NAMES.has(name.toLowerCase());
+}
+
 function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): AssignmentSpan | null {
   const { boundary, name, delimiter, valueStart } = assignmentParts(match);
   const skip = match.index + boundary.length + name.length;
-  if (!isSecretName(name)) return skipAssignment(head, skip);
+  if (!isSecretName(name) || isCookieHeaderColon(name, delimiter)) return skipAssignment(head, skip);
   const end = secretValueEnd(value, valueStart, isQueryAssignment(value, boundary, match.index));
   if (end === null) return skipAssignment(head, skip);
   head.lastIndex = end;

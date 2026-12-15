@@ -60,3 +60,15 @@ void test("Cookie header redaction preserves JSON string quotes", () => {
   assert.equal(output.includes("opaque-session"), false);
   assert.equal(output.includes("opaque-auth"), false);
 });
+
+void test("ordinary chat cookie colon is left untouched", () => {
+  const sentence = "Try the local cookie: a crisp butter biscuit sold near the station.";
+  assert.equal(new SecretScrub([]).text(sentence), sentence);
+  assert.equal(KeyLiterals.NONE.failClosedText(sentence), sentence);
+});
+
+void test("empty cookie header never swallows the next line", () => {
+  const text = "cookie:\nnext line stays";
+  assert.equal(new SecretScrub([]).text(text), text);
+  assert.equal(KeyLiterals.NONE.failClosedText(text), text);
+});
