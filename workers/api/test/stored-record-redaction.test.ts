@@ -70,37 +70,52 @@ void test("operation input survives a single-character key and round-trips throu
   assert.deepEqual(requireOperationTools(context), { locale: "ja", origin, translation: undefined });
 });
 
+async function byokFor(modelId: string) {
+  return nativeByokModels({ family: "openai-compatible", provider: "openai", modelId, baseUrl: "https://api.openai.com/v1", secret: BOUND_KEY }, refuseFetch);
+}
+
+async function firstLaneFixture(modelId: string) {
+  const byok = await byokFor(modelId), { store, session } = await guardedStore([BOUND_KEY]);
+  const first = await AgentHarness.create({ session, models: byok.models, model: byok.model }, BACKGROUND_CONTEXT);
+  const firstLane = await first.harness.lane("main", BACKGROUND_CONTEXT);
+  await firstLane.setModel({ provider: "openai", modelId }, BACKGROUND_CONTEXT);
+  const readBackRecord = await session.getValue(laneConfig("main"), BACKGROUND_CONTEXT);
+  assert.ok(readBackRecord);
+  return { byok, store, first, firstLane, readBack: readBackRecord.value };
+}
+
+function assertReadBack(modelId: string, fixture: Awaited<ReturnType<typeof firstLaneFixture>>): void {
+  assert.ok(fixture.readBack);
+  assert.deepEqual(fixture.readBack, { model: { provider: "openai", modelId }, thinkingLevel: "off", activeToolNames: [] });
+}
+
+async function assertFirstLaneModel(modelId: string, fixture: Awaited<ReturnType<typeof firstLaneFixture>>): Promise<void> {
+  const { byok, firstLane, readBack } = fixture;
+  const reopenModel = byok.models.getModel(readBack.model.provider, readBack.model.modelId);
+  assert.ok(reopenModel); assert.equal(reopenModel.id, modelId);
+  const currentModel = await firstLane.getModel(BACKGROUND_CONTEXT);
+  assert.ok(currentModel); assert.equal(currentModel.id, modelId);
+}
+
+async function assertReopenedLaneModel(modelId: string, fixture: Awaited<ReturnType<typeof firstLaneFixture>>): Promise<void> {
+  const { byok, store, first, readBack } = fixture;
+  await first.harness.close(BACKGROUND_CONTEXT);
+  const opened = guardedSession(store, [BOUND_KEY]);
+  const second = await AgentHarness.create({ session: opened.session, models: byok.models, model: byok.model }, BACKGROUND_CONTEXT);
+  const restored = await (await second.harness.lane("main", BACKGROUND_CONTEXT)).getModel(BACKGROUND_CONTEXT);
+  assert.ok(restored); assert.equal(restored.provider, readBack.model.provider); assert.equal(restored.id, readBack.model.modelId);
+  await second.harness.close(BACKGROUND_CONTEXT);
+}
+
+async function assertModelReopens(modelId: string): Promise<void> {
+  const fixture = await firstLaneFixture(modelId);
+  assertReadBack(modelId, fixture);
+  await assertFirstLaneModel(modelId, fixture);
+  await assertReopenedLaneModel(modelId, fixture);
+}
+
 void test("real lane configs with token, authorization and sk-shaped model ids survive storage, lookup and harness reopen", async () => {
-  for (const modelId of ["team/token:small", "team/authorization:small", "team/sk-translator"]) {
-    const byok = await nativeByokModels({
-      family: "openai-compatible", provider: "openai", modelId,
-      baseUrl: "https://api.openai.com/v1", secret: BOUND_KEY,
-    }, refuseFetch);
-    const { store, session } = await guardedStore([BOUND_KEY]);
-    const first = await AgentHarness.create({ session, models: byok.models, model: byok.model }, BACKGROUND_CONTEXT);
-    const firstLane = await first.harness.lane("main", BACKGROUND_CONTEXT);
-    await firstLane.setModel({ provider: "openai", modelId }, BACKGROUND_CONTEXT);
-    const readBackRecord = await session.getValue(laneConfig("main"), BACKGROUND_CONTEXT);
-    assert.ok(readBackRecord);
-    const readBack = readBackRecord.value;
-    assert.deepEqual(readBack, { model: { provider: "openai", modelId }, thinkingLevel: "off", activeToolNames: [] });
-    assert.ok(readBack);
-    const reopenModel = byok.models.getModel(readBack.model.provider, readBack.model.modelId);
-    assert.ok(reopenModel);
-    assert.equal(reopenModel.id, modelId);
-    const currentModel = await firstLane.getModel(BACKGROUND_CONTEXT);
-    assert.ok(currentModel);
-    assert.equal(currentModel.id, modelId);
-    await first.harness.close(BACKGROUND_CONTEXT);
-    const reopened = guardedSession(store, [BOUND_KEY]);
-    const second = await AgentHarness.create({ session: reopened.session, models: byok.models, model: byok.model }, BACKGROUND_CONTEXT);
-    const reopenedLane = await second.harness.lane("main", BACKGROUND_CONTEXT);
-    const restored = await reopenedLane.getModel(BACKGROUND_CONTEXT);
-    assert.ok(restored);
-    assert.equal(restored.provider, readBack.model.provider);
-    assert.equal(restored.id, readBack.model.modelId);
-    await second.harness.close(BACKGROUND_CONTEXT);
-  }
+  await assertModelReopens("team/token:small"); await assertModelReopens("team/authorization:small"); await assertModelReopens("team/sk-translator");
 });
 
 void test("a lane config redacts reflected credentials while keeping every identity field exact", () => {

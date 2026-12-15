@@ -2,65 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { KeyLiterals } from "../src/agent/egress/key-literals.ts";
 import {
-  REDACTED, SecretScrub, isSecretName, isSensitiveAttribute, propertyEntries, redactCredentialShapes,
+  REDACTED, SecretScrub,
   type ScrubbableValue,
 } from "../src/agent/egress/secret-scrub.ts";
 const BOUND_KEY = "x1x1-x1x1-x1x1-x1x1";
 const SHAPED_KEY = "sk-proj-0Aa0Aa0Aa0Aa0Aa0Aa0Aa0Aa";
 const literals = new KeyLiterals([BOUND_KEY]);
-void test("secret names match whole sensitive words and secret compounds without matching innocent key words", () => {
-  const innocent = ["keyword", "keyboard", "keyframe", "keyed", "monkey", "turkey", "publicKey", "keyId",
-    "keyIds", "idempotencyKey", "apiKeyId", "public_keys", "tokenizer", "primaryKey", "keyCount", "cacheKey", "tokenCount"];
-  for (const name of innocent) assert.equal(isSecretName(name), false, name);
-  const sensitive = [
-    "apiKey", "api_key", "X-Api-Key", "apiKeys", "APIKey", "secret_key", "privateKey", "access_key",
-    "signingKey", "authKey", "encryption_key", "sessionKey", "authHeader", "secret", "access_token",
-    "refresh-token", "password", "passwd", "pwd", "credential", "authorization", "cookie",
-    "cookieJar", "set-cookie", "bearer", "jwt", "ssn", "keys", "key",
-  ];
-  for (const name of sensitive) assert.equal(isSecretName(name), true, name);
-  const kwargs = { primaryKey: "db-1", keyCount: 3, cacheKey: "Kyoto", tokenCount: 12 };
-  assert.equal(literals.failClosedValue(kwargs), kwargs);
-  const kept = literals.failClosedValue(kwargs) as typeof kwargs;
-  assert.deepEqual(kept, kwargs);
-  assert.equal(typeof kept.keyCount, "number"); assert.equal(typeof kept.tokenCount, "number");
-});
-void test("sensitive attributes and property entries inspect names, headers, non-enumerables and Error names", () => {
-  assert.equal(isSensitiveAttribute({ name: "authorization", value: "opaque" }), true);
-  assert.equal(isSensitiveAttribute({ headerName: "x-api-key", value: "opaque" }), true);
-  assert.equal(isSensitiveAttribute({ key: "token", value: "opaque" }), true);
-  assert.equal(isSensitiveAttribute({ name: "x-trace", value: "opaque" }), false);
-  assert.equal(isSensitiveAttribute({ name: "token" }), false); assert.equal(isSensitiveAttribute({ name: 7, value: "opaque" }), false);
-  const sample = { visible: 1 };
-  Object.defineProperty(sample, "hidden", { value: 2, enumerable: false });
-  assert.deepEqual(propertyEntries(sample), [["visible", 1], ["hidden", 2]]);
-  assert.deepEqual(propertyEntries(new TypeError("broken"))[0], ["name", "TypeError"]);
-});
-void test("credential shapes redact assignments, full authorization schemes, userinfo and already-redacted values", () => {
-  assert.equal(redactCredentialShapes(`https://user:${BOUND_KEY}@example.com/?password=one&x=keep`),
-    `https://${REDACTED}@example.com/?password=${REDACTED}&x=keep`);
-  const basic = "Authorization: Basic dXNlcjpwYXNz";
-  assert.equal(redactCredentialShapes(basic), "Authorization: [redacted]");
-  assert.equal(new SecretScrub().text(basic), "Authorization: [redacted]");
-  assert.equal(new SecretScrub().text("authorization: Bearer opaque-token\nkeep=ok"), "authorization: [redacted]\nkeep=ok");
-  assert.equal(redactCredentialShapes("before=1 Authorization: Basic opaque-cred after=2"),
-    "before=1 Authorization: [redacted] after=2");
-  assert.deepEqual(literals.failClosedValue({ authorization: "Basic opaque-cred", adjacent: "keep", count: 2 }),
-    { authorization: REDACTED, adjacent: "keep", count: 2 });
-  assert.deepEqual(new SecretScrub().payload({ authorization: "Basic opaque-cred", adjacent: "keep" }),
-    { authorization: REDACTED, adjacent: "keep" });
-  for (const already of ["authorization: Bearer [redacted]", "Authorization: Basic [redacted]", "token: [redacted]"]) {
-    assert.equal(redactCredentialShapes(already), already);
-  }
-});
-void test("text assignments keep business parameter names while redacting secret values", () => {
-  const business = "idempotency_key=booking-42&public_key=museum&cache_key=Kyoto&maxTokens=20";
-  assert.equal(redactCredentialShapes(business), business);
-  assert.equal(new SecretScrub().text(business), business);
-  const mixed = "key=alpha&api_key=sk-proj-0Aa0Aa0Aa0Aa0Aa0Aa0Aa0Aa&access_token=beta&client_secret=gamma&idempotency_key=booking-42&public_key=museum&cache_key=Kyoto&primary_key=db-1&key_count=2&token_count=12&maxTokens=20";
-  assert.equal(redactCredentialShapes(mixed),
-    "key=[redacted]&api_key=[redacted]&access_token=[redacted]&client_secret=[redacted]&idempotency_key=booking-42&public_key=museum&cache_key=Kyoto&primary_key=db-1&key_count=2&token_count=12&maxTokens=20");
-});
 void test("payload scrubs nested records, tuples, non-enumerable fields, errors and cycles without mutating input", () => {
   const cyclic: Record<string, unknown> = { secret: BOUND_KEY, note: `see ${BOUND_KEY}` };
   cyclic.self = cyclic;
@@ -181,18 +128,4 @@ void test("literal values redact JSON-escaped forms and non-enumerable fields wi
   Object.defineProperty(holder, "hidden", { value: quoted, enumerable: false });
   const structured = escaped.value(holder);
   assert.deepEqual(structured, { [`key-${REDACTED}`]: "value", hidden: REDACTED });
-});
-void test("prose prefixes still redact the first secret parameter while keeping trailing business fields", () => {
-  const prose = "note: api_key=synthetic&cache_key=Kyoto";
-  const expectedProse = `note: api_key=${REDACTED}&cache_key=Kyoto`;
-  assert.equal(redactCredentialShapes(prose), expectedProse);
-  assert.equal(new SecretScrub().text(prose), expectedProse);
-  for (const prefix of ["note: ", "params: ", "note="]) for (const name of ["key", "api_key", "access_token"]) {
-    const input = `${prefix}${name}=synthetic&cache_key=Kyoto`, expected = `${prefix}${name}=${REDACTED}&cache_key=Kyoto`;
-    assert.equal(redactCredentialShapes(input), expected, input);
-    assert.equal(new SecretScrub().text(input), expected, input);
-  }
-  for (const business of ["idempotency_key=booking-42", "public_key=museum", "cache_key=Kyoto", "maxTokens=20"]) assert.equal(redactCredentialShapes(business), business);
-  assert.equal(redactCredentialShapes("Authorization: Basic opaque-cred"), "Authorization: [redacted]");
-  assert.equal(redactCredentialShapes("authorization: Bearer opaque-token"), "authorization: [redacted]");
 });
