@@ -1,4 +1,4 @@
-import { isSecretName, literalPatternOf, mapCredentialTree, redactCredentialText, redactLiteralForms, REDACTED, type TreeRules } from "./secret-scrub.ts";
+import { isSecretName, mapCredentialTree, redactCredentialText, redactLiteralForms, REDACTED, type TreeRules } from "./secret-scrub.ts";
 
 /** The key as written, and as written inside a JSON string. */
 function storedForms(secret: string): string[] {
@@ -36,17 +36,15 @@ export class KeyLiterals {
   static readonly NONE = new KeyLiterals([]);
   readonly #secrets: readonly string[];
   readonly #forms: readonly string[];
-  readonly #pattern: RegExp | null;
   constructor(secrets: readonly string[]) {
     this.#secrets = secrets.map((secret) => secret.trim()).filter((secret) => secret.length > 0);
     this.#forms = [...new Set(this.#secrets.flatMap(storedForms))].sort((left, right) => right.length - left.length);
-    this.#pattern = literalPatternOf(this.#forms);
   }
   static union(sets: readonly KeyLiterals[]): KeyLiterals { return new KeyLiterals(sets.flatMap((set) => set.#secrets)); }
   get isEmpty(): boolean { return this.#secrets.length === 0; }
   /** `value` with every form of every key replaced by the redaction marker. */
   text(value: string): string {
-    return redactLiteralForms(value, this.#pattern);
+    return redactLiteralForms(value, this.#forms);
   }
   /** `value` with every string inside it redacted, property names included. */
   value(value: unknown): unknown { return mapCredentialTree(value, contentRules((item) => this.text(item))); }
@@ -60,7 +58,7 @@ export class KeyLiterals {
   }
   /** `value` with literal keys, provider-shaped keys, URL credentials and credential assignments redacted. */
   failClosedText(value: string): string {
-    return redactCredentialText(value, this.#pattern);
+    return redactCredentialText(value, this.#forms);
   }
   /** How many trailing characters of `text` could begin a key. */
   heldTail(text: string): number { return Math.max(0, ...this.#forms.map((form) => partialFormAt(text, form))); }

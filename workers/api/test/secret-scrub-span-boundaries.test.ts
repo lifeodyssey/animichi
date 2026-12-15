@@ -36,3 +36,43 @@ void test("empty assignment before a JSON closing quote stays intact", () => {
   assert.deepEqual(JSON.parse(new SecretScrub([]).text(source)), { command: "export PASSWORD=", shell: "bash" });
   assertBothRedactors('{"api_key":"secret,part2"}', '{"api_key":"[redacted]"}');
 });
+
+function assertCrossKeys(keys: readonly string[]): void {
+  assert.equal(new SecretScrub(keys).text("+ABCD!"), "+[redacted]!");
+  assert.equal(new KeyLiterals([...keys]).failClosedText("+ABCD!"), "+[redacted]!");
+  assert.equal(new KeyLiterals([...keys]).text("+ABCD!"), "+[redacted]!");
+}
+
+void test("overlapping literal keys redact once in either order", () => {
+  assertCrossKeys(["ABC", "BCD"]);
+  assertCrossKeys(["BCD", "ABC"]);
+});
+
+void test("cookie headers stop at their outer container instead of swallowing the line", () => {
+  assertBothRedactors('Cookie: session="demo"; auth=opaque-auth', "Cookie: [redacted]");
+  assertBothRedactors("curl -H 'Cookie: session=demo' https://example.com/", "curl -H 'Cookie: [redacted]' https://example.com/");
+  const json = JSON.stringify({ header: 'Cookie: session="demo"; auth=opaque-auth' });
+  assertBothRedactors(json, '{"header":"Cookie: [redacted]"}');
+  assert.deepEqual(JSON.parse(new SecretScrub([]).text(json)), { header: "Cookie: [redacted]" });
+});
+
+void test("bare cookie lines and header delimiters stop at line breaks", () => {
+  assertBothRedactors("Cookie: session=demo\r\nAccept: application/json", "Cookie: [redacted]\r\nAccept: application/json");
+  assertBothRedactors("Cookie: session=demo; token=\nAccept: application/json", "Cookie: [redacted]\nAccept: application/json");
+  const authorization = "Authorization\n: opaque-secret";
+  assertBothRedactors(authorization, authorization);
+});
+
+void test("escaped quoted assignments in JSON redact only the inner value", () => {
+  const source = JSON.stringify({ command: 'export PASSWORD="correct horse battery staple"' });
+  assertBothRedactors(source, '{"command":"export PASSWORD=\\"[redacted]\\""}');
+  assert.deepEqual(JSON.parse(new SecretScrub([]).text(source)), { command: 'export PASSWORD="[redacted]"' });
+});
+
+void test("empty escaped and plain JSON assignments stay intact", () => {
+  const escaped = '{"command":"export PASSWORD=\\"\\"","shell":"bash"}';
+  const plain = '{"command":"export PASSWORD=","shell":"bash"}';
+  assertBothRedactors(escaped, escaped);
+  assertBothRedactors(plain, plain);
+  assert.deepEqual(JSON.parse(new SecretScrub([]).text(escaped)), { command: 'export PASSWORD=""', shell: "bash" });
+});

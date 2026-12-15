@@ -33,7 +33,8 @@ export type ScrubbableValue =
   | ScrubbableRecord;
 
 import { isSecretName, mapCredentialTree, REDACTED, type TreeRules } from "./credential-tree.ts";
-import { literalSpans, matchSpan, redactSpans, regexSpans, type ScrubSpan } from "./scrub-spans.ts";
+import { cookieSpans } from "./cookie-spans.ts";
+import { isEscapedQuoteAt, literalSpans, matchSpan, redactSpans, regexSpans, type ScrubSpan } from "./scrub-spans.ts";
 
 export { isSecretName, isSensitiveAttribute, mapCredentialTree, propertyEntries, REDACTED, type TreeRules } from "./credential-tree.ts";
 
@@ -48,10 +49,6 @@ export function thrownMessageOf(error: unknown): string {
   return typeof error === "string" ? error : "unknown error";
 }
 
-export function escapeForRegex(literal: string): string {
-  return literal.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
 const KEY_SHAPES: readonly RegExp[] = [
   /\bsk-[a-zA-Z0-9_-]{8,}/g, // OpenAI, and Anthropic's sk-ant-… prefix
   /\bAIza[a-zA-Z0-9_-]{10,}/g, // Google API keys
@@ -60,22 +57,19 @@ const KEY_SHAPES: readonly RegExp[] = [
 
 const AUTH_SCHEME = "(?:basic|bearer|digest|negotiate|token)";
 const AUTHORIZATION_VALUE = new RegExp(
-  `(\\bauthorization\\s*["']?\\s*[:=]\\s*["']?)(?!(?:${AUTH_SCHEME}\\s+)?\\[redacted\\])(?:${AUTH_SCHEME}\\s+)?(?:\\[redacted\\]|[^\\s,;&"'}\\]]+)`,
+  `(\\bauthorization[ \\t]*["']?[ \\t]*[:=][ \\t]*["']?)(?!(?:${AUTH_SCHEME}[ \\t]+)?\\[redacted\\])(?:${AUTH_SCHEME}[ \\t]+)?(?:\\[redacted\\]|[^\\s,;&"'}\\]]+)`,
   "gi",
 );
-const ASSIGNMENT_HEAD_SOURCE = `(^|[^a-zA-Z0-9_.-])([a-zA-Z0-9_.-]+)(\\s*["']?\\s*[:=]\\s*["']?)`;
+const ASSIGNMENT_HEAD_SOURCE = `(^|[^a-zA-Z0-9_.-])([a-zA-Z0-9_.-]+)([ \\t]*["']?[ \\t]*[:=][ \\t]*["']?)`;
 const ASSIGNMENT_VALUE = new RegExp(
-  `^(?!(?:${AUTH_SCHEME}\\s+)?\\[redacted\\])(?:bearer\\s+)?(?:\\[redacted\\]|[^\\s,;&"'}\\]]+)`,
+  `^(?!(?:${AUTH_SCHEME}[ \\t]+)?\\[redacted\\])(?:bearer[ \\t]+)?(?:\\[redacted\\]|[^\\s,;&"'}\\]]+)`,
   "i",
 );
 const URL_ASSIGNMENT_VALUE = new RegExp(
-  `^(?!(?:${AUTH_SCHEME}\\s+)?\\[redacted\\])(?:bearer\\s+)?(?:\\[redacted\\]|[^\\s,;&"'}\\]#]+)`,
+  `^(?!(?:${AUTH_SCHEME}[ \\t]+)?\\[redacted\\])(?:bearer[ \\t]+)?(?:\\[redacted\\]|[^\\s,;&"'}\\]#]+)`,
   "i",
 );
-
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/gi;
-const COOKIE_HEADER = /(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\s=;,"\r\n']+=(?:\\.|[^"\r\n])+/gi;
-const JSON_COOKIE_FIELD = /("(?:set-)?cookie"[ \t]*:[ \t]*")(?:\\.|[^"\\\r\n])+(")/gi;
 const COOKIE_HEADER_NAMES: ReadonlySet<string> = new Set(["cookie", "set-cookie"]);
 
 function queryPrefixAt(value: string, matchStart: number): string {
@@ -90,19 +84,13 @@ function isQueryAssignment(value: string, boundary: string, matchStart: number):
   return queryPrefixAt(value, matchStart).includes("?");
 }
 
-function isEscapedQuote(value: string, index: number): boolean {
-  let slashes = 0;
-  for (let cursor = index - 1; cursor >= 0 && value[cursor] === "\\"; cursor -= 1) slashes += 1;
-  return slashes % 2 === 1;
-}
-
 function isApostrophe(value: string, index: number): boolean {
   const word = /[A-Za-z0-9_]/;
   return word.test(value[index - 1] ?? "") && word.test(value[index + 1] ?? "");
 }
 
 function isStringQuote(value: string, index: number, quote: string): boolean {
-  if (value[index] !== quote || isEscapedQuote(value, index)) return false;
+  if (value[index] !== quote || isEscapedQuoteAt(value, index)) return false;
   return quote !== "'" || !isApostrophe(value, index);
 }
 
@@ -119,6 +107,34 @@ function quotedValueEnd(value: string, start: number, quote: string): number | n
   const pattern = quote === '"' ? /^(?:\\.|[^"\\\r\n])+"/ : /^(?:\\.|[^'\\\r\n])+'/;
   const matched = pattern.exec(value.slice(start));
   return matched ? start + matched[0].length - 1 : null;
+}
+
+function escapedQuotedSpan(value: string, start: number): ScrubSpan | null {
+  if (!value.startsWith('\\"', start)) return null;
+  const limit = nextUnescapedDoubleQuote(value, start + 2);
+  const close = lastEscapedDoubleQuote(value, start + 2, limit);
+  return close === -1 || close === start + 2 ? null : { start: start + 2, end: close };
+}
+
+function nextUnescapedDoubleQuote(value: string, start: number): number {
+  for (let cursor = start; cursor < value.length; cursor += 1) {
+    if (value[cursor] === '"' && !isEscapedQuoteAt(value, cursor)) return cursor;
+  }
+  return value.length;
+}
+
+function lastEscapedDoubleQuote(value: string, start: number, end: number): number {
+  let found = -1;
+  for (let cursor = start; cursor + 1 < end; cursor += 1) {
+    if (value[cursor] === "\\" && value[cursor + 1] === '"') found = cursor;
+  }
+  return found;
+}
+
+function secretValueRange(value: string, start: number, query: boolean, delimiter: string): ScrubSpan | null {
+  if (value.startsWith('\\"', start)) return escapedQuotedSpan(value, start);
+  const end = secretValueEnd(value, start, query, delimiter);
+  return end === null ? null : { start, end };
 }
 
 function secretValueEnd(value: string, start: number, query: boolean, delimiter: string): number | null {
@@ -169,10 +185,10 @@ function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): Scrub
   const skip = match.index + boundary.length + name.length;
   if (!isSecretName(name) || isCookieHeaderColon(value, match)) return skipAssignment(head, skip);
   if (isJsonNonStringValue(boundary, delimiter)) return skipAssignment(head, skip);
-  const end = secretValueEnd(value, valueStart, isQueryAssignment(value, boundary, match.index), delimiter);
-  if (end === null) return skipAssignment(head, skip);
-  head.lastIndex = end;
-  return { start: valueStart, end };
+  const range = secretValueRange(value, valueStart, isQueryAssignment(value, boundary, match.index), delimiter);
+  if (range === null) return skipAssignment(head, skip);
+  head.lastIndex = range.end;
+  return range;
 }
 
 function nextAssignmentSpan(value: string, head: RegExp): ScrubSpan | null {
@@ -204,12 +220,6 @@ function keyShapeSpans(value: string): ScrubSpan[] {
   return KEY_SHAPES.flatMap((pattern) => regexSpans(value, pattern, (match) => matchSpan(match)));
 }
 
-function cookieSpans(value: string): ScrubSpan[] {
-  const headers = regexSpans(value, COOKIE_HEADER, (match) => matchSpan(match, (match[1] ?? "").length));
-  const fields = regexSpans(value, JSON_COOKIE_FIELD, (match) => matchSpan(match, (match[1] ?? "").length, (match[2] ?? "").length));
-  return [...headers, ...fields];
-}
-
 function credentialValueSpans(value: string): ScrubSpan[] {
   return [...authorizationSpans(value), ...userinfoSpans(value), ...keyShapeSpans(value)];
 }
@@ -229,41 +239,27 @@ export function redactCredentialShapes(value: string): string {
 }
 
 /** Redacts shape spans and bound literals together on the original text, replacing merged intervals once. */
-export function redactCredentialText(value: string, pattern: RegExp | null): string {
-  return redactSpans(value, [...shapeSpans(value), ...literalSpans(value, pattern)]);
-}
-
-/**
- * Every non-blank literal is redacted, however short. A length floor here
- * would be an exception to "redact the raw key value" that nothing authorises:
- * a short key is a bad key, not a key that may leak. Blank is the one
- * exclusion, because an empty pattern matches between every character — and
- * `EgressPolicy` already refuses a blank key before a scrub is ever needed.
- * Longer literals go first so one key never matches a prefix of another.
- */
-export function literalPatternOf(literals: readonly string[]): RegExp | null {
-  const forms = [...new Set(literals.filter((literal) => literal.length > 0))]
-    .sort((left, right) => right.length - left.length)
-    .map(escapeForRegex);
-  return forms.length === 0 ? null : new RegExp(forms.join("|"), "g");
+export function redactCredentialText(value: string, literals: readonly string[]): string {
+  return redactSpans(value, [...shapeSpans(value), ...literalSpans(value, literals)]);
 }
 
 /** Replaces literals on the original text without rescanning generated or existing markers. */
-export function redactLiteralForms(value: string, pattern: RegExp | null): string {
-  return redactSpans(value, literalSpans(value, pattern));
+export function redactLiteralForms(value: string, literals: readonly string[]): string {
+  return redactSpans(value, literalSpans(value, literals));
 }
 
 export class SecretScrub {
-  private readonly pattern: RegExp | null;
+  private readonly literals: readonly string[];
   readonly redactionTailLength: number;
 
   constructor(secrets: readonly string[] = []) {
-    this.pattern = literalPatternOf(secrets.map((secret) => secret.trim()));
+    const trimmed = secrets.map((secret) => secret.trim()).filter((secret) => secret.length > 0);
+    this.literals = [...new Set(trimmed)];
     this.redactionTailLength = Math.max(256, ...secrets.map((secret) => secret.length));
   }
 
   text(value: string): string {
-    return redactCredentialText(value, this.pattern);
+    return redactCredentialText(value, this.literals);
   }
 
   /** Deep-scrubs every string in a structure bound for a log or a span. */

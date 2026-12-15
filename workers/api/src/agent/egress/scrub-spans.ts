@@ -60,11 +60,25 @@ function overlapsAny(span: ScrubSpan, barriers: readonly ScrubSpan[]): boolean {
   return barriers.some((barrier) => span.start < barrier.end && span.end > barrier.start);
 }
 
-export function literalSpans(value: string, pattern: RegExp | null): ScrubSpan[] {
-  if (pattern === null) return [];
+export function isEscapedQuoteAt(value: string, index: number): boolean {
+  let slashes = 0;
+  for (let cursor = index - 1; cursor >= 0 && value[cursor] === "\\"; cursor -= 1) slashes += 1;
+  return slashes % 2 === 1;
+}
+
+function literalMatches(value: string, literal: string): ScrubSpan[] {
+  const spans: ScrubSpan[] = [];
+  for (let start = value.indexOf(literal); start !== -1; start = value.indexOf(literal, start + 1)) {
+    spans.push({ start, end: start + literal.length });
+  }
+  return spans;
+}
+
+export function literalSpans(value: string, literals: readonly string[]): ScrubSpan[] {
   const markers = markerSpans(value);
   const schemeWords = schemeWordSpans(value);
-  const matches = regexSpans(value, pattern, (match) => matchSpan(match));
+  const forms = [...new Set(literals)].filter((literal) => literal.length > 0);
+  const matches = forms.flatMap((literal) => literalMatches(value, literal));
   return matches.filter((span) => !overlapsAny(span, markers) && !isProtectedLiteral(span, schemeWords));
 }
 

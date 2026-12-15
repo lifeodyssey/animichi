@@ -1,5 +1,6 @@
 import type { NewEntry } from "@earendil-works/pi-agent-core/harness/session";
 import type { KeyLiterals } from "../egress/key-literals.ts";
+import { mapCredentialTree } from "../egress/credential-tree.ts";
 import { operationInputSchema } from "./operation-tool-settings.ts";
 
 /**
@@ -12,12 +13,17 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-const content: Redaction = (value, literals) => literals.value(value);
+function freeText(value: unknown, literals: KeyLiterals): unknown {
+  const text = (item: string) => literals.failClosedText(item);
+  return mapCredentialTree(value, { text, key: text });
+}
+
+const content: Redaction = (value, literals) => freeText(value, literals);
 const NO_RULES = new Map<string, Redaction>();
 
 /** `kept` fields stay, a field with a rule follows it, and every other field is content. */
 function redactFields(value: unknown, literals: KeyLiterals, kept: ReadonlySet<string>, rules: ReadonlyMap<string, Redaction>): unknown {
-  if (!isRecord(value)) return literals.value(value);
+  if (!isRecord(value)) return content(value, literals);
   return Object.fromEntries(Object.entries(value).map(([key, field]) => [key, kept.has(key) ? field : (rules.get(key) ?? content)(field, literals)]));
 }
 
@@ -35,7 +41,7 @@ const ENTRY_IDENTITY = new Set(["id", "parentId", "seq", "timestamp", "type", "c
 
 /** A text, thinking, tool-call or image block, its content redacted. */
 export const redactBlock: Redaction = (block, literals) => redactFields(block, literals, BLOCK_IDENTITY, NO_RULES);
-const redactContent: Redaction = (blocks, literals) => Array.isArray(blocks) ? blocks.map((block: unknown) => redactBlock(block, literals)) : literals.value(blocks);
+const redactContent: Redaction = (blocks, literals) => Array.isArray(blocks) ? blocks.map((block: unknown) => redactBlock(block, literals)) : content(blocks, literals);
 const MESSAGE_RULES = new Map<string, Redaction>([["content", redactContent]]);
 /** Any AgentMessage: its content blocks, error text, details and summaries are content. */
 export const redactMessage: Redaction = (message, literals) => redactFields(message, literals, MESSAGE_IDENTITY, MESSAGE_RULES);
