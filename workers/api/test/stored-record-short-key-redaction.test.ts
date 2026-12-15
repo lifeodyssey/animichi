@@ -59,4 +59,3 @@ void test("single-character keys keep operation metadata readable and redact oth
   await assertMetaRoundTrip("e");
   await assertMetaRoundTrip("i");
 });
-
