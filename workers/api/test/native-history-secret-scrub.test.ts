@@ -101,3 +101,8 @@ void test("history readback keeps unclosed JSON cookie lines intact", async () =
   const source = '{"Cookie":"\nThe next line says "try again".';
   assert.equal(await readUserIdMessage(source), source);
 });
+
+void test("history readback preserves empty assignment before a JSON closing quote", async () => {
+  const source = '{"command":"export PASSWORD=","shell":"bash"}';
+  assert.equal(await readUserIdMessage(source), source);
+});

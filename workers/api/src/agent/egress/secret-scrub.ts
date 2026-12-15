@@ -33,6 +33,7 @@ export type ScrubbableValue =
   | ScrubbableRecord;
 
 import { isSecretName, mapCredentialTree, REDACTED, type TreeRules } from "./credential-tree.ts";
+import { literalSpans, matchSpan, redactSpans, regexSpans, type ScrubSpan } from "./scrub-spans.ts";
 
 export { isSecretName, isSensitiveAttribute, mapCredentialTree, propertyEntries, REDACTED, type TreeRules } from "./credential-tree.ts";
 
@@ -73,12 +74,9 @@ const URL_ASSIGNMENT_VALUE = new RegExp(
 );
 
 const URL_USERINFO = /(\b[a-z][a-z0-9+.-]*:\/\/)[^/\s?#@]+@/gi;
-const COOKIE_HEADER = /(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\s=;,"\r\n']+=[^\r\n"']+/gi;
+const COOKIE_HEADER = /(\b(?:set-)?cookie[ \t]*:[ \t]*)[^\s=;,"\r\n']+=(?:\\.|[^"\r\n])+/gi;
 const JSON_COOKIE_FIELD = /("(?:set-)?cookie"[ \t]*:[ \t]*")(?:\\.|[^"\\\r\n])+(")/gi;
 const COOKIE_HEADER_NAMES: ReadonlySet<string> = new Set(["cookie", "set-cookie"]);
-
-interface AssignmentSpan { readonly matchStart: number; readonly valueEnd: number; readonly prefix: string }
-interface AssignmentOutput { readonly text: string; readonly emitted: number }
 
 function queryPrefixAt(value: string, matchStart: number): string {
   const before = value.slice(0, matchStart);
@@ -92,6 +90,31 @@ function isQueryAssignment(value: string, boundary: string, matchStart: number):
   return queryPrefixAt(value, matchStart).includes("?");
 }
 
+function isEscapedQuote(value: string, index: number): boolean {
+  let slashes = 0;
+  for (let cursor = index - 1; cursor >= 0 && value[cursor] === "\\"; cursor -= 1) slashes += 1;
+  return slashes % 2 === 1;
+}
+
+function isApostrophe(value: string, index: number): boolean {
+  const word = /[A-Za-z0-9_]/;
+  return word.test(value[index - 1] ?? "") && word.test(value[index + 1] ?? "");
+}
+
+function isStringQuote(value: string, index: number, quote: string): boolean {
+  if (value[index] !== quote || isEscapedQuote(value, index)) return false;
+  return quote !== "'" || !isApostrophe(value, index);
+}
+
+function isClosingQuoteAt(value: string, index: number, quote: string): boolean {
+  const lineStart = Math.max(value.lastIndexOf("\n", index - 1), value.lastIndexOf("\r", index - 1)) + 1;
+  let count = 0;
+  for (let cursor = lineStart; cursor < index; cursor += 1) {
+    if (isStringQuote(value, cursor, quote)) count += 1;
+  }
+  return count % 2 === 1;
+}
+
 function quotedValueEnd(value: string, start: number, quote: string): number | null {
   const pattern = quote === '"' ? /^(?:\\.|[^"\\\r\n])+"/ : /^(?:\\.|[^'\\\r\n])+'/;
   const matched = pattern.exec(value.slice(start));
@@ -100,6 +123,7 @@ function quotedValueEnd(value: string, start: number, quote: string): number | n
 
 function secretValueEnd(value: string, start: number, query: boolean, delimiter: string): number | null {
   const quote = /["']$/.test(delimiter) ? delimiter.slice(-1) : "";
+  if (quote !== "" && isClosingQuoteAt(value, start - 1, quote)) return null;
   if (quote !== "") return quotedValueEnd(value, start, quote);
   const pattern = query ? URL_ASSIGNMENT_VALUE : ASSIGNMENT_VALUE;
   const matched = pattern.exec(value.slice(start));
@@ -140,7 +164,7 @@ function isCookieHeaderColon(value: string, match: RegExpExecArray): boolean {
   return !lineStart || !isSingleLineToken(value, valueStart);
 }
 
-function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): AssignmentSpan | null {
+function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): ScrubSpan | null {
   const { boundary, name, delimiter, valueStart } = assignmentParts(match);
   const skip = match.index + boundary.length + name.length;
   if (!isSecretName(name) || isCookieHeaderColon(value, match)) return skipAssignment(head, skip);
@@ -148,10 +172,10 @@ function spanOfMatch(value: string, head: RegExp, match: RegExpExecArray): Assig
   const end = secretValueEnd(value, valueStart, isQueryAssignment(value, boundary, match.index), delimiter);
   if (end === null) return skipAssignment(head, skip);
   head.lastIndex = end;
-  return { matchStart: match.index, valueEnd: end, prefix: `${boundary}${name}${delimiter}` };
+  return { start: valueStart, end };
 }
 
-function nextAssignmentSpan(value: string, head: RegExp): AssignmentSpan | null {
+function nextAssignmentSpan(value: string, head: RegExp): ScrubSpan | null {
   for (let match = head.exec(value); match !== null; match = head.exec(value)) {
     const span = spanOfMatch(value, head, match);
     if (span !== null) return span;
@@ -159,33 +183,54 @@ function nextAssignmentSpan(value: string, head: RegExp): AssignmentSpan | null 
   return null;
 }
 
-function appendAssignment(output: AssignmentOutput, value: string, span: AssignmentSpan): AssignmentOutput {
-  return { text: `${output.text}${value.slice(output.emitted, span.matchStart)}${span.prefix}${REDACTED}`, emitted: span.valueEnd };
+function assignmentSpans(value: string): ScrubSpan[] {
+  const head = new RegExp(ASSIGNMENT_HEAD_SOURCE, "gi");
+  const spans: ScrubSpan[] = [];
+  for (let span = nextAssignmentSpan(value, head); span !== null; span = nextAssignmentSpan(value, head)) {
+    spans.push(span);
+  }
+  return spans;
 }
 
-/** Scans assignments left to right, consuming a value only for secret names. */
-function redactAssignments(value: string): string {
-  const head = new RegExp(ASSIGNMENT_HEAD_SOURCE, "gi");
-  let output: AssignmentOutput = { text: "", emitted: 0 };
-  for (let span = nextAssignmentSpan(value, head); span !== null; span = nextAssignmentSpan(value, head)) {
-    output = appendAssignment(output, value, span);
-  }
-  return output.text + value.slice(output.emitted);
+function authorizationSpans(value: string): ScrubSpan[] {
+  return regexSpans(value, AUTHORIZATION_VALUE, (match) => matchSpan(match, (match[1] ?? "").length));
+}
+
+function userinfoSpans(value: string): ScrubSpan[] {
+  return regexSpans(value, URL_USERINFO, (match) => matchSpan(match, (match[1] ?? "").length, 1));
+}
+
+function keyShapeSpans(value: string): ScrubSpan[] {
+  return KEY_SHAPES.flatMap((pattern) => regexSpans(value, pattern, (match) => matchSpan(match)));
+}
+
+function cookieSpans(value: string): ScrubSpan[] {
+  const headers = regexSpans(value, COOKIE_HEADER, (match) => matchSpan(match, (match[1] ?? "").length));
+  const fields = regexSpans(value, JSON_COOKIE_FIELD, (match) => matchSpan(match, (match[1] ?? "").length, (match[2] ?? "").length));
+  return [...headers, ...fields];
+}
+
+function credentialValueSpans(value: string): ScrubSpan[] {
+  return [...authorizationSpans(value), ...userinfoSpans(value), ...keyShapeSpans(value)];
+}
+
+function shapeSpans(value: string): ScrubSpan[] {
+  return [...cookieSpans(value), ...credentialValueSpans(value), ...assignmentSpans(value)];
 }
 
 /** Redacts provider-shaped credentials and URL userinfo without interpreting ordinary assignments. */
 export function redactCredentialValues(value: string): string {
-  const authorized = value.replace(AUTHORIZATION_VALUE, `$1${REDACTED}`);
-  const userinfo = authorized.replace(URL_USERINFO, `$1${REDACTED}@`);
-  return KEY_SHAPES.reduce((carried, pattern) => carried.replace(pattern, REDACTED), userinfo);
+  return redactSpans(value, credentialValueSpans(value));
 }
 
 /** Redacts provider-shaped credentials, `name=value` assignments (headers and URL queries) and URL userinfo. */
 export function redactCredentialShapes(value: string): string {
-  const cookies = value
-    .replace(COOKIE_HEADER, `$1${REDACTED}`)
-    .replace(JSON_COOKIE_FIELD, `$1${REDACTED}$2`);
-  return redactAssignments(redactCredentialValues(cookies));
+  return redactSpans(value, shapeSpans(value));
+}
+
+/** Redacts shape spans and bound literals together on the original text, replacing merged intervals once. */
+export function redactCredentialText(value: string, pattern: RegExp | null): string {
+  return redactSpans(value, [...shapeSpans(value), ...literalSpans(value, pattern)]);
 }
 
 /**
@@ -203,10 +248,9 @@ export function literalPatternOf(literals: readonly string[]): RegExp | null {
   return forms.length === 0 ? null : new RegExp(forms.join("|"), "g");
 }
 
-/** Replaces literals once per non-marker segment so output markers are never rescanned. */
+/** Replaces literals on the original text without rescanning generated or existing markers. */
 export function redactLiteralForms(value: string, pattern: RegExp | null): string {
-  if (pattern === null) return value;
-  return value.split(REDACTED).map((part) => part.replace(pattern, REDACTED)).join(REDACTED);
+  return redactSpans(value, literalSpans(value, pattern));
 }
 
 export class SecretScrub {
@@ -219,7 +263,7 @@ export class SecretScrub {
   }
 
   text(value: string): string {
-    return redactLiteralForms(redactCredentialShapes(value), this.pattern);
+    return redactCredentialText(value, this.pattern);
   }
 
   /** Deep-scrubs every string in a structure bound for a log or a span. */
