@@ -22,10 +22,10 @@ const ENRICH_7 = { bangumiId: "7", stage: "enrich", reason: "boom" } as const;
 const RECLAIM = { stage: "reclaim", reason: "stale-reclaimed" } as const;
 
 describe("Run reservation (AC1)", () => {
-  it("acquires by reclaiming an existing, not-running row", async () => {
-    const seam = recordingCatalogPrisma([{ run_id: "daily-x" }]);
+  it("acquires by reclaiming an existing, not-running row and returns its persisted start time", async () => {
+    const seam = recordingCatalogPrisma([{ run_id: "daily-x", started_at: "2024-08-06T00:00:00.000Z" }]);
 
-    await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(true);
+    await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(Date.parse("2024-08-06T00:00:00.000Z"));
 
     // One statement: the reclaim UPDATE. The row came back, so no INSERT follows.
     expect(seam.statements()).toBe(1);
@@ -33,16 +33,22 @@ describe("Run reservation (AC1)", () => {
     expect(seam.params()).toContain("daily-x");
   });
 
-  it("falls through to the INSERT when no reclaimable row exists", async () => {
-    const seam = recordingCatalogPrisma([], [{ run_id: "daily-x" }]);
+  it("falls through to the INSERT when no reclaimable row exists and returns its database start time", async () => {
+    const seam = recordingCatalogPrisma([], [{ run_id: "daily-x", started_at: "2024-08-06T00:00:00.000Z" }]);
 
-    await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(true);
+    await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(Date.parse("2024-08-06T00:00:00.000Z"));
 
     expect(seam.statements()).toBe(2);
     const [reclaim, insert] = seam.plans();
     expect(reclaim?.ast).toMatchObject({ kind: "update" });
     expect(insert?.ast).toMatchObject({ kind: "insert" });
     expect(seam.params()).toContain("running");
+  });
+
+  it("does not acquire when the INSERT returns no row", async () => {
+    const seam = recordingCatalogPrisma([]);
+
+    await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(false);
   });
 
   it("does not acquire when the INSERT loses the unique key to another caller", async () => {
@@ -63,6 +69,9 @@ describe("Run reservation (AC1)", () => {
     await expect(beginRunRow(raced, "daily-x")).resolves.toBe(false);
   });
 
+});
+
+describe("Run snapshot recording (AC1)", () => {
   it("serializes each jsonb snapshot field exactly once", async () => {
     const seam = recordingCatalogPrisma();
 

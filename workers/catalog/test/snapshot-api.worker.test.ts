@@ -22,13 +22,13 @@ function envOf(bucket: R2Bucket, token?: string): Env {
 describe("GET /catalog/snapshot (AC5)", () => {
   it("returns the current snapshot manifest metadata", async () => {
     const bucket = makeSnapshotBucket();
-    await publishTwoSnapshots(bucket);
+    const { secondId } = await publishTwoSnapshots(bucket);
     const res = await catalogRequest("/catalog/snapshot", {}, envOf(bucket));
     expect(res.status).toBe(200);
     const body = await res.json<{
       snapshotId: string; sourceRunId: string; createdAt: string; counts: Record<string, number>; compatibility: { min: string; max: string };
     }>();
-    expect(body.snapshotId).toBe("snap-daily-2");
+    expect(body.snapshotId).toBe(secondId);
     expect(body.sourceRunId).toBe("daily-2");
     expect(body.createdAt).toBe("2026-08-15T00:00:00Z");
     expect(body.counts.works).toBe(1);
@@ -61,7 +61,7 @@ describe("POST /catalog/snapshot/rollback (AC5)", () => {
 
   it("rolls back to the previous snapshot with the correct bearer token", async () => {
     const bucket = makeSnapshotBucket();
-    await publishTwoSnapshots(bucket);
+    const { firstId } = await publishTwoSnapshots(bucket);
     const res = await catalogRequest(
       "/catalog/snapshot/rollback",
       { method: "POST", headers: { authorization: "Bearer ops-token" } },
@@ -69,6 +69,6 @@ describe("POST /catalog/snapshot/rollback (AC5)", () => {
     );
     expect(res.status).toBe(200);
     const body = await res.json<{ snapshotId: string }>();
-    expect(body.snapshotId).toBe("snap-daily-1");
+    expect(body.snapshotId).toBe(firstId);
   });
 });

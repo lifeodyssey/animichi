@@ -21,7 +21,7 @@ import type { CatalogPrisma } from "../src/db/prisma";
 import { exportCandidate, EXPORTED_TABLES } from "../src/publish/candidate-export";
 import { buildManifest, MANIFEST_SCHEMA_VERSION } from "../src/publish/manifest";
 import { publishSnapshot, readCurrentSnapshot } from "../src/publish/snapshot";
-import { gcSnapshots } from "../src/publish/snapshot-gc";
+import { gcSnapshots, GC_UNREFERENCED_GRACE_MS } from "../src/publish/snapshot-gc";
 import { readPointer } from "../src/publish/pointer";
 import { databaseDescribe, openPlaneSeams, truncateCatalogPool, type PlaneSeams } from "./integration-db";
 import { textToArrayBuffer } from "../src/publish/bytes";
@@ -131,45 +131,54 @@ databaseDescribe("Atomic activation (AC3)", () => {
     const reject = () => Promise.resolve({ valid: false, reason: "forced" });
     const first = await publishSnapshot({ query, store }, { sourceRunId: "daily-1", createdAt: "2026-08-14T00:00:00Z" });
     expect(first.status).toBe("published");
-    await publishSnapshot({ query, store }, { sourceRunId: "daily-2", createdAt: "2026-08-15T00:00:00Z" }, reject);
+    if (first.status !== "published") return;
+    const second = await publishSnapshot({ query, store }, { sourceRunId: "daily-2", createdAt: "2026-08-15T00:00:00Z" }, reject);
+    expect(second.status).not.toBe("published");
     const pointer = await readPointer(store);
-    expect(pointer.current).toBe("snap-daily-1");
-    expect(keys().some((k) => k.includes("snap-daily-2"))).toBe(false);
+    expect(pointer.current).toBe(first.snapshot.snapshotId);
+    expect(keys().filter((k) => k.startsWith("snapshots/") && !k.startsWith(`snapshots/${first.snapshot.snapshotId}/`) && k !== "snapshots/pointer.json")).toEqual([]);
   });
 
-  it("a same-run-id re-publish that fails validation never deletes the live snapshot", async () => {
+  it("a same-day re-publish that fails validation never deletes the live snapshot", async () => {
     const { store, keys } = inMemoryObjectStore();
     const reject = () => Promise.resolve({ valid: false, reason: "forced" });
-    await publishSnapshot({ query, store }, { sourceRunId: "daily-9", createdAt: "2026-08-22T00:00:00Z" });
-    const liveDataKeys = keys().filter((k) => k.startsWith("snapshots/snap-daily-9/data/"));
+    const first = await publishSnapshot({ query, store }, { sourceRunId: "daily-9", createdAt: "2026-08-22T00:00:00Z" });
+    expect(first.status).toBe("published");
+    if (first.status !== "published") return;
+    const livePrefix = `snapshots/${first.snapshot.snapshotId}/data/`;
+    const liveDataKeys = keys().filter((k) => k.startsWith(livePrefix));
     expect(liveDataKeys.length).toBeGreaterThan(0);
-    await publishSnapshot({ query, store }, { sourceRunId: "daily-9", createdAt: "2026-08-22T00:00:00Z" }, reject);
-    expect((await readPointer(store)).current).toBe("snap-daily-9");
+    // A genuinely new attempt for the same run id carries a new createdAt — the
+    // unchanged-input retry is the replay path and never reaches validation.
+    await publishSnapshot({ query, store }, { sourceRunId: "daily-9", createdAt: "2026-08-22T01:00:00Z" }, reject);
+    expect((await readPointer(store)).current).toBe(first.snapshot.snapshotId);
     for (const key of liveDataKeys) expect(keys()).toContain(key);
   });
 
   it("valid publish moves previous to old and activates the new run atomically", async () => {
     const { store } = inMemoryObjectStore();
-    await publishSnapshot({ query, store }, { sourceRunId: "daily-3", createdAt: "2026-08-16T00:00:00Z" });
-    await publishSnapshot({ query, store }, { sourceRunId: "daily-4", createdAt: "2026-08-17T00:00:00Z" });
-    expect(await readPointer(store)).toEqual({ current: "snap-daily-4", previous: "snap-daily-3" });
+    const third = await publishSnapshot({ query, store }, { sourceRunId: "daily-3", createdAt: "2026-08-16T00:00:00Z" });
+    const fourth = await publishSnapshot({ query, store }, { sourceRunId: "daily-4", createdAt: "2026-08-17T00:00:00Z" });
+    if (third.status !== "published" || fourth.status !== "published") throw new Error("test fixture publish did not activate");
+    expect(await readPointer(store)).toMatchObject({ current: fourth.snapshot.snapshotId, previous: third.snapshot.snapshotId });
   });
 });
 
 databaseDescribe("GC retains N and N-1 and never deletes reachable objects (AC4)", () => {
   it("keeps current+previous plus the pointer, deleting older and abandoned snapshots", async () => {
     const { store, keys } = inMemoryObjectStore();
-    await publishSnapshot({ query, store }, { sourceRunId: "daily-5", createdAt: "2026-08-18T00:00:00Z" });
-    await publishSnapshot({ query, store }, { sourceRunId: "daily-6", createdAt: "2026-08-19T00:00:00Z" });
+    const fifth = await publishSnapshot({ query, store }, { sourceRunId: "daily-5", createdAt: "2026-08-18T00:00:00Z" });
+    const sixth = await publishSnapshot({ query, store }, { sourceRunId: "daily-6", createdAt: "2026-08-19T00:00:00Z" });
+    if (fifth.status !== "published" || sixth.status !== "published") throw new Error("test fixture publish did not activate");
     await store.put("snapshots/snap-orphan/data/works.json", { body: textToArrayBuffer("[]") });
 
-    const result = await gcSnapshots(store, 2);
+    const result = await gcSnapshots(store, 2, GC_UNREFERENCED_GRACE_MS + Date.now());
 
-    expect(result.retained).toContain("snap-daily-6");
-    expect(result.retained).toContain("snap-daily-5");
+    expect(result.retained).toContain(sixth.snapshot.snapshotId);
+    expect(result.retained).toContain(fifth.snapshot.snapshotId);
     expect(keys()).toContain("snapshots/pointer.json");
     expect(keys().some((k) => k.includes("snap-orphan"))).toBe(false);
-    expect(keys().some((k) => k.includes("snap-daily-6"))).toBe(true);
+    expect(keys().some((k) => k.startsWith(`snapshots/${sixth.snapshot.snapshotId}/`))).toBe(true);
   });
 });
 
@@ -177,9 +186,10 @@ databaseDescribe("Failed publishes do not leak unbounded candidates (AC6)", () =
   it("a rejected candidate is removed from the object store and the reader still sees the current snapshot", async () => {
     const { store, keys } = inMemoryObjectStore();
     const reject = () => Promise.resolve({ valid: false, reason: "forced" });
-    await publishSnapshot({ query, store }, { sourceRunId: "daily-7", createdAt: "2026-08-20T00:00:00Z" });
+    const seventh = await publishSnapshot({ query, store }, { sourceRunId: "daily-7", createdAt: "2026-08-20T00:00:00Z" });
+    if (seventh.status !== "published") throw new Error("test fixture publish did not activate");
     await publishSnapshot({ query, store }, { sourceRunId: "daily-8", createdAt: "2026-08-21T00:00:00Z" }, reject);
-    expect(keys().filter((k) => k.startsWith("snapshots/") && !k.includes("snap-daily-7") && k !== "snapshots/pointer.json").length).toBe(0);
-    expect((await readCurrentSnapshot({ query, store }))?.snapshotId).toBe("snap-daily-7");
+    expect(keys().filter((k) => k.startsWith("snapshots/") && !k.startsWith(`snapshots/${seventh.snapshot.snapshotId}/`) && k !== "snapshots/pointer.json").length).toBe(0);
+    expect((await readCurrentSnapshot({ query, store }))?.snapshotId).toBe(seventh.snapshot.snapshotId);
   });
 });

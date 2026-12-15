@@ -46,10 +46,10 @@ function readPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<RunRow> {
     .build();
 }
 
-/** Atomically reserve the run row; false when another invocation owns it. */
-export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<boolean> {
-  const reclaimed = await query.executor.query(reclaimPlan(query, runId));
-  if (reclaimed.length > 0) return true;
+/** Atomically reserve the run row; returns its persisted start time, or false when another invocation owns it. */
+export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<number | null | false> {
+  const [reclaimed] = await query.executor.query(reclaimPlan(query, runId));
+  if (reclaimed !== undefined) return parseStartedAt(reclaimed.started_at);
   return insertRun(query, runId);
 }
 
@@ -59,28 +59,29 @@ export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<
  * `started_at` is deliberately NOT reassigned, exactly as the conflict clause
  * left it.
  */
-function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: string }> {
+function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
   return query.builder.public.catalog_runs
     .update({ status: "running" })
     .where((fields, match) => match.and(
       match.eq(fields.run_id, runId),
       match.ne(fields.status, "running"),
     ))
-    .returning("run_id")
+    .returning("run_id", "started_at")
     .build();
 }
 
 /** Start a run that has no row yet. A unique-key clash means another caller got there first. */
-async function insertRun(query: CatalogPrisma, runId: string): Promise<boolean> {
+async function insertRun(query: CatalogPrisma, runId: string): Promise<number | null | false> {
   const plan = atServerNow(
     query.builder.public.catalog_runs
       .insert([{ run_id: runId, status: "running" }])
-      .returning("run_id")
+      .returning("run_id", "started_at")
       .build(),
     ["started_at"],
   );
   try {
-    return (await query.executor.query(plan)).length > 0;
+    const [row] = await query.executor.query(plan);
+    return row === undefined ? false : parseStartedAt(row.started_at);
   } catch (error) {
     if (isUniqueViolation(error)) return false;
     throw error;

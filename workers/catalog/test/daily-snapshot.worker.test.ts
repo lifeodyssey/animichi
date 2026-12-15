@@ -95,7 +95,7 @@ describe("publishAfterRun unit gate", () => {
   it("publishes then GCs when the run is complete and a store is present", async () => {
     const store = inMemoryObjectStore().store;
     const run = vi.fn().mockResolvedValue(COMPLETE);
-    const publish = vi.fn().mockResolvedValue({ status: "published", snapshot: {} });
+    const publish = vi.fn().mockResolvedValue({ status: "published", snapshot: {}, replayed: false });
     const gc = vi.fn().mockResolvedValue({ deleted: 0, retained: [] });
     await publishAfterRun(store, {
       runDailyIngest: run, publishRun: publish, gcSnapshots: gc,
@@ -119,7 +119,7 @@ describe("publishAfterRun unit gate", () => {
 
   it("threads the completed run's own runId and createdAt into publishRun (never the wall clock)", async () => {
     const store = inMemoryObjectStore().store;
-    const publish = vi.fn().mockResolvedValue({ status: "published", snapshot: {} });
+    const publish = vi.fn().mockResolvedValue({ status: "published", snapshot: {}, replayed: false });
     const gc = vi.fn().mockResolvedValue({ deleted: 0, retained: [] });
     await publishAfterRun(store, {
       runDailyIngest: vi.fn().mockResolvedValue({ status: "complete", runId: "daily-2026-08-30", createdAt: "2026-08-30T04:00:00Z" }),
