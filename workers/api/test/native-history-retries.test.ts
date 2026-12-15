@@ -128,6 +128,7 @@ function pagedRetryTest(limit: number, offsets: readonly number[], title: string
     const session = await conversation(t, [QUESTION, QUESTION, OTHER], [lookup, failure, respond("It is set in Uji."), respond("Kyoto Animation.")]);
     const pages = await Promise.all(offsets.map((offset) => readPage(session, offset, limit)));
     assert.deepEqual({ rows: pages.flatMap(rowsOf), steps: pages.flatMap(stepsOf) }, { rows: PAGED_ROWS, steps: PAGED_STEPS });
+    assert.deepEqual(pages.map((page) => page.next_offset), [...offsets.slice(1), null]);
   });
 }
 
