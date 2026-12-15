@@ -1,0 +1,87 @@
+[
+  {
+    "id": "column.public.saved_route_idempotency.attempt_id",
+    "label": "Add column \"attempt_id\" to \"saved_route_idempotency\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "attempt_id",
+        "table": "saved_route_idempotency"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"attempt_id\" is missing",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "saved_route_idempotency",
+          "attempt_id"
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "column \"attempt_id\" on \"saved_route_idempotency\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "add column \"attempt_id\"",
+        "sql": "ALTER TABLE \"public\".\"saved_route_idempotency\" ADD COLUMN \"attempt_id\" uuid"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"attempt_id\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "saved_route_idempotency",
+          "attempt_id"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"attempt_id\" on \"saved_route_idempotency\""
+        }
+      },
+      {
+        "description": "verify column \"attempt_id\" has type \"uuid\"",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_attribute\" AS \"a\" INNER JOIN \"pg_class\" AS \"c\" ON \"c\".\"oid\" = \"a\".\"attrelid\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"relnamespace\" WHERE (\"n\".\"nspname\" = $1 AND \"c\".\"relname\" = $2 AND \"a\".\"attname\" = $3 AND (format_type(\"a\".\"atttypid\", \"a\".\"atttypmod\")) = $4 AND NOT (\"a\".\"attisdropped\"))) AS \"result\"",
+        "params": [
+          "public",
+          "saved_route_idempotency",
+          "attempt_id",
+          "uuid"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "saved-route-idempotency-attempt-guard",
+    "label": "Guard saved-route idempotency takeovers against mixed-version writers",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create the saved-route idempotency attempt guard function",
+        "sql": "CREATE OR REPLACE FUNCTION public.guard_saved_route_idempotency_attempt() RETURNS trigger\n      LANGUAGE plpgsql\n      AS $function$\n      BEGIN\n        IF OLD.state = 'committed'\n          AND NOT (NEW.state = 'in_progress' AND NEW.result IS NULL AND NEW.result_id IS NULL)\n          AND (NEW.result IS DISTINCT FROM OLD.result OR NEW.result_id IS DISTINCT FROM OLD.result_id) THEN\n          RAISE EXCEPTION 'saved_route_idempotency committed row %.% is answered and immutable', OLD.op, OLD.key;\n        END IF;\n        IF OLD.state = 'in_progress' AND OLD.attempt_id IS NOT NULL\n          AND NEW.state = 'committed' AND NEW.attempt_id IS NOT NULL THEN\n          RAISE EXCEPTION 'saved_route_idempotency commit of %.% must spend its attempt', OLD.op, OLD.key;\n        END IF;\n        IF OLD.state = 'in_progress' AND OLD.attempt_id IS NOT NULL\n          AND NEW.state = 'in_progress' AND NEW.attempt_id IS NOT DISTINCT FROM OLD.attempt_id THEN\n          NEW.attempt_id := NULL;\n        END IF;\n        RETURN NEW;\n      END;\n      $function$"
+      },
+      {
+        "description": "fire the guard on every saved_route_idempotency row update",
+        "sql": "CREATE TRIGGER trg_saved_route_idempotency_attempt_guard\n      BEFORE UPDATE ON public.saved_route_idempotency\n      FOR EACH ROW EXECUTE FUNCTION public.guard_saved_route_idempotency_attempt()"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify the guard function and its row trigger exist",
+        "sql": "SELECT to_regprocedure('public.guard_saved_route_idempotency_attempt()') IS NOT NULL\n      AND EXISTS (\n        SELECT 1\n        FROM pg_trigger AS trigger_record\n        JOIN pg_class AS target_table ON target_table.oid = trigger_record.tgrelid\n        JOIN pg_namespace AS target_namespace ON target_namespace.oid = target_table.relnamespace\n        JOIN pg_proc AS guard_function ON guard_function.oid = trigger_record.tgfoid\n        WHERE target_namespace.nspname = 'public'\n          AND target_table.relname = 'saved_route_idempotency'\n          AND trigger_record.tgname = 'trg_saved_route_idempotency_attempt_guard'\n          AND trigger_record.tgenabled = 'O'\n          AND guard_function.proname = 'guard_saved_route_idempotency_attempt'\n          AND guard_function.pronamespace = target_namespace.oid\n          AND NOT trigger_record.tgisinternal) AS result"
+      }
+    ]
+  }
+]

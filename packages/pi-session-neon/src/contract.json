@@ -2055,6 +2055,13 @@
           },
           "SavedRouteIdempotency": {
             "fields": {
+              "attemptId": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/uuid@1",
+                  "kind": "scalar"
+                }
+              },
               "createdAt": {
                 "nullable": true,
                 "type": {
@@ -2122,6 +2129,9 @@
             "relations": {},
             "storage": {
               "fields": {
+                "attemptId": {
+                  "column": "attempt_id"
+                },
                 "createdAt": {
                   "column": "created_at"
                 },
@@ -3729,6 +3739,11 @@
                 }
               ],
               "columns": {
+                "attempt_id": {
+                  "codecId": "pg/uuid@1",
+                  "dataType": "pg/uuid",
+                  "nullable": true
+                },
                 "created_at": {
                   "codecId": "pg/timestamptz-string@1",
                   "dataType": "pg/timestamptz",
@@ -3940,7 +3955,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "b379566afa3d988c6c46b5671061e493a09aeaa4f2312320249315dfa19548e0"
+    "storageHash": "6c3fe696c2909582f730a9487d35ef60ccd5472749c2b926135376a335f3d20e"
   },
   "capabilities": {
     "postgres": {

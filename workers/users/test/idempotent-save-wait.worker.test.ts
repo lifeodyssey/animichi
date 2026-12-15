@@ -41,6 +41,7 @@ function claimHeldElsewhere(): { store: FakeUsersPrisma; row: FakeLedgerRow } {
     owner_user_id: "user-a", op: "saveSavedRoute", key: KEY, fingerprint: canonicalFingerprint(INPUT),
     state: "in_progress", result: null, result_id: null,
     created_at: new Date(NOW).toISOString(), expires_at: new Date(NOW + IDEMPOTENCY_RETENTION_MS).toISOString(),
+    attempt_id: null,
   };
   store.idemRows.set(ledgerKey(row.owner_user_id, row.op, row.key), row);
   return { store, row };

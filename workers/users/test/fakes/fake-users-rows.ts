@@ -33,6 +33,11 @@ export interface FakeLedgerRow {
   result_id: string | null;
   created_at: string | null;
   expires_at: string;
+  /// The uuid the claim or takeover owning this row minted; the atomic
+  /// commit's compare-and-commit matches it. Nullable like the contract's
+  /// column: a row seeded before the column existed is a state the adapter
+  /// reads.
+  attempt_id: string | null;
 }
 
 /** The ledger's composite key, as one string — its `Map` key in this fake. */

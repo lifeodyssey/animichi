@@ -38,7 +38,7 @@ function ledgerRow(overrides: Partial<FakeLedgerRow> = {}): FakeLedgerRow {
   return {
     owner_user_id: "user-a", op: OP, key: KEY, fingerprint: FINGERPRINT,
     state: "in_progress", result: null, result_id: null,
-    created_at: new Date(NOW).toISOString(), expires_at: EXPIRES_AT,
+    created_at: new Date(NOW).toISOString(), expires_at: EXPIRES_AT, attempt_id: null,
     ...overrides,
   };
 }
@@ -65,7 +65,7 @@ describe("a ledger row the model cannot carry is not read as if it could", () =>
     const store = fakeUsersPrisma();
     seed(store, { state: "committed", result: UNREADABLE, result_id: "00000000-0000-4000-8000-000000000001" });
     const claim = {
-      ownerUserId: "user-a", op: OP, key: KEY, fingerprint: FINGERPRINT, expiresAt: EXPIRES_AT,
+      ownerUserId: "user-a", op: OP, key: KEY, fingerprint: FINGERPRINT, expiresAt: EXPIRES_AT, now: NOW,
     };
     await expect(new NeonIdempotencyStore(store.prisma).claim(claim))
       .rejects.toThrow("invalid idempotency result row");
