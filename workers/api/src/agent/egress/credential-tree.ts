@@ -130,4 +130,3 @@ function treeItem(key: string, item: unknown, rules: TreeRules, recurse: (item: 
 function treeRecord(value: object, entries: [string, unknown][], preserve: boolean, changed: boolean): unknown {
   return !preserve || changed || value instanceof Error ? Object.fromEntries(entries) : value;
 }
-
