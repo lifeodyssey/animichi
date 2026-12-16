@@ -17,7 +17,7 @@
  * only what an entry may say and how the record is read.
  */
 
-import { operationKey, type ApiOperation } from "./operation-set.js";
+import { operationKey, type ApiOperation } from "../../src/operation-set.js";
 import type { ApiChange, ApiChangeKind } from "./openapi-changes.js";
 
 /** The operation-removal kinds — the breaking kinds whose approved state the
