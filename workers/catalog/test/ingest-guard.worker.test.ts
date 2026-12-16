@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { JobStore } from "../src/ingest/jobs";
 import { fakeCatalogPrisma } from "./fakes/fake-catalog-prisma";
-import { recordingCatalogPrisma } from "./fakes/plan-inspection";
+import { recordingCatalogPrisma, rejectingAtCall } from "./fakes/plan-inspection";
 import { claimOn } from "./fixtures/job-claim";
 
 /** A seam whose guard read answers `rows`; every statement is a plan. */
@@ -10,6 +10,10 @@ function dbWithRows(rows: object[]) {
 }
 
 describe("JobStore persisted ingest guard", () => {
+  it("is ready when there is no job on record", async () => {
+    await expect(new JobStore(dbWithRows([])).guard("115908")).resolves.toBe("ready");
+  });
+
   it("recognizes a live not-found marker as genuinely empty", async () => {
     const store = new JobStore(dbWithRows([
       { status: "failed", error_code: "not_found", running_live: false, cache_live: true },
@@ -46,11 +50,52 @@ describe("JobStore persisted ingest guard", () => {
     expect(seam.statements()).toBe(2);
     expect(seam.params().filter((value) => value === claim.startedAt)).toHaveLength(2);
   });
+});
 
-  it("stamps the heartbeat on a claim", async () => {
-    const claimed = recordingCatalogPrisma([{ work_id: "w" }]);
-    await new JobStore(claimed.query).acquire("w");
-    // A claim moves started_at to the database's own clock.
-    expect(JSON.stringify(claimed.plans()[0]?.ast)).toContain("now()");
+describe("JobStore.acquire", () => {
+  const claim = claimOn("115908");
+  const row = { work_id: claim.workId, started_at: claim.startedAt };
+  const running = {
+    status: { kind: "param-ref", value: "running" },
+    started_at: { parts: [expect.stringContaining("now()"), { kind: "param-ref", value: 0 }, ")"] },
+  };
+
+  it("reclaims an existing job with the database timestamp and stops after the update", async () => {
+    const seam = recordingCatalogPrisma([row]);
+    await expect(new JobStore(seam.query).acquire(claim.workId)).resolves.toEqual(claim);
+    expect(seam.plans()).toMatchObject([{ ast: { kind: "update", table: { name: "ingest_jobs" }, set: running } }]);
+    expect(seam.params()).toContain(claim.workId);
+  });
+
+  it("inserts a running job with the database timestamp when the update finds no row", async () => {
+    const seam = recordingCatalogPrisma([], [row]);
+    await expect(new JobStore(seam.query).acquire(claim.workId)).resolves.toEqual(claim);
+    expect(seam.plans()).toMatchObject([
+      { ast: { kind: "update", table: { name: "ingest_jobs" }, set: running } },
+      { ast: { kind: "insert", table: { name: "ingest_jobs" }, rows: [{ work_id: { value: claim.workId }, ...running }] } },
+    ]);
+  });
+
+  it("returns no claim when the insert loses the unique key to another caller", async () => {
+    const trace: string[] = [];
+    const error = Object.assign(new Error("duplicate work_id"), { sqlState: "23505" });
+    const store = new JobStore({ ...fakeCatalogPrisma(), executor: rejectingAtCall(2, error, {}, trace) });
+    await expect(store.acquire(claim.workId)).resolves.toBeNull();
+    expect(trace).toEqual(["update ingest_jobs", "insert ingest_jobs"]);
+  });
+
+  it("propagates other insert failures unchanged", async () => {
+    const error = Object.assign(new Error("foreign key violation"), { sqlState: "23503" });
+    const store = new JobStore({ ...fakeCatalogPrisma(), executor: rejectingAtCall(2, error, {}, []) });
+    await expect(store.acquire(claim.workId)).rejects.toBe(error);
+  });
+
+  it("returns no claim when the insert returns no row", async () => {
+    await expect(new JobStore(fakeCatalogPrisma([], [])).acquire(claim.workId)).resolves.toBeNull();
+  });
+
+  it("refuses a returned row without a timestamp for fencing", async () => {
+    const store = new JobStore(fakeCatalogPrisma([{ ...row, started_at: null }]));
+    await expect(store.acquire(claim.workId)).resolves.toBeNull();
   });
 });
