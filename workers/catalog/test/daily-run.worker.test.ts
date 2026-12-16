@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { runDailyIngestWith, type RunLedgerEntry, type RunPlan, type RunPorts, type RunPolicy, type RunSnapshot, type RunStatus, type RunWorkOutcome } from "../src/ingest/daily-run";
-import { spendRequests } from "../src/ingest/budgets";
+import { runDailyIngestWith, type RunPlan, type RunPolicy, type RunSnapshot, type RunStatus, type RunWorkOutcome } from "../src/ingest/daily-run";
+import { runRecorder } from "./fakes/run-recorder";
 
 const POLICY: RunPolicy = {
   staleRunningMs: 15 * 60_000,
@@ -25,52 +25,11 @@ function plan(runId: string): RunPlan {
   };
 }
 
-interface Recorder {
-  ports: RunPorts;
-  calls: () => string[];
-  setOutcome: (o: RunWorkOutcome) => void;
-  /** Seed the run row as an earlier attempt left it; the claim reads it back. */
-  seed: (row: RunSnapshot | null) => void;
-  /** Every ledger the stale-to-failed mark was asked to write, in order. */
-  markedLedgers: () => readonly (readonly RunLedgerEntry[])[];
-}
 
-/**
- * A coherent in-memory wiring of the run ports: the seeded row is what the
- * pre-claim read returns AND what the claim reads back — with the ledger a
- * successful mark wrote — because in the real store both reads observe the
- * same row. A test that needs the row to change mid-flight scripts the ports
- * itself.
- */
-function recorder(): Recorder {
-  const calls: string[] = [];
-  const marked: (readonly RunLedgerEntry[])[] = [];
-  let outcome: RunWorkOutcome = { outcome: "ingested" };
-  let seeded: RunSnapshot | null = null;
-  const ports: RunPorts = {
-    readRun: () => Promise.resolve(seeded),
-    beginRun: () => {
-      calls.push("begin");
-      return Promise.resolve({
-        lease: { atMs: 1723000000000, key: "lease" },
-        published: { ...(seeded?.published ?? {}) },
-        failures: [...(marked.at(-1) ?? seeded?.failures ?? [])],
-      });
-    },
-    recordRun: (_id, snapshot) => { calls.push("record"); seeded = snapshot; return Promise.resolve(true); },
-    ingestWork: (bangumiId, _tier, budget) => { calls.push("ingest:" + bangumiId); spendRequests(budget, 2); return Promise.resolve(outcome); },
-    cleanup: () => { calls.push("cleanup"); return Promise.resolve(0); },
-    markRunFailed: (_id, failures) => { calls.push("reclaim"); marked.push(failures); return Promise.resolve(); },
-  };
-  return {
-    ports,
-    calls: () => calls,
-    setOutcome: (o) => { outcome = o; },
-    seed: (row) => { seeded = row; },
-    markedLedgers: () => marked,
-  };
-}
 
+function recorder(): ReturnType<typeof runRecorder> {
+  return runRecorder(1723000000000);
+}
 
 describe("Daily run protocol — idempotency (AC1)", () => {
   it("returns a completed run unchanged on retry (idempotent no-op)", async () => {

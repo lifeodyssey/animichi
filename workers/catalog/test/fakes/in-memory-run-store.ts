@@ -67,8 +67,8 @@ export function inMemoryRunStore(epochMs: number, staleRunningMs: number): InMem
     recordRun: (runId, snapshot, lease) => Promise.resolve(record(rows.get(runId), snapshot, lease)),
     ingestWork: (bangumiId, tier, budget) => state.ingest(bangumiId, tier, budget),
     cleanup: () => Promise.resolve(0),
-    markRunFailed: (runId, failures) => {
-      markStale(rows.get(runId), failures, clock, staleRunningMs);
+    markRunFailed: (runId) => {
+      markStale(rows.get(runId), clock, staleRunningMs);
       return Promise.resolve();
     },
   };
@@ -142,12 +142,17 @@ function record(row: FakeRunRow | undefined, snapshot: RunSnapshot, lease: RunLe
   return true;
 }
 
-/** The stale-only mark: a fresh lease or a non-running row matches nothing. */
-function markStale(row: FakeRunRow | undefined, failures: readonly RunLedgerEntry[], clock: number, staleRunningMs: number): void {
+/**
+ * The stale-only mark: a fresh lease or a non-running row matches nothing. The
+ * append IS the contract — the row's own ledger gains the reclaim entry and
+ * keeps everything a meanwhile attempt recorded, exactly as the real
+ * `coalesce(failures, '[]') || $entry` append does.
+ */
+function markStale(row: FakeRunRow | undefined, clock: number, staleRunningMs: number): void {
   if (row?.status !== "running") return;
   const started = row.startedAtMs;
   const stale = clock - (started ?? Number.NEGATIVE_INFINITY) > staleRunningMs;
   if (!stale) return;
   row.status = "failed";
-  row.failures = [...failures];
+  row.failures = [...row.failures, { stage: "reclaim", reason: "stale-reclaimed" }];
 }

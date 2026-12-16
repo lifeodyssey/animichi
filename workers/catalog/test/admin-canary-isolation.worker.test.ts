@@ -39,7 +39,7 @@ vi.mock("../src/ingest/run-store", () => {
     readRunRow: (_q: unknown, id: string) => store().ports.readRun(id),
     beginRunRow: (_q: unknown, id: string) => store().ports.beginRun(id),
     recordRunRow: (_q: unknown, id: string, snapshot: never, lease: never) => store().ports.recordRun(id, snapshot, lease),
-    markRunFailedRow: (_q: unknown, id: string, failures: never) => store().ports.markRunFailed(id, failures),
+    markRunFailedRow: (_q: unknown, id: string) => store().ports.markRunFailed(id),
   };
 });
 

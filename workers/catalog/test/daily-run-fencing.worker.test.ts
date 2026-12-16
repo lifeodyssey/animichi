@@ -87,9 +87,9 @@ function race(runId: string, epochMs: number): Race & { store: ReturnType<typeof
   };
   const loser: RunPorts = {
     ...counted(store.ports),
-    markRunFailed: async (id, failures) => {
+    markRunFailed: async (id) => {
       await aClaimed.wait();
-      await store.ports.markRunFailed(id, failures);
+      await store.ports.markRunFailed(id);
     },
   };
   return {

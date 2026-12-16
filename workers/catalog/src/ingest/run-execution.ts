@@ -31,8 +31,7 @@ export interface AttemptSnapshot extends RunSnapshot {
 
 /** This attempt's own completion evidence: what of its selection published. */
 export interface AttemptTally {
-  /** Selected works this attempt finished processing (success or failure). */
-  /** Of those, the works it published. */
+  /** Of the selected works, the ones it published. */
   ingested: number;
 }
 

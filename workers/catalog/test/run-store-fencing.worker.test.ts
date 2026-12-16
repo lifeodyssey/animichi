@@ -36,61 +36,18 @@ function snapshot(): RunSnapshot {
   };
 }
 
-function whereText(plan: { readonly ast: unknown } | undefined): string {
-  const ast = plan?.ast as { where?: unknown } | undefined;
-  return JSON.stringify(ast?.where);
-}
-
-describe("the stale-to-failed mark", () => {
-  it("applies only to a row that is still running and still stale by the database clock", async () => {
+describe("the stale-to-failed mark appends rather than replaces", () => {
+  it("appends exactly the reclaim entry to the row's own ledger", async () => {
     const seam = recordingCatalogPrisma();
 
-    await markRunFailedRow(seam.query, "daily-x", [{ stage: "reclaim", reason: "stale-reclaimed" }], STALE_MS);
+    await markRunFailedRow(seam.query, "daily-1", STALE_MS);
 
-    const where = whereText(seam.plans()[0]);
-    // Running only: a row already failed, partial or complete matches nothing.
-    expect(where).toContain("running");
-    // Staleness by the server's own clock, with a missing start infinitely old.
-    expect(where).toContain("coalesce");
-    expect(where).toContain("-infinity");
-    expect(where).toContain("now()");
-    expect(where).toContain("make_interval");
-    // The threshold is a bound parameter, never interpolated into the SQL text.
-    expect(seam.params()).toContain(Math.floor(STALE_MS / 1000));
-  });
-
-  it("an unconditional mark would match a fresh lease: the fence is the predicate, not the caller", async () => {
-    const seam = recordingCatalogPrisma();
-
-    await markRunFailedRow(seam.query, "daily-x", [], STALE_MS);
-
-    const where = whereText(seam.plans()[0]);
-    expect(where).not.toBe(JSON.stringify(undefined));
-    // The predicate is the conjunction of the three guards, not run_id alone.
-    const ast = seam.plans()[0]?.ast as { where?: { kind?: string } };
-    expect(ast.where?.kind).toBeDefined();
-  });
-});
-
-describe("the completion write's lease fencing", () => {
-  it("writes only while the row still carries the lease the attempt was granted", async () => {
-    const seam = recordingCatalogPrisma();
-
-    await recordRunRow(seam.query, "daily-x", snapshot(), LEASE);
-
-    const where = whereText(seam.plans()[0]);
-    expect(where).toContain("started_at");
-    // The lease key travels as a bound parameter, never into the SQL text.
-    expect(seam.params()).toContain(LEASE.key);
-  });
-
-  it("a null lease fences against a null start, never against everything", async () => {
-    const seam = recordingCatalogPrisma();
-
-    await recordRunRow(seam.query, "daily-x", snapshot(), { atMs: null, key: null });
-
-    const where = whereText(seam.plans()[0]);
-    expect(where).toContain("is null");
+    // The appended value is the reclaim entry alone — nothing the caller read
+    // generations ago can overwrite what the row carries at execution time.
+    expect(seam.params().map(tryParse)).toContainEqual([RECLAIM]);
+    const setJson = JSON.stringify((seam.plans()[0]?.ast as { set?: unknown } | undefined)?.set);
+    expect(setJson).toContain("coalesce");
+    expect(setJson).toContain("||");
   });
 });
 
@@ -112,6 +69,14 @@ describe("the completion write's lease fencing", () => {
  *     flipped to `<>` the displaced attempt writes where the owner writes
  *     nothing — the fencing protects exactly the wrong rows.
  */
+
+const RECLAIM = { stage: "reclaim", reason: "stale-reclaimed" } as const;
+
+/** Parse a JSON string without throwing on non-JSON values. */
+function tryParse(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  try { return JSON.parse(value); } catch { return value; }
+}
 
 interface BinaryNode {
   readonly kind?: string;
@@ -156,14 +121,18 @@ describe("the stale guard's direction is pinned, not just its presence", () => {
   it("the threshold comparison is strictly less-than, never greater-than", async () => {
     const seam = recordingCatalogPrisma();
 
-    await markRunFailedRow(seam.query, "daily-x", [], STALE_MS);
+    await markRunFailedRow(seam.query, "daily-x", STALE_MS);
 
     const sql = rawText(seam.plans()[0]);
     // `coalesce(started_at, '-infinity') < now() - make_interval(...)`: the `<`
     // is the whole guard. Flipped to `>` a fresh lease is hours "stale" and a
     // genuinely stale one never matches — the exact inversion this pins.
-    expect(sql).toContain(") < now() - make_interval");
+    expect(sql).toContain("coalesce(started_at, '-infinity') < now() - make_interval");
     expect(sql).not.toContain(") > now() - make_interval");
+    // The running guard is an equality on the status column, the threshold is
+    // a bound parameter, and neither is ever interpolated into the SQL text.
+    expect(binaryOn(seam.plans()[0], "status", "running")?.op).toBe("eq");
+    expect(seam.params()).toContain(Math.floor(STALE_MS / 1000));
   });
 });
 
@@ -197,6 +166,16 @@ describe("the lease fence is equality, not inequality", () => {
     // matches nothing — the inversion the fence exists to prevent.
     expect(sql).toMatch(/started_at\s*=\s*\$::timestamptz/);
     expect(sql).not.toMatch(/started_at\s*<>\s*\$::timestamptz/);
+    // The lease key travels as a bound parameter, never into the SQL text.
+    expect(seam.params()).toContain(LEASE.key);
+  });
+
+  it("a null lease fences against a null start, never against everything", async () => {
+    const seam = recordingCatalogPrisma();
+
+    await recordRunRow(seam.query, "daily-x", snapshot(), { atMs: null, key: null });
+
+    expect(rawText(seam.plans()[0])).toContain("started_at is null");
   });
 
   it("the completion write returns run_id so a zero-row hit is observable", async () => {

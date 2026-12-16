@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beginRunRow, markRunFailedRow, readRunRow, recordRunRow } from "../src/ingest/run-store";
+import { beginRunRow, readRunRow, recordRunRow } from "../src/ingest/run-store";
 import type { RunSnapshot } from "../src/ingest/daily-run";
 import { recordingCatalogPrisma } from "./fakes/plan-inspection";
 import { UNRECOGNISED_LEDGER_ELEMENTS } from "./fixtures/unrecognised-ledger-elements";
@@ -21,7 +21,6 @@ import { UNRECOGNISED_LEDGER_ELEMENTS } from "./fixtures/unrecognised-ledger-ele
 const ENRICH_7 = { bangumiId: "7", stage: "enrich", reason: "boom" } as const;
 const RECLAIM = { stage: "reclaim", reason: "stale-reclaimed" } as const;
 const LEASE = { atMs: 1723000000000, key: "2024-08-06T06:00:00.000000+00:00" } as const;
-const STALE_MS = 15 * 60_000;
 
 describe("Run reservation (AC1)", () => {
   it("acquires by reclaiming an existing, not-running row and returns its persisted start time", async () => {
@@ -148,6 +147,7 @@ describe("Run published read-back", () => {
   });
 });
 
+
 describe("Run ledger write-back", () => {
   it.each(UNRECOGNISED_LEDGER_ELEMENTS)("records $label as the value it was read as", async ({ element }) => {
     const seam = recordingCatalogPrisma();
@@ -157,13 +157,6 @@ describe("Run ledger write-back", () => {
     expect(seam.params().map(tryParse)).toContainEqual([ENRICH_7, element]);
   });
 
-  it.each(UNRECOGNISED_LEDGER_ELEMENTS)("marks a stale run failed with $label as the value it was read as", async ({ element }) => {
-    const seam = recordingCatalogPrisma();
-
-    await markRunFailedRow(seam.query, "daily-1", [{ unrecognised: element }, RECLAIM], STALE_MS);
-
-    expect(seam.params().map(tryParse)).toContainEqual([element, RECLAIM]);
-  });
 });
 
 /** A `catalog_runs` row as the read gate selects it. */

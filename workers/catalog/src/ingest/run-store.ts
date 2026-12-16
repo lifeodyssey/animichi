@@ -19,17 +19,15 @@
 import type { JsonValue } from "@prisma/orm-postgres/contract/types";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
-import { atServerNow } from "../db/plans";
+import { appendJsonbEntries, atServerNow } from "../db/plans";
 import { asJsonValue } from "../db/json";
 import { isUniqueViolation } from "../db/pg-error";
-import type { RunClaim, RunFailure, RunLease, RunLedgerEntry, RunSnapshot } from "./daily-run";
+import type { RunClaim, RunLease, RunLedgerEntry, RunSnapshot } from "./daily-run";
+import { parseFailures, parsePublished, parseStartedAt, snapshotOf, type RunRow } from "./run-decode";
 
-interface RunRow extends Record<string, unknown> {
-  status: string;
-  started_at: string | null;
-  published_versions: unknown;
-  failures: unknown;
-}
+
+/** The ledger entry a stale-to-failed mark appends: the reclaim itself, naming no work. */
+const RECLAIM_ENTRY = [{ stage: "reclaim", reason: "stale-reclaimed" }];
 
 /** Read the recorded run snapshot, or null when no run exists for the id. */
 export async function readRunRow(query: CatalogPrisma, runId: string): Promise<RunSnapshot | null> {
@@ -197,17 +195,25 @@ function isTerminal(status: RunSnapshot["status"]): boolean {
 export async function markRunFailedRow(
   query: CatalogPrisma,
   runId: string,
-  failures: readonly RunLedgerEntry[],
   staleRunningMs: number,
 ): Promise<void> {
-  await query.executor.query(failPlan(query, runId, failures, staleRunningMs));
+  await query.executor.query(failPlan(query, runId, staleRunningMs));
 }
 
-/** UPDATE the row to failed while it is still the stale running one, with its failure ledger and a finished timestamp. */
-function failPlan(query: CatalogPrisma, runId: string, failures: readonly RunLedgerEntry[], staleRunningMs: number): SqlOrmPlan {
+/**
+ * UPDATE the row to failed while it is still the stale running one, appending
+ * the reclaim entry to the row's own ledger atomically.
+ *
+ * The append is the cross-generation guarantee: a replacement ledger would be
+ * the caller's stale read — a retry that observed the row generations ago
+ * would silently drop every failure a meanwhile attempt recorded. Appending
+ * to whatever the row carries at the instant the statement executes loses
+ * nothing, and the ledger the takeover then reads back is the row's own.
+ */
+function failPlan(query: CatalogPrisma, runId: string, staleRunningMs: number): SqlOrmPlan {
   const staleSeconds = Math.floor(staleRunningMs / 1000);
   const update = query.builder.public.catalog_runs
-    .update({ status: "failed", failures: recordedLedger(failures) })
+    .update({ status: "failed" })
     .where((fields, match) => match.and(
       match.eq(fields.run_id, runId),
       match.eq(fields.status, "running"),
@@ -215,7 +221,7 @@ function failPlan(query: CatalogPrisma, runId: string, failures: readonly RunLed
       match.raw`coalesce(${fields.started_at}, '-infinity') < now() - make_interval(secs => ${staleSeconds})`.returns("pg/bool@1"),
     ))
     .build();
-  return atServerNow(update, ["finished_at"]);
+  return atServerNow(appendJsonbEntries(update, "failures", RECLAIM_ENTRY), ["finished_at"]);
 }
 
 /**
@@ -226,86 +232,4 @@ function failPlan(query: CatalogPrisma, runId: string, failures: readonly RunLed
  */
 function recordedLedger(entries: readonly RunLedgerEntry[]): JsonValue {
   return asJsonValue(entries.map((entry) => ("unrecognised" in entry ? entry.unrecognised : entry)));
-}
-
-/** Coerce a catalog_runs row into a snapshot for the protocol's read gate. */
-function snapshotOf(row: RunRow): RunSnapshot | null {
-  if (typeof row.status !== "string") return null;
-  return {
-    status: row.status as RunSnapshot["status"],
-    targets: null,
-    sources: {},
-    budgetUsed: { workUsed: 0, requestUsed: 0 },
-    firstExhausted: null,
-    failures: parseFailures(row.failures),
-    published: parsePublished(row.published_versions),
-    startedAtMs: parseStartedAt(row.started_at),
-  };
-}
-
-/** Read the recorded `failures` JSONB back as the run's ledger; a NULL column is an empty one. */
-function parseFailures(value: unknown): RunLedgerEntry[] {
-  return Array.isArray(value) ? value.map(ledgerEntry) : [];
-}
-
-/**
- * One recorded ledger element. A failure in the shape this store writes is read
- * as one, and a reclaim entry is read without the run id an older store wrote
- * into its `bangumiId`, so the next write records the reclaim without it. Any
- * other element is carried unread, to be written back as the value it was read
- * as ({@link recordedLedger} says what that value keeps).
- */
-function ledgerEntry(value: unknown): RunLedgerEntry {
-  return recognisedFailure(value) ?? { unrecognised: value };
-}
-
-/** The failure an element records when it has the shape this store writes; null for anything else. */
-function recognisedFailure(value: unknown): RunFailure | null {
-  if (!isRecord(value) || !hasOnlyFailureKeys(value) || typeof value.reason !== "string") return null;
-  if (value.stage === "reclaim") return { stage: "reclaim", reason: value.reason };
-  if (!isWorkStage(value.stage) || typeof value.bangumiId !== "string") return null;
-  return { bangumiId: value.bangumiId, stage: value.stage, reason: value.reason };
-}
-
-/** The keys a failure this store writes carries; a reclaim's `bangumiId` is the run id an older store put there. */
-const FAILURE_KEYS: ReadonlySet<string> = new Set(["bangumiId", "stage", "reason"]);
-
-/** Whether an element carries no key beyond those a failure this store writes carries. */
-function hasOnlyFailureKeys(value: Record<string, unknown>): boolean {
-  return Object.keys(value).every((key) => FAILURE_KEYS.has(key));
-}
-
-/** The stages a work's own failure is recorded at. */
-function isWorkStage(value: unknown): value is "fetch" | "enrich" | "quality" {
-  return value === "fetch" || value === "enrich" || value === "quality";
-}
-
-/** Read the recorded `published_versions` JSONB as the published-work map (any numeric value), else empty. */
-function parsePublished(value: unknown): Record<string, number> {
-  if (!isRecord(value)) return {};
-  const out: Record<string, number> = {};
-  for (const key of Object.keys(value)) {
-    const marker = value[key];
-    if (typeof marker === "number") out[key] = marker;
-  }
-  return out;
-}
-
-/** Coerce a timestamptz started_at (string or Date) to an ms epoch, else null. */
-function parseStartedAt(value: unknown): number | null {
-  if (value instanceof Date) return isValidDate(value) ? value.getTime() : null;
-  if (typeof value === "string" && value.length > 0) {
-    const ms = Date.parse(value);
-    return Number.isNaN(ms) ? null : ms;
-  }
-  return null;
-}
-
-function isValidDate(value: Date): boolean {
-  return !Number.isNaN(value.getTime());
-}
-
-/** A narrow object guard for JSONB payloads read back from the driver. */
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
 }

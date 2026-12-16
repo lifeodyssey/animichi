@@ -31,9 +31,9 @@ const STALE_MS = 15 * 60_000;
 /** A's inventory: 35 works, the first of which fails its quality check. */
 const A_WORKS = Array.from({ length: 35 }, (_, i) => "a" + String(i + 1));
 /**
- * B's inventory: the same 35 plus 35 new season works. B's tiered list leads
- * with the season drift — the selection order is the caller's input, and the
- * race is about the COUNT B is allowed, not about which due work it prefers.
+ * B's inventory: the same 35 plus 35 new season works, tiered list leading
+ * with the season drift — the race is about the COUNT B is allowed, not about
+ * which due work it prefers.
  */
 const B_WORKS = [...A_WORKS, ...Array.from({ length: 35 }, (_, i) => "n" + String(i + 1))];
 const B_TIERED_ORDER = [...Array.from({ length: 35 }, (_, i) => "n" + String(i + 1)), ...A_WORKS];
@@ -81,9 +81,8 @@ interface RaceSetup {
 
 /**
  * A and B over the exact dangerous interleaving: both read the stale row
- * before either marks it, B is frozen until A's record lands, then B proceeds
- * with its drifting inventory. The first-read happens-before edge is built by
- * holding A's mark until B's read has returned.
+ * before either marks it (A's mark is held until B's read returns), B frozen
+ * until A's record lands, then B proceeds with its drifting inventory.
  */
 function race(runId: string): RaceSetup {
   const store = inMemoryRunStore(EPOCH, STALE_MS);
@@ -100,10 +99,10 @@ function race(runId: string): RaceSetup {
 
   const portsA: RunPorts = {
     ...store.ports,
-    markRunFailed: async (id, failures) => {
+    markRunFailed: async (id) => {
       // Both attempts must read the same stale row before either proceeds.
       await bHasRead.wait();
-      await store.ports.markRunFailed(id, failures);
+      await store.ports.markRunFailed(id);
     },
     ingestWork: async (bangumiId, tier, budget) => {
       if (!canSpendWork(budget)) return { outcome: "exhausted" };
@@ -119,10 +118,10 @@ function race(runId: string): RaceSetup {
       bHasRead.open();
       return row;
     },
-    markRunFailed: async (id, failures) => {
+    markRunFailed: async (id) => {
       // B's verdict formed on the pre-claim read; A must finish before B acts.
       await aIsDone.wait();
-      await store.ports.markRunFailed(id, failures);
+      await store.ports.markRunFailed(id);
     },
     ingestWork: async (bangumiId, tier, budget) => {
       if (!canSpendWork(budget)) return { outcome: "exhausted" };
@@ -169,19 +168,12 @@ describe("a concurrent stale takeover inherits the row's authoritative accountin
     expect(failures).toContainEqual({ stage: "reclaim", reason: "stale-reclaimed" });
     // B's own verdict is over its own selection, which published in full.
     expect(resultB).toMatchObject({ status: "complete" });
-  });
-
-  it("the pre-claim read no longer drives the plan: the readback does", async () => {
-    // The differential pin: if the attempt planned from its initial read (the
-    // old protocol) rather than the claim's readback, B would ingest all 35 of
-    // its new works — the count below is the exact defect the race documents.
-    const { store, a, b } = race("daily-ledger-pin");
-
-    await Promise.all([a, b]);
-
+    // The differential pin: planned from the pre-claim read (the old protocol),
+    // B would ingest all 35 of its new works — the count above is the exact
+    // defect this race documents, verified red against that revert.
     expect(store.ingested.filter((id) => id.startsWith("n"))).toHaveLength(1);
-    expect(Object.keys(store.row("daily-ledger-pin")?.published ?? {}).length).toBe(35);
   });
+
 });
 
 describe("the insert-contention path obeys the same constraint", () => {

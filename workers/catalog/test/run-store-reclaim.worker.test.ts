@@ -90,12 +90,15 @@ describe("beginRunRow insert lease", () => {
     const rows = insertRows(seam.plans()[1]);
     expect(rows[0]?.started_at?.kind).not.toBe("param-ref");
     expect(JSON.stringify(rows[0]?.started_at)).toContain("now()");
-    // A brand-new row has no accounting: the claim must read back empty, and
-    // the INSERT's RETURNING carries the same content columns as the reclaim.
-    expect(acquired).not.toBe(false);
-    expect(acquired === false ? {} : acquired.published).toEqual({});
+    // A brand-new row has no accounting: the claim reads back empty, and the
+    // INSERT's RETURNING carries BOTH content columns — exactly as the reclaim
+    // does, because the readback constraint admits no difference between the
+    // two ways a row is claimed.
+    expect(acquired).toMatchObject({ published: {}, failures: [] });
     const insertAst = seam.plans()[1]?.ast as { returning?: unknown } | undefined;
-    expect(JSON.stringify(insertAst?.returning)).toContain("published_versions");
+    const insertReturning = JSON.stringify(insertAst?.returning);
+    expect(insertReturning).toContain("published_versions");
+    expect(insertReturning).toContain("failures");
   });
 });
 

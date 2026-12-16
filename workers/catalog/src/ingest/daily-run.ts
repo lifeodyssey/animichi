@@ -18,7 +18,7 @@
  */
 import type { Budget, BudgetLimits } from "./budgets";
 import type { DiscoveryInput, DiscoveryResult } from "./discovery";
-import { carriedFailures, resumeOf } from "./run-resume";
+import { resumeOf } from "./run-resume";
 import { freshSnapshot, runAttempt, type AttemptSnapshot } from "./run-execution";
 import type { TierName, TieredWork } from "./tiers";
 
@@ -147,13 +147,13 @@ export interface RunPorts {
   ingestWork: (bangumiId: string, tier: TierName, budget: Budget) => Promise<RunWorkOutcome>;
   /** Bounded raw-history cleanup after the run (protects this run's evidence). */
   cleanup: (runId: string) => Promise<number>;
-  /**
-   * Mark a stale run failed before a retry re-runs it, recording its ledger
-   * with the reclaim entry appended. The write applies only while the row is
-   * still the stale running one the caller observed — a row a concurrent
-   * retry already took over is left untouched.
+/**
+   * Mark a stale running row failed, appending the reclaim entry to the row's
+   * own ledger. The append is atomic and conditional on the row still being
+   * the stale running one: the ledger gains the reclaim and loses nothing a
+   * meanwhile attempt recorded.
    */
-  markRunFailed: (runId: string, failures: readonly RunLedgerEntry[]) => Promise<void>;
+  markRunFailed: (runId: string) => Promise<void>;
 }
 
 /** Plan inputs for one run. */
@@ -182,7 +182,7 @@ export async function runDailyIngestWith(
   if (existing?.status === "complete") return existing;
   const resume = resumeOf(existing, plan);
   if (resume.kind === "skip") return resume.existing;
-  if (resume.kind === "stale") await ports.markRunFailed(plan.runId, carriedFailures(existing));
+  if (resume.kind === "stale") await ports.markRunFailed(plan.runId);
   const claim = await ports.beginRun(plan.runId);
   if (claim === false) return inFlight();
   const published = new Map(Object.entries(claim.published));

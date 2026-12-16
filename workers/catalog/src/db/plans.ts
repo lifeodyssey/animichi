@@ -22,7 +22,7 @@
  * offset by, and that one is bound (`param`) rather than rendered, so there is
  * no path from caller input into SQL text here.
  */
-import { ColumnRef, DefaultValueExpr, InsertOnConflict, RawExpr, param } from "@prisma/orm-postgres/relational-core";
+import { ColumnRef, DefaultValueExpr, IdentifierRef, InsertOnConflict, RawExpr, param } from "@prisma/orm-postgres/relational-core";
 import type { AnyExpression, InsertAst, UpdateAst } from "@prisma/orm-postgres/relational-core";
 import { planFromAst } from "@prisma/orm-postgres/relational-core/plan";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
@@ -131,4 +131,23 @@ function insertAstOf<Row>(insert: SqlOrmPlan<Row>): InsertAst {
 
 function assertNamed(columns: readonly string[]): void {
   if (columns.length === 0) throw new Error("a plan repair needs at least one column");
+}
+
+/**
+ * Re-point an UPDATE's assignment of one jsonb array column at an atomic
+ * append of `entries` to the ROW's own array — `coalesce(col, '[]') || $entries`
+ * — rather than the bound whole-array replacement the builder produced. A
+ * replacement write carries what the caller last read; a concurrent attempt
+ * that wrote the same column meanwhile is silently dropped. An append never
+ * drops anything: whatever the row carries at the instant the statement
+ * executes is preserved, and the caller's entries land after it.
+ */
+export function appendJsonbEntries<Row>(plan: SqlOrmPlan<Row>, column: string, entries: readonly unknown[]): SqlOrmPlan<Row> {
+  const ast = plan.ast;
+  if (ast.kind !== "update") throw new Error(`expected an UPDATE plan, received ${ast.kind}`);
+  const append = new RawExpr({
+    parts: ["coalesce(", new IdentifierRef(column), ", '[]'::jsonb) || ", param(entries, { codecId: "pg/jsonb@1" }), "::jsonb"],
+    returns: { codecId: "pg/jsonb@1", nullable: false },
+  });
+  return planFromAst<Row>(ast.withSet({ ...ast.set, [column]: append }), planContract());
 }

@@ -12,7 +12,7 @@
  * dropping them on a takeover would hand the retry a zero count, and a
  * drifting inventory could carry the day to twice the cap.
  */
-import type { RunLedgerEntry, RunPlan, RunSnapshot } from "./daily-run";
+import type { RunPlan, RunSnapshot } from "./daily-run";
 import type { DueWork } from "./tiers";
 
 /** An existing run's disposition for this attempt. */
@@ -67,15 +67,4 @@ export function pendingWithinCap(
 ): readonly DueWork[] {
   const remaining = Math.max(0, workLimit - published.size);
   return pendingOf(due, published).slice(0, remaining);
-}
-
-/**
- * The ledger the stale-to-failed mark records: the observed failures plus the
- * reclaim entry. The mark is fenced to the still-stale running row, so a hit
- * means the row still carries exactly what this attempt read, and the reclaim
- * is on the row even if this attempt never records.
- */
-export function carriedFailures(existing: RunSnapshot | null): readonly RunLedgerEntry[] {
-  const recorded = existing?.failures ?? [];
-  return [...recorded, { stage: "reclaim", reason: "stale-reclaimed" }];
 }

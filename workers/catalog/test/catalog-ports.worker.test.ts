@@ -33,7 +33,7 @@ describe("the production RunPorts wiring", () => {
     const seam = recordingCatalogPrisma();
     const ports = catalogPorts(seam.query, "daily-x", 2, {}, STALE_MS);
 
-    await ports.markRunFailed("daily-x", []);
+    await ports.markRunFailed("daily-x");
 
     expect(seam.statements()).toBe(1);
     expect(seam.params()).toContain(Math.floor(STALE_MS / 1000));
@@ -60,22 +60,23 @@ describe("the production RunPorts wiring", () => {
   });
 });
 
-describe("the default arguments the scheduler relies on", () => {
+describe("the default arguments", () => {
   it("catalogPorts without upstream or a staleness window wires the defaults", async () => {
-    // The scheduled caller passes neither: the default upstream is the empty
-    // access and the default window is the six-hour fence — the two defaults
-    // are load-bearing, so the wiring test calls exactly what production calls.
+    // The defaults are load-bearing for every caller that omits them: the
+    // default upstream is the empty access and the default window is the
+    // six-hour fence, so the wiring test calls exactly that form.
     const seam = recordingCatalogPrisma();
     const ports = catalogPorts(seam.query, "daily-x", 2);
 
-    await ports.markRunFailed("daily-x", []);
+    await ports.markRunFailed("daily-x");
 
     expect(seam.params()).toContain(Math.floor(STALE_MS / 1000));
   });
 
   it("catalogDailyRun without upstream or a run id runs the day's own key", async () => {
-    // An empty selection completes immediately: the day's key is derived, the
-    // run writes through the real ports, and the outcome carries them both.
+    // The derive-the-key default is the scheduled path's own: an empty
+    // selection completes immediately, the run writes through the real ports,
+    // and the outcome carries the key and the persisted start.
     // The protocol's statements in order: the pre-claim read (no row), the
     // reclaim (nothing), the insert (its stamped row), the retention ranking
     // (nothing to sweep), the fenced completion write (hit, via RETURNING).
