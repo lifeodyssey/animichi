@@ -4,6 +4,7 @@ import type { Env } from "../src/index";
 import { catalogRequest } from "./catalog-request";
 import { mountAdminRoutes, type AcquirePrisma, type AdminDeps, type ResolveDb } from "../src/import/admin-routes";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
+import { stubEgressSigningKey } from "./egress-stub";
 
 /**
  * The token guard in front of the admin command routes
@@ -38,7 +39,10 @@ const UNCONFIGURED = [
 ];
 
 function adminEnv(token: Env["CATALOG_ADMIN_TOKEN"]): Env {
-  return { ENVIRONMENT: "staging", CATALOG_ADMIN_TOKEN: token };
+  // A deployed catalog always carries the egress signing key (#1792); the
+  // admin entries fail closed without it, so the guard's subject — the token —
+  // is what each case varies, never the key.
+  return { ENVIRONMENT: "staging", CATALOG_ADMIN_TOKEN: token, INGEST_SIGNING_KEY: stubEgressSigningKey() };
 }
 
 function post(path: string, headers: Record<string, string>, env: Env): Promise<Response> {
