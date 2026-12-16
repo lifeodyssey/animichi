@@ -94,11 +94,11 @@ approved, it would follow its own owner/runbook and must not add or alter Neon d
 ## CI and deployment order
 
 - Pull requests that affect the database dependency closure run `prisma migration check` and a
-  fresh-schema apply to a disposable container in the single `CI` workflow. The
-  migration-boundary tests assert that BOTH
-  environments reach the database only through the OIDC-authenticated migrator and that `cd.yml`
-  names no database credential at all (#1365). Neither path may reintroduce `supabase db push` or
-  a Drizzle migration command.
+  fresh-schema apply to a disposable container in the single `CI` workflow. The contract tests
+  (`cd-credentials.test.rb`, `cd-migrations.test.rb`, `call-migrator-action.test.rb`) assert that
+  BOTH environments reach the database only through the OIDC-authenticated migrator and that
+  `cd.yml` names no database credential at all (#1365). Neither path may reintroduce
+  `supabase db push` or a Drizzle migration command.
 - `.github/workflows/cd.yml` selects the affected set for each main SHA, builds one artifact, and
   applies the migration chain in the `CD / staging` job's migration unit — before it publishes
   the selected services. Both

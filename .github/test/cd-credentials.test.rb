@@ -139,4 +139,13 @@ class CdCredentialsTest < Minitest::Test
     assert_empty @source.scan(/\b[A-Z][A-Z0-9_]*DATABASE[A-Z0-9_]*\b/).uniq
     refute_match(/secret bulk|secrets:/, @source)
   end
+
+  # #1047: the auth endpoint and CORS origin are checked-in wrangler vars, and the
+  # disabled auth switches stay deleted — none may return to a deploy workflow as
+  # a secret or a var (workflow-credentials.test.rb also rejects every secrets.*).
+  def test_deploy_workflow_carries_no_auth_secret_or_retired_auth_switch
+    forbidden = %w[secrets.NEON_AUTH_JWKS_URL secrets.CORS_ALLOWED_ORIGIN
+                   NEON_AUTH_ENABLED NEON_AUTH_ISSUER]
+    assert_empty forbidden.select { |token| @source.include?(token) }
+  end
 end

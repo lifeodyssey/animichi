@@ -1,8 +1,5 @@
 #!/usr/bin/env bash
 # SUT: scripts/local-gates/infra-check.sh
-# EXCLUSIVE: the last case writes the real repo root's infra/Pulumi.preflight.yaml
-# and asserts the gate keeps it, and its sibling test's gate runs remove that same
-# path — so the two cannot run in one tree at the same time.
 # Behavioral tests for the unauthorized-diagnostic boundary of the
 # credential-free Pulumi program-load gate (scripts/local-gates/infra-check.sh),
 # AC4/AC7 #1003.
@@ -13,12 +10,24 @@
 # (the fail-open hole has_allowlisted_noise could otherwise turn green).
 # pulumi is stubbed (stub-env.sh + test-stub.sh); the pulumi binary never
 # talks to a real backend.
+#
+# Every case runs a copy of the gate against its own throwaway repository root,
+# so the gate's stack file lives under that root and two concurrent runs never
+# share a path in the real source tree. The whole workspace is removed on exit.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GATE="$SCRIPT_DIR/infra-check.sh"
-REPO_ROOT="$(git -C "$SCRIPT_DIR" rev-parse --show-toplevel)"
+SOURCE_GATE="$SCRIPT_DIR/infra-check.sh"
 source "$SCRIPT_DIR/stub-env.sh"
+
+GATE_WORK_ROOT="$(mktemp -d)"
+cleanup_gate_workspace() { rm -rf "$GATE_STUB_ROOT" "$GATE_WORK_ROOT"; }
+trap cleanup_gate_workspace EXIT
+mkdir -p "$GATE_WORK_ROOT/scripts/local-gates" "$GATE_WORK_ROOT/infra"
+GATE="$GATE_WORK_ROOT/scripts/local-gates/infra-check.sh"
+cp "$SOURCE_GATE" "$GATE"
+chmod +x "$GATE"
+REPO_ROOT="$GATE_WORK_ROOT"
 
 run_gate() {
   local rc=0
@@ -85,28 +94,8 @@ test_final_line_without_newline_fails_closed() {
 # #1003 regression: the gate must never delete a PRE-EXISTING
 # infra/Pulumi.preflight.yaml — the stack config file the real `pulumi stack
 # init` creates in the project dir is removed only when the gate itself
-# created it. The test backs up a real developer file to mktemp before
-# overwriting it and restores it on EXIT, so the repo file survives the test
-# run byte-for-byte; when the file did not exist before, only the file this
-# test created is removed.
-restore_preflight_test_file() {
-  if [ -n "${PREFLIGHT_TEST_BACKUP:-}" ]; then
-    cp "$PREFLIGHT_TEST_BACKUP" "$REPO_ROOT/infra/Pulumi.preflight.yaml"
-    rm -f "$PREFLIGHT_TEST_BACKUP"
-  else
-    rm -f "$REPO_ROOT/infra/Pulumi.preflight.yaml"
-  fi
-}
-
-backup_preflight_test_file() {
-  local preflight="$REPO_ROOT/infra/Pulumi.preflight.yaml"
-  PREFLIGHT_TEST_BACKUP=""
-  if [ -e "$preflight" ]; then
-    PREFLIGHT_TEST_BACKUP="$(mktemp)"
-    cp "$preflight" "$PREFLIGHT_TEST_BACKUP"
-  fi
-}
-
+# created it. The pre-existing file lives under this test's throwaway root, so
+# no real developer file or shared repository path is read or written.
 assert_preflight_kept() {
   [ "$2" = "0" ] || { echo "FAIL: gate exited $2 with a pre-existing stack file" >&2; exit 1; }
   grep -qF "keep" "$1" || { echo "FAIL: a pre-existing infra/Pulumi.preflight.yaml was deleted" >&2; exit 1; }
@@ -114,9 +103,7 @@ assert_preflight_kept() {
 
 test_preexisting_preflight_yaml_survives() {
   local preflight rc
-  preflight="$REPO_ROOT/infra/Pulumi.preflight.yaml"
-  backup_preflight_test_file
-  trap restore_preflight_test_file EXIT
+  preflight="$GATE_WORK_ROOT/infra/Pulumi.preflight.yaml"
   printf 'keep\n' > "$preflight"
   rc="$(run_gate)" || true
   assert_preflight_kept "$preflight" "$rc"
