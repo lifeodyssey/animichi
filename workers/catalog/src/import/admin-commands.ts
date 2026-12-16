@@ -71,7 +71,7 @@ export async function fullIngest(
   epochMs: number,
   store: ObjectStore | null,
   seasonalResolver: SeasonalResolver = bangumiSeasonResolver(),
-  upstream: UpstreamAccess = {},
+  upstream: UpstreamAccess,
 ): Promise<DailyRunOutcome> {
   const outcome = controlledDailyRun(query, epochMs, seasonalResolver, upstream);
   const ports: DailyPublishPorts = {
@@ -108,7 +108,7 @@ function controlledDailyRun(
 export async function runCanaryCommand(
   query: CatalogPrisma,
   epochMs: number,
-  upstream: UpstreamAccess = {},
+  upstream: UpstreamAccess,
 ): Promise<DailyRunOutcome> {
   const tiered = canarySelection(epochMs);
   const inputs: DailyRunInputs = {
@@ -116,5 +116,17 @@ export async function runCanaryCommand(
     knownIds: new Set(tiered.map((work) => work.bangumiId)),
     tiered,
   };
-  return catalogDailyRun(query, epochMs, inputs, canaryPolicy(), upstream);
+  return catalogDailyRun(query, epochMs, inputs, canaryPolicy(), upstream, canaryRunKey(epochMs));
+}
+
+/**
+ * The canary's durable run id, in its own namespace: never the day's
+ * `daily-YYYY-MM-DD`. Sharing the daily key once meant a successful canary
+ * left a completed daily row behind, the day's real full ingest then skipped
+ * its inventory as already done, and the publish gate mistook the canary's row
+ * for the day's run. Under its own key a canary can neither suppress the daily
+ * run nor speak for it, and the publish gate never sees its row.
+ */
+export function canaryRunKey(epochMs: number): string {
+  return `canary-${new Date(epochMs).toISOString().slice(0, 10)}`;
 }

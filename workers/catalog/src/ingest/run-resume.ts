@@ -4,6 +4,12 @@
  * `running` one is reclaimed, and any other is resumed past the works it already
  * published, carrying its failure ledger forward: a retry appends to that ledger
  * and never replaces it.
+ *
+ * The published markers carry forward on EVERY takeover — a stale reclaim
+ * included. They are the run id's durable accounting of what the day already
+ * fetched, and the day's work cap binds the run id, not one attempt: dropping
+ * them on a stale takeover would hand the retry a zero count, and a drifting
+ * inventory could carry the day to twice the cap.
  */
 import type { RunLedgerEntry, RunPlan, RunSnapshot } from "./daily-run";
 import type { DueWork } from "./tiers";
@@ -20,7 +26,9 @@ type ResumePlan =
 export function resumeOf(existing: RunSnapshot | null, plan: RunPlan): ResumePlan {
   if (existing === null || existing.status === "pending") return { kind: "fresh", published: emptyPublished() };
   if (existing.status === "running") {
-    if (isStale(existing.startedAtMs, plan.epochMs, plan.policy.staleRunningMs)) return { kind: "stale", published: emptyPublished() };
+    if (isStale(existing.startedAtMs, plan.epochMs, plan.policy.staleRunningMs)) {
+      return { kind: "stale", published: publishedOf(existing.published) };
+    }
     return { kind: "skip", existing };
   }
   return { kind: "resume", published: publishedOf(existing.published) };
@@ -46,6 +54,22 @@ export function emptyPublished(): ReadonlyMap<string, number> {
 export function pendingOf(due: readonly DueWork[], published: ReadonlyMap<string, number>): readonly DueWork[] {
   if (published.size === 0) return due;
   return due.filter((work) => !published.has(work.bangumiId));
+}
+
+/**
+ * The selection this attempt actually works: the due works it has not published,
+ * cut to the slots the RUN has left. The work cap binds the run id across
+ * attempts, so what earlier attempts already published deducts from what this
+ * one may still fetch; works the cut excludes are not failures — they are the
+ * day's cap doing its job.
+ */
+export function pendingWithinCap(
+  due: readonly DueWork[],
+  published: ReadonlyMap<string, number>,
+  workLimit: number,
+): readonly DueWork[] {
+  const remaining = Math.max(0, workLimit - published.size);
+  return pendingOf(due, published).slice(0, remaining);
 }
 
 /**

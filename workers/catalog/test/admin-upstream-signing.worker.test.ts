@@ -76,9 +76,11 @@ describe("the admin pipelines hand the signing key to the run's upstream access"
     run.mockResolvedValue({ status: "complete", runId: "daily-1", createdAt: "t" });
     // The inventory read is a real plan over the real builder; an empty answer
     // is an empty catalog, which is all this seam needs to reach the run call.
+    // The calendar resolver is an explicit stub: the default fetches the
+    // Bangumi season, and this pool refuses any unstubbed upstream request.
     const inventoryQuery = fakeCatalogPrisma([]);
 
-    await fullIngest(inventoryQuery, 1_700_000_000_000, null, undefined, { egressSigningKey: key });
+    await fullIngest(inventoryQuery, 1_700_000_000_000, null, () => Promise.resolve([]), { egressSigningKey: key });
 
     const [, , , , upstream] = run.mock.calls[0] ?? [];
     expect(upstream?.egressSigningKey).toBe(key);

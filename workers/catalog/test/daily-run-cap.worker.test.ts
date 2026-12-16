@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  runDailyIngestWith, type RunPlan, type RunPolicy, type RunPorts, type RunSnapshot,
+  runDailyIngestWith, type RunPlan, type RunPolicy,
 } from "../src/ingest/daily-run";
 import { dailyPolicy } from "../src/operational-config";
 import { DAILY_WORK_CAP } from "../src/cron-config";
+import { inMemoryRunStore, type FakeRunRow } from "./fakes/in-memory-run-store";
 
 /**
  * The daily run's work cap as a HARD bound on what one run id ever fetches.
@@ -14,16 +15,16 @@ import { DAILY_WORK_CAP } from "../src/cron-config";
  * already ingested, or a drifting discovery inventory lets one day crawl past
  * the ceiling arithmetic `src/cron-config.ts` justifies to the upstream.
  *
- * A narrower failure the same protocol owns: deducting published works BEFORE
- * capping the selection (instead of after) lets a retry whose published works
- * lead the tiered order starve its own cap — the remaining slots go unused.
+ * The store is the in-memory implementation of the run-store contract
+ * (`fakes/in-memory-run-store.ts`): the protocol under test is the real one.
  */
 
 const EPOCH = 1_723_000_000_000;
+const STALE_MS = 15 * 60_000;
 
 function policy(workLimit: number): RunPolicy {
   return {
-    staleRunningMs: 15 * 60_000,
+    staleRunningMs: STALE_MS,
     tierIntervals: { high: 86_400_000, medium: 604_800_000, low: 2_592_000_000 },
     newWorkCap: 50,
     keepHistory: 2,
@@ -31,58 +32,10 @@ function policy(workLimit: number): RunPolicy {
   };
 }
 
-/** The tiered inventory, with any priority works ordered first the way a drifting inventory orders them. */
+/** The tiered inventory, with priority works ordered first the way a drifting inventory orders them. */
 function tiered(ids: readonly string[], priority: readonly string[] = []): RunPlan["tiered"] {
   const ordered = [...priority, ...ids.filter((id) => !priority.includes(id))];
   return ordered.map((bangumiId) => ({ bangumiId, tier: "high" as const, lastIngestedAtMs: null }));
-}
-
-interface Harness {
-  ports: RunPorts;
-  /** Every work ever ingested under the run id, across attempts. */
-  ingested: string[];
-  /** Persist the row a partial attempt left behind: `works` published, status partial. */
-  leavePartial(works: readonly string[]): void;
-}
-
-/**
- * A faithful in-memory run row: beginRun claims it, recordRun persists the
- * snapshot, ingestWork charges the budget the way `ingestRunWork` does — one
- * work, two requests, an `ingested` outcome. `ingested` tracks the day across
- * attempts, because the ceiling binds the run id, not one invocation.
- */
-function harness(): Harness {
-  const ingested: string[] = [];
-  let row: RunSnapshot | null = null;
-  const ports: RunPorts = {
-    readRun: () => Promise.resolve(row),
-    beginRun: () => Promise.resolve(EPOCH),
-    recordRun: (_id, snapshot) => { row = snapshot; return Promise.resolve(); },
-    ingestWork: (bangumiId, _tier, budget) => {
-      budget.spend({ work: 1, requests: 2 });
-      ingested.push(bangumiId);
-      return Promise.resolve({ outcome: "ingested" });
-    },
-    cleanup: () => Promise.resolve(0),
-    markRunFailed: () => Promise.resolve(),
-  };
-  return {
-    ports,
-    ingested,
-    leavePartial: (works) => {
-      ingested.push(...works);
-      row = {
-        status: "partial",
-        targets: null,
-        sources: {},
-        budgetUsed: { workUsed: works.length, requestUsed: works.length * 2 },
-        firstExhausted: null,
-        failures: [],
-        published: Object.fromEntries(works.map((id) => [id, 1])),
-        startedAtMs: EPOCH,
-      };
-    },
-  };
 }
 
 function plan(runId: string, ids: readonly string[], workLimit: number, priority: readonly string[] = []): RunPlan {
@@ -96,34 +49,45 @@ function plan(runId: string, ids: readonly string[], workLimit: number, priority
   };
 }
 
+/** A row as an earlier partial attempt left it: `works` published, status partial. */
+function partialRow(works: readonly string[]): FakeRunRow {
+  return {
+    status: "partial",
+    leaseKey: null,
+    startedAtMs: EPOCH,
+    published: Object.fromEntries(works.map((id) => [id, 1])),
+    failures: [],
+  };
+}
+
 describe("the work cap binds the run across retries, not one attempt", () => {
   it("a retry under a drifting inventory never carries the day past its cap", async () => {
-    const h = harness();
-    // First attempt: 3 of the 5-cap published before it ended partial.
-    h.leavePartial(["p1", "p2", "p3"]);
+    const store = inMemoryRunStore(EPOCH, STALE_MS);
+    store.plant("daily-cap-a", partialRow(["p1", "p2", "p3"]));
+    store.ingested.push("p1", "p2", "p3");
 
-    // Retry: the inventory has drifted — enough new higher-priority works
-    // arrived that the published ones fell out of the selection window
-    // entirely (a new season's works enter the fast tier ahead of the
-    // historical sweep's).
+    // The inventory has drifted: enough new higher-priority works arrived that
+    // the published ones fell out of the selection window entirely (a new
+    // season's works enter the fast tier ahead of the historical sweep's).
+    const drifted = ["n1", "n2", "n3", "n4", "n5"];
     const retried = await runDailyIngestWith(
-      h.ports,
-      plan("daily-cap-a", ["n1", "n2", "n3", "n4", "n5", "p1", "p2", "p3", "w1"], 5, ["n1", "n2", "n3", "n4", "n5"]),
+      store.ports,
+      plan("daily-cap-a", [...drifted, "p1", "p2", "p3", "w1"], 5, drifted),
     );
 
-    expect(new Set(h.ingested).size).toBeLessThanOrEqual(5);
+    expect(new Set(store.ingested).size).toBeLessThanOrEqual(5);
     expect(Object.keys(retried.published).length).toBeLessThanOrEqual(5);
   });
 
   it("a retry still spends the slots its published works did not use", async () => {
-    const h = harness();
-    // 2 of the 3-cap published; the third work never got its slot.
-    h.leavePartial(["w1", "w2"]);
+    const store = inMemoryRunStore(EPOCH, STALE_MS);
+    store.plant("daily-cap-b", partialRow(["w1", "w2"]));
+    store.ingested.push("w1", "w2");
 
-    const retried = await runDailyIngestWith(h.ports, plan("daily-cap-b", ["w1", "w2", "w3"], 3));
+    const retried = await runDailyIngestWith(store.ports, plan("daily-cap-b", ["w1", "w2", "w3"], 3));
 
-    expect(h.ingested).toContain("w3");
-    expect(new Set(h.ingested).size).toBe(3);
+    expect(store.ingested).toContain("w3");
+    expect(new Set(store.ingested).size).toBe(3);
     expect(retried.status).toBe("complete");
   });
 });
@@ -132,7 +96,7 @@ describe("the production daily policy's cap", () => {
   it("never ingests more works in one run than the single-source constant", async () => {
     const production = dailyPolicy();
     const ids = Array.from({ length: production.budget.workLimit + 25 }, (_, index) => `cap-${String(index)}`);
-    const h = harness();
+    const store = inMemoryRunStore(EPOCH, production.staleRunningMs);
     const thePlan: RunPlan = {
       runId: "daily-cap-prod",
       epochMs: EPOCH,
@@ -141,9 +105,9 @@ describe("the production daily policy's cap", () => {
       tiered: tiered(ids),
       policy: production,
     };
-    await runDailyIngestWith(h.ports, thePlan);
+    await runDailyIngestWith(store.ports, thePlan);
 
-    expect(h.ingested.length).toBe(DAILY_WORK_CAP);
-    expect(new Set(h.ingested).size).toBeLessThanOrEqual(DAILY_WORK_CAP);
+    expect(store.ingested.length).toBe(DAILY_WORK_CAP);
+    expect(new Set(store.ingested).size).toBeLessThanOrEqual(DAILY_WORK_CAP);
   });
 });

@@ -42,7 +42,7 @@ function recorder(): Recorder {
   let outcome: RunWorkOutcome = { outcome: "ingested" };
   const ports: RunPorts = {
     readRun: () => Promise.resolve(null),
-    beginRun: () => { calls.push("begin"); return Promise.resolve(DATA_EPOCH); },
+    beginRun: () => { calls.push("begin"); return Promise.resolve({ atMs: DATA_EPOCH, key: "lease" }); },
     recordRun: () => { calls.push("record"); return Promise.resolve(); },
     ingestWork: (bangumiId, _tier, budget) => { calls.push("ingest:" + bangumiId); spendRequests(budget, 2); return Promise.resolve(outcome); },
     cleanup: () => { calls.push("cleanup"); return Promise.resolve(0); },

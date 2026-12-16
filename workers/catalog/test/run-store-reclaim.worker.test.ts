@@ -30,17 +30,35 @@ describe("beginRunRow takeover lease", () => {
     expect(JSON.stringify(set.started_at)).toContain("now()");
   });
 
-  it("hands the run protocol the stamped lease time through RETURNING", async () => {
+  it("hands the run protocol the stamped lease through the RETURNING projection", async () => {
     // The RETURNING projection reads the row the UPDATE wrote, so with the
-    // stamp in place the millisecond the protocol records is the takeover
-    // moment — the value driving staleness and the publish's createdAt.
+    // stamp in place the lease the protocol records is the takeover moment —
+    // the value driving staleness and the publish's createdAt — and its raw
+    // persisted form is the fencing key the completion write compares.
     const seam = recordingCatalogPrisma([{ run_id: "daily-x", started_at: "2026-08-14T06:00:00.000Z" }]);
 
     const acquired = await beginRunRow(seam.query, "daily-x");
 
-    expect(acquired).toBe(Date.parse("2026-08-14T06:00:00.000Z"));
+    expect(acquired).toEqual({ atMs: Date.parse("2026-08-14T06:00:00.000Z"), key: "2026-08-14T06:00:00.000Z" });
     const [reclaim] = seam.plans();
-    expect(JSON.stringify(reclaim?.ast)).toContain("returning");
+    const ast = reclaim?.ast as { returning?: unknown } | undefined;
+    const returning = JSON.stringify(ast?.returning);
+    expect(returning).toContain("started_at");
+    expect(returning).toContain("run_id");
+  });
+
+  it("normalizes a driver Date answer to the same opaque lease token", async () => {
+    // The driver's timestamptz codec answers strings; a Date must never leak
+    // into the fencing comparison as a live object — it normalizes to the
+    // same exact token either way.
+    const seam = recordingCatalogPrisma([{ run_id: "daily-x", started_at: new Date("2026-08-14T06:00:00.000Z") }]);
+
+    const acquired = await beginRunRow(seam.query, "daily-x");
+
+    expect(acquired).toEqual({
+      atMs: Date.parse("2026-08-14T06:00:00.000Z"),
+      key: "2026-08-14T06:00:00.000Z",
+    });
   });
 
   it("a fresh insert still stamps its own start", async () => {

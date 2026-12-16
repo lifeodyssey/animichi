@@ -22,7 +22,7 @@ import type { CatalogPrisma } from "../db/prisma";
 import { atServerNow } from "../db/plans";
 import { asJsonValue } from "../db/json";
 import { isUniqueViolation } from "../db/pg-error";
-import type { RunFailure, RunLedgerEntry, RunSnapshot } from "./daily-run";
+import type { RunFailure, RunLease, RunLedgerEntry, RunSnapshot } from "./daily-run";
 
 interface RunRow extends Record<string, unknown> {
   status: string;
@@ -46,11 +46,28 @@ function readPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<RunRow> {
     .build();
 }
 
-/** Atomically reserve the run row; returns its persisted start time, or false when another invocation owns it. */
-export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<number | null | false> {
+/** Atomically reserve the run row; returns the takeover's lease, or false when another invocation owns it. */
+export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<RunLease | false> {
   const [reclaimed] = await query.executor.query(reclaimPlan(query, runId));
-  if (reclaimed !== undefined) return parseStartedAt(reclaimed.started_at);
+  if (reclaimed !== undefined) return leaseOf(reclaimed.started_at);
   return insertRun(query, runId);
+}
+
+/**
+ * The lease a claimed row hands back: the parsed start plus the raw persisted
+ * form the fencing write compares. The form is the driver's: a string it hands
+ * through verbatim, a Date normalized to its ISO form — either way an exact,
+ * opaque token the completion write compares without reinterpreting.
+ */
+function leaseOf(startedAt: string | null): RunLease {
+  return { atMs: parseStartedAt(startedAt), key: leaseKeyOf(startedAt) };
+}
+
+/** The fencing token's canonical string form; null when the row stamped nothing. */
+function leaseKeyOf(startedAt: unknown): string | null {
+  if (typeof startedAt === "string" && startedAt.length > 0) return startedAt;
+  if (startedAt instanceof Date && !Number.isNaN(startedAt.getTime())) return startedAt.toISOString();
+  return null;
 }
 
 /**
@@ -69,6 +86,9 @@ function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: 
     .where((fields, match) => match.and(
       match.eq(fields.run_id, runId),
       match.ne(fields.status, "running"),
+      // A completed day is never claimed again: the retry that raced the
+      // completion write must lose its claim, exactly as one racing a live run.
+      match.ne(fields.status, "complete"),
     ))
     .returning("run_id", "started_at")
     .build();
@@ -76,7 +96,7 @@ function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: 
 }
 
 /** Start a run that has no row yet. A unique-key clash means another caller got there first. */
-async function insertRun(query: CatalogPrisma, runId: string): Promise<number | null | false> {
+async function insertRun(query: CatalogPrisma, runId: string): Promise<RunLease | false> {
   const plan = atServerNow(
     query.builder.public.catalog_runs
       .insert([{ run_id: runId, status: "running" }])
@@ -86,20 +106,27 @@ async function insertRun(query: CatalogPrisma, runId: string): Promise<number | 
   );
   try {
     const [row] = await query.executor.query(plan);
-    return row === undefined ? false : parseStartedAt(row.started_at);
+    return row === undefined ? false : leaseOf(row.started_at);
   } catch (error) {
     if (isUniqueViolation(error)) return false;
     throw error;
   }
 }
 
-/** Persist the full snapshot over the run row. */
-export async function recordRunRow(query: CatalogPrisma, runId: string, snapshot: RunSnapshot): Promise<void> {
-  await query.executor.query(recordPlan(query, runId, snapshot));
+/** Persist the full snapshot over the run row, fenced to the lease the attempt was granted. */
+export async function recordRunRow(query: CatalogPrisma, runId: string, snapshot: RunSnapshot, lease: RunLease): Promise<void> {
+  await query.executor.query(recordPlan(query, runId, snapshot, lease));
 }
 
-/** UPDATE the run row with the serialized snapshot. */
-function recordPlan(query: CatalogPrisma, runId: string, snapshot: RunSnapshot): SqlOrmPlan {
+/**
+ * UPDATE the run row with the serialized snapshot — but only while the row
+ * still carries the lease this attempt was granted. The fencing is the whole
+ * point of the lease: an attempt whose claim a concurrent retry displaced (a
+ * worker evicted mid-ingest, its row reclaimed as stale) must never overwrite
+ * the owner's completion, so a lease mismatch turns the write into a no-op
+ * rather than a clobber.
+ */
+function recordPlan(query: CatalogPrisma, runId: string, snapshot: RunSnapshot, lease: RunLease): SqlOrmPlan {
   const terminal = isTerminal(snapshot.status);
   const update = query.builder.public.catalog_runs
     .update({
@@ -115,7 +142,12 @@ function recordPlan(query: CatalogPrisma, runId: string, snapshot: RunSnapshot):
       published_versions: asJsonValue(snapshot.published),
       finished_at: null,
     })
-    .where((fields, match) => match.eq(fields.run_id, runId))
+    .where((fields, match) => match.and(
+      match.eq(fields.run_id, runId),
+      lease.key === null
+        ? match.raw`${fields.started_at} is null`.returns("pg/bool@1")
+        : match.raw`${fields.started_at} = ${lease.key}::timestamptz`.returns("pg/bool@1"),
+    ))
     .build();
   // A terminal snapshot stamps the finish; a run still going clears it. The
   // stamp is the database's own clock, so it is applied as a plan repair rather
@@ -128,16 +160,35 @@ function isTerminal(status: RunSnapshot["status"]): boolean {
   return status !== "running" && status !== "pending";
 }
 
-/** Mark a stale run failed before a retry re-runs it, recording the ledger the protocol carries. */
-export async function markRunFailedRow(query: CatalogPrisma, runId: string, failures: readonly RunLedgerEntry[]): Promise<void> {
-  await query.executor.query(failPlan(query, runId, failures));
+/**
+ * Mark a stale run failed before a retry re-runs it, recording the ledger the
+ * protocol carries. The write applies ONLY while the row is still the stale
+ * running one the caller observed: staleness is measured by the database's own
+ * clock against the same threshold the protocol uses, so a concurrent retry
+ * that already took the row over is never marked failed out from under its
+ * live owner — the loser's update matches nothing and its takeover loses at
+ * the claim instead.
+ */
+export async function markRunFailedRow(
+  query: CatalogPrisma,
+  runId: string,
+  failures: readonly RunLedgerEntry[],
+  staleRunningMs: number,
+): Promise<void> {
+  await query.executor.query(failPlan(query, runId, failures, staleRunningMs));
 }
 
-/** UPDATE the run row to failed with its failure ledger and a finished timestamp. */
-function failPlan(query: CatalogPrisma, runId: string, failures: readonly RunLedgerEntry[]): SqlOrmPlan {
+/** UPDATE the row to failed while it is still the stale running one, with its failure ledger and a finished timestamp. */
+function failPlan(query: CatalogPrisma, runId: string, failures: readonly RunLedgerEntry[], staleRunningMs: number): SqlOrmPlan {
+  const staleSeconds = Math.floor(staleRunningMs / 1000);
   const update = query.builder.public.catalog_runs
     .update({ status: "failed", failures: recordedLedger(failures) })
-    .where((fields, match) => match.eq(fields.run_id, runId))
+    .where((fields, match) => match.and(
+      match.eq(fields.run_id, runId),
+      match.eq(fields.status, "running"),
+      // A missing start reads as infinitely old, exactly as the protocol's own staleness check reads it.
+      match.raw`coalesce(${fields.started_at}, '-infinity') < now() - make_interval(secs => ${staleSeconds})`.returns("pg/bool@1"),
+    ))
     .build();
   return atServerNow(update, ["finished_at"]);
 }
