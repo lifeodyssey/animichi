@@ -380,8 +380,10 @@ than repeat it.
 
 A change under `.github/**` outside the release tooling selects no package: `.github/**` lands in
 the subtracted root project, pipeline text is guarded by the always-on `contracts` job, and the
-toolchain's own tests are selected by `delivery`. Workflow-only and docs-only changes therefore
-never run the API Worker's Docker-backed suite.
+toolchain's own tests are selected by `delivery`. The same is true for root-level `README*` and
+`docs/**` changes; a package-owned document such as `workers/api/AGENTS.md` still selects its
+package through pnpm's dependency graph. Root-level README / `docs/**` changes and unrelated
+workflow changes therefore do not run the API Worker's Docker-backed suite.
 
 `PR Verification` blocks merge unless every lane succeeds; the direct `Security` context separately
 fail-closes the security jobs behind it, which no path filter gates and a draft pull request skips.

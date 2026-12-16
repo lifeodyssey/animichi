@@ -131,15 +131,18 @@ class PrVerificationPlanTest < Minitest::Test
     assert_equal %w[api catalog migrator users], selected([ROOT_PROJECT], %w[delivery release])
   end
 
-  # A workflow, action, contract-test or delivery-toolchain change outside the release tooling
-  # selects no package: the contracts and delivery-toolchain jobs own those subjects, and the API
-  # Worker's Docker-backed suite must not run for them.
-  def test_a_workflow_change_outside_the_release_tooling_selects_no_suite
+  # An unrelated `.github/**` workflow, action, contract-test or delivery-toolchain change
+  # outside the release tooling selects no package: the contracts and delivery-toolchain jobs own
+  # those subjects, and the API Worker's Docker-backed suite must not run for them.
+  def test_an_unrelated_workflow_change_selects_no_suite
     assert_equal [], selected([ROOT_PROJECT], [])
     assert_equal [], selected([ROOT_PROJECT], %w[delivery])
   end
 
-  def test_a_docs_only_change_selects_no_suite
+  # Root-level README and docs/** changes land in the subtracted root project. A document inside
+  # a workspace package (for example workers/api/AGENTS.md) still selects that package through
+  # pnpm's dependency graph and is not covered by this case.
+  def test_a_root_level_docs_change_selects_no_suite
     assert_equal [], selected([ROOT_PROJECT], [])
   end
 
