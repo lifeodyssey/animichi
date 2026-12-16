@@ -181,6 +181,11 @@ overrides:
   # `<8` keeps this advisory-only change on the protobufjs 7.x line every parent
   # declares (^7.2.5 through ^7.5.5).
   protobufjs: ">=7.6.6 <8"
+  # 6.3.2 and 7.8.6 are the fixed releases for GHSA-rfgr-cjwv-66j6; each floor
+  # stays on the major line its parent declares, so the two 6.x consumers resolve
+  # 6.3.2 and every 7.x consumer resolves 7.8.6.
+  "semver@^6": ">=6.3.2 <7"
+  "semver@^7": ">=7.8.6 <8"
   "@cloudflare/vitest-pool-workers>zod": "^4.6.6"
   "@neondatabase/auth>better-auth": "^1.7.7"
   "@neondatabase/auth>@better-auth/core": "^1.7.7"

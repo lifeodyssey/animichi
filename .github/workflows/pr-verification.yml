@@ -103,7 +103,6 @@ jobs:
       web: ${{ steps.paths.outputs.web }}
       e2e: ${{ steps.paths.outputs.e2e }}
       migrations: ${{ steps.paths.outputs.migrations }}
-      workflows: ${{ steps.paths.outputs.workflows }}
       deps: ${{ steps.paths.outputs.deps }}
       foundation: ${{ steps.paths.outputs.foundation }}
       delivery: ${{ steps.paths.outputs.delivery }}
@@ -143,12 +142,6 @@ jobs:
               - 'packages/pi-session-neon/migrations/**'
               - 'packages/pi-session-neon/src/contract.prisma'
               - 'infra/database-access/reset-staging-baseline*'
-            workflows:
-              - '.github/workflows/**'
-              - '.github/actions/**'
-              - '.github/scripts/**'
-              - '.github/lib/**'
-              - '.github/test/**'
             deps:
               - 'pnpm-lock.yaml'
               - 'package.json'
@@ -165,11 +158,9 @@ jobs:
             # their subjects live in — `.github/lib`, `.github/scripts`,
             # `scripts/delivery`, `scripts/local-gates`, and the local developer
             # scripts at the top of `scripts/` — plus the directory the moved
-            # Ruby suites sit in. Overlapping `workflows` on
-            # `.github/lib/**` and `.github/scripts/**` is deliberate: a change
-            # there reaches both the API Worker suite's workflow-text guards and
-            # the toolchain's own tests. The `workflows` filter's force-add of
-            # the `api` package is untouched by this table.
+            # Ruby suites sit in. Workflow text is guarded by the always-on
+            # `contracts` job, so no `.github/workflows/**` filter exists to
+            # force the API Worker's Docker-backed suite for a workflow edit.
             delivery:
               - '.github/lib/**'
               - '.github/scripts/**'
@@ -178,8 +169,9 @@ jobs:
               - 'scripts/delivery/**'
               - 'scripts/local-gates/**'
             # The release tooling, home of `build-worker.mjs`, which writes the
-            # sealed bundles CD publishes. Narrower than `workflows` on purpose:
-            # only these paths pay for the migrator lane the `pnpm` step adds.
+            # sealed bundles CD publishes. Only these paths pay for the four
+            # Worker suites the `pnpm` step adds: each one boots its own sealed
+            # bundle, so a broken bundle must fail on the pull request.
             release:
               - '.github/scripts/release/**'
               - '.github/lib/release/**'
@@ -188,7 +180,6 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha || github.sha }}
           DEPS_CHANGED: ${{ steps.paths.outputs.deps }}
-          WORKFLOWS_CHANGED: ${{ steps.paths.outputs.workflows }}
           RELEASE_CHANGED: ${{ steps.paths.outputs.release }}
         run: |
           set -euo pipefail
@@ -205,23 +196,19 @@ jobs:
           fi
           packages="$(jq -c '[.[].name] - ["animichi-cloudflare-worker", "animichi-e2e"]' <<< "$projects")"
           # `.github/**` lands in the root project, which is subtracted — so a
-          # workflow-only change selects nothing. The `api` package's suite is
-          # where the tests that read deployment workflow text live, and some of them
-          # extract shipped shell blocks and RUN them (the migrator DSN
-          # redaction). Add it back explicitly, or a cd.yml rewrite ships with
-          # those guards never run.
-          if [ "$WORKFLOWS_CHANGED" = true ]; then
-            packages="$(jq -c '. + ["api"] | unique' <<< "$packages")"
-          fi
+          # workflow-only change selects nothing. Pipeline-text guards live in
+          # the always-on `contracts` job (`.github/test`), and the delivery
+          # toolchain's own tests are selected by the `delivery` filter above;
+          # neither needs the API Worker's Docker-backed suite.
+          #
           # `build-worker.mjs` builds four Workers (the ENTRIES of
           # `.github/lib/release/config.mjs`), and each one's sealed bundle is
-          # booted by its own package's suite alone: the `api` suite added above
-          # boots the API Worker's; catalog, migrator and users boot theirs
-          # (`test/sealed-bundle.*.test.ts`), and the migrator's is the one
-          # bundle built with an `[alias]`. Add the three, or a build that
+          # booted by its own package's suite alone: api, catalog, migrator and
+          # users (`test/sealed-bundle.*.test.ts`), and the migrator's is the
+          # one bundle built with an `[alias]`. Add all four, or a build that
           # breaks one of their bundles merges green and fails only in staging.
           if [ "$RELEASE_CHANGED" = true ]; then
-            packages="$(jq -c '. + ["catalog", "migrator", "users"] | unique' <<< "$packages")"
+            packages="$(jq -c '. + ["api", "catalog", "migrator", "users"] | unique' <<< "$packages")"
           fi
           echo "packages=$packages" >> "$GITHUB_OUTPUT"
           echo "Affected packages: $packages" >> "$GITHUB_STEP_SUMMARY"
