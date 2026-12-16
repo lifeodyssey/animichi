@@ -30,8 +30,7 @@ async function readPoints(answers: PlanAnswers = {}) {
   const prisma = withJoinedTransaction({ builder: fakeCatalogPrisma().builder, executor });
   const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 404 })));
   vi.stubGlobal("fetch", fetchImpl);
-  const context = { prisma, fetchImpl, egressSigningKey: stubEgressSigningKey() };
-  const response = await call("3302", context);
+  const response = await call("3302", { prisma, fetchImpl });
   expect(fetchImpl).not.toHaveBeenCalled();
   expect(response.status).toBe(200);
   return { trace, body: await response.json<{ rows: { id: string }[]; partial?: boolean; synced_at: string }>() };

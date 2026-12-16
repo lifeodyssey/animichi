@@ -13,13 +13,11 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
   ROOT = File.expand_path("../..", __dir__)
   CONTRACT = "test/repo-config/anitabi-egress-ceiling.test.rb"
   INGEST_BANGUMI, RUN_INGEST = AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS
-  STATIC_FILES = [
-    CONTRACT,
-    AnitabiEgressCeiling::CAPTURE,
-    AnitabiEgressCeiling::FLY_CONFIG,
-    AnitabiEgressCeiling::WRANGLER_CONFIG,
-    AnitabiEgressCeiling::CRON_CONFIG,
-  ].freeze
+  SOURCES = AnitabiEgressCeiling::SOURCES
+  POINTS_CALL = 'const body = await fetchAnitabi("points", bangumiId, cfg);'
+  SIGNED_CALL = 'return await fetchJson(request, { ...cfg, fetchImpl: doFetch });'
+  STATIC_FILES = [CONTRACT, AnitabiEgressCeiling::CAPTURE, AnitabiEgressCeiling::FLY_CONFIG,
+                  AnitabiEgressCeiling::WRANGLER_CONFIG, AnitabiEgressCeiling::CRON_CONFIG].freeze
   SOURCE_GLOBS = [
     "test/repo-config/anitabi_egress_*.rb",
     *AnitabiEgressCeiling::CHOKEPOINT_DIRS.map { |dir| "#{dir}/**/*.ts" },
@@ -52,10 +50,10 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
       ["direct extra call", [[anchor, "await fetchAnitabiPoints(bangumiId, upstream);\n  #{anchor}"]]],
       ["namespace member call", [
         ["import { canSpendWork", "import * as sources from \"./sources\";\nimport { canSpendWork"],
-        [anchor, "await sources.fetchAnitabiLite(bangumiId, upstream);\n  #{anchor}"],
+        [anchor, "await sources.fetchAnitabiPoints(bangumiId, upstream);\n  #{anchor}"],
       ]],
       ["aliased relative specifier", [
-        ["import { canSpendWork", "import { fetchAnitabiLite as peek } from \"../ingest/sources\";\nimport { canSpendWork"],
+        ["import { canSpendWork", "import { fetchAnitabiPoints as peek } from \"../ingest/sources\";\nimport { canSpendWork"],
         [anchor, "await peek(bangumiId, upstream);\n  #{anchor}"],
       ]],
       ["repeated local helper", [
@@ -72,22 +70,24 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
 
   def test_rejects_extra_egress_call_in_fetch_anitabi_points
     with_tree do |root|
-      rewrite(
-        root, AnitabiEgressCeiling::SOURCES,
-        'const body = await fetchAnitabi("points", bangumiId, cfg);',
-        'await fetchAnitabi("lite", bangumiId, cfg); const body = await fetchAnitabi("points", bangumiId, cfg);',
-      )
+      rewrite(root, SOURCES, POINTS_CALL, "await fetchAnitabi(\"lite\", bangumiId, cfg); #{POINTS_CALL}")
       reject_tree(root, "extra egress call in sources.ts:fetchAnitabiPoints", "60 works x 2 req/work = 120/100")
+    end
+  end
+
+  def test_rejects_two_requests_using_one_signed_transport
+    with_tree do |root|
+      rewrite(root, SOURCES, SIGNED_CALL, "#{SIGNED_CALL.delete_prefix('return ')} #{SIGNED_CALL}")
+      reject_tree(root, "reused signed transport", "60 works x 2 req/work = 120/100")
     end
   end
 
   def test_rejects_private_helper_egress_call_in_sources
     with_tree do |root|
-      helper = 'async function warmLite<T>(id: string, cfg: SourceConfig): { ok: boolean } ' \
+      helper = 'async function warmLite<T>(id: string, cfg: SourceConfig): Promise<{ ok: boolean }> ' \
                '{ await fetchAnitabi("lite", id, cfg); return { ok: true }; }'
-      rewrite(root, AnitabiEgressCeiling::SOURCES, 'const body = await fetchAnitabi("points", bangumiId, cfg);',
-              'await warmLite(bangumiId, cfg); const body = await fetchAnitabi("points", bangumiId, cfg);')
-      rewrite(root, AnitabiEgressCeiling::SOURCES, "function parseLite(", "#{helper}\nfunction parseLite(")
+      rewrite(root, SOURCES, POINTS_CALL, "await warmLite(bangumiId, cfg); #{POINTS_CALL}")
+      rewrite(root, SOURCES, "function normalizePoints(", "#{helper}\nfunction normalizePoints(")
       reject_tree(root, "private helper egress call in sources.ts", "60 works x 2 req/work = 120/100")
     end
   end

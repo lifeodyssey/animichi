@@ -22,7 +22,7 @@
  */
 
 import type { RetryOptions } from "./retry";
-import { requireEgressSigningKey, signedEgressFetch } from "./anitabi-egress";
+import { requireEgressSigningKey, signedEgressFetch, type AnitabiOperation } from "./anitabi-egress";
 import { fetchJson, postJson } from "./upstream-call";
 import type { UpstreamRequest } from "./upstream-requests";
 
@@ -73,10 +73,16 @@ export async function fetchAnitabiPoints(
   bangumiId: string,
   cfg: SourceConfig = {},
 ): Promise<AnitabiPoint[]> {
+  const body = await fetchAnitabi("points", bangumiId, cfg);
+  return normalizePoints(body);
+}
+
+/** The scheduled request budget counts calls through this single signed transport. */
+async function fetchAnitabi(operation: AnitabiOperation, bangumiId: string, cfg: SourceConfig): Promise<unknown> {
   const signingKey = requireEgressSigningKey(cfg);
   const doFetch = signedEgressFetch(signingKey, cfg.fetchImpl ?? fetch, cfg.nowMs ?? Date.now);
-  const request: UpstreamRequest = { upstream: "anitabi", operation: "points", bangumiId };
-  return normalizePoints(await fetchJson(request, { ...cfg, fetchImpl: doFetch }));
+  const request: UpstreamRequest = { upstream: "anitabi", operation, bangumiId };
+  return await fetchJson(request, { ...cfg, fetchImpl: doFetch });
 }
 
 /** Fetch the raw subject metadata for a bangumi id from Bangumi v0. */
