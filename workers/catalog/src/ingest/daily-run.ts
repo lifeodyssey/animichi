@@ -169,9 +169,22 @@ async function runAttempt(
   const merged = mergeDiscovery(plan.knownIds, plan.discovery, plan.policy.newWorkCap);
   const due = selectDueWorks(plan.tiered, tiersFromConfig(plan.policy.tierIntervals), plan.epochMs, plan.policy.budget.workLimit);
   const snapshot = freshSnapshot(merged, startedAtMs, published);
-  await executeDue(ports, plan, pendingOf(due, published), snapshot, budget);
+  await executeDue(ports, plan, withinRunCap(pendingOf(due, published), plan, published.size), snapshot, budget);
   snapshot.status = finalStatus(due.length, snapshot);
   return snapshot;
+}
+
+/**
+ * The work cap binds the RUN id, not one attempt: a retry's selection is
+ * narrowed by what earlier attempts of the same run already published, so a
+ * drifting inventory (a new season's works pushing the published ones out of
+ * the selection window) cannot carry the day past the ceiling arithmetic the
+ * cap justifies. The budget still stops the attempt at the same bound, so this
+ * deduction matters only for works the attempt never had to count.
+ */
+function withinRunCap(pending: readonly DueWork[], plan: RunPlan, publishedCount: number): readonly DueWork[] {
+  const remaining = Math.max(0, plan.policy.budget.workLimit - publishedCount);
+  return pending.slice(0, remaining);
 }
 
 /**
