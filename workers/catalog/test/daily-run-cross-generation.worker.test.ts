@@ -109,9 +109,8 @@ async function generationsRace(runId: string): Promise<GenerationsRace> {
     ...store.ports,
     ingestWork: () => Promise.reject(new Error("worker evicted")),
   };
-  const crashExit = await runDailyIngestWith(crashing, planFor(runId, ["w3"], EPOCH + HOUR))
-    .then(() => "unexpectedly completed", (error: unknown) => error instanceof Error ? error.message : "unknown");
-  expect(crashExit).toBe("worker evicted");
+  await expect(runDailyIngestWith(crashing, planFor(runId, ["w3"], EPOCH + HOUR)))
+    .rejects.toThrow(/^worker evicted$/);
   expect(store.row(runId)?.status).toBe("running");
 
   // Two full staleness windows later B finally acts.
