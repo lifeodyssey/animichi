@@ -1,15 +1,9 @@
 /**
- * The read path for a work resting behind a coordinate-less park: it serves the
- * first ten points it can place out of the answer already on record (a point
- * with no position is left out, so this answer serves none), and it asks the
- * upstream nothing at all. The park says the answer cannot change today, and
- * the preview's own request shares the hourly ceiling with the full fetches, so
- * a hundred readers would spend it and leave everyone with nothing. The work
- * stays parked: reading it claims nothing and writes nothing.
+ * The points read leaves a coordinate-less ingest parked and serves no raw rows.
  */
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } from "vitest";
-import { pointsByBangumiId, workPointsDb } from "../src/adapters/inbound/http/work-points";
+import { pointsByBangumiId } from "../src/adapters/inbound/http/work-points";
 import type { CatalogPrisma } from "../src/db/prisma";
 import { ANITABI_EGRESS_BASE_URL } from "../src/ingest/anitabi-egress";
 import { catalogIngestBangumi } from "../src/ingest/ingest-bangumi";
@@ -76,10 +70,12 @@ beforeEach(async () => {
   await truncateCatalogPool(pool);
   errors = vi.spyOn(console, "error").mockImplementation(() => undefined);
   await parkWork();
+  vi.stubGlobal("fetch", countingFetch);
   requested = [];
 });
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   errors.mockRestore();
 });
 
@@ -89,26 +85,20 @@ afterAll(async () => {
 
 databaseDescribe("reading a work parked behind a coordinate-less answer", () => {
   it("serves a sync in progress: none of the answer's points has a position to put on a map", async () => {
-    const port = workPointsDb(query, stubEgressSigningKey());
-
-    const result = await pointsByBangumiId(port, WORK, { fetchImpl: countingFetch });
+    const result = await pointsByBangumiId(query, WORK);
 
     expect(result).toMatchObject({ rows: [], partial: true });
   });
 
   it("asks the upstream nothing, however often the work is read", async () => {
-    const port = workPointsDb(query, stubEgressSigningKey());
-
-    for (let read = 0; read < 3; read++) await pointsByBangumiId(port, WORK, { fetchImpl: countingFetch });
+    for (let read = 0; read < 3; read++) await pointsByBangumiId(query, WORK);
 
     expect(requested).toEqual([]);
   });
 
   it("leaves the park exactly as the drain recorded it", async () => {
     const parked = await jobRow();
-    const port = workPointsDb(query, stubEgressSigningKey());
-
-    await pointsByBangumiId(port, WORK, { fetchImpl: countingFetch });
+    await pointsByBangumiId(query, WORK);
 
     expect(await jobRow()).toEqual(parked);
     expect(parked).toMatchObject({ status: "failed", error_code: "no_coordinates" });

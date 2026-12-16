@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ANITABI_USER_AGENT } from "@animichi/contract/anitabi-display";
 import {
-  fetchAnitabiLite,
   fetchAnitabiPoints,
   fetchBangumiSubject,
   UpstreamFetchError,
@@ -24,13 +23,6 @@ describe("bangumi_id validation", () => {
   it("rejects non-numeric bangumi_id in fetchAnitabiPoints", async () => {
     const { fetch } = mockFetch({});
     await expect(fetchAnitabiPoints("abc/123", { fetchImpl: fetch, egressSigningKey: stubEgressSigningKey() })).rejects.toThrow(
-      "Invalid bangumi_id",
-    );
-  });
-
-  it("rejects non-numeric bangumi_id in fetchAnitabiLite", async () => {
-    const { fetch } = mockFetch({});
-    await expect(fetchAnitabiLite("../etc", { fetchImpl: fetch, egressSigningKey: stubEgressSigningKey() })).rejects.toThrow(
       "Invalid bangumi_id",
     );
   });
@@ -92,43 +84,6 @@ describe("fetchAnitabiPoints", () => {
     await expect(fetchAnitabiPoints("3302", { fetchImpl: lenientEgressFetch(fetch), egressSigningKey: stubEgressSigningKey() })).rejects.toEqual(
       expect.objectContaining({ name: UpstreamFetchError.name, upstream: "anitabi" }),
     );
-  });
-});
-
-describe("fetchAnitabiLite", () => {
-  it("hits the egress lite operation and returns litePoints + the total point count", async () => {
-    const { fetch, urls } = mockFetch({
-      pointsLength: 68,
-      litePoints: [{ id: "p1", name: "宇治橋", geo: [34.89, 135.8] }],
-    });
-    const lite = await fetchAnitabiLite("10380", {
-      fetchImpl: lenientEgressFetch(fetch),
-      egressSigningKey: stubEgressSigningKey(),
-    });
-    expect(urls[0]).toBe(`${ANITABI_EGRESS_BASE_URL}/anitabi/lite/10380`);
-    expect(lite.total).toBe(68);
-    expect(lite.points).toHaveLength(1);
-    expect(lite.points[0]?.id).toBe("p1");
-  });
-
-  it("refuses the lite fetch rather than fetching when no egress endpoint is configured", async () => {
-    const { fetch, urls } = mockFetch({ pointsLength: 0, litePoints: [] });
-    await expect(fetchAnitabiLite("3302", { fetchImpl: fetch })).rejects.toThrow(
-      /anitabi egress is not configured/,
-    );
-    expect(urls).toEqual([]);
-  });
-
-  it("returns an empty preview defensively when litePoints is missing", async () => {
-    const { fetch } = mockFetch({ id: 3302 });
-    const lite = await fetchAnitabiLite("3302", { fetchImpl: lenientEgressFetch(fetch), egressSigningKey: stubEgressSigningKey() });
-    expect(lite.points).toEqual([]);
-    expect(lite.total).toBe(0);
-  });
-
-  it("throws on a non-2xx upstream status", async () => {
-    const { fetch } = mockFetch(null, { ok: false, status: 503 });
-    await expect(fetchAnitabiLite("3302", { fetchImpl: lenientEgressFetch(fetch), egressSigningKey: stubEgressSigningKey() })).rejects.toThrow("503");
   });
 });
 

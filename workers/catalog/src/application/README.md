@@ -20,5 +20,4 @@ rows itself (`workers/catalog/src/adapters/outbound/route-points.ts`).
 
 `optional.ts` is not a use case either: it is the contract's optional-field
 rule (a null column is left out, never sent as `null`), shared by
-`point-row.ts`, the use cases and the inbound preview
-(`workers/catalog/src/adapters/inbound/http/preview.ts`).
+`point-row.ts` and the use cases.

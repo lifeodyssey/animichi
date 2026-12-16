@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { previewPoints } from "../src/adapters/inbound/http/preview";
 import { parseAnitabiPoints } from "../src/enrich/parse";
 
 const BASE = {
@@ -55,11 +54,9 @@ describe("parseAnitabiPoints position handling", () => {
     expect(rows.map((row) => [row.latitude, row.longitude])).toEqual([[0, 135.8], [34.8, 0]]);
   });
 
-  it("agrees with the previews on which points have a position, and where", () => {
+  it("keeps both current and legacy coordinates in source order", () => {
     const answer = [...UNPLACED, BASE, { ...BASE, id: "legacy", geo: undefined, lat: "35.1", lng: 139.2 }];
     const ingested = parseAnitabiPoints("10380", answer).map((row) => [row.id, row.latitude, row.longitude]);
-    const previewed = previewPoints(answer, "10380").map((point) => [point.id, point.latitude, point.longitude]);
-    expect(previewed).toEqual(ingested);
-    expect(ingested).toHaveLength(2);
+    expect(ingested).toEqual([[BASE.id, ...BASE.geo], ["legacy", 35.1, 139.2]]);
   });
 });

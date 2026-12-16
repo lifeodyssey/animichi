@@ -19,7 +19,7 @@ export const TTL_REFRESH_CRON = "17 * * * *";
 /** TTL refresh batch cap — one run never ingests more works than this. */
 export const TTL_BATCH_CAP = 5;
 
-/** Hourly staging drain — execute request-parked ingest outside request scope. */
+/** Hourly staging drain for pending jobs and eligible retries. */
 export const PENDING_DRAIN_CRON = "37 * * * *";
 export const PENDING_DRAIN_BATCH_CAP = 5;
 

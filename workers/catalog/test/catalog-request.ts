@@ -2,7 +2,7 @@ import worker from "../src/index";
 import type { Env } from "../src/index";
 import { stubEgressSigningKey } from "./egress-stub";
 
-/** An invocation that keeps what it is handed alive and does nothing else: the request path hands its runs to `waitUntil`. */
+/** A minimal execution context for the Hono request boundary. */
 const CTX = { waitUntil: () => undefined, passThroughOnException: () => undefined } as unknown as ExecutionContext;
 
 /**

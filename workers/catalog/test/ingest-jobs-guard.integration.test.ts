@@ -47,11 +47,6 @@ async function insertFailedJob(workId: string, cachedForSeconds: number): Promis
   );
 }
 
-async function jobStatus(workId: string): Promise<string | undefined> {
-  const { rows } = await pool.query("SELECT status FROM ingest_jobs WHERE work_id = $1", [workId]);
-  return (rows as { status: string }[])[0]?.status;
-}
-
 beforeAll(async () => {
   seams = await openPlaneSeams();
   pool = seams.pool;
@@ -98,32 +93,6 @@ databaseDescribe("singleflight guard vs abandoned running rows (#1227)", () => {
 });
 
 databaseDescribe("pending drain eligibility (#1229)", () => {
-  it("does not park a fresh running claim", async () => {
-    await insertRunningJob("fresh-running", FRESH_AGE);
-    await jobs.ensurePending("fresh-running");
-    expect(await jobStatus("fresh-running")).toBe("running");
-    expect(await jobs.guard("fresh-running")).toBe("in_progress");
-  });
-
-  it("does not overwrite a live negative cache", async () => {
-    await insertFailedJob("cached-failure", 3600);
-    await jobs.ensurePending("cached-failure");
-    expect(await jobStatus("cached-failure")).toBe("failed");
-    expect(await jobs.guard("cached-failure")).toBe("recently_attempted");
-  });
-
-  it("parks an abandoned running claim", async () => {
-    await insertRunningJob("stale-running", STALE_AGE);
-    await jobs.ensurePending("stale-running");
-    expect(await jobStatus("stale-running")).toBe("pending");
-  });
-
-  it("parks a failure after its negative cache expires", async () => {
-    await insertFailedJob("retryable-failure", -1);
-    await jobs.ensurePending("retryable-failure");
-    expect(await jobStatus("retryable-failure")).toBe("pending");
-  });
-
   it("includes stale running work but fences a fresh running claim", async () => {
     await insertRunningJob("stale-running", STALE_AGE);
     await insertRunningJob("fresh-running", FRESH_AGE);

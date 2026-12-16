@@ -25,10 +25,8 @@ import {
 export const SearchResult = z.object({
   rows: z.array(Point),
   synced_at: z.string(),
-  // True when `rows` are not the work's published set: an L1 preview (Anitabi
-  // `/lite`, first ~10 points) of a work whose full ingest was just parked, or
-  // empty while its ingest is in flight or recently attempted. Absent when
-  // `rows` are the published set.
+  // A running or recently attempted ingest can leave an empty result partial.
+  // Published rows and a miss with no active ingest omit this flag.
   partial: z.boolean().optional(),
 });
 export type SearchResult = z.infer<typeof SearchResult>;
