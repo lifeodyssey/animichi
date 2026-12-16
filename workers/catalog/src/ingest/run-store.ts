@@ -55,12 +55,16 @@ export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<
 
 /**
  * Reclaim a run row that is not already running. This is the `setWhere` half of
- * the deleted `ON CONFLICT (run_id) DO UPDATE … WHERE status <> 'running'`:
- * `started_at` is deliberately NOT reassigned, exactly as the conflict clause
- * left it.
+ * the deleted `ON CONFLICT (run_id) DO UPDATE … WHERE status <> 'running'`,
+ * except for `started_at`: the takeover RE-STAMPS it with the database clock,
+ * because the lease the staleness threshold measures and the publish replays
+ * belongs to the reclaiming attempt. Keeping the dead attempt's start time
+ * would hand the new owner a clock already hours old — the run's snapshot
+ * would be born stale, and the idempotent publish's createdAt would name the
+ * dead attempt's moment instead of the run that actually produced it.
  */
 function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
-  return query.builder.public.catalog_runs
+  const update = query.builder.public.catalog_runs
     .update({ status: "running" })
     .where((fields, match) => match.and(
       match.eq(fields.run_id, runId),
@@ -68,6 +72,7 @@ function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: 
     ))
     .returning("run_id", "started_at")
     .build();
+  return atServerNow(update, ["started_at"]);
 }
 
 /** Start a run that has no row yet. A unique-key clash means another caller got there first. */
