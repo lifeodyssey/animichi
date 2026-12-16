@@ -47,17 +47,10 @@ describe("JobStore persisted ingest guard", () => {
     expect(seam.params().filter((value) => value === claim.startedAt)).toHaveLength(2);
   });
 
-  it("stamps the heartbeat on a claim and clears it on a park", async () => {
+  it("stamps the heartbeat on a claim", async () => {
     const claimed = recordingCatalogPrisma([{ work_id: "w" }]);
     await new JobStore(claimed.query).acquire("w");
     // A claim moves started_at to the database's own clock.
     expect(JSON.stringify(claimed.plans()[0]?.ast)).toContain("now()");
-
-    // A park creates a row with started_at cleared, never stamped: a pending
-    // work must not read as in flight to the staleness sweep.
-    const parked = recordingCatalogPrisma([], [{ work_id: "w" }]);
-    await new JobStore(parked.query).ensurePending("w");
-    const insert = parked.plans()[1]?.ast as { rows: readonly Record<string, { value?: unknown }>[] };
-    expect(insert.rows[0]?.started_at?.value).toBeNull();
   });
 });

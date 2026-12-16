@@ -48,7 +48,7 @@ export interface TtlJobDependencies extends WorkIngestDependencies {
   listStaleBangumiIds: (query: CatalogPrisma, cap: number) => Promise<readonly string[]>;
 }
 
-/** The pending drain's dependencies: the request-parked works, then their ingest. */
+/** The pending drain loads eligible jobs and runs their ingest. */
 export interface PendingDrainJobDependencies extends WorkIngestDependencies {
   listDrainableBangumiIds: (query: CatalogPrisma, cap: number) => Promise<readonly string[]>;
 }
@@ -85,7 +85,7 @@ export async function runTtlJob(
   return ingestBatch({ query, dependencies, bangumiIds: stale.slice(0, TTL_BATCH_CAP), budget, upstream });
 }
 
-/** Drain request-parked work in creation order, bounded per invocation. */
+/** Drain eligible jobs in creation order, bounded per invocation. */
 export async function runPendingDrainJob(
   query: CatalogPrisma,
   dependencies: PendingDrainJobDependencies,

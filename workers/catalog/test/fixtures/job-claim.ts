@@ -1,4 +1,10 @@
+import type pg from "pg";
 import type { JobClaim, JobStore } from "../../src/ingest/jobs";
+
+/** Existing pending jobs for the scheduled drain. */
+export async function seedPendingJobs(pool: pg.Pool, ids: string[]): Promise<void> {
+  await pool.query("INSERT INTO ingest_jobs (work_id, status) SELECT unnest($1::text[]), 'pending'", [ids]);
+}
 
 /**
  * A claim as a store hands it to the singleflight winner, under a fixed `started_at` stamp in

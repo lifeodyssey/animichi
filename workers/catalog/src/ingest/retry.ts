@@ -56,16 +56,12 @@ export const DEFAULT_ATTEMPT_TIMEOUT_MS = 12_000;
 /**
  * The whole call's deadline: one upstream call, its retries included, settles
  * within 20 s of its first attempt. The figure comes from the edge's catalog
- * client, which abandons an attempt at 25 s (`fetchWithinDeadline` in
- * `packages/agent/src/catalog-client.ts`): a request path that makes one call
- * (`resolve`) keeps 5 s for its database work and its answer. The deadline is
- * per call, not per request. `pointsByBangumiId` on a work nobody has fetched
- * makes two in turn, the whole-work fetch and, only when that cannot finish, the
- * first-ten preview, so `RequestBudget` (`./request-budget.ts`) bounds the pair:
- * the fetch is stopped at 14 s and the preview's attempt and deadline shrink to
- * what is left of 22 s. The request's signal aborts each call when the caller
- * gives up (`src/router.ts`). An ingest's two calls, the subject and the work,
- * run side by side.
+ * client, which bounds the entire `resolve` call at 25 s
+ * (`packages/agent/src/catalog-client.ts`). This leaves up to 5 s for
+ * database work and the response. The deadline is
+ * per call, not per request. The request's signal aborts each call when the
+ * caller gives up (`src/router.ts`). An ingest's two calls, the subject and the
+ * work, run side by side.
  */
 export const DEFAULT_RETRY_DEADLINE_MS = 20_000;
 

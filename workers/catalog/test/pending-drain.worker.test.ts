@@ -40,7 +40,7 @@ function ingestMock() {
 }
 
 describe("scheduled pending drain", () => {
-  it("runs request-parked work from staging's drain cron", async () => {
+  it("runs pending work from staging's drain cron", async () => {
     const ingestBangumi = ingestMock();
     const deps = dependencies({
       ingestBangumi,
