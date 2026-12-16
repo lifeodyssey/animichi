@@ -22,7 +22,7 @@ import type { CatalogPrisma } from "../db/prisma";
 import { atServerNow } from "../db/plans";
 import { asJsonValue } from "../db/json";
 import { isUniqueViolation } from "../db/pg-error";
-import type { RunFailure, RunLease, RunLedgerEntry, RunSnapshot } from "./daily-run";
+import type { RunClaim, RunFailure, RunLease, RunLedgerEntry, RunSnapshot } from "./daily-run";
 
 interface RunRow extends Record<string, unknown> {
   status: string;
@@ -46,11 +46,29 @@ function readPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<RunRow> {
     .build();
 }
 
-/** Atomically reserve the run row; returns the takeover's lease, or false when another invocation owns it. */
-export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<RunLease | false> {
+/**
+ * Atomically reserve the run row; returns the takeover's AUTHORITATIVE claim —
+ * the lease plus the published markers and failure ledger as the row carries
+ * them at the moment of the claim — or false when another invocation owns it.
+ *
+ * The readback is the whole point of the RETURNING clause: a retry that read
+ * the row before a concurrent attempt rewrote it must never plan its run from
+ * that stale snapshot. What it computes with — the remaining cap, the works to
+ * skip, the ledger it appends to — is what the claim hands it here.
+ */
+export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<RunClaim | false> {
   const [reclaimed] = await query.executor.query(reclaimPlan(query, runId));
-  if (reclaimed !== undefined) return leaseOf(reclaimed.started_at);
+  if (reclaimed !== undefined) return claimOf(reclaimed);
   return insertRun(query, runId);
+}
+
+/** The authoritative claim of a row the takeover wrote: lease plus the content it must plan from. */
+function claimOf(row: { started_at: string | null; published_versions: unknown; failures: unknown }): RunClaim {
+  return {
+    lease: leaseOf(row.started_at),
+    published: parsePublished(row.published_versions),
+    failures: parseFailures(row.failures),
+  };
 }
 
 /**
@@ -80,7 +98,7 @@ function leaseKeyOf(startedAt: unknown): string | null {
  * would be born stale, and the idempotent publish's createdAt would name the
  * dead attempt's moment instead of the run that actually produced it.
  */
-function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
+function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: string; started_at: string | null; published_versions: unknown; failures: unknown }> {
   const update = query.builder.public.catalog_runs
     .update({ status: "running" })
     .where((fields, match) => match.and(
@@ -90,32 +108,38 @@ function reclaimPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: 
       // completion write must lose its claim, exactly as one racing a live run.
       match.ne(fields.status, "complete"),
     ))
-    .returning("run_id", "started_at")
+    .returning("run_id", "started_at", "published_versions", "failures")
     .build();
   return atServerNow(update, ["started_at"]);
 }
 
 /** Start a run that has no row yet. A unique-key clash means another caller got there first. */
-async function insertRun(query: CatalogPrisma, runId: string): Promise<RunLease | false> {
+async function insertRun(query: CatalogPrisma, runId: string): Promise<RunClaim | false> {
   const plan = atServerNow(
     query.builder.public.catalog_runs
       .insert([{ run_id: runId, status: "running" }])
-      .returning("run_id", "started_at")
+      .returning("run_id", "started_at", "published_versions", "failures")
       .build(),
     ["started_at"],
   );
   try {
     const [row] = await query.executor.query(plan);
-    return row === undefined ? false : leaseOf(row.started_at);
+    return row === undefined ? false : claimOf(row);
   } catch (error) {
     if (isUniqueViolation(error)) return false;
     throw error;
   }
 }
 
-/** Persist the full snapshot over the run row, fenced to the lease the attempt was granted. */
-export async function recordRunRow(query: CatalogPrisma, runId: string, snapshot: RunSnapshot, lease: RunLease): Promise<void> {
-  await query.executor.query(recordPlan(query, runId, snapshot, lease));
+/**
+ * Persist the full snapshot over the run row, fenced to the lease the attempt
+ * was granted; true when the write hit. A false answer is the fencing doing
+ * its job: the row stopped being this attempt's lease, so nothing was written
+ * and the caller must not treat its local outcome as the run's.
+ */
+export async function recordRunRow(query: CatalogPrisma, runId: string, snapshot: RunSnapshot, lease: RunLease): Promise<boolean> {
+  const rows = await query.executor.query(recordPlan(query, runId, snapshot, lease));
+  return rows.length > 0;
 }
 
 /**
@@ -126,7 +150,7 @@ export async function recordRunRow(query: CatalogPrisma, runId: string, snapshot
  * the owner's completion, so a lease mismatch turns the write into a no-op
  * rather than a clobber.
  */
-function recordPlan(query: CatalogPrisma, runId: string, snapshot: RunSnapshot, lease: RunLease): SqlOrmPlan {
+function recordPlan(query: CatalogPrisma, runId: string, snapshot: RunSnapshot, lease: RunLease): SqlOrmPlan<{ run_id: string }> {
   const terminal = isTerminal(snapshot.status);
   const update = query.builder.public.catalog_runs
     .update({
@@ -148,6 +172,7 @@ function recordPlan(query: CatalogPrisma, runId: string, snapshot: RunSnapshot, 
         ? match.raw`${fields.started_at} is null`.returns("pg/bool@1")
         : match.raw`${fields.started_at} = ${lease.key}::timestamptz`.returns("pg/bool@1"),
     ))
+    .returning("run_id")
     .build();
   // A terminal snapshot stamps the finish; a run still going clears it. The
   // stamp is the database's own clock, so it is applied as a plan repair rather

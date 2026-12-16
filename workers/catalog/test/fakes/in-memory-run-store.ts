@@ -1,4 +1,4 @@
-import type { RunLease, RunLedgerEntry, RunPorts, RunSnapshot, RunWorkOutcome } from "../../src/ingest/daily-run";
+import type { RunClaim, RunLease, RunLedgerEntry, RunPorts, RunSnapshot, RunWorkOutcome } from "../../src/ingest/daily-run";
 import { canSpendWork } from "../../src/ingest/budgets";
 
 /**
@@ -12,7 +12,12 @@ import { canSpendWork } from "../../src/ingest/budgets";
  *   - the stale-to-failed mark applies only while the row is still the stale
  *     running one — measured by the STORE's clock, never the caller's;
  *   - the completion write is fenced: it lands only while the row still
- *     carries the lease the writing attempt was granted.
+ *     carries the lease the writing attempt was granted, and says whether it
+ *     hit, because the protocol refuses to publish a write that landed nowhere;
+ *   - the claim reads the row back: the attempt plans from the authoritative
+ *     content AT the moment of the claim, never from its pre-claim read, so a
+ *     retry that raced a concurrent attempt's write cannot miscount the cap or
+ *     clobber the other attempt's markers.
  *
  * `ingestWork` charges the budget the way `ingestRunWork` does (one work, two
  * requests) and the harness records every ingestion across attempts, because
@@ -59,10 +64,7 @@ export function inMemoryRunStore(epochMs: number, staleRunningMs: number): InMem
   const ports: RunPorts = {
     readRun: (runId) => Promise.resolve(readSnapshot(rows.get(runId))),
     beginRun: (runId) => Promise.resolve(claim(rows, runId, clock)),
-    recordRun: (runId, snapshot, lease) => {
-      record(rows.get(runId), snapshot, lease);
-      return Promise.resolve();
-    },
+    recordRun: (runId, snapshot, lease) => Promise.resolve(record(rows.get(runId), snapshot, lease)),
     ingestWork: (bangumiId, tier, budget) => state.ingest(bangumiId, tier, budget),
     cleanup: () => Promise.resolve(0),
     markRunFailed: (runId, failures) => {
@@ -108,25 +110,36 @@ function readSnapshot(row: FakeRunRow | undefined): RunSnapshot | null {
   };
 }
 
-/** The atomic claim: a running or complete row is untouchable; anything else is re-stamped and taken. */
-function claim(rows: Map<string, FakeRunRow>, runId: string, clock: number): RunLease | false {
+/**
+ * The atomic claim: a running or complete row is untouchable; anything else is
+ * re-stamped and taken. The readback IS the contract — the caller plans from
+ * what the row carries at the moment of the claim, exactly as the real
+ * `UPDATE ... RETURNING published_versions, failures` hands it back.
+ */
+function claim(rows: Map<string, FakeRunRow>, runId: string, clock: number): RunClaim | false {
   const row = rows.get(runId);
   if (row !== undefined && (row.status === "running" || row.status === "complete")) return false;
   const leaseKey = new Date(clock).toISOString();
+  const claimResult: RunClaim = {
+    lease: { atMs: clock, key: leaseKey },
+    published: { ...(row?.published ?? {}) },
+    failures: [...(row?.failures ?? [])],
+  };
   const claimed: FakeRunRow = row ?? { status: "running", leaseKey: null, startedAtMs: null, published: {}, failures: [] };
   claimed.status = "running";
   claimed.leaseKey = leaseKey;
   claimed.startedAtMs = clock;
   rows.set(runId, claimed);
-  return { atMs: clock, key: leaseKey };
+  return claimResult;
 }
 
-/** The fenced completion write: a lease mismatch is a no-op, never a clobber. */
-function record(row: FakeRunRow | undefined, snapshot: RunSnapshot, lease: RunLease): void {
-  if (row === undefined || row.leaseKey !== lease.key) return;
+/** The fenced completion write: a lease mismatch is a no-op, never a clobber; the hit is reported. */
+function record(row: FakeRunRow | undefined, snapshot: RunSnapshot, lease: RunLease): boolean {
+  if (row === undefined || row.leaseKey !== lease.key) return false;
   row.status = snapshot.status;
   row.published = { ...snapshot.published };
   row.failures = [...snapshot.failures];
+  return true;
 }
 
 /** The stale-only mark: a fresh lease or a non-running row matches nothing. */

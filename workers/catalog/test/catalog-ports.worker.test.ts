@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { catalogPorts } from "../src/ingest/catalog-daily-run";
+import { catalogDailyRun, catalogPorts } from "../src/ingest/catalog-daily-run";
 import type { RunLease, RunSnapshot } from "../src/ingest/daily-run";
 import { recordingCatalogPrisma } from "./fakes/plan-inspection";
 
@@ -57,5 +57,49 @@ describe("the production RunPorts wiring", () => {
 
     expect(lease).not.toBe(false);
     expect(seam.statements()).toBe(1);
+  });
+});
+
+describe("the default arguments the scheduler relies on", () => {
+  it("catalogPorts without upstream or a staleness window wires the defaults", async () => {
+    // The scheduled caller passes neither: the default upstream is the empty
+    // access and the default window is the six-hour fence — the two defaults
+    // are load-bearing, so the wiring test calls exactly what production calls.
+    const seam = recordingCatalogPrisma();
+    const ports = catalogPorts(seam.query, "daily-x", 2);
+
+    await ports.markRunFailed("daily-x", []);
+
+    expect(seam.params()).toContain(Math.floor(STALE_MS / 1000));
+  });
+
+  it("catalogDailyRun without upstream or a run id runs the day's own key", async () => {
+    // An empty selection completes immediately: the day's key is derived, the
+    // run writes through the real ports, and the outcome carries them both.
+    // The protocol's statements in order: the pre-claim read (no row), the
+    // reclaim (nothing), the insert (its stamped row), the retention ranking
+    // (nothing to sweep), the fenced completion write (hit, via RETURNING).
+    const stamped = "2026-08-14T06:00:00.000Z";
+    const seam = recordingCatalogPrisma(
+      [],
+      [],
+      [{ run_id: "daily-2026-08-14", started_at: stamped, published_versions: {}, failures: [] }],
+      [],
+      [{ run_id: "daily-2026-08-14" }],
+    );
+    const inputs = { discovery: [], knownIds: new Set<string>(), tiered: [] };
+    const epochMs = Date.UTC(2026, 7, 14, 6, 0);
+
+    const outcome = await catalogDailyRun(seam.query, epochMs, inputs, {
+      staleRunningMs: STALE_MS,
+      tierIntervals: { high: 86_400_000, medium: 604_800_000, low: 2_592_000_000 },
+      newWorkCap: 50,
+      keepHistory: 2,
+      budget: { workLimit: 35, requestLimit: 10_000 },
+    });
+
+    expect(outcome.runId).toBe("daily-2026-08-14");
+    expect(outcome.status).toBe("complete");
+    expect(outcome.createdAt).toMatch(/^2026-08-14T/);
   });
 });

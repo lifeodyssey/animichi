@@ -29,10 +29,9 @@ export interface AttemptSnapshot extends RunSnapshot {
   failures: RunFailure[];
 }
 
-/** This attempt's own completion evidence: what it processed and what of that published. */
+/** This attempt's own completion evidence: what of its selection published. */
 export interface AttemptTally {
   /** Selected works this attempt finished processing (success or failure). */
-  processed: number;
   /** Of those, the works it published. */
   ingested: number;
 }
@@ -95,7 +94,7 @@ async function executeDue(
   snapshot: AttemptSnapshot,
   budget: Budget,
 ): Promise<AttemptTally> {
-  const tally: AttemptTally = { processed: 0, ingested: 0 };
+  const tally: AttemptTally = { ingested: 0 };
   for (const work of due) {
     if (budget.firstExhausted() !== null) break;
     const outcome = await ports.ingestWork(work.bangumiId, work.tier, budget);
@@ -103,7 +102,6 @@ async function executeDue(
       snapshot.firstExhausted = budget.blockedBy(INGEST_WORK_COST);
       break;
     }
-    tally.processed += 1;
     if (applyOutcome(snapshot, budget, work.bangumiId, outcome)) tally.ingested += 1;
   }
   if (budget.firstExhausted() !== null) snapshot.firstExhausted = budget.firstExhausted();

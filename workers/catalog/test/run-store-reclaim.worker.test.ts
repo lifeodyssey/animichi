@@ -30,21 +30,36 @@ describe("beginRunRow takeover lease", () => {
     expect(JSON.stringify(set.started_at)).toContain("now()");
   });
 
-  it("hands the run protocol the stamped lease through the RETURNING projection", async () => {
-    // The RETURNING projection reads the row the UPDATE wrote, so with the
-    // stamp in place the lease the protocol records is the takeover moment —
-    // the value driving staleness and the publish's createdAt — and its raw
-    // persisted form is the fencing key the completion write compares.
-    const seam = recordingCatalogPrisma([{ run_id: "daily-x", started_at: "2026-08-14T06:00:00.000Z" }]);
+  it("hands the run protocol the stamped lease and the row's authoritative content through the RETURNING projection", async () => {
+    // The RETURNING projection reads the row the UPDATE wrote: the takeover
+    // moment is the lease the protocol records — the value driving staleness
+    // and the publish's createdAt — and the persisted markers and ledger are
+    // the ONLY accounting the attempt may plan from. A retry that read the row
+    // before a concurrent attempt rewrote it must never plan from that stale
+    // snapshot, so the projection carries the authoritative content back.
+    const seam = recordingCatalogPrisma([{
+      run_id: "daily-x",
+      started_at: "2026-08-14T06:00:00.000Z",
+      published_versions: { "881887": 3 },
+      failures: [{ bangumiId: "774778", stage: "fetch", reason: "anitabi timeout" }],
+    }]);
 
     const acquired = await beginRunRow(seam.query, "daily-x");
 
-    expect(acquired).toEqual({ atMs: Date.parse("2026-08-14T06:00:00.000Z"), key: "2026-08-14T06:00:00.000Z" });
+    expect(acquired).toEqual({
+      lease: { atMs: Date.parse("2026-08-14T06:00:00.000Z"), key: "2026-08-14T06:00:00.000Z" },
+      published: { "881887": 3 },
+      failures: [{ bangumiId: "774778", stage: "fetch", reason: "anitabi timeout" }],
+    });
     const [reclaim] = seam.plans();
     const ast = reclaim?.ast as { returning?: unknown } | undefined;
     const returning = JSON.stringify(ast?.returning);
     expect(returning).toContain("started_at");
     expect(returning).toContain("run_id");
+    // Without these two columns the readback cannot exist: the attempt would
+    // be back to planning from its own stale read.
+    expect(returning).toContain("published_versions");
+    expect(returning).toContain("failures");
   });
 
   it("normalizes a driver Date answer to the same opaque lease token", async () => {
@@ -56,19 +71,48 @@ describe("beginRunRow takeover lease", () => {
     const acquired = await beginRunRow(seam.query, "daily-x");
 
     expect(acquired).toEqual({
-      atMs: Date.parse("2026-08-14T06:00:00.000Z"),
-      key: "2026-08-14T06:00:00.000Z",
+      lease: { atMs: Date.parse("2026-08-14T06:00:00.000Z"), key: "2026-08-14T06:00:00.000Z" },
+      published: {},
+      failures: [],
     });
   });
 
-  it("a fresh insert still stamps its own start", async () => {
-    const seam = recordingCatalogPrisma([], [{ run_id: "daily-x", started_at: "2026-08-14T06:00:00.000Z" }]);
+});
 
-    await beginRunRow(seam.query, "daily-x");
+describe("beginRunRow insert lease", () => {
+  it("a fresh insert still stamps its own start and reads back an empty ledger", async () => {
+    const seam = recordingCatalogPrisma([], [{
+      run_id: "daily-x", started_at: "2026-08-14T06:00:00.000Z", published_versions: {}, failures: [],
+    }]);
+
+    const acquired = await beginRunRow(seam.query, "daily-x");
 
     const rows = insertRows(seam.plans()[1]);
     expect(rows[0]?.started_at?.kind).not.toBe("param-ref");
     expect(JSON.stringify(rows[0]?.started_at)).toContain("now()");
+    // A brand-new row has no accounting: the claim must read back empty, and
+    // the INSERT's RETURNING carries the same content columns as the reclaim.
+    expect(acquired).not.toBe(false);
+    expect(acquired === false ? {} : acquired.published).toEqual({});
+    const insertAst = seam.plans()[1]?.ast as { returning?: unknown } | undefined;
+    expect(JSON.stringify(insertAst?.returning)).toContain("published_versions");
+  });
+});
+
+/** A row the database never stamped claims with a null lease key, fenced against null. */
+describe("a row without a stamped start", () => {
+  it("claims with a null-key lease: the defensive form the completion write fences by IS NULL", async () => {
+    const seam = recordingCatalogPrisma([{
+      run_id: "daily-x", started_at: null, published_versions: {}, failures: [],
+    }]);
+
+    const acquired = await beginRunRow(seam.query, "daily-x");
+
+    expect(acquired).toEqual({
+      lease: { atMs: null, key: null },
+      published: {},
+      failures: [],
+    });
   });
 });
 

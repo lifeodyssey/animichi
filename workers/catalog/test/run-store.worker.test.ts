@@ -25,11 +25,14 @@ const STALE_MS = 15 * 60_000;
 
 describe("Run reservation (AC1)", () => {
   it("acquires by reclaiming an existing, not-running row and returns its persisted start time", async () => {
-    const seam = recordingCatalogPrisma([{ run_id: "daily-x", started_at: "2024-08-06T00:00:00.000Z" }]);
+    const seam = recordingCatalogPrisma([{
+      run_id: "daily-x", started_at: "2024-08-06T00:00:00.000Z", published_versions: {}, failures: [],
+    }]);
 
     await expect(beginRunRow(seam.query, "daily-x")).resolves.toEqual({
-      atMs: Date.parse("2024-08-06T00:00:00.000Z"),
-      key: "2024-08-06T00:00:00.000Z",
+      lease: { atMs: Date.parse("2024-08-06T00:00:00.000Z"), key: "2024-08-06T00:00:00.000Z" },
+      published: {},
+      failures: [],
     });
 
     // One statement: the reclaim UPDATE. The row came back, so no INSERT follows.
@@ -39,11 +42,14 @@ describe("Run reservation (AC1)", () => {
   });
 
   it("falls through to the INSERT when no reclaimable row exists and returns its database start time", async () => {
-    const seam = recordingCatalogPrisma([], [{ run_id: "daily-x", started_at: "2024-08-06T00:00:00.000Z" }]);
+    const seam = recordingCatalogPrisma([], [{
+      run_id: "daily-x", started_at: "2024-08-06T00:00:00.000Z", published_versions: {}, failures: [],
+    }]);
 
     await expect(beginRunRow(seam.query, "daily-x")).resolves.toEqual({
-      atMs: Date.parse("2024-08-06T00:00:00.000Z"),
-      key: "2024-08-06T00:00:00.000Z",
+      lease: { atMs: Date.parse("2024-08-06T00:00:00.000Z"), key: "2024-08-06T00:00:00.000Z" },
+      published: {},
+      failures: [],
     });
 
     expect(seam.statements()).toBe(2);

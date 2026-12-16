@@ -118,14 +118,31 @@ export interface RunLease {
   readonly key: string | null;
 }
 
+/**
+ * The authoritative claim a successful reservation hands back: the lease, plus
+ * the row's content AT THE MOMENT OF THE CLAIM. Everything the attempt plans
+ * with — the remaining cap, the works to skip, the failure ledger it appends
+ * to — comes from here and never from the pre-claim read, which a concurrent
+ * attempt may have overtaken.
+ */
+export interface RunClaim {
+  readonly lease: RunLease;
+  readonly published: Record<string, number>;
+  readonly failures: RunLedgerEntry[];
+}
+
 /** Ports the run plan calls; production wires these to the CatalogDb seam. */
 export interface RunPorts {
   /** Read the stable run row (idempotency gate). */
   readRun: (runId: string) => Promise<RunSnapshot | null>;
-  /** Reserve the run row atomically; returns the takeover's lease, or false when another invocation owns it. */
-  beginRun: (runId: string) => Promise<RunLease | false>;
-  /** Persist a run snapshot transition, fenced to the lease this attempt was granted. */
-  recordRun: (runId: string, snapshot: RunSnapshot, lease: RunLease) => Promise<void>;
+  /** Reserve the run row atomically; returns the authoritative claim, or false when another invocation owns it. */
+  beginRun: (runId: string) => Promise<RunClaim | false>;
+  /**
+   * Persist a run snapshot transition, fenced to the lease this attempt was
+   * granted; true when the write hit. A false answer means the attempt lost
+   * its lease — its local outcome is not the run's and must not be published.
+   */
+  recordRun: (runId: string, snapshot: RunSnapshot, lease: RunLease) => Promise<boolean>;
   /** Ingest one work; consumes budget and reports a per-source outcome. */
   ingestWork: (bangumiId: string, tier: TierName, budget: Budget) => Promise<RunWorkOutcome>;
   /** Bounded raw-history cleanup after the run (protects this run's evidence). */
@@ -149,7 +166,14 @@ export interface RunPlan {
   policy: RunPolicy;
 }
 
-/** Run the daily ingest over injected ports (pure protocol). */
+/**
+ * Run the daily ingest over injected ports (pure protocol).
+ *
+ * The claim's readback — never the pre-claim read — is what the attempt plans
+ * with: a concurrent retry may have rewritten the row between this attempt's
+ * read and its claim, and the pre-claim snapshot would then miscount the
+ * remaining cap and overwrite the other attempt's markers and ledger.
+ */
 export async function runDailyIngestWith(
   ports: RunPorts,
   plan: RunPlan,
@@ -158,12 +182,12 @@ export async function runDailyIngestWith(
   if (existing?.status === "complete") return existing;
   const resume = resumeOf(existing, plan);
   if (resume.kind === "skip") return resume.existing;
-  const carried = carriedFailures(existing, resume.kind);
-  if (resume.kind === "stale") await ports.markRunFailed(plan.runId, carried);
-  const lease = await ports.beginRun(plan.runId);
-  if (lease === false) return inFlight();
-  const snapshot = await runAttempt(ports, plan, resume.published, lease.atMs);
-  return recordAttempt(ports, plan.runId, snapshot, carried, lease);
+  if (resume.kind === "stale") await ports.markRunFailed(plan.runId, carriedFailures(existing));
+  const claim = await ports.beginRun(plan.runId);
+  if (claim === false) return inFlight();
+  const published = new Map(Object.entries(claim.published));
+  const snapshot = await runAttempt(ports, plan, published, claim.lease.atMs);
+  return recordAttempt(ports, plan.runId, snapshot, claim, claim.lease);
 }
 
 /**
@@ -175,13 +199,18 @@ async function recordAttempt(
   ports: RunPorts,
   runId: string,
   snapshot: AttemptSnapshot,
-  carried: readonly RunLedgerEntry[],
+  claim: RunClaim,
   lease: RunLease,
 ): Promise<RunSnapshot> {
-  const recorded: RunSnapshot = { ...snapshot, failures: [...carried, ...snapshot.failures] };
+  const recorded: RunSnapshot = { ...snapshot, failures: [...claim.failures, ...snapshot.failures] };
   await ports.cleanup(runId);
-  await ports.recordRun(runId, recorded, lease);
-  return recorded;
+  if (await ports.recordRun(runId, recorded, lease)) return recorded;
+  // The write hit nothing: the lease is lost, so this attempt's outcome is not
+  // the run's. The answer is the row's authoritative state, or a failed local
+  // snapshot when even the row is gone — never this attempt's own verdict.
+  const authoritative = await ports.readRun(runId);
+  if (authoritative !== null) return authoritative;
+  return { ...recorded, status: "failed" };
 }
 
 /** A minimal snapshot for a run owned by another live invocation. */

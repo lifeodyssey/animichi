@@ -35,21 +35,48 @@ interface Recorder {
   ports: RunPorts;
   calls: () => string[];
   setOutcome: (o: RunWorkOutcome) => void;
+  /** Seed the run row as an earlier attempt left it; the claim reads it back. */
+  seed: (row: RunSnapshot | null) => void;
+  /** Every ledger the stale-to-failed mark was asked to write, in order. */
+  markedLedgers: () => readonly (readonly RunLedgerEntry[])[];
 }
 
+/**
+ * A coherent in-memory wiring of the run ports: the seeded row is what the
+ * pre-claim read returns AND what the claim reads back — with the ledger a
+ * successful mark wrote — because in the real store both reads observe the
+ * same row. A test that needs the row to change mid-flight scripts the ports
+ * itself.
+ */
 function recorder(): Recorder {
   const calls: string[] = [];
+  const marked: (readonly RunLedgerEntry[])[] = [];
   let outcome: RunWorkOutcome = { outcome: "ingested" };
+  let seeded: RunSnapshot | null = null;
   const ports: RunPorts = {
-    readRun: () => Promise.resolve(null),
-    beginRun: () => { calls.push("begin"); return Promise.resolve({ atMs: DATA_EPOCH, key: "lease" }); },
-    recordRun: () => { calls.push("record"); return Promise.resolve(); },
+    readRun: () => Promise.resolve(seeded),
+    beginRun: () => {
+      calls.push("begin");
+      return Promise.resolve({
+        lease: { atMs: DATA_EPOCH, key: "lease" },
+        published: { ...(seeded?.published ?? {}) },
+        failures: [...(marked.at(-1) ?? seeded?.failures ?? [])],
+      });
+    },
+    recordRun: (_id, snapshot) => { calls.push("record"); seeded = snapshot; return Promise.resolve(true); },
     ingestWork: (bangumiId, _tier, budget) => { calls.push("ingest:" + bangumiId); spendRequests(budget, 2); return Promise.resolve(outcome); },
     cleanup: () => { calls.push("cleanup"); return Promise.resolve(0); },
-    markRunFailed: () => { calls.push("reclaim"); return Promise.resolve(); },
+    markRunFailed: (_id, failures) => { calls.push("reclaim"); marked.push(failures); return Promise.resolve(); },
   };
-  return { ports, calls: () => calls, setOutcome: (o) => { outcome = o; } };
+  return {
+    ports,
+    calls: () => calls,
+    setOutcome: (o) => { outcome = o; },
+    seed: (row) => { seeded = row; },
+    markedLedgers: () => marked,
+  };
 }
+
 
 describe("Budget boundary stops cleanly (AC3)", () => {
   it("records the run when a work's cost no longer fits the remaining budget", async () => {
@@ -80,7 +107,7 @@ describe("Concurrent reservation (AC1)", () => {
 
   it("resumes a partial run by reserving it and re-ingesting the remainder", async () => {
     const rec = recorder();
-    rec.ports.readRun = () => Promise.resolve(snapshot("partial", { published: { "1": 4 } }));
+    rec.seed(snapshot("partial", { published: { "1": 4 } }));
     const result = await runDailyIngestWith(rec.ports, plan("daily-resume-running"));
     expect(rec.calls()).toContain("begin");
     expect(rec.calls()).toContain("record");
@@ -115,8 +142,8 @@ describe("Failure ledger across attempts", () => {
   it("a resumed run records an earlier attempt's failure and still completes", async () => {
     const rec = recorder();
     const recorded: RunSnapshot[] = [];
-    rec.ports.readRun = () => Promise.resolve(snapshot("partial", { published: { "1": 4, "3": 5 }, failures: [ENRICH_2] }));
-    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(); };
+    rec.seed(snapshot("partial", { published: { "1": 4, "3": 5 }, failures: [ENRICH_2] }));
+    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(true); };
     await runDailyIngestWith(rec.ports, plan("daily-ledger-resume"));
     expect(recorded).toEqual([expect.objectContaining({ status: "complete", failures: [ENRICH_2] })]);
   });
@@ -124,19 +151,17 @@ describe("Failure ledger across attempts", () => {
   it("a resumed run records an entry it does not recognise unread, and completes on its own outcomes", async () => {
     const rec = recorder();
     const recorded: RunSnapshot[] = [];
-    rec.ports.readRun = () => Promise.resolve(snapshot("partial", { published: { "1": 4, "3": 5 }, failures: [UNREAD] }));
-    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(); };
+    rec.seed(snapshot("partial", { published: { "1": 4, "3": 5 }, failures: [UNREAD] }));
+    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(true); };
     await runDailyIngestWith(rec.ports, plan("daily-ledger-unread"));
     expect(recorded).toEqual([expect.objectContaining({ status: "complete", failures: [UNREAD] })]);
   });
 
   it("a stale reclaim marks the run failed with its earlier entries and a reclaim entry naming no work", async () => {
     const rec = recorder();
-    const marked: (readonly RunLedgerEntry[])[] = [];
-    rec.ports.readRun = () => Promise.resolve(snapshot("running", { startedAtMs: DATA_EPOCH - 3_600_000, failures: [ENRICH_2] }));
-    rec.ports.markRunFailed = (_id, failures) => { marked.push(failures); return Promise.resolve(); };
+    rec.seed(snapshot("running", { startedAtMs: DATA_EPOCH - 3_600_000, failures: [ENRICH_2] }));
     await runDailyIngestWith(rec.ports, plan("daily-ledger-stale"));
-    expect(marked).toEqual([[ENRICH_2, { stage: "reclaim", reason: "stale-reclaimed" }]]);
+    expect(rec.markedLedgers()).toEqual([[ENRICH_2, { stage: "reclaim", reason: "stale-reclaimed" }]]);
   });
 });
 

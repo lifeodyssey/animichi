@@ -14,11 +14,12 @@ import { inMemoryRunStore, type FakeRunRow } from "./fakes/in-memory-run-store";
  * verdict (prior markers outside the selection / current due / cap / outcomes):
  *
  *   2 / 3 / 35, all three selected succeed   → complete
- *   2 / 3 / 35, one of three fails its fetch → partial, never complete
+ *   2 / 3 / 35, two of three fail their fetch → partial, never complete
  *   4 / 4 / 6,  both permitted fetches fail  → failed, never complete
  *
- * Each row was a false `complete` under the old count comparison, and the
- * false complete is not cosmetic: the publish gate reads it as authorization.
+ * The old count comparison misreported every row — the first as `partial`
+ * where the day was done, the second and third as `complete` — and a false
+ * complete is not cosmetic: the publish gate reads it as authorization.
  */
 
 const EPOCH = 1_723_000_000_000;
@@ -69,15 +70,17 @@ describe("completion is the selected works' own outcome", () => {
     expect(store.ingested).toEqual(["d1", "d2", "d3"]);
   });
 
-  it("never completes when one selected work fails, even though the marker count would cover the window", async () => {
+  it("never completes when only one of three selected works publishes, even though the marker count would cover the window", async () => {
     const store = inMemoryRunStore(EPOCH, STALE_MS);
     store.plant("daily-verdict-b", rowWith(["old-1", "old-2"]));
-    store.script({ d2: FETCH_FAILED });
+    // Two of the three selected fetches fail: one of three succeeds — the
+    // 1/3 boundary the description above names.
+    store.script({ d2: FETCH_FAILED, d3: FETCH_FAILED });
 
     const result = await runDailyIngestWith(store.ports, plan("daily-verdict-b", ["d1", "d2", "d3"], 35));
 
     expect(result.status).toBe("partial");
-    expect(result.published).toEqual({ "old-1": 1, "old-2": 1, d1: 1, d3: 1 });
+    expect(result.published).toEqual({ "old-1": 1, "old-2": 1, d1: 1 });
   });
 
   it("a fully failed capped selection is failed, not complete", async () => {
