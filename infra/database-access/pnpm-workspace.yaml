@@ -20,6 +20,9 @@ overrides:
   "node-gyp>undici": "6.29.1"
   cross-spawn: ">=7.1.0 <8"
   protobufjs: ">=7.6.6 <8"
+  # 7.8.6 is the fixed release for GHSA-rfgr-cjwv-66j6; every parent here
+  # declares the semver 7.x line.
+  semver: ">=7.8.6 <8"
 allowBuilds:
   '@pulumi/neon': true
   '@pulumi/neon@file:sdks/neon': true
