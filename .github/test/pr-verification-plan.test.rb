@@ -1,4 +1,4 @@
-# SUT: pr-verification.yml plan selects dependent packages and routes workflow/action and release-tooling changes to real lanes.
+# SUT: pr-verification.yml plan selects dependent packages and routes release-tooling changes to real lanes.
 require "json"
 require "minitest/autorun"
 require "open3"
@@ -14,14 +14,17 @@ class PrVerificationPlanTest < Minitest::Test
     @ci = RepositoryYaml.parse(@source)
   end
 
-  def test_routes_workflow_and_action_sources_together
-    paths = @ci.dig("jobs", "plan", "steps").find { |step| step["id"] == "paths" }
-    filters = RepositoryYaml.parse(paths.dig("with", "filters"))
-    assert_includes filters.fetch("workflows"), ".github/workflows/**"
-    assert_includes filters.fetch("workflows"), ".github/actions/**"
-    assert_includes filters.fetch("workflows"), ".github/scripts/**"
-    assert_includes filters.fetch("workflows"), ".github/lib/**"
-    assert_includes filters.fetch("workflows"), ".github/test/**"
+  def test_workflow_action_and_contract_changes_do_not_force_the_api_suite
+    filters = paths_filters
+    refute filters.key?("workflows"),
+           "pr-verification.yml: no whole-.github filter may force the API Worker's Docker-backed suite"
+    declared = filters.values.flatten
+    refute_includes declared, ".github/workflows/**"
+    refute_includes declared, ".github/actions/**"
+    refute_includes declared, ".github/test/**"
+    refute @source.include?("WORKFLOWS_CHANGED"),
+           "pr-verification.yml: workflow changes belong to the always-on contracts job, not a package force-add"
+    assert_nil @ci.dig("jobs", "plan", "outputs", "workflows")
   end
 
   # The plan job's two hand-written routing tables: the paths filters that
@@ -36,8 +39,6 @@ class PrVerificationPlanTest < Minitest::Test
               "packages/pi-session-neon/**", "packages/test-postgres/**"],
     "migrations" => ["packages/pi-session-neon/migrations/**", "packages/pi-session-neon/src/contract.prisma",
                      "infra/database-access/reset-staging-baseline*"],
-    "workflows" => [".github/workflows/**", ".github/actions/**", ".github/scripts/**",
-                    ".github/lib/**", ".github/test/**"],
     "deps" => ["pnpm-lock.yaml", "package.json", "pnpm-workspace.yaml", ".npmrc"],
     "foundation" => ["pnpm-lock.yaml", "package.json", "pnpm-workspace.yaml", ".pulumi.version",
                      "infra/database-access/**", ".github/scripts/release/**"],
@@ -74,15 +75,16 @@ class PrVerificationPlanTest < Minitest::Test
     assert_includes @source, '--filter "...[$merge_base]"'
   end
 
-  def test_workflow_and_action_changes_reach_the_api_suite
-    assert_includes @source, '["api"] | unique'
-    assert_equal "${{ steps.paths.outputs.workflows }}", @ci.dig("jobs", "plan", "outputs", "workflows")
+  def test_release_tooling_changes_reach_all_four_worker_suites
+    assert_includes @source, '["api", "catalog", "migrator", "users"] | unique'
+    assert_equal "${{ steps.paths.outputs.release }}", pnpm_step.fetch("env").fetch("RELEASE_CHANGED")
   end
 
   # The matrix is whatever the pnpm step writes, so these cases run the step's own script: its env
   # resolved from the paths filters a change matched, `pnpm` answering with the projects the change
   # touched and `git` with a merge base. `.github/**` lands in the root project, which the step
-  # subtracts, so for such a change only the step's force-adds can select a suite.
+  # subtracts, so for such a change only the step's force-adds can select a suite; release tooling
+  # is the only force-add left.
   PATHS_OUTPUT = /\$\{\{ steps\.paths\.outputs\.(\w+) \}\}/
   STUBS = {
     "pnpm" => %(#!/bin/sh\nprintf '%s\\n' "$PNPM_PROJECTS"\n),
@@ -120,25 +122,28 @@ class PrVerificationPlanTest < Minitest::Test
     end
   end
 
-  # A release path sits inside `workflows` too. `build-worker.mjs` builds four Workers — api,
-  # catalog, migrator and users, the ENTRIES of `.github/lib/release/config.mjs` — and each one's
-  # sealed bundle is booted by its own package's suite alone: api's by the suite `workflows` adds,
-  # the other three by theirs (`test/sealed-bundle.*.test.ts`); the migrator's is also the one
-  # bundle built with an `[alias]`. Without all four, a build that breaks one bundle merges green
-  # and fails only in staging.
+  # A release path selects all four Workers `build-worker.mjs` builds — api, catalog, migrator
+  # and users, the ENTRIES of `.github/lib/release/config.mjs` — because each one's sealed bundle
+  # is booted by its own package's suite alone (`test/sealed-bundle.*.test.ts`); the migrator's is
+  # also the one bundle built with an `[alias]`. Without all four, a build that breaks one bundle
+  # merges green and fails only in staging.
   def test_a_release_tooling_change_selects_the_api_catalog_migrator_and_users_suites
-    assert_equal %w[api catalog migrator users], selected([ROOT_PROJECT], %w[workflows release])
+    assert_equal %w[api catalog migrator users], selected([ROOT_PROJECT], %w[delivery release])
   end
 
-  def test_a_workflow_change_outside_the_release_tooling_selects_the_api_suite_alone
-    assert_equal %w[api], selected([ROOT_PROJECT], %w[workflows])
+  # A workflow, action, contract-test or delivery-toolchain change outside the release tooling
+  # selects no package: the contracts and delivery-toolchain jobs own those subjects, and the API
+  # Worker's Docker-backed suite must not run for them.
+  def test_a_workflow_change_outside_the_release_tooling_selects_no_suite
+    assert_equal [], selected([ROOT_PROJECT], [])
+    assert_equal [], selected([ROOT_PROJECT], %w[delivery])
+  end
+
+  def test_a_docs_only_change_selects_no_suite
+    assert_equal [], selected([ROOT_PROJECT], [])
   end
 
   def test_a_migrator_that_pnpm_and_the_release_route_both_select_runs_once
-    assert_equal %w[api catalog migrator users], selected([ROOT_PROJECT, "migrator"], %w[workflows release])
-  end
-
-  def test_a_change_no_route_matches_selects_no_suite
-    assert_equal [], selected([ROOT_PROJECT], [])
+    assert_equal %w[api catalog migrator users], selected([ROOT_PROJECT, "migrator"], %w[delivery release])
   end
 end

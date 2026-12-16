@@ -369,17 +369,19 @@ than repeat it.
 - `deps` (`pnpm-lock.yaml`, `package.json`, `pnpm-workspace.yaml`, `.npmrc`): every package, because
   pnpm answers a root-lockfile change with the root project alone, plus the browser, schema and
   delivery toolchain jobs.
-- `workflows` (`.github/workflows/**`, `.github/actions/**`, `.github/scripts/**`, `.github/lib/**`,
-  `.github/test/**`): the `api` package, whose suite reads deployment workflow text. Otherwise
-  `.github/**` lands in the subtracted root project and selects no package.
-- `release` (`.github/scripts/release/**`, `.github/lib/release/**`): the `catalog`, `migrator` and
-  `users` packages. With the `api` package `workflows` adds, they are the four Workers
-  `build-worker.mjs` builds, and each one's own suite is the only one that boots its sealed bundle;
-  the migrator's is the one built with an `[alias]`.
+- `release` (`.github/scripts/release/**`, `.github/lib/release/**`): the `api`, `catalog`,
+  `migrator` and `users` packages. They are the four Workers `build-worker.mjs` builds, and each
+  one's own suite is the only one that boots its sealed bundle; the migrator's is the one built
+  with an `[alias]`.
 - `foundation` (`pnpm-lock.yaml`, `package.json`, `pnpm-workspace.yaml`, `.pulumi.version`,
   `infra/database-access/**`, `.github/scripts/release/**`): the foundation install job.
 - `delivery` (`.github/lib/**`, `.github/scripts/**`, `.github/test/delivery/**`, `scripts/*`,
   `scripts/delivery/**`, `scripts/local-gates/**`): the delivery toolchain job.
+
+A change under `.github/**` outside the release tooling selects no package: `.github/**` lands in
+the subtracted root project, pipeline text is guarded by the always-on `contracts` job, and the
+toolchain's own tests are selected by `delivery`. Workflow-only and docs-only changes therefore
+never run the API Worker's Docker-backed suite.
 
 `PR Verification` blocks merge unless every lane succeeds; the direct `Security` context separately
 fail-closes the security jobs behind it, which no path filter gates and a draft pull request skips.

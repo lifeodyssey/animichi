@@ -66,6 +66,12 @@ const contentLines = (toml: string): string[] =>
 const environments = (toml: string): Section[] =>
   sections(toml).filter((s) => s.name === "top-level" || /^env\.[A-Za-z0-9_-]+$/.test(s.name));
 
+/** Every `crons = ...` line declared under one named table, in file order. */
+const cronDeclarations = (toml: string, table: string): string[] =>
+  sections(toml)
+    .filter((section) => section.name === table)
+    .flatMap((section) => section.lines.filter((line) => line.startsWith("crons =")));
+
 /** The `ENVIRONMENT` an environment's own vars table declares, or undefined when it declares none. */
 const declaredEnvironment = (toml: string, environment: string): string | undefined =>
   sections(toml)
@@ -93,18 +99,27 @@ describe("catalog has no public host", () => {
   // Per-environment schedules (issues #1016/#1229): production keeps its
   // three ingest crons; staging declares import plus pending drain;
   // development (top-level) declares none. Keep in sync with cron-config.ts.
-  it("declares the three ingest schedules for production only", () => {
-    expect(toml.split('crons = ["0 4 * * *", "0 6 * * *", "17 * * * *"]')).toHaveLength(2);
+  // Asserted per named triggers table rather than by whole-file split counts:
+  // swapping staging's and production's crons keeps every count unchanged.
+  it("declares the three ingest schedules under production's triggers table", () => {
+    expect(cronDeclarations(toml, "[env.production.triggers]"))
+      .toEqual(['crons = ["0 4 * * *", "0 6 * * *", "17 * * * *"]']);
   });
 
-  it("declares import and pending drain crons for staging", () => {
-    const staging = toml.split('crons = ["0 3 * * *", "37 * * * *"]');
-    expect(staging).toHaveLength(2);
-    expect(toml.split('["0 4 * * *", "0 6 * * *", "17 * * * *"]')).toHaveLength(2);
+  it("declares import and pending drain crons under staging's triggers table", () => {
+    expect(cronDeclarations(toml, "[env.staging.triggers]"))
+      .toEqual(['crons = ["0 3 * * *", "37 * * * *"]']);
   });
 
-  it("declares no crons for the development environment", () => {
-    expect(toml.split('crons = []')).toHaveLength(2);
+  it("declares no crons under the development triggers table", () => {
+    expect(cronDeclarations(toml, "[triggers]")).toEqual(["crons = []"]);
+  });
+
+  it("declares crons only in the three environment triggers tables", () => {
+    const tables = sections(toml)
+      .filter((section) => section.lines.some((line) => line.startsWith("crons =")))
+      .map((section) => section.name);
+    expect(tables.sort()).toEqual(["[env.production.triggers]", "[env.staging.triggers]", "[triggers]"]);
   });
 
   it("does not bind PROD_SNAPSHOT while production catalog is undeployed", () => {
