@@ -156,7 +156,15 @@ function historyAnswer(entry: Entry, scrub: SecretScrub): SessionHistoryMessage 
   const answer = publicAnswerFields(parsed.data);
   const response_data = SessionHistoryMessageShape.shape.response_data.parse(
     publicValue({ ...answer, success: answer.success ?? true }, scrub));
-  return { role: "assistant", content: scrub.text(answer.message ?? ""), response_data, created_at: new Date(entry.timestamp).toISOString() };
+  return { role: "assistant", content: scrub.text(answer.message ?? ""), response_data, created_at: new Date(entry.timestamp).toISOString(), ...selectionIdentity(entry) };
+}
+
+/** A deterministic commitment's transcript identity matches the message id its
+ * settled stream opens with (selection-response.ts), so the client merges the
+ * two projections of the same commitment instead of rendering it twice. Model
+ * rows already carry the operation id; they never emit this key. */
+function selectionIdentity(entry: Entry): { entry_id: string } | Record<string, never> {
+  return entry.type === "custom" ? { entry_id: entry.id } : {};
 }
 
 export interface HistoryAdmission { operationId: string | null; rejectionReason: string | null; kind: string }

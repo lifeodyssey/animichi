@@ -32,6 +32,17 @@ import { z } from "zod";
 export const SessionHistoryMessage = z.object({
   role: z.string(),
   operation_id: z.string().optional(),
+  /**
+   * The custom entry's identity for rows a deterministic commitment
+   * recorded — above all `animichi.selection` rows, which never carry an
+   * operation id. It is the same id the settled selection's stream uses for
+   * its `start.messageId` (`workers/api/src/agent/views/selection-response.ts`),
+   * so a reconnecting client can tell the streamed card and the transcript
+   * row are ONE commitment instead of two. Model-turn rows never emit it:
+   * their identity is the operation id, and an id per transcript row is not
+   * an identity the stream shares.
+   */
+  entry_id: z.string().optional(),
   content: z.string(),
   response_data: z.object({
     intent: z.string().nullish(),

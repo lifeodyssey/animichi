@@ -61,3 +61,20 @@ void test("a selection answer keeps its itinerary rows and scrubs key-shaped val
   assert.equal((projected as { message?: string }).message, "Picked route [redacted]");
   assert.equal(answers.get(selection)?.content, "Picked route [redacted]");
 });
+
+void test("a selection row carries its entry identity and a model row never does", () => {
+  const rows = routeRows("picked");
+  const response = { intent: "plan_selected" as const, status: "ok", message: "Picked route",
+    data: { results: { rows }, itinerary: { ordered_points: rows, point_count: 2 } } };
+  const selection: Entry = { id: "picked-entry", parentId: null, seq: 1, timestamp: 0, type: "custom", customType: "animichi.selection",
+    data: selectionEntryData("request-key", {
+      request: { of: "points", pointIds: ["picked-bridge"], origin: null, locale: "en" }, step: "plan_selected", status: "ok",
+      clarificationId: null, rows: [], omitted: [], currentAnime: null, response,
+    }),
+  };
+  const model = toolResult("answer-1", 2, routeDetails("one"));
+  const answers = historyAnswers([selection, model], new Map([[model.id, "run-1"]]), new SecretScrub());
+  assert.equal(answers.get(selection)?.entry_id, "picked-entry", "the transcript row and the settled stream share the entry id");
+  assert.equal(answers.get(model)?.entry_id, undefined, "model rows identify by operation id alone");
+  assert.equal(answers.get(model)?.operation_id, "run-1");
+});

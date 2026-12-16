@@ -64,12 +64,17 @@ function supersededKeys(rows: readonly ConversationRow[]): ReadonlySet<string> {
 
 /** Supersession reads only the document keys, so the set keeps a stable
  * identity while text chunks stream; the set is held stable until the keys change. */
+interface SupersededHeld {
+  readonly key: string;
+  readonly set: ReadonlySet<string>;
+}
+
 function useMergedSupersededKeys(rows: readonly ConversationRow[]): ReadonlySet<string> {
   const key = rows.map((row) => row.kind === "history"
     ? `${row.key}:${row.entry.responseData === undefined ? "" : (routeDocumentKey(row.entry.responseData) ?? "")}`
     : `${row.key}:${String(row.messages.length)}:${slotsOf([row]).map((slot) => routeDocumentKey(slot.data) ?? "").join(",")}`).join("|");
-  const held = useRef({ key, set: supersededKeys(rows) });
-  if (held.current.key !== key) held.current = { key, set: supersededKeys(rows) };
+  const held = useRef<SupersededHeld | null>(null);
+  if (held.current === null || held.current.key !== key) held.current = { key, set: supersededKeys(rows) };
   return held.current.set;
 }
 

@@ -12,6 +12,10 @@ export interface HistoryEntry {
   readonly content: string;
   readonly intent?: string;
   readonly operationId?: string;
+  /** A deterministic commitment's entry identity — the same id its settled
+   * stream opens with — so the transcript row and the stream card merge into
+   * one. Present only on rows the commitment itself recorded. */
+  readonly entryId?: string;
   /** The scrubbed structured answer the turn recorded, contract-validated at
    * this boundary; absent for prose rows and payloads that fail validation. */
   readonly responseData?: ChatDataPart;
@@ -37,10 +41,10 @@ function isIntentMetadata(part: ChatDataPart): boolean {
   return part.message === undefined && part.data === undefined;
 }
 
-function toEntry(row: { readonly role: string; readonly content: string; readonly operation_id?: string; readonly response_data?: unknown }): HistoryEntry {
+function toEntry(row: { readonly role: string; readonly content: string; readonly operation_id?: string; readonly entry_id?: string; readonly response_data?: unknown }): HistoryEntry {
   const parsed = row.response_data === null || row.response_data === undefined ? undefined : parseChatDataPart(row.response_data) ?? undefined;
   const responseData = parsed !== undefined && isIntentMetadata(parsed) ? undefined : parsed;
-  return { role: row.role, content: row.content, intent: parsed?.intent ?? responseIntent(row), operationId: row.operation_id, responseData };
+  return { role: row.role, content: row.content, intent: parsed?.intent ?? responseIntent(row), operationId: row.operation_id, entryId: row.entry_id, responseData };
 }
 
 function responseIntent(row: { readonly response_data?: unknown }): string | undefined {
@@ -63,7 +67,7 @@ export function savedQuestion(history: ConversationHistory, operationId: string 
 
 async function fetchHistoryPage(baseUrl: string, sessionId: string, offset: number, headers: HeadersInit, signal?: AbortSignal) {
   const response = await fetch(`${conversationMessagesUrl(baseUrl, sessionId)}?offset=${String(offset)}&limit=100`, { headers, signal });
-  if (!response.ok) throw new Error(`messages responded ${String(response.status)}`);
+  if (!response.ok) throw new HistoryHttpError(response.status);
   const payload: unknown = await response.json();
   return GetSessionHistoryResponse.parse(payload);
 }
@@ -72,8 +76,24 @@ async function fetchHistoryPage(baseUrl: string, sessionId: string, offset: numb
 const PAGE_CAP = 12;
 const REVISION_RETRIES = 2;
 
-export class HistoryRevisionError extends Error {
+/** A deterministic pagination defect: repeating the same read yields the same
+ * failure, so React Query's outer retries must not multiply it. Transient
+ * transport failures stay retryable — they never carry this base. */
+export class HistoryDeterministicError extends Error {}
+
+export class HistoryRevisionError extends HistoryDeterministicError {
   constructor() { super("The conversation changed while its pages were read"); this.name = "HistoryRevisionError"; }
+}
+
+export class HistoryCursorError extends HistoryDeterministicError {
+  constructor(next: number, offset: number) { super(`messages cursor did not advance: ${String(next)} after ${String(offset)}`); this.name = "HistoryCursorError"; }
+}
+
+/** An answered HTTP error is deterministic: the same read reproduces it, so
+ * the outer retry must not multiply it either. Only an unanswered fetch — a
+ * genuine network failure — is transient enough to retry. */
+export class HistoryHttpError extends HistoryDeterministicError {
+  constructor(status: number) { super(`messages responded ${String(status)}`); this.name = "HistoryHttpError"; }
 }
 
 interface HistoryPageRead {
@@ -84,12 +104,12 @@ interface HistoryPageRead {
 
 function cursorOf(next: number | null, offset: number): number | null {
   if (next === null) return null;
-  if (next <= offset) throw new Error(`messages cursor did not advance: ${String(next)} after ${String(offset)}`);
+  if (next <= offset) throw new HistoryCursorError(next, offset);
   return next;
 }
 
 async function historyEntries(baseUrl: string, sessionId: string, headers: HeadersInit, offset: number, signal?: AbortSignal, depth = 0): Promise<HistoryPageRead> {
-  if (depth >= PAGE_CAP) throw new Error("messages exceeded the page cap");
+  if (depth >= PAGE_CAP) throw new HistoryDeterministicError("messages exceeded the page cap");
   if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
   const page = await fetchHistoryPage(baseUrl, sessionId, offset, headers, signal);
   const mine = page.messages.map(toEntry);
@@ -116,11 +136,19 @@ export async function fetchHistory(baseUrl: string, sessionId: string, signal?: 
   return consistentHistory(baseUrl, sessionId, await authHeaders(), signal);
 }
 
+/** Transient failures keep the query client's outer retry; deterministic
+ * pagination defects fail once — repeating the same read reproduces them, and
+ * multiplying them spends the drift budget the re-reads already spent. */
+function retryTransient(_failureCount: number, error: Error): boolean {
+  return !(error instanceof HistoryDeterministicError);
+}
+
 function historyQueryOptions(baseUrl: string, sessionId?: string) {
   return {
     queryKey: ["chat", "history", baseUrl, sessionId],
     queryFn: ({ signal }: { signal: AbortSignal }) => fetchHistory(baseUrl, sessionId ?? "", signal),
     enabled: sessionId !== undefined,
+    retry: retryTransient,
   };
 }
 

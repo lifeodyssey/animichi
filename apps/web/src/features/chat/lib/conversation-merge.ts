@@ -73,29 +73,37 @@ function streamBlocks(messages: readonly ChatUIMessage[]): StreamBlock[] {
   return streamDrafts(messages).map((draft) => ({ key: draft.key, operationId: draft.operationId, messages: [...draft.users, ...draft.messages] }));
 }
 
-function coveredIds(blocks: readonly StreamBlock[]): ReadonlySet<string> {
-  return new Set(blocks.flatMap((block) => block.operationId === undefined ? [] : [block.operationId]));
+/** The identity a stream block is keyed by: the model operation id for model
+ * turns, the deterministic commitment's entry id for selections — the same id
+ * the selection's settled stream opens with. */
+function streamIdentity(entry: HistoryEntry): string | undefined {
+  return entry.operationId ?? entry.entryId;
 }
 
 function historyKey(entry: HistoryEntry, index: number): string {
   return `history-${entry.operationId ?? `detached-${String(index)}`}-${String(index)}`;
 }
 
+/** A stream block replaces the history rows it actually shows: the assistant
+ * turn it replays always, the question only when its own echo carries one —
+ * the restore stream projects the assistant alone, and swallowing the saved
+ * question then would erase it from the page. */
+function blockCoversEntry(block: StreamBlock, entry: HistoryEntry): boolean {
+  return entry.role !== "user" || block.messages.some((message) => message.role === "user");
+}
+
 function mergeEntry(rows: ConversationRow[], blocks: ReadonlyMap<string, StreamBlock>, inserted: Set<string>, entry: HistoryEntry, index: number): void {
-  const block = entry.operationId === undefined ? undefined : blocks.get(entry.operationId);
+  const identity = streamIdentity(entry);
+  const block = identity === undefined ? undefined : blocks.get(identity);
   if (block === undefined) { rows.push({ kind: "history", entry, key: historyKey(entry, index) }); return; }
+  if (!blockCoversEntry(block, entry)) rows.push({ kind: "history", entry, key: historyKey(entry, index) });
   if (inserted.has(block.key)) return;
   inserted.add(block.key);
   rows.push({ kind: "stream", messages: block.messages, key: block.key });
 }
 
-function trailingRows(blocks: readonly StreamBlock[], inserted: ReadonlySet<string>, covered: ReadonlySet<string>, entries: readonly HistoryEntry[]): ConversationRow[] {
-  return blocks.flatMap((block) => {
-    if (block.key.startsWith("stream-tail-")) return inserted.has(block.key) ? [] : [{ kind: "stream" as const, messages: block.messages, key: block.key }];
-    const operationId = block.operationId;
-    if (operationId === undefined || inserted.has(block.key)) return [];
-    return entries.some((entry) => entry.operationId === operationId) && covered.has(operationId) ? [] : [{ kind: "stream" as const, messages: block.messages, key: block.key }];
-  });
+function trailingRows(blocks: readonly StreamBlock[], inserted: ReadonlySet<string>): ConversationRow[] {
+  return blocks.flatMap((block) => inserted.has(block.key) ? [] : [{ kind: "stream" as const, messages: block.messages, key: block.key }]);
 }
 
 /**
@@ -108,9 +116,8 @@ function trailingRows(blocks: readonly StreamBlock[], inserted: ReadonlySet<stri
 export function mergeConversation(entries: readonly HistoryEntry[], messages: readonly ChatUIMessage[]): ConversationRow[] {
   const blocks = streamBlocks(messages);
   const byOperation = new Map(blocks.flatMap((block) => block.operationId === undefined ? [] : [[block.operationId, block]]));
-  const covered = coveredIds(blocks);
   const rows: ConversationRow[] = [];
   const inserted = new Set<string>();
   entries.forEach((entry, index) => { mergeEntry(rows, byOperation, inserted, entry, index); });
-  return [...rows, ...trailingRows(blocks, inserted, covered, entries)];
+  return [...rows, ...trailingRows(blocks, inserted)];
 }

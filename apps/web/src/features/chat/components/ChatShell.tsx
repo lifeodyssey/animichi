@@ -52,7 +52,6 @@ const BODY_COLUMN_CLASS = `${CHAT_COLUMN_CLASS} flex flex-1 flex-col gap-3`;
 const NOTICES_CLASS = `${CHAT_COLUMN_CLASS} flex flex-col gap-3 not-empty:pt-4`;
 /* The history-loading note: the quiet small-text language of the waiting
  * ritual's subtitle (`.chat-waiting__subtitle`), spoken in utilities. */
-const HISTORY_LOADING_CLASS = "text-[13px] text-muted-fg";
 const DOCK_CLASS = "min-h-0 overflow-y-auto";
 
 function useScrollAnchor(itemCount: number) {
@@ -92,7 +91,6 @@ function showColdStart(chat: ChatSession, history: ConversationHistory, entry: C
 export function ChatIntro({ entry, chat, history, dict, onSend }: ChatIntroProps) {
   return (
     <>
-      {history.status === "loading" ? <p className={HISTORY_LOADING_CLASS} role="status" aria-busy="true">{dict.preparing}</p> : null}
       {showColdStart(chat, history, entry) ? <ColdStart dict={dict} onChip={onSend} disabled={entry === "A5"} /> : null}
     </>
   );

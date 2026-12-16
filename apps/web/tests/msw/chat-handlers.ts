@@ -204,6 +204,7 @@ export interface HistoryRowFixture {
   readonly content: string;
   readonly response_data?: unknown;
   readonly operation_id?: string;
+  readonly entry_id?: string;
 }
 
 export function conversationMessagesErrorHandler(sessionId: string, status: number): HttpHandler {
@@ -243,6 +244,7 @@ export function conversationMessagesHandler(
     response_data: row.response_data ?? null,
     created_at: `2026-08-01T00:00:${String(index).padStart(2, "0")}Z`,
     ...(row.operation_id === undefined ? {} : { operation_id: row.operation_id }),
+    ...(row.entry_id === undefined ? {} : { entry_id: row.entry_id }),
   })), 100, spy);
 }
 

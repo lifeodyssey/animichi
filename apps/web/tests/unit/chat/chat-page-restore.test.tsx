@@ -43,6 +43,10 @@ function cardMessages(): string[] {
   return [...document.querySelectorAll(".chat-card__message")].map((element) => element.textContent);
 }
 
+function userBubbles(): string[] {
+  return [...document.querySelectorAll(".chat-message--user p")].map((element) => element.textContent);
+}
+
 async function restored(message: string, timeout = 10_000): Promise<void> {
   await waitFor(() => { expect(screen.queryAllByText(message).length).toBeGreaterThan(0); }, { timeout });
 }
@@ -95,12 +99,13 @@ describe("a follow-up question after the restored snapshot", () => {
     onTestFinished(restoredWatch.close);
     useStreamReplay(restoredWatch.response);
     server.use(conversationMessagesHandler("session-native", [
-      userRow("ルートを組んで", "op-model"),
+      userRow("Route", "op-model"),
       answerRow("最初のルート", responseData("plan_route", "最初のルート"), "op-model"),
     ]));
     renderChatPage(chatSearch({ session: "session-native" }));
     await restored("最初のルート");
     expect(document.querySelectorAll('article[data-intent="plan_route"]')).toHaveLength(1);
+    expect(userBubbles()).toEqual(["Route"]);
 
     const followUp = await proseOperationWatch("op-followup", "追加の回答です");
     onTestFinished(followUp.close);
@@ -111,13 +116,13 @@ describe("a follow-up question after the restored snapshot", () => {
       return new Response(response.body, { status: 200, headers: { ...Object.fromEntries(response.headers.entries()), "x-operation-id": "op-followup" } });
     }));
     const composer = screen.getByRole("textbox");
-    fireEvent.change(composer, { target: { value: "もう少し詳しく" } });
+    fireEvent.change(composer, { target: { value: "Hello" } });
     fireEvent.submit(composer);
     await waitFor(() => { expect(posts.length).toBe(1); }, { timeout: 10_000 });
-    await waitFor(() => {
-      expect(document.querySelectorAll('article[data-intent="plan_route"]')).toHaveLength(1);
-      expect(screen.queryAllByText("最初のルート")).toHaveLength(1);
-    }, { timeout: 10_000 });
+    await waitFor(() => { expect(screen.queryAllByText("追加の回答です").length).toBeGreaterThan(0); }, { timeout: 10_000 });
+    expect(userBubbles()).toEqual(["Route", "Hello"]);
+    expect(document.querySelectorAll('article[data-intent="plan_route"]')).toHaveLength(1);
+    expect(screen.queryAllByText("最初のルート")).toHaveLength(1);
   }, 40_000);
 });
 

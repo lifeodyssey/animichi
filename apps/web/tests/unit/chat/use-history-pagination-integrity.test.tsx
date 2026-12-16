@@ -10,6 +10,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../msw/node";
 import { TEST_ORIGIN } from "../../msw/fixtures";
 import { conversationMessagesHandler } from "../../msw/chat-handlers";
+import { makeQueryClient } from "../../../src/api/query-client";
 import { fetchHistory } from "../../../src/features/chat/use-conversation-history";
 
 const { authHeaders } = vi.hoisted(() => ({ authHeaders: vi.fn() }));
@@ -136,5 +137,27 @@ describe("useConversationHistory auth header injection", () => {
     const view = renderHistory("s-auth");
     await waitFor(() => { expect(view.result.current.status).toBe("success"); });
     expect(seen).toBe("Bearer jwt-xyz");
+  });
+});
+
+describe("useConversationHistory deterministic retry discipline", () => {
+  it("fails persistent drift after exactly the re-read budget under the production query client", async () => {
+    authHeaders.mockResolvedValue({});
+    const requests: string[] = [];
+    server.use(http.get(`${TEST_ORIGIN}/v1/conversations/s-prod-drift/messages`, ({ request }) => {
+      const offset = new URL(request.url).searchParams.get("offset") ?? "0";
+      requests.push(offset);
+      const revision = offset === "0" ? 100 : 200;
+      return HttpResponse.json({
+        messages: [{ role: "assistant", content: `page-${offset}`, response_data: null, created_at: "2026-08-01T00:00:00Z" }],
+        revision, next_offset: offset === "0" ? 100 : null,
+      });
+    }));
+    const client = makeQueryClient();
+    const productionWrapper = ({ children }: Readonly<{ children: ReactNode }>) =>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const view = renderHook(() => useConversationHistory(TEST_ORIGIN, "s-prod-drift"), { wrapper: productionWrapper });
+    await waitFor(() => { expect(view.result.current.status).toBe("error"); }, { timeout: 10_000 });
+    expect(requests).toEqual(["0", "100", "0", "100", "0", "100"]);
   });
 });
