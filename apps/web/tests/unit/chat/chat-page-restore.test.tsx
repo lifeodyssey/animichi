@@ -7,7 +7,7 @@ import { CHAT_URL, conversationMessagesHandler } from "../../msw/chat-handlers";
 import { sseResponse } from "../../msw/chat-sse";
 import { proseOperationWatch, routeOperationWatch } from "./_route-watch";
 import type { RoutePointSpec } from "./_route-watch";
-import { chatSearch, renderChatPage } from "./_chat-page";
+import { chatSearch, renderChatPage, renderChatPageProduction } from "./_chat-page";
 import { setLanguages } from "../_i18n";
 import type { HistoryRowFixture } from "../../msw/chat-handlers";
 
@@ -143,5 +143,28 @@ describe("a settled historical failure card offers no live retry", () => {
     expect(fallback).toBeTruthy();
     expect(fallback?.querySelector("button")).toBeNull();
     expect(posts).toEqual([]);
+  }, 30_000);
+});
+
+describe("a restored snapshot under persistent revision drift", () => {
+  it("never re-reads history a second time: the read stays inside the drift budget", async () => {
+    const native = await proseOperationWatch("op-model", "模型の回答");
+    onTestFinished(native.close);
+    useStreamReplay(native.response);
+    const reads: string[] = [];
+    server.use(http.get(/\/v1\/conversations\/session-native\/messages/, ({ request }) => {
+      const offset = new URL(request.url).searchParams.get("offset") ?? "0";
+      reads.push(offset);
+      const revision = offset === "0" ? 100 : 200;
+      const row = { ...userRow("Route", "op-model"), response_data: null, created_at: "2026-08-01T00:00:00Z" };
+      return HttpResponse.json({
+        messages: offset === "0" ? [row] : [],
+        revision, next_offset: offset === "0" ? 100 : null,
+      });
+    }));
+    renderChatPageProduction(chatSearch({ session: "session-native" }));
+    await restored("模型の回答");
+    await waitFor(() => { expect(screen.getByRole("alert")).toBeTruthy(); }, { timeout: 10_000 });
+    expect(reads).toEqual(["0", "100", "0", "100", "0", "100"]);
   }, 30_000);
 });

@@ -143,15 +143,15 @@ function useGuardedTray(chat: ChatSession, auth: ReturnType<typeof useAuthStatus
 }
 
 /** The hero entry's two sends: the first fire and the reconnect-404 resend share one send. */
-function useHeroSends(hero: HeroSession, chat: ChatSession, health: BackendHealth) {
+function useHeroSends(hero: HeroSession, chat: ChatSession, health: BackendHealth): boolean {
   const heroSend = useHeroSend(chat, hero);
   useAutoSendFromQuery(hero, health, heroSend);
-  useHeroResend(hero, chat, health.healthy, heroSend);
+  return useHeroResend(hero, chat, health.healthy, heroSend);
 }
 
 function useChatWiring(hero: HeroSession, chat: ChatSession, health: BackendHealth, history: ConversationHistory): void {
-  useHeroSends(hero, chat, health);
-  useHeroHistoryRefetch(hero, chat, history);
+  const resent = useHeroSends(hero, chat, health);
+  useHeroHistoryRefetch(hero, chat, history, resent);
 }
 
 function useChatPage(hero: HeroSession) {

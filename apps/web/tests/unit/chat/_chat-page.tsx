@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { makeQueryClient } from "../../../src/api/query-client";
 import { RouterContextProvider, useRouterState } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -47,6 +48,16 @@ function ChatProviders({ router, client, children }: Providers) {
 
 function testQueryClient(): QueryClient {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+/** The production client: cases asserting the app's REAL retry/refetch budget
+ * mount the page under `src/api/query-client.ts`'s own configuration. */
+export function renderChatPageProduction(search: ChatSearch = EMPTY_SEARCH, healthy = true) {
+  if (healthy) server.use(healthzOkHandler);
+  const client = makeQueryClient();
+  const router = makeAppRouter(searchHref(search));
+  render(<ChatProviders router={router} client={client}><ChatHarness /></ChatProviders>);
+  return { router, client };
 }
 
 /**

@@ -68,8 +68,14 @@ export function savedQuestion(history: ConversationHistory, operationId: string 
 async function fetchHistoryPage(baseUrl: string, sessionId: string, offset: number, headers: HeadersInit, signal?: AbortSignal) {
   const response = await fetch(`${conversationMessagesUrl(baseUrl, sessionId)}?offset=${String(offset)}&limit=100`, { headers, signal });
   if (!response.ok) throw new HistoryHttpError(response.status);
-  const payload: unknown = await response.json();
-  return GetSessionHistoryResponse.parse(payload);
+  try {
+    const payload: unknown = await response.json();
+    return GetSessionHistoryResponse.parse(payload);
+  }
+  catch (error) {
+    if (error instanceof DOMException && error.name === "AbortError") throw error;
+    throw new HistoryContractError();
+  }
 }
 
 /** The transcript is server-capped (offset ≤ 1000 at 100 a page); anything beyond is a defect, not a transcript. */
@@ -94,6 +100,12 @@ export class HistoryCursorError extends HistoryDeterministicError {
  * genuine network failure — is transient enough to retry. */
 export class HistoryHttpError extends HistoryDeterministicError {
   constructor(status: number) { super(`messages responded ${String(status)}`); this.name = "HistoryHttpError"; }
+}
+
+/** A body that is not the contract's shape — malformed JSON or a schema
+ * violation — is deterministic too: the server sends the same bytes again. */
+export class HistoryContractError extends HistoryDeterministicError {
+  constructor() { super("messages answered outside the contract"); this.name = "HistoryContractError"; }
 }
 
 interface HistoryPageRead {
@@ -136,11 +148,20 @@ export async function fetchHistory(baseUrl: string, sessionId: string, signal?: 
   return consistentHistory(baseUrl, sessionId, await authHeaders(), signal);
 }
 
-/** Transient failures keep the query client's outer retry; deterministic
- * pagination defects fail once — repeating the same read reproduces them, and
+/** The browser's own retry budget for transient failures: React Query's
+ * default is three retries, and a custom strategy REPLACES that default, so
+ * the transient path names the same ceiling explicitly instead of inheriting
+ * none. */
+export const HISTORY_TRANSIENT_RETRIES = 3;
+
+/** Transient failures keep the query client's outer retry — bounded, so a
+ * lasting outage converges to the manual-retry error state instead of pinning
+ * the conversation locked in a loading that never ends. Deterministic
+ * pagination defects fail once: repeating the same read reproduces them, and
  * multiplying them spends the drift budget the re-reads already spent. */
-function retryTransient(_failureCount: number, error: Error): boolean {
-  return !(error instanceof HistoryDeterministicError);
+function retryTransient(failureCount: number, error: Error): boolean {
+  if (error instanceof HistoryDeterministicError) return false;
+  return failureCount < HISTORY_TRANSIENT_RETRIES;
 }
 
 function historyQueryOptions(baseUrl: string, sessionId?: string) {
