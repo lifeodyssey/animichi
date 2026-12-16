@@ -8,8 +8,7 @@
  * The publish reports how many points it stored, and a work whose answer held
  * points but stored none is a failure, not a completion: otherwise the drain
  * logs `ingested=1` over an empty catalog row — the work is recorded done with
- * nothing published, so every reader request queues the same fetch again, and
- * the day's run records a success for a work it published nothing for.
+ * nothing published and the day's run records a success for an empty result.
  *
  * It composes three outbound ports — `source`, `store`, `publisher` — so the
  * pipeline is testable with in-memory fakes and the workerd/Neon adapters stay
@@ -90,12 +89,6 @@ export interface IngestBangumiOptions {
   signal?: AbortSignal;
 }
 
-/** Persisted singleflight + negative-cache marker for a bangumi id. */
-export type { IngestGuard } from "./jobs";
-
-/** The claim outcome: this caller's claim when it won the singleflight, else the guard. */
-export type IngestClaim = JobClaim | Exclude<IngestGuard, "ready">;
-
 /**
  * Discriminated union: the outcome of one {@link IngestBangumi.ingest} call.
  * `claim_lost` is a run whose claim another invocation took over before it
@@ -115,23 +108,11 @@ export interface IngestSource {
   fetchPoints(bangumiId: string, call: IngestBangumiOptions): Promise<AnitabiPoint[]>;
 }
 
-/** The narrow ingest-lifecycle surface read paths call (no pipeline internals). */
-export interface IngestLifecycle {
-  guard(bangumiId: string): Promise<IngestGuard>;
-  ensurePending(bangumiId: string): Promise<void>;
-  claim(bangumiId: string): Promise<IngestClaim>;
-  runClaimed(claim: JobClaim, opts?: IngestBangumiOptions): Promise<IngestResult>;
-  /** Give a claim back unparked, for a run that was stopped rather than failed. */
-  release(claim: JobClaim): Promise<ClaimWrite>;
-}
-
 /** Persistence store port: raw-zone writes + the ingest_jobs state machine. */
 export interface IngestStore extends ParkSink {
   acquire(bangumiId: string): Promise<JobClaim | null>;
   guard(bangumiId: string): Promise<IngestGuard>;
-  ensurePending(bangumiId: string): Promise<void>;
   markDone(claim: JobClaim): Promise<ClaimWrite>;
-  release(claim: JobClaim): Promise<ClaimWrite>;
   saveRawBangumi(bangumiId: string, payload: RawPayload): Promise<void>;
   saveRawAnitabi(bangumiId: string, payload: RawPayload): Promise<void>;
 }
@@ -163,39 +144,13 @@ export class IngestBangumi {
     this.runtime = { source, store, publisher, ttl, alarm };
   }
 
-  /** Read the persisted marker without claiming ready work. */
-  guard(bangumiId: string): Promise<IngestGuard> {
-    return this.runtime.store.guard(bangumiId);
-  }
-
-  ensurePending(bangumiId: string): Promise<void> {
-    return this.runtime.store.ensurePending(bangumiId);
-  }
-
-  /** Ingest a work end-to-end behind one singleflight gate; losers return the persisted outcome. */
+  /** Only the singleflight winner runs the pipeline. A loser reads the existing outcome. */
   async ingest(bangumiId: string, opts: IngestBangumiOptions = {}): Promise<IngestResult> {
-    const claim = await this.claim(bangumiId);
-    if (typeof claim !== "string") return this.runClaimed(claim, opts);
-    if (claim === "empty") return { status: "empty", reason: "no points" };
-    return { status: "in_progress" };
-  }
-
-  /** Atomically reserve the claim; a loser reads the persisted marker. */
-  async claim(bangumiId: string): Promise<IngestClaim> {
     const claim = await this.runtime.store.acquire(bangumiId);
-    if (claim !== null) return claim;
+    if (claim !== null) return runSafely(this.runtime, claim, opts);
     const guard = await this.runtime.store.guard(bangumiId);
-    return guard === "ready" ? "in_progress" : guard;
-  }
-
-  /** Run the full pipeline for a claim this caller already holds. */
-  runClaimed(claim: JobClaim, opts: IngestBangumiOptions = {}): Promise<IngestResult> {
-    return runSafely(this.runtime, claim, opts);
-  }
-
-  /** Give a claim back without parking it: the work is free to claim again at once. */
-  release(claim: JobClaim): Promise<ClaimWrite> {
-    return this.runtime.store.release(claim);
+    if (guard === "empty") return { status: "empty", reason: "no points" };
+    return { status: "in_progress" };
   }
 }
 
@@ -277,9 +232,7 @@ export function catalogIngestBangumi(
     {
       acquire: (bangumiId) => jobs.acquire(bangumiId),
       guard: (bangumiId) => jobs.guard(bangumiId),
-      ensurePending: (bangumiId) => jobs.ensurePending(bangumiId),
       markDone: (claim) => jobs.markDone(claim),
-      release: (claim) => jobs.release(claim),
       markFailed: (claim, opts) => jobs.markFailed(claim, opts),
       hasLiveFailure: (code, upstream) => jobs.hasLiveFailure(code, upstream),
       saveRawBangumi: (bangumiId, payload) => writeRawBangumi(query, bangumiId, payload),

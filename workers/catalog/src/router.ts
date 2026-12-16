@@ -5,7 +5,7 @@ import { planItinerary as planItineraryUseCase, type ItineraryObserverPort } fro
 import { bangumiTitleSearch } from "./adapters/outbound/bangumi-search";
 import { titleAlias } from "./adapters/outbound/title-alias";
 import { pointsForRoute } from "./adapters/outbound/route-points";
-import { pointsByBangumiId, workPointsDb } from "./adapters/inbound/http/work-points";
+import { pointsByBangumiId } from "./adapters/inbound/http/work-points";
 import { nearby as nearbyHandler } from "./adapters/inbound/http/nearby";
 import { geocode as geocodeHandler } from "./adapters/inbound/http/geocode";
 import { overviewPointsDb } from "./adapters/outbound/overview-points";
@@ -22,25 +22,17 @@ export interface CatalogContext {
   /** This request's Prisma data-plane seam (builder + runtime); see `db/prisma.ts`. */
   prisma: CatalogPrisma;
   fetchImpl?: typeof fetch;
-  /** The anitabi egress signing key (#1792); anitabi fetches refuse without it. */
-  egressSigningKey?: string;
   /** The gateway's request ID, for this request's lines; absent when none came. */
   requestId?: string;
-  /**
-   * The invocation's `waitUntil`. The first ask's whole-work run is handed to it
-   * so a caller who leaves does not end the invocation before the run has given
-   * its claim back (`ingest/whole-work.ts`); the answer still waits for the run.
-   */
-  waitUntil?: (run: Promise<unknown>) => void;
 }
 
 /**
  * Implement the shared contract value directly. Its routes, Zod validators,
  * error maps, and output schemas are the Worker boundary's source of truth.
  *
- * oRPC hands each handler the incoming request's `signal`; the two handlers
- * that call upstream bind it into the adapters they build, so a caller that
- * gives up (the edge's per-attempt timeout, a closed client) aborts the
+ * oRPC hands each handler the incoming request's `signal`; the one handler that
+ * calls upstream (`resolve`) binds it into the adapter it builds, so a caller
+ * that gives up (the edge's per-attempt timeout, a closed client) aborts the
  * upstream request in flight. Workers fire that signal on a disconnect only
  * under `enable_request_signal` (`wrangler.toml`).
  *
@@ -59,11 +51,8 @@ const resolve = os.resolve.handler(async ({ input, context, signal }) =>
   }),
 );
 
-const pointsById = os.pointsByBangumiId.handler(async ({ input, context, signal }) =>
-  pointsByBangumiId(workPointsDb(context.prisma, context.egressSigningKey, signal, { waitUntil: context.waitUntil }), input.bangumi_id, {
-    fetchImpl: context.fetchImpl,
-    egressSigningKey: context.egressSigningKey,
-  }),
+const pointsById = os.pointsByBangumiId.handler(async ({ input, context }) =>
+  pointsByBangumiId(context.prisma, input.bangumi_id),
 );
 
 const nearby = os.nearby.handler(async ({ input, context }) =>

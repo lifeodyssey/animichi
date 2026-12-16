@@ -7,13 +7,17 @@ import { displayPoints } from "./search-result.ts";
 
 const parameters = Type.Object({ location: Type.Optional(Type.String({ pattern: "\\S" })), radius_m: Type.Optional(Type.Integer({ exclusiveMinimum: 0 })) }, { additionalProperties: false });
 
+const NEARBY_DEADLINE_MS = 15_000;
+
 /** Gazetteer and nearby reads are replay-safe; never infer a user's coordinates. */
 export const searchNearby: AgentHarnessTool<PilgrimageToolContext, typeof parameters> = {
   name: "search_nearby", label: "Find nearby pilgrimage points", replay: "safe", parameters,
   description: "Search around a named place or the user's shared origin. Preserve offered coordinates and ambiguity.",
   async execute(_id, params, _update, tools, invocation, context) {
     const bounded = withCancel(context);
-    const timer = setTimeout(() => { bounded.cancel(new DOMException("Nearby search exceeded 85 seconds", "TimeoutError")); }, 85_000);
+    const timer = setTimeout(() => {
+      bounded.cancel(new DOMException(`Nearby search exceeded ${String(NEARBY_DEADLINE_MS / 1000)} seconds`, "TimeoutError"));
+    }, NEARBY_DEADLINE_MS);
     try {
       return await awaitWithContext(nearbyResult(tools, params, invocation, bounded.context), bounded.context);
     } finally { clearTimeout(timer); }

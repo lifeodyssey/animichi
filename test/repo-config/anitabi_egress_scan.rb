@@ -20,7 +20,7 @@ module AnitabiEgressCeiling
     workers/catalog/src/ingest/ingest-bangumi.ts
     workers/catalog/src/ingest/run-ingest.ts
   ].freeze
-  KNOWN_ANITABI_FETCHERS = %w[fetchAnitabiPoints fetchAnitabiLite].freeze
+  KNOWN_ANITABI_FETCHERS = %w[fetchAnitabiPoints].freeze
 
   # Scans `sources.ts`, `ingest-bangumi.ts`, `run-ingest.ts`, and every file
   # under `ingest/` + `scheduled/` to derive `requests_per_work` and enforce the
@@ -192,7 +192,12 @@ module AnitabiEgressCeiling
 
     def resolved_source_costs
       @resolved_source_costs ||= resolve_graph_costs(clean_source_bodies) do |body|
-        TypeScriptSource.call_count(body, "signedEgressFetch")
+        transports = TypeScriptSource.call_count(body, "signedEgressFetch")
+        next 0 if transports.zero?
+
+        # One signed transport can serve multiple requests. Charge each dispatch
+        # while retaining the conservative floor of one request per transport.
+        [transports, TypeScriptSource.call_count(body, "fetchJson")].max
       end
     end
 

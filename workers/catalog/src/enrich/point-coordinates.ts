@@ -1,10 +1,6 @@
 /**
  * Where a raw Anitabi point is, or that it is nowhere.
  *
- * The one reading of "this point has a usable position", shared by everything
- * that turns a raw point into a served or stored one: the ingest's `points`
- * rows and both previews (the upstream's `/lite` and the stored answer). They
- * must agree, or a work shows a point before it is ingested and loses it after.
  * A point with no position is left out, never given a made-up one. "Usable" is
  * the publish gate's own reading (`isPublishableSpotCoordinates`): inside the
  * WGS-84 bounds and not (0, 0), which is never a filming location but what an

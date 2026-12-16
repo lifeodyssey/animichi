@@ -55,7 +55,7 @@ const JOINED_POINT = {
   cover_url: "https://covers.invalid/3704.jpg",
 };
 
-/** A points-by-bangumi-id answer: `partial` is set only on a preview, never on published rows. */
+/** Published rows always omit the optional `partial` flag. */
 interface RowsBody {
   rows: unknown[];
   partial?: boolean;

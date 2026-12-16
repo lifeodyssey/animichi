@@ -26,10 +26,7 @@
  * no row reports `claim_lost`, so the holder knows the result is not its own.
  *
  * Statements are builder plans run on the request's runtime ({@link
- * CatalogPrisma}). The claimability predicate is stated once, as a `where`
- * callback shared by every write that has to respect it, and its two clock
- * questions are `fns.raw` fragments inside that callback — the shape the
- * outbound adapters state their trigram and aggregate fragments in.
+ * CatalogPrisma}). The running and negative-cache checks use the database clock.
  */
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
@@ -40,7 +37,7 @@ import type { UpstreamName } from "./upstream-failures";
 
 export const RUNNING_TTL_SECONDS = 15 * 60;
 
-export type IngestGuard = "ready" | "in_progress" | "recently_attempted" | "empty" | "no_coordinates";
+export type IngestGuard = "ready" | "in_progress" | "recently_attempted" | "empty";
 
 interface GuardRow {
   error_code: string | null;
@@ -66,12 +63,6 @@ export interface FailureOptions {
   stage?: string;
 }
 
-/** What parking a request-triggered work resets a row to. */
-const PENDING = {
-  status: "pending", started_at: null, finished_at: null, error: null,
-  error_code: null, stage: null, negative_cached_until: null,
-} as const;
-
 /** Singleflight + negative-cache gate over `ingest_jobs`. */
 export class JobStore {
   constructor(private readonly query: CatalogPrisma) {}
@@ -86,20 +77,9 @@ export class JobStore {
     return readGuard(this.query, bangumiId);
   }
 
-  /** Durably park request-triggered work for the scheduled drain. */
-  async ensurePending(bangumiId: string): Promise<void> {
-    const parked = await this.query.executor.query(claimableUpdate(this.query, bangumiId, PENDING));
-    if (parked.length === 0) await createRow(this.query, bangumiId, PENDING);
-  }
-
   /** Mark the claimed job done and clear any negative cache, unless the claim was lost. */
   async markDone(claim: JobClaim): Promise<ClaimWrite> {
     return fencedOutcome(await this.query.executor.query(markDonePlan(this.query, claim)));
-  }
-
-  /** Give the claim back, unless the row no longer carries it: the work returns to pending for the next asker or the drain. */
-  async release(claim: JobClaim): Promise<ClaimWrite> {
-    return fencedOutcome(await this.query.executor.query(fencedUpdate(this.query, claim, PENDING)));
   }
 
   /** Mark the claimed job failed and park it behind negative_cached_until = now()+ttl, unless the claim was lost. */
@@ -117,12 +97,12 @@ export class JobStore {
 
 /** The singleflight acquire: claim the existing row, else create it. */
 async function acquireJob(query: CatalogPrisma, bangumiId: string): Promise<JobClaim | null> {
-  const [claimed] = await query.executor.query(claimableUpdate(query, bangumiId, { status: "running" }));
-  const row = claimed ?? await createRow(query, bangumiId, { status: "running" });
+  const [claimed] = await query.executor.query(claimableUpdate(query, bangumiId));
+  const row = claimed ?? await createRow(query, bangumiId);
   return row === null ? null : claimOf(row);
 }
 
-/** The row a claim or a park returns: the work and the stamp it now carries. */
+/** A claim returns the work and the stamp it now carries. */
 interface StampedRow {
   work_id: string;
   started_at: string | null;
@@ -137,11 +117,9 @@ function claimOf(row: StampedRow): JobClaim | null {
  * UPDATE the work's row when it is claimable, returning it when claimed and
  * nothing when it is absent or parked.
  */
-function claimableUpdate(
-  query: CatalogPrisma, bangumiId: string, values: JobValues,
-): SqlOrmPlan<StampedRow> {
+function claimableUpdate(query: CatalogPrisma, bangumiId: string): SqlOrmPlan<StampedRow> {
   const update = query.builder.public.ingest_jobs
-    .update(values)
+    .update({ status: "running" })
     .where((fields, fns) => fns.and(
       fns.eq(fields.work_id, bangumiId),
       fns.or(
@@ -157,26 +135,16 @@ function claimableUpdate(
     ))
     .returning("work_id", "started_at")
     .build();
-  const stamps = startStamp(values);
-  // A park clears the heartbeat rather than moving it, so there is nothing to
-  // stamp — and a plan repair with no columns is not a no-op, it is an error.
-  return stamps.length === 0 ? update : atServerNow(update, stamps);
+  return atServerNow(update, ["started_at"]);
 }
 
-/** The fields a claim or a park writes, in the table's own column names. */
+/** The fields a completion or failure writes. */
 interface JobValues {
-  status?: string;
-  started_at?: string | null;
-  finished_at?: string | null;
+  status: string;
   error?: string | null;
   error_code?: string | null;
   stage?: string | null;
   negative_cached_until?: string | null;
-}
-
-/** A claim moves the heartbeat; a park clears it. */
-function startStamp(values: JobValues): readonly string[] {
-  return values.status === "running" ? ["started_at"] : [];
 }
 
 /**
@@ -184,11 +152,9 @@ function startStamp(values: JobValues): readonly string[] {
  * means another caller created the row between our two statements — a lost
  * race for the claim, not an error.
  */
-async function createRow(
-  query: CatalogPrisma, bangumiId: string, values: JobValues,
-): Promise<StampedRow | null> {
+async function createRow(query: CatalogPrisma, bangumiId: string): Promise<StampedRow | null> {
   try {
-    const [created] = await query.executor.query(insertPlan(query, bangumiId, values));
+    const [created] = await query.executor.query(insertPlan(query, bangumiId));
     return created ?? null;
   } catch (error) {
     if (isUniqueViolation(error)) return null;
@@ -196,18 +162,13 @@ async function createRow(
   }
 }
 
-/**
- * The INSERT of the work's row. The heartbeat rule is the UPDATE's: only a claim
- * moves `started_at`. A parked row is created with it cleared, so a pending work
- * never reads as in flight.
- */
-function insertPlan(query: CatalogPrisma, bangumiId: string, values: JobValues): SqlOrmPlan<StampedRow> {
+/** Stamp the initial claim with the same database clock as a reclaim. */
+function insertPlan(query: CatalogPrisma, bangumiId: string): SqlOrmPlan<StampedRow> {
   const insert = query.builder.public.ingest_jobs
-    .insert([{ work_id: bangumiId, ...values }])
+    .insert([{ work_id: bangumiId, status: "running" }])
     .returning("work_id", "started_at")
     .build();
-  const stamps = startStamp(values);
-  return stamps.length === 0 ? insert : atServerNow(insert, stamps);
+  return atServerNow(insert, ["started_at"]);
 }
 
 async function readGuard(query: CatalogPrisma, bangumiId: string): Promise<IngestGuard> {
@@ -215,18 +176,7 @@ async function readGuard(query: CatalogPrisma, bangumiId: string): Promise<Inges
   if (row === undefined) return "ready";
   if (row.running_live) return "in_progress";
   if (!row.cache_live) return "ready";
-  return restingGuard(row.error_code);
-}
-
-/**
- * The guard a live parked failure stands for. A coordinate-less answer is told
- * apart from every other park because the work still HAS points to serve: the
- * read path previews those instead of reporting a bare sync.
- */
-function restingGuard(errorCode: string | null): IngestGuard {
-  if (errorCode === IngestErrorCode.NotFound) return "empty";
-  if (errorCode === IngestErrorCode.NoCoordinates) return "no_coordinates";
-  return "recently_attempted";
+  return row.error_code === IngestErrorCode.NotFound ? "empty" : "recently_attempted";
 }
 
 /** The live guard: the work's error code and its two liveness flags. */

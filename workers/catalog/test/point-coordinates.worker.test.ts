@@ -3,7 +3,7 @@ import { pointCoordinates } from "../src/enrich/point-coordinates";
 
 /**
  * The one reading of "does this raw Anitabi point have a usable position",
- * shared by the ingest (`parseAnitabiPoints`) and both previews. One degree of 0
+ * used by the ingest (`parseAnitabiPoints`). One degree of 0
  * is a place; a missing, blank, non-numeric or off-the-globe value is not, and
  * neither is (0, 0), which the publish gate never accepts as a filming location.
  */
