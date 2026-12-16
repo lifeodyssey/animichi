@@ -17,10 +17,11 @@ class CdMigrationsTest < Minitest::Test
   # apply path with a credential of its own. The one staging step that reaches the database
   # directly, the rebuild of a schema stranded on the Atlas chain, applies no chain and is
   # pinned to staging by cd-stage.test.rb.
-  DIRECT_APPLY = ["prisma db migrate", "psql ", "neonctl"].freeze
+  DIRECT_APPLY = ["prisma db migrate", "neonctl"].freeze
 
   def setup
-    @cd = RepositoryYaml.load_file(CD_FILE)
+    @source = File.read(CD_FILE)
+    @cd = RepositoryYaml.parse(@source)
   end
 
   def calls?(step, client)
@@ -42,6 +43,10 @@ class CdMigrationsTest < Minitest::Test
   end
 
   def test_no_job_applies_the_chain_itself
+    # `psql` is rejected over the whole workflow with word boundaries: a line-ending
+    # `... | psql` has no trailing space, so a per-step substring check for "psql "
+    # missed it. The remaining markers stay checked per job over uses/run.
+    refute_match(/\bpsql\b/, @source, "cd.yml: `psql` reaches the database outside the migrator")
     @cd.fetch("jobs").each_key do |job|
       text = @cd.dig("jobs", job, "steps").to_a.map { |step| "#{step['uses']}\n#{step['run']}" }.join("\n")
       DIRECT_APPLY.each do |marker|

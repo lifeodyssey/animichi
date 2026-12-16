@@ -36,8 +36,9 @@ class PrVerificationToolchainLaneTest < Minitest::Test
     ".github/scripts/**/*.test.sh"
   ].freeze
   # The lane's routing table: the toolchain's five roots plus the tests' own
-  # directory. `.github/**` also feeds the `workflows` filter's force-add of the
-  # `api` package's lane, which this table leaves untouched.
+  # directory. Workflow text belongs to the always-on `contracts` job, so this
+  # table is the only routing a `.github/**` change outside the release tooling
+  # gets; it adds no package.
   DELIVERY_FILTER = [
     ".github/lib/**",
     ".github/scripts/**",
