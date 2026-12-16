@@ -851,25 +851,26 @@ staging stack, and reads — never declares — the account's identity provider:
   the Cloudflare API token before creating anything**; if it genuinely has none, create the
   One-time PIN login method once under Zero Trust → Settings → Authentication;
 - separate `ZeroTrustAccessServiceToken` resources for CI and the service principal (duration
-  `8760h` each). [The secrets inventory](./secrets.md) records the service principal outputs.
-  Existing callers continue to use the `animichi-staging-ci` output pair below.
+  `8760h` each). Existing callers use the token named `animichi-staging-ci` in Cloudflare.
+  Its two CI stack outputs and their staging ESC mappings are listed below.
 
 | Stack output | ESC key in `lifeodyssey/animichi/staging` | Request header |
 |---|---|---|
 | `stagingAccessClientId` | `CF_ACCESS_CLIENT_ID` (`environmentVariables`) | `CF-Access-Client-Id` |
 | `stagingAccessClientSecret` | `CF_ACCESS_CLIENT_SECRET` (`environmentVariables`) | `CF-Access-Client-Secret` |
 
-**That token expires after one year** and nothing alerts on it — the deadline, the two renewal
-paths and who is (not) warned are in `secrets.md`, "It expires. Nothing tells you."
+Staging ESC imports the two CI outputs through its `pulumi-stacks` provider. Renaming either
+output silently empties its ESC key. The Cloudflare token `animichi-staging-service-principal`
+provides `stagingServicePrincipalClientId` and `stagingServicePrincipalClientSecret`. After
+deployment the owner maps this pair separately in staging ESC, leaving the CI mappings intact.
+`infra/topology-staging-access.test.ts` pins all four names.
 
-The ESC environment imports the two outputs through its `pulumi-stacks` provider, so no value is
-copied by hand. Renaming either output empties the ESC key silently —
-`infra/topology-staging-access.test.ts` pins both names for exactly that reason. Production has
-none of this: it has a real login, and `infra/topology-prod.test.ts` pins that no application,
-policy or token is built there.
+Each token expires independently after one year. See [the secrets inventory](./secrets.md)
+for expiry checks and renewal. `infra/topology-prod.test.ts` confirms production has no
+Access application, policies, tokens or credentials.
 
-Every automated caller sends the pair when both variables are set, and refuses when exactly one
-is: the CD smoke probe (`.github/scripts/staging-smoke-check.sh`), the CD probe of catalog's first
+The following callers send the CI pair when both variables are set and refuse when exactly one
+is set. They include the CD smoke probe (`.github/scripts/staging-smoke-check.sh`), the CD probe of catalog's first
 database request (`.github/scripts/catalog-first-request.sh`, which runs only in CD and so also
 refuses when neither is set), the Playwright suite
 (`e2e/playwright.config.ts`, `use.extraHTTPHeaders`), the staging lanes

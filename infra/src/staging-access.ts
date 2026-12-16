@@ -270,12 +270,12 @@ function publishAccessApplication() {
 
 const tokens = stack === "staging" ? publishAccessApplication() : undefined;
 
-// The two outputs below are the ESC environment's import source. Pulumi ESC's
-// `pulumi-stacks` provider reads a stack's OUTPUTS by name, so the names are the
-// contract: `lifeodyssey/animichi/staging` maps `stagingAccessClientId` →
+// Staging ESC imports the CI pair by name through its `pulumi-stacks` provider.
+// Map the service principal pair separately after deployment. For CI,
+// `lifeodyssey/animichi/staging` maps `stagingAccessClientId` →
 // `CF_ACCESS_CLIENT_ID` and `stagingAccessClientSecret` → `CF_ACCESS_CLIENT_SECRET`
 // under `environmentVariables`. Renaming either output silently empties the ESC
-// keys, so `topology-staging-access.test.ts` pins both names.
+// keys. `topology-staging-access.test.ts` pins all four Access output names.
 
 /** The value Access checks in the `CF-Access-Client-Id` request header. */
 export const stagingAccessClientId = tokens?.ci.clientId;
