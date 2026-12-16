@@ -1,5 +1,5 @@
 /** @vitest-environment jsdom */
-import { renderHook, waitFor } from "@testing-library/react";
+import { renderHook } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +27,7 @@ function productionWrapper(client: ReturnType<typeof makeQueryClient>) {
 
 function failingFetch(failure: () => never): { requests: number } {
   const state = { requests: 0 };
-  vi.stubGlobal("fetch", vi.fn(async () => {
+  vi.stubGlobal("fetch", vi.fn(() => {
     state.requests += 1;
     failure();
   }));
@@ -36,9 +36,9 @@ function failingFetch(failure: () => never): { requests: number } {
 
 function contractFetch(payload: () => unknown): { requests: number } {
   const state = { requests: 0 };
-  vi.stubGlobal("fetch", vi.fn(async () => {
+  vi.stubGlobal("fetch", vi.fn(() => {
     state.requests += 1;
-    return new Response(JSON.stringify(payload()), { status: 200, headers: { "content-type": "application/json" } });
+    return Promise.resolve(new Response(JSON.stringify(payload()), { status: 200, headers: { "content-type": "application/json" } }));
   }));
   return state;
 }

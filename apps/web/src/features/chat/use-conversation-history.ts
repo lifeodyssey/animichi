@@ -65,17 +65,23 @@ export function savedQuestion(history: ConversationHistory, operationId: string 
   return history.entries.filter((entry) => entry.role === "user" && entry.operationId === operationId).at(-1)?.content;
 }
 
+function parseHistoryPage(payload: unknown) {
+  try {
+    return GetSessionHistoryResponse.parse(payload);
+  }
+  catch {
+    throw new HistoryContractError();
+  }
+}
+
 async function fetchHistoryPage(baseUrl: string, sessionId: string, offset: number, headers: HeadersInit, signal?: AbortSignal) {
   const response = await fetch(`${conversationMessagesUrl(baseUrl, sessionId)}?offset=${String(offset)}&limit=100`, { headers, signal });
   if (!response.ok) throw new HistoryHttpError(response.status);
-  try {
-    const payload: unknown = await response.json();
-    return GetSessionHistoryResponse.parse(payload);
-  }
-  catch (error) {
+  const payload: unknown = await response.json().catch((error: unknown) => {
     if (error instanceof DOMException && error.name === "AbortError") throw error;
     throw new HistoryContractError();
-  }
+  });
+  return parseHistoryPage(payload);
 }
 
 /** The transcript is server-capped (offset ≤ 1000 at 100 a page); anything beyond is a defect, not a transcript. */

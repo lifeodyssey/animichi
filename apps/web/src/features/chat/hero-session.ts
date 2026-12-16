@@ -74,15 +74,19 @@ function heroResendQuery(hero: HeroSession, chat: ChatSession): string | undefin
 /** The 404 resend: once per mount, behind the same health gate as the first send.
  * Returns whether this mount actually resent — the only path whose completion
  * earns a history re-read. */
-export function useHeroResend(hero: HeroSession, chat: ChatSession, healthy: boolean, send: (text: string) => void): boolean {
-  const [resent, setResent] = useState(false);
+function useResendOnce(hero: HeroSession, chat: ChatSession, healthy: boolean, send: (text: string) => void, resent: boolean, setResent: (done: boolean) => void): void {
   useEffect(() => {
     const query = heroResendQuery(hero, chat);
     if (resent || !healthy || query === undefined) return;
     setResent(true);
     chat.clearError();
     send(query);
-  }, [hero, chat, healthy, send, resent]);
+  }, [hero, chat, healthy, send, resent, setResent]);
+}
+
+export function useHeroResend(hero: HeroSession, chat: ChatSession, healthy: boolean, send: (text: string) => void): boolean {
+  const [resent, setResent] = useState(false);
+  useResendOnce(hero, chat, healthy, send, resent, setResent);
   return resent;
 }
 
