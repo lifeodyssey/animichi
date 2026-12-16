@@ -3,14 +3,20 @@ import type { ChatUIMessage } from "./use-chat-session";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { GetSessionHistoryResponse } from "@animichi/contract";
+import type { ChatDataPart } from "@animichi/contract";
 import { authHeaders } from "../../lib/auth/auth-session";
 import { conversationMessagesUrl } from "./config";
+import { parseChatDataPart } from "./data-parts";
 
 export interface HistoryEntry {
+  readonly id?: string;
   readonly role: string;
   readonly content: string;
   readonly intent?: string;
   readonly operationId?: string;
+  /** The scrubbed structured answer the turn recorded, contract-validated at
+   * this boundary; absent for prose rows and payloads that fail validation. */
+  readonly responseData?: ChatDataPart;
 }
 
 export interface HistoryPage {
@@ -27,8 +33,15 @@ export interface ConversationHistory {
   readonly retry: () => void;
 }
 
-function toEntry(row: { readonly role: string; readonly content: string; readonly operation_id?: string; readonly response_data?: { readonly intent?: string | null } | null }): HistoryEntry {
-  return { role: row.role, content: row.content, intent: row.response_data?.intent ?? undefined, operationId: row.operation_id };
+function toEntry(row: { readonly role: string; readonly content: string; readonly operation_id?: string; readonly response_data?: unknown }): HistoryEntry {
+  const responseData = row.response_data === null || row.response_data === undefined ? undefined : parseChatDataPart(row.response_data) ?? undefined;
+  return { role: row.role, content: row.content, intent: responseData?.intent ?? responseIntent(row), operationId: row.operation_id, responseData };
+}
+
+function responseIntent(row: { readonly response_data?: unknown }): string | undefined {
+  if (typeof row.response_data !== "object" || row.response_data === null || !("intent" in row.response_data)) return undefined;
+  const { intent } = row.response_data;
+  return typeof intent === "string" ? intent : undefined;
 }
 
 /** The native snapshot supplies this operation's assistant state; retain its prompt and all other history. */
@@ -49,16 +62,27 @@ export function savedQuestion(history: ConversationHistory, operationId: string 
   return history.entries.filter((entry) => entry.role === "user" && entry.operationId === operationId).at(-1)?.content;
 }
 
+async function fetchHistoryPage(baseUrl: string, sessionId: string, offset: number, headers: HeadersInit) {
+  const response = await fetch(`${conversationMessagesUrl(baseUrl, sessionId)}?offset=${String(offset)}&limit=100`, { headers });
+  if (!response.ok) throw new Error(`messages responded ${String(response.status)}`);
+  const payload: unknown = await response.json();
+  return GetSessionHistoryResponse.parse(payload);
+}
+
+/** Every page is read: the oldest-first transcript means stopping at the
+ * first page drops the NEWEST messages of a long conversation. */
+async function historyEntries(baseUrl: string, sessionId: string, headers: HeadersInit, offset: number): Promise<{ entries: HistoryEntry[]; revision: number }> {
+  const page = await fetchHistoryPage(baseUrl, sessionId, offset, headers);
+  if (page.next_offset === null) return { entries: page.messages.map(toEntry), revision: page.revision };
+  const rest = await historyEntries(baseUrl, sessionId, headers, page.next_offset);
+  return { entries: [...page.messages.map(toEntry), ...rest.entries], revision: rest.revision };
+}
+
 /** Anonymous when signed out (existing behaviour); adds a Bearer token once signed in.
  * Native history restores committed prompts and preceding operations; current
  * assistant state comes from the separate SDK snapshot/live stream. */
 export async function fetchHistory(baseUrl: string, sessionId: string): Promise<HistoryPage> {
-  const headers = await authHeaders();
-  const response = await fetch(conversationMessagesUrl(baseUrl, sessionId), { headers });
-  if (!response.ok) throw new Error(`messages responded ${String(response.status)}`);
-  const payload: unknown = await response.json();
-  const parsed = GetSessionHistoryResponse.parse(payload);
-  return { entries: parsed.messages.map(toEntry), revision: parsed.revision };
+  return historyEntries(baseUrl, sessionId, await authHeaders(), 0);
 }
 
 function historyQueryOptions(baseUrl: string, sessionId?: string) {

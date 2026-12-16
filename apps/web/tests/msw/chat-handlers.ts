@@ -202,7 +202,7 @@ export const healthzUnavailableHandler = http.get(HEALTHZ_URL, () =>
 export interface HistoryRowFixture {
   readonly role: string;
   readonly content: string;
-  readonly response_data?: { readonly intent?: string; readonly success?: boolean } | null;
+  readonly response_data?: unknown;
 }
 
 export function conversationMessagesErrorHandler(sessionId: string, status: number): HttpHandler {
@@ -236,18 +236,31 @@ export function conversationMessagesHandler(
   rows: readonly HistoryRowFixture[],
   spy?: (request: Request) => void,
 ): HttpHandler {
+  return conversationMessagesPagedHandler(sessionId, rows.map((row, index) => ({
+    role: row.role,
+    content: row.content,
+    response_data: row.response_data ?? null,
+    created_at: `2026-08-01T00:00:${String(index).padStart(2, "0")}Z`,
+  })), 100, spy);
+}
+
+/** Serves the messages endpoint page by page, slicing by the request's offset
+ * and limit like the edge does: `next_offset` while more rows remain. */
+export function conversationMessagesPagedHandler(
+  sessionId: string,
+  rows: readonly Record<string, unknown>[],
+  pageSize: number,
+  spy?: (request: Request) => void,
+): HttpHandler {
   const url = `${TEST_ORIGIN}/v1/conversations/${encodeURIComponent(sessionId)}/messages`;
   return http.get(url, ({ request }) => {
     spy?.(request);
+    const offset = Number(new URL(request.url).searchParams.get("offset") ?? 0);
+    const page = rows.slice(offset, offset + pageSize);
     return HttpResponse.json({
-      messages: rows.map((row, index) => ({
-        role: row.role,
-        content: row.content,
-        response_data: row.response_data ?? null,
-        created_at: `2026-08-01T00:00:${String(index).padStart(2, "0")}Z`,
-      })),
-      revision: 0,
-      next_offset: null,
+      messages: page,
+      revision: rows.length,
+      next_offset: rows.length > offset + pageSize ? offset + pageSize : null,
     });
   });
 }

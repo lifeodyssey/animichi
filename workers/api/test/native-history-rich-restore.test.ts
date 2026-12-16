@@ -1,0 +1,58 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { selectionEntryData } from "@animichi/agent/selection-entry";
+import type { Entry, MessageEntry } from "@earendil-works/pi-agent-core/harness/session";
+import { SecretScrub } from "../src/agent/egress/secret-scrub.ts";
+import { historyAnswers } from "../src/agent/views/history-record.ts";
+
+// SUT: the multi-turn projection a restored conversation depends on (#2004,
+// browser replay). The browser reads `response_data` of every answer, not only
+// the latest run's: an earlier turn's map, route and gallery data must survive
+// verbatim, and a deterministic selection turn must carry the same shape,
+// without any internal annotation or key material.
+
+function toolResult(id: string, seq: number, details: Extract<MessageEntry["message"], { role: "toolResult" }>["details"]): MessageEntry {
+  return { id, parentId: null, seq, timestamp: 0, type: "message", message: {
+    role: "toolResult", toolName: "respond", toolCallId: id, isError: false, timestamp: 0, content: [], details,
+  } };
+}
+
+const ROUTE_ROWS = [
+  { id: "uji-bridge", name: "宇治橋", lat: 34.893, lng: 135.8077, screenshot_url: "/scene-a.webp", episode: 8 },
+  { id: "keihan-uji", name: "京阪宇治駅", lat: 34.8945, lng: 135.8079, screenshot_url: "", episode: -1 },
+];
+
+function routeDetails(run: string) {
+  return { intent: "plan_route", status: "ok", message: `Route ${run}`, success: true,
+    data: { itinerary: { ordered_points: ROUTE_ROWS, point_count: 2, total_walk_minutes: 20 } } };
+}
+
+void test("every turn's answer keeps its full route data, not only the latest run's", () => {
+  const first = toolResult("answer-1", 1, routeDetails("one"));
+  const second = toolResult("answer-2", 2, routeDetails("two"));
+  const runs = new Map([[first.id, "run-1"], [second.id, "run-2"]]);
+  const answers = historyAnswers([first, second], runs, new SecretScrub());
+  const data = [...answers.values()].map((answer) => (answer.response_data as Record<string, unknown> | null)?.data);
+  assert.deepEqual(data[0], routeDetails("one").data, "the earlier run's itinerary rows survive intact");
+  assert.deepEqual(data[1], routeDetails("two").data);
+  assert.deepEqual([...answers.values()].map((answer) => answer.operation_id), ["run-1", "run-2"]);
+});
+
+void test("a selection answer keeps its itinerary rows and scrubs key-shaped values in its text", () => {
+  const probe = ["sk", "fixture-fixture-fixture"].join("-");
+  const response = { intent: "plan_selected" as const, status: "ok", message: `Picked route ${probe}`,
+    data: { results: { rows: ROUTE_ROWS }, itinerary: { ordered_points: ROUTE_ROWS, point_count: 2 } } };
+  const selection: Entry = { id: "selection", parentId: null, seq: 1, timestamp: 0, type: "custom", customType: "animichi.selection",
+    data: selectionEntryData("request-key", {
+      request: { of: "points", pointIds: ["uji-bridge"], origin: null, locale: "en" }, step: "plan_selected", status: "ok",
+      clarificationId: null, rows: [], omitted: [], currentAnime: null, response,
+    }),
+  };
+  const answers = historyAnswers([selection], new Map(), new SecretScrub());
+  const projected = answers.get(selection)?.response_data as Record<string, unknown> | null;
+  assert.ok(projected, "the deterministic selection answer is a structured answer");
+  assert.deepEqual((projected.data as { itinerary?: { ordered_points?: unknown[] } }).itinerary?.ordered_points?.length, 2);
+  assert.doesNotMatch(JSON.stringify(projected), new RegExp(probe.replace("-", "\\-")));
+  assert.equal((projected as { message?: string }).message, "Picked route [redacted]");
+  assert.equal(answers.get(selection)?.content, "Picked route [redacted]");
+});

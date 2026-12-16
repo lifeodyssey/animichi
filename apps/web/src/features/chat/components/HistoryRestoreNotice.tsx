@@ -8,7 +8,6 @@ interface Props {
   readonly dict: ChatDict;
   readonly status: ConversationHistoryStatus;
   readonly hasEntries: boolean;
-  readonly partial: boolean;
   readonly onRetry?: () => void;
 }
 
@@ -21,19 +20,18 @@ function LoadingHistory({ dict, hasEntries }: Pick<Props, "dict" | "hasEntries">
   </div>;
 }
 
-function feedbackCopy({ dict, status, hasEntries, partial }: Props) {
+function feedbackCopy({ dict, hasEntries }: Props) {
   const copy = historyReplayCopy(dict.locale);
-  if (partial && status === "success") return { title: copy.partial, hint: copy.partialHint };
   if (hasEntries) return { title: copy.refreshFailed, hint: undefined };
   return { title: copy.failed, hint: copy.failedHint };
 }
 
 export function HistoryRestoreNotice(props: Props) {
-  const { dict, status, hasEntries, partial, onRetry } = props, copy = historyReplayCopy(dict.locale);
+  const { dict, status, hasEntries, onRetry } = props, copy = historyReplayCopy(dict.locale);
   if (status === "loading") return <LoadingHistory dict={dict} hasEntries={hasEntries} />;
-  if (status !== "error" && !partial) return null;
+  if (status !== "error") return null;
   const { title, hint } = feedbackCopy(props);
-  return <div className="grid justify-items-start gap-1.5"><div role={status === "error" ? "alert" : "status"} className="grid gap-1 text-sm leading-6"><p className="font-bold text-fg">{title}</p>{hint ? <p className="text-muted-fg">{hint}</p> : null}</div>
+  return <div className="grid justify-items-start gap-1.5"><div role="alert" className="grid gap-1 text-sm leading-6"><p className="font-bold text-fg">{title}</p>{hint ? <p className="text-muted-fg">{hint}</p> : null}</div>
     {onRetry ? <Button type="text" htmlType="button" className={RETRY} onClick={() => { onRetry(); }}>{copy.retry}</Button> : null}
   </div>;
 }

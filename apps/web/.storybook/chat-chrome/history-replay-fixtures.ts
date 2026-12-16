@@ -1,31 +1,32 @@
 import type { Locale } from "../../src/i18n/locales";
-import type { HistoryReplayEntry } from "../../src/features/chat/lib/history-replay";
-import { itineraryDraftFixture } from "../chat-cards/itinerary-draft-fixtures";
-import { selectedPlaceFixtures } from "../chat-cards/selected-place-fixtures";
+import type { HistoryEntry } from "../../src/features/chat/use-conversation-history";
+import { fullRoutePart, parsePart, searchPart } from "../chat-cards/fixtures";
 
 const COPY = {
-  zh: { first: "想看看须贺神社的画面，再安排半天巡礼。", pictures: "先看看这里的画面。", second: "把参宫桥也放进去，从四谷出发。", draft: "按你选的地点，先留下一版半日草案。" },
-  en: { first: "I’d like to see the pictures of Suga Shrine, then plan a half-day visit.", pictures: "Here are the pictures of this place.", second: "Include Sangubashi too, starting from Yotsuya.", draft: "Here’s a half-day draft with the places you chose." },
-  ja: { first: "須賀神社の画像を見てから、半日の巡礼を考えたい。", pictures: "まずは、この場所の画像をどうぞ。", second: "参宮橋も入れて、四ツ谷から出発したい。", draft: "選んだ場所をもとに、半日の旅程案をまとめました。" },
+  zh: { first: "想看看宇治的取景地，再安排半天巡礼。", second: "把这两处排进路线，从宇治桥出发。" },
+  en: { first: "I’d like to see the Uji locations, then plan a half-day visit.", second: "Put these two on a route starting from Uji Bridge." },
+  ja: { first: "宇治のロケ地を見てから、半日の巡礼を考えたい。", second: "この2か所を宇治橋からのルートに入れて。" },
 } as const;
 
-/** Authored replay fixtures. The photos and draft share existing samples from separate works. */
-export function historyReplayFixtures(locale: Locale): readonly HistoryReplayEntry[] {
+/** Authored replay fixtures in the shape the restored history API returns: the
+ * scrubbed structured answer rides each assistant entry, so the replay is the
+ * same card the stream showed, never a reconstruction. */
+export function historyReplayFixtures(locale: Locale): readonly HistoryEntry[] {
   const copy = COPY[locale];
+  const search = parsePart(searchPart);
   return [
-    { id: "request-pictures", role: "user", content: copy.first },
-    { id: "picture-result", role: "assistant", content: copy.pictures, intent: "search", blocks: [{ id: "scenes-1", kind: "scenes", places: [selectedPlaceFixtures[0]] }] },
-    { id: "request-draft", role: "user", content: copy.second },
-    { id: "draft-result", role: "assistant", content: copy.draft, intent: "plan_route", blocks: [{ id: "draft-1", kind: "draft", draft: itineraryDraftFixture(locale) }] },
+    { id: "request-search", role: "user", content: copy.first },
+    { id: "search-result", role: "assistant", content: search.message ?? "", responseData: search },
+    { id: "request-route", role: "user", content: copy.second },
+    { id: "route-result", role: "assistant", content: fullRoutePart.message ?? "", responseData: fullRoutePart },
   ];
 }
 
-export function incompleteHistoryFixtures(locale: Locale, content: "scenes" | "draft"): readonly HistoryReplayEntry[] {
-  return historyReplayFixtures(locale).map((entry) => ({ ...entry, blocks: entry.blocks?.map((block) => block.kind === content ? { id: block.id, kind: "unavailable", content } : block) }));
-}
-
-export function brokenHistoryImages(locale: Locale): readonly HistoryReplayEntry[] {
-  const draft = itineraryDraftFixture(locale);
-  const stops = draft.stops.map((stop) => ({ ...stop, place: { ...stop.place, viewpoints: stop.place.viewpoints.map((viewpoint) => ({ ...viewpoint, frames: [{ id: "missing", url: "/storybook-missing-history.webp" }] })) } }));
-  return [{ id: "image-failure-draft", role: "assistant", content: COPY[locale].draft, blocks: [{ id: "draft-with-broken-images", kind: "draft", draft: { ...draft, stops } }] }];
+/** Two versions of the route document: the earlier one wears the badge. */
+export function supersededHistoryFixtures(locale: Locale): readonly HistoryEntry[] {
+  const entries = historyReplayFixtures(locale);
+  const earlier = parsePart({ ...fullRoutePart, data: { itinerary: { ordered_points: [], point_count: 2 } }, message: fullRoutePart.message });
+  return [...entries.slice(0, 3),
+    { id: "earlier-route", role: "assistant", content: earlier.message ?? "", responseData: earlier },
+    ...entries.slice(3)];
 }
