@@ -1,5 +1,3 @@
-import { HIDDEN_TOOL_STEPS } from "./i18n";
-import type { ChatUIMessage } from "./use-chat-session";
 import { useQuery } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { GetSessionHistoryResponse } from "@animichi/contract";
@@ -33,21 +31,22 @@ export interface ConversationHistory {
   readonly retry: () => void;
 }
 
+/** Rows before the widened projection carry intent metadata only: no message
+ * and no data. They stay plain text rows, never partial cards. */
+function isIntentMetadata(part: ChatDataPart): boolean {
+  return part.message === undefined && part.data === undefined;
+}
+
 function toEntry(row: { readonly role: string; readonly content: string; readonly operation_id?: string; readonly response_data?: unknown }): HistoryEntry {
-  const responseData = row.response_data === null || row.response_data === undefined ? undefined : parseChatDataPart(row.response_data) ?? undefined;
-  return { role: row.role, content: row.content, intent: responseData?.intent ?? responseIntent(row), operationId: row.operation_id, responseData };
+  const parsed = row.response_data === null || row.response_data === undefined ? undefined : parseChatDataPart(row.response_data) ?? undefined;
+  const responseData = parsed !== undefined && isIntentMetadata(parsed) ? undefined : parsed;
+  return { role: row.role, content: row.content, intent: parsed?.intent ?? responseIntent(row), operationId: row.operation_id, responseData };
 }
 
 function responseIntent(row: { readonly response_data?: unknown }): string | undefined {
   if (typeof row.response_data !== "object" || row.response_data === null || !("intent" in row.response_data)) return undefined;
   const { intent } = row.response_data;
   return typeof intent === "string" ? intent : undefined;
-}
-
-/** The native snapshot supplies this operation's assistant state; retain its prompt and all other history. */
-export function withoutSnapshotAssistant(history: ConversationHistory, operationId: string | undefined): ConversationHistory {
-  if (!operationId) return history;
-  return { ...history, entries: history.entries.filter((entry) => entry.role !== "assistant" || entry.operationId !== operationId) };
 }
 
 /** A question asked again shows once: its first asking, and whatever came of it, give way to the new one. */
@@ -62,33 +61,65 @@ export function savedQuestion(history: ConversationHistory, operationId: string 
   return history.entries.filter((entry) => entry.role === "user" && entry.operationId === operationId).at(-1)?.content;
 }
 
-async function fetchHistoryPage(baseUrl: string, sessionId: string, offset: number, headers: HeadersInit) {
-  const response = await fetch(`${conversationMessagesUrl(baseUrl, sessionId)}?offset=${String(offset)}&limit=100`, { headers });
+async function fetchHistoryPage(baseUrl: string, sessionId: string, offset: number, headers: HeadersInit, signal?: AbortSignal) {
+  const response = await fetch(`${conversationMessagesUrl(baseUrl, sessionId)}?offset=${String(offset)}&limit=100`, { headers, signal });
   if (!response.ok) throw new Error(`messages responded ${String(response.status)}`);
   const payload: unknown = await response.json();
   return GetSessionHistoryResponse.parse(payload);
 }
 
-/** Every page is read: the oldest-first transcript means stopping at the
- * first page drops the NEWEST messages of a long conversation. */
-async function historyEntries(baseUrl: string, sessionId: string, headers: HeadersInit, offset: number): Promise<{ entries: HistoryEntry[]; revision: number }> {
-  const page = await fetchHistoryPage(baseUrl, sessionId, offset, headers);
-  if (page.next_offset === null) return { entries: page.messages.map(toEntry), revision: page.revision };
-  const rest = await historyEntries(baseUrl, sessionId, headers, page.next_offset);
-  return { entries: [...page.messages.map(toEntry), ...rest.entries], revision: rest.revision };
+/** The transcript is server-capped (offset ≤ 1000 at 100 a page); anything beyond is a defect, not a transcript. */
+const PAGE_CAP = 12;
+const REVISION_RETRIES = 2;
+
+export class HistoryRevisionError extends Error {
+  constructor() { super("The conversation changed while its pages were read"); this.name = "HistoryRevisionError"; }
+}
+
+interface HistoryPageRead {
+  readonly entries: HistoryEntry[];
+  readonly revision: number;
+  readonly consistent: boolean;
+}
+
+function cursorOf(next: number | null, offset: number): number | null {
+  if (next === null) return null;
+  if (next <= offset) throw new Error(`messages cursor did not advance: ${String(next)} after ${String(offset)}`);
+  return next;
+}
+
+async function historyEntries(baseUrl: string, sessionId: string, headers: HeadersInit, offset: number, signal?: AbortSignal, depth = 0): Promise<HistoryPageRead> {
+  if (depth >= PAGE_CAP) throw new Error("messages exceeded the page cap");
+  if (signal?.aborted) throw new DOMException("Aborted", "AbortError");
+  const page = await fetchHistoryPage(baseUrl, sessionId, offset, headers, signal);
+  const mine = page.messages.map(toEntry);
+  const next = cursorOf(page.next_offset, offset);
+  if (next === null) return { entries: mine, revision: page.revision, consistent: true };
+  const rest = await historyEntries(baseUrl, sessionId, headers, next, signal, depth + 1);
+  return { entries: [...mine, ...rest.entries], revision: rest.revision, consistent: rest.consistent && rest.revision === page.revision };
+}
+
+/** One restore reads ONE revision: a retry folding in another tab shifts page
+ * boundaries mid-read, so a moved revision restarts the read from the first
+ * page. A revision that never settles is an error, never a cross-revision splice. */
+async function consistentHistory(baseUrl: string, sessionId: string, headers: HeadersInit, signal?: AbortSignal, attempt = 0): Promise<HistoryPage> {
+  const read = await historyEntries(baseUrl, sessionId, headers, 0, signal);
+  if (read.consistent) return { entries: read.entries, revision: read.revision };
+  if (attempt >= REVISION_RETRIES) throw new HistoryRevisionError();
+  return consistentHistory(baseUrl, sessionId, headers, signal, attempt + 1);
 }
 
 /** Anonymous when signed out (existing behaviour); adds a Bearer token once signed in.
  * Native history restores committed prompts and preceding operations; current
  * assistant state comes from the separate SDK snapshot/live stream. */
-export async function fetchHistory(baseUrl: string, sessionId: string): Promise<HistoryPage> {
-  return historyEntries(baseUrl, sessionId, await authHeaders(), 0);
+export async function fetchHistory(baseUrl: string, sessionId: string, signal?: AbortSignal): Promise<HistoryPage> {
+  return consistentHistory(baseUrl, sessionId, await authHeaders(), signal);
 }
 
 function historyQueryOptions(baseUrl: string, sessionId?: string) {
   return {
     queryKey: ["chat", "history", baseUrl, sessionId],
-    queryFn: () => fetchHistory(baseUrl, sessionId ?? ""),
+    queryFn: ({ signal }: { signal: AbortSignal }) => fetchHistory(baseUrl, sessionId ?? "", signal),
     enabled: sessionId !== undefined,
   };
 }
@@ -123,16 +154,4 @@ export function useConversationHistory(baseUrl: string, sessionId?: string): Con
   const { refetch } = query;
   const retry = useCallback(() => void refetch(), [refetch]);
   return { ...toConversationHistory(query, sessionId), retry };
-}
-
-/** Identity headers are not a replacement: keep history until the SDK has visible assistant content. */
-export function snapshotOperationId(messages: readonly ChatUIMessage[], operationId: string | undefined): string | undefined {
-  const snapshot = messages.find((message) => message.role === "assistant" && message.id === operationId);
-  return snapshot?.parts.some(displayedSnapshotPart) ? operationId : undefined;
-}
-
-function displayedSnapshotPart(part: ChatUIMessage["parts"][number]): boolean {
-  if (part.type === "text") return part.text.length > 0;
-  if (part.type === "data-response") return true;
-  return part.type.startsWith("tool-") && !HIDDEN_TOOL_STEPS.has(part.type.slice(5));
 }

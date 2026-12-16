@@ -1,11 +1,12 @@
 /**
  * @vitest-environment jsdom
  */
-import type { ChatStatus, UIMessage } from "ai";
+import type { ChatStatus } from "ai";
+import type { ChatUIMessage } from "../../../src/features/chat/use-chat-session";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatActionsProvider } from "../../../src/features/chat/ChatActions";
-import { MessageList } from "../../../src/features/chat/components/MessageList";
+import { ConversationList } from "../../../src/features/chat/components/ConversationList";
 import { chatDictFor } from "../../../src/features/chat/i18n";
 import chatCss from "../../../src/styles/chat.css?raw";
 import { ruleDeclaration } from "../stylesheet-probe";
@@ -15,15 +16,15 @@ afterEach(cleanup);
 
 const ja = chatDictFor("ja");
 
-function assistantMessage(id: string, data: unknown): UIMessage {
+function assistantMessage(id: string, data: unknown): ChatUIMessage {
   const part = { type: "data-response", id: "response", data };
-  return { id, role: "assistant", parts: [part] as unknown as UIMessage["parts"] };
+  return { id, role: "assistant", parts: [part] as unknown as ChatUIMessage["parts"] };
 }
 
-function renderList(messages: readonly UIMessage[], status: ChatStatus = "ready") {
+function renderList(messages: readonly ChatUIMessage[], status: ChatStatus = "ready") {
   return render(
     <ChatActionsProvider actions={{ send: vi.fn(), regenerate: vi.fn() }}>
-      <MessageList messages={messages} dict={ja} status={status} />
+      <ConversationList messages={messages} dict={ja} status={status} />
     </ChatActionsProvider>,
   );
 }

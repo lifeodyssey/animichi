@@ -10,7 +10,7 @@ import { ShortRouteNotice } from "./ErrorStates/ShortRouteNotice";
 import { ResultCardSurface } from "./ResultCardSurface";
 import { SkeletonCard } from "./SkeletonCard";
 
-type CardProps = Readonly<{ data: unknown; dict: ChatDict; superseded?: boolean; pending?: boolean }>;
+type CardProps = Readonly<{ data: unknown; dict: ChatDict; superseded?: boolean; pending?: boolean; retryable?: boolean }>;
 type PartProps = Readonly<{ part: ChatDataPart; dict: ChatDict; superseded?: boolean }>;
 type IntentProps = PartProps & Readonly<{ appendix?: ReactNode }>;
 
@@ -56,15 +56,15 @@ function IntentCard({ part, dict, appendix, superseded }: IntentProps) {
   );
 }
 
-type SettledProps = PartProps & Readonly<{ state: ChatErrorState | undefined }>;
+type SettledProps = PartProps & Readonly<{ state: ChatErrorState | undefined; retryable?: boolean }>;
 
 /**
  * Settled envelopes classify first (issue #272 §D): a D-state renders its
  * in-character fallback instead of — or for D3, alongside — the intent card.
  */
-function SettledCard({ part, dict, state, superseded }: SettledProps) {
+function SettledCard({ part, dict, state, superseded, retryable }: SettledProps) {
   const d3 = state === "D3" ? <ShortRouteNotice dict={dict} /> : undefined;
-  if (state !== undefined && state !== "D3") return <EnvelopeFallback state={state} dict={dict} />;
+  if (state !== undefined && state !== "D3") return <EnvelopeFallback state={state} dict={dict} retryable={retryable} />;
   return <IntentCard part={part} dict={dict} appendix={d3} superseded={superseded} />;
 }
 
@@ -74,12 +74,12 @@ function SettledCard({ part, dict, state, superseded }: SettledProps) {
  * classify then render. A skeleton covers intent-first frames — except failed
  * intents, whose fallback shows immediately (an error never wears a skeleton).
  */
-export function DataPartCard({ data, dict, superseded, pending = true }: CardProps) {
+export function DataPartCard({ data, dict, superseded, pending = true, retryable }: CardProps) {
   const part = parseChatDataPart(data);
   if (!part) return <FallbackCard dict={dict} />;
   const state = classifyFailure({ kind: "envelope", part });
   if (isIntentOnly(part) && state === undefined) {
     return <SkeletonCard intent={part.intent} dict={dict} pending={pending} />;
   }
-  return <SettledCard part={part} dict={dict} state={state} superseded={superseded} />;
+  return <SettledCard part={part} dict={dict} state={state} superseded={superseded} retryable={retryable} />;
 }

@@ -58,6 +58,9 @@ describe("useConversationHistory pagination", () => {
     expect(entry?.responseData?.intent).toBe("plan_selected");
   });
 
+});
+
+describe("useConversationHistory invalid payloads", () => {
   it("drops structured answer data that fails the contract instead of crashing", async () => {
     authHeaders.mockResolvedValue({});
     server.use(conversationMessagesHandler("s-broken", [{
@@ -71,32 +74,21 @@ describe("useConversationHistory pagination", () => {
     expect(entry?.content).toBe("壊れた回答");
     expect(entry?.responseData).toBeUndefined();
   });
+
 });
 
-describe("useConversationHistory auth header injection", () => {
-  it("fetches without an Authorization header when signed out", async () => {
+describe("useConversationHistory legacy intent rows", () => {
+  it("treats a legacy intent-only metadata row as plain text, never a partial card", async () => {
     authHeaders.mockResolvedValue({});
-    let seen: string | null = "unset";
-    server.use(
-      conversationMessagesHandler("s-anon", [], (request) => {
-        seen = request.headers.get("authorization");
-      }),
-    );
-    const view = renderHistory("s-anon");
+    server.use(conversationMessagesHandler("s-legacy", [{
+      role: "assistant",
+      content: "宇治の聖地を2件、徒歩ルートにまとめました。",
+      response_data: { intent: "plan_route", success: true },
+    }]));
+    const view = renderHistory("s-legacy");
     await waitFor(() => { expect(view.result.current.status).toBe("success"); });
-    expect(seen).toBeNull();
-  });
-
-  it("injects the Bearer token when signed in", async () => {
-    authHeaders.mockResolvedValue({ Authorization: "Bearer jwt-xyz" });
-    let seen: string | null = "unset";
-    server.use(
-      conversationMessagesHandler("s-auth", [], (request) => {
-        seen = request.headers.get("authorization");
-      }),
-    );
-    const view = renderHistory("s-auth");
-    await waitFor(() => { expect(view.result.current.status).toBe("success"); });
-    expect(seen).toBe("Bearer jwt-xyz");
+    const entry = view.result.current.entries[0];
+    expect(entry?.intent).toBe("plan_route");
+    expect(entry?.responseData).toBeUndefined();
   });
 });

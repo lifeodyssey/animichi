@@ -23,7 +23,7 @@ function LoadingHistory({ dict, hasEntries }: Pick<Props, "dict" | "hasEntries">
 function feedbackCopy({ dict, hasEntries }: Props) {
   const copy = historyReplayCopy(dict.locale);
   if (hasEntries) return { title: copy.refreshFailed, hint: undefined };
-  return { title: copy.failed, hint: copy.failedHint };
+  return { title: dict.historyError, hint: copy.failedHint };
 }
 
 export function HistoryRestoreNotice(props: Props) {

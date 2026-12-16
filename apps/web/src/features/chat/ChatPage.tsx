@@ -34,7 +34,9 @@ import { useBackendHealth } from "./use-backend-health";
 import type { BackendHealth } from "./use-backend-health";
 import type { ChatSession } from "./use-chat-session";
 import { useChatSession } from "./use-chat-session";
-import { savedQuestion, snapshotOperationId, useConversationHistory, withoutOperation, withoutSnapshotAssistant } from "./use-conversation-history";
+import { ConversationList } from "./components/ConversationList";
+import { businessEventCount, useTurnTiming } from "./use-turn-timing";
+import { savedQuestion, useConversationHistory, withoutOperation } from "./use-conversation-history";
 import type { ConversationHistory } from "./use-conversation-history";
 import { maskRecomputeFailure, useTurnFailure } from "./use-turn-failure";
 import type { TurnFailureGate } from "./use-turn-failure";
@@ -104,10 +106,11 @@ function useChatState(hero: HeroSession) {
   return { config, health, chat, history: shownHistory(history, chat) };
 }
 
-/** The saved conversation, less what the live half of the page already shows. */
+/** The saved conversation, less the operation this page asked again: stream
+ * coverage itself is merged by ConversationList against every displayed
+ * operation, not only the newest one. */
 function shownHistory(history: ConversationHistory, chat: ChatSession): ConversationHistory {
-  const unanswered = withoutSnapshotAssistant(history, snapshotOperationId(chat.messages, chat.operationIdOf()));
-  return withoutOperation(unanswered, chat.replacedOperationIdOf());
+  return withoutOperation(history, chat.replacedOperationIdOf());
 }
 
 /** A failed pick's resend, in the shape the recovery flow consumes. */
@@ -146,15 +149,19 @@ function useHeroSends(hero: HeroSession, chat: ChatSession, health: BackendHealt
   useHeroResend(hero, chat, health.healthy, heroSend);
 }
 
+function useChatWiring(hero: HeroSession, chat: ChatSession, health: BackendHealth, history: ConversationHistory): void {
+  useHeroSends(hero, chat, health);
+  useHeroHistoryRefetch(hero, chat, history);
+}
+
 function useChatPage(hero: HeroSession) {
   const { config, health, chat, history } = useChatState(hero);
   const auth = useAuthStatus();
   const tray = useGuardedTray(chat, auth, hero, history);
   const actions = useLockedActions(useTurnActions(chat), tray.quota.locked);
   const surfaces = usePageSurfaces(actions);
-  useHeroSends(hero, chat, health);
-  useHeroHistoryRefetch(hero, chat, history);
-  return { config, health, chat, history, actions, auth, ...surfaces, ...tray };
+  useChatWiring(hero, chat, health, history);
+  return { config, health, chat, history, actions, auth, settledDurationMs: useTurnTiming(chat.status, businessEventCount(chat.messages)), ...surfaces, ...tray };
 }
 
 type PageState = ReturnType<typeof useChatPage>;
@@ -175,14 +182,14 @@ function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: Conve
 
 /** Plain page-level assembly (not a component): the `.chat-body` order spans
  * three regions whose state union exceeds the component prop ceiling. */
-function chatBody(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, dict: ChatDict, onSend: (text: string) => void, failure: TurnFailureView | undefined, locale: Locale): ReactNode {
-  return (
-    <>
-      <ChatIntro entry={entry} chat={chat} history={history} dict={dict} onSend={onSend} />
-      <TurnStream chat={chat} dict={dict} failure={failure} locale={locale} />
-      <ScrollAnchor count={history.entries.length + chat.messages.length} />
-    </>
-  );
+function chatBody(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, dict: ChatDict, onSend: (text: string) => void, failure: TurnFailureView | undefined, locale: Locale, settledDurationMs: number | undefined): ReactNode {
+  return <>
+    <ChatIntro entry={entry} chat={chat} history={history} dict={dict} onSend={onSend} />
+    <ConversationList entries={history.entries} messages={chat.messages} dict={dict} status={chat.status}
+      historyStatus={history.status} settledDurationMs={settledDurationMs} onRetry={history.retry} />
+    <TurnStream chat={chat} dict={dict} failure={failure} locale={locale} />
+    <ScrollAnchor count={history.entries.length + chat.messages.length} />
+  </>;
 }
 
 /** Plain page-level assembly: the dock surfaces above the composer. */
@@ -206,9 +213,9 @@ function shellProps(search: ChatSearch, page: PageState, entry: ChatEntryState, 
     appbar: <ChatAppBar dict={page.dict} status={page.auth} />,
     sidebar: <ChatSidebar dict={page.dict} status={page.auth} baseUrl={page.config.baseUrl} activeSessionId={search.session} />,
     header: <ChatHeader dict={page.dict} title={journeyTitle(page.history.entries, page.chat.messages)} />,
-    notices: <ChatNotices entry={entry} onRetry={page.health.retry} history={page.history} dict={page.dict} />,
+    notices: <ChatNotices entry={entry} onRetry={page.health.retry} dict={page.dict} />,
   };
-  return { ...chrome, body: chatBody(entry, page.chat, page.history, page.dict, page.departure.onSend, page.failure, page.locale), dock: chatDock(page.departure, page.dict, page.chat, page.recompute), composer: chatComposer(page.dict, page.quota, page.departure.onSend, gate) };
+  return { ...chrome, body: chatBody(entry, page.chat, page.history, page.dict, page.departure.onSend, page.failure, page.locale, page.settledDurationMs), dock: chatDock(page.departure, page.dict, page.chat, page.recompute), composer: chatComposer(page.dict, page.quota, page.departure.onSend, gate) };
 }
 
 function ChatPageView({ hero, page }: Readonly<{ hero: HeroSession; page: PageState }>) {
