@@ -8,7 +8,7 @@ import { oneTimePinIdentityProviderId } from "./access-identity-provider.ts"
 // (`ANON_ACCESS_ENABLED = "true"` in `workers/api/wrangler.toml`
 // `[env.staging.vars]`), so nothing of its own keeps strangers out. Production
 // is open to the public; staging is not, and Access is its login: humans sign in against
-// the identity policy below, automation presents the service token, and both
+// the identity policy below, automation presents a service token, and both
 // are decided by Cloudflare before a request is billed as a Worker invocation.
 //
 // It replaces the WAF custom rule this file's neighbour used to declare. That
@@ -24,8 +24,7 @@ import { oneTimePinIdentityProviderId } from "./access-identity-provider.ts"
 // Staging only. Production has no Access application — it has a real login —
 // and `topology-prod.test.ts` pins that nothing here is built there.
 
-/** The Cloudflare-side name an operator sees in the Zero Trust dashboard. */
-const TOKEN_NAME = "animichi-staging-ci";
+type ServiceToken = cloudflare.ZeroTrustAccessServiceToken;
 
 /**
  * One year, the provider's own default, written out rather than inherited.
@@ -68,10 +67,10 @@ const WORKERS_DEV_HOSTS = [
   "animichi-web-staging.zhenjiazhou0127.workers.dev",
 ];
 
-function mintStagingCiToken(): cloudflare.ZeroTrustAccessServiceToken {
-  return new cloudflare.ZeroTrustAccessServiceToken("staging-ci", {
+function mintStagingToken(name: string): ServiceToken {
+  return new cloudflare.ZeroTrustAccessServiceToken(name, {
     accountId,
-    name: TOKEN_NAME,
+    name: `animichi-${name}`,
     duration: TOKEN_DURATION,
   });
 }
@@ -197,7 +196,7 @@ function accountOneTimePinId(): pulumi.Output<string> {
 }
 
 /**
- * Service Auth: the token, and nothing else, gets in without an identity.
+ * Service Auth admits either the CI token or the service principal token.
  *
  * `non_identity` is the API's spelling, NOT the `nonIdentity` the installed
  * `.d.ts` prints for this attribute. `decision` is a bare `string` there, and
@@ -210,12 +209,12 @@ function accountOneTimePinId(): pulumi.Output<string> {
  * `decision value must be one of: ["allow" "deny" "non_identity" "bypass"]`
  * (#1369 landing run). That is what the pinned literal below is guarding.
  */
-function serviceAuthPolicy(token: cloudflare.ZeroTrustAccessServiceToken): cloudflare.ZeroTrustAccessPolicy {
+function serviceAuthPolicy(tokens: ServiceToken[]): cloudflare.ZeroTrustAccessPolicy {
   return new cloudflare.ZeroTrustAccessPolicy("staging-ci-service-auth", {
     accountId,
     name: "staging CI service token",
     decision: "non_identity",
-    includes: [{ serviceToken: { tokenId: token.id } }],
+    includes: tokens.map((token) => ({ serviceToken: { tokenId: token.id } })),
   });
 }
 
@@ -238,14 +237,16 @@ function ownerSignInPolicy(): cloudflare.ZeroTrustAccessPolicy {
  * smoke probe to a login page it cannot read (issue #1369, "policy action 必须
  * 是 Service Auth，否则 Access 会要求 IdP 登录").
  */
-function attachedPolicies(token: cloudflare.ZeroTrustAccessServiceToken) {
+function attachedPolicies(tokens: ServiceToken[]) {
   return [
-    { id: serviceAuthPolicy(token).id, precedence: 1 },
+    { id: serviceAuthPolicy(tokens).id, precedence: 1 },
     { id: ownerSignInPolicy().id, precedence: 2 },
   ];
 }
 
-function publishAccessApplication(token: cloudflare.ZeroTrustAccessServiceToken): void {
+function publishAccessApplication() {
+  const ci = mintStagingToken("staging-ci");
+  const servicePrincipal = mintStagingToken("staging-service-principal");
   new cloudflare.ZeroTrustAccessApplication("staging", {
     accountId,
     name: APPLICATION_NAME,
@@ -262,22 +263,22 @@ function publishAccessApplication(token: cloudflare.ZeroTrustAccessServiceToken)
     // Nothing to advertise: every caller of staging knows the hostname it
     // wants, and an App Launcher tile only invites a click that ends in a deny.
     appLauncherVisible: false,
-    policies: attachedPolicies(token),
+    policies: attachedPolicies([ci, servicePrincipal]),
   });
+  return { ci, servicePrincipal };
 }
 
-const stagingCiToken = stack === "staging" ? mintStagingCiToken() : undefined;
-if (stagingCiToken !== undefined) publishAccessApplication(stagingCiToken);
+const tokens = stack === "staging" ? publishAccessApplication() : undefined;
 
 // The two outputs below are the ESC environment's import source. Pulumi ESC's
 // `pulumi-stacks` provider reads a stack's OUTPUTS by name, so the names are the
 // contract: `lifeodyssey/animichi/staging` maps `stagingAccessClientId` →
 // `CF_ACCESS_CLIENT_ID` and `stagingAccessClientSecret` → `CF_ACCESS_CLIENT_SECRET`
 // under `environmentVariables`. Renaming either output silently empties the ESC
-// keys, so `topology-staging.test.ts` pins both names.
+// keys, so `topology-staging-access.test.ts` pins both names.
 
 /** The value Access checks in the `CF-Access-Client-Id` request header. */
-export const stagingAccessClientId = stagingCiToken?.clientId;
+export const stagingAccessClientId = tokens?.ci.clientId;
 
 /**
  * The value Access checks in the `CF-Access-Client-Secret` request header.
@@ -289,4 +290,8 @@ export const stagingAccessClientId = stagingCiToken?.clientId;
  * the property rather than trusting one mechanism for it.
  */
 export const stagingAccessClientSecret =
-  stagingCiToken === undefined ? undefined : pulumi.secret(stagingCiToken.clientSecret);
+  tokens === undefined ? undefined : pulumi.secret(tokens.ci.clientSecret);
+
+export const stagingServicePrincipalClientId = tokens?.servicePrincipal.clientId;
+export const stagingServicePrincipalClientSecret =
+  tokens === undefined ? undefined : pulumi.secret(tokens.servicePrincipal.clientSecret);

@@ -252,7 +252,13 @@ names appear in neither. They were never GitHub secrets and never will be.
 | `CF_ACCESS_CLIENT_ID` | `environmentVariables` of `lifeodyssey/animichi/staging` only | The public half of the Cloudflare Access service token; Access matches it in the `CF-Access-Client-Id` header | Stack output `stagingAccessClientId` of `seichijunrei-infra`/`staging` (`infra/src/staging-access.ts`), imported by the environment's `pulumi-stacks` provider | CI: `pulumi/esc-action` in `cd.yml`'s `smoke` job, which exports these two names and nothing else. Local: `esc env open`. In code: `packages/contract/src/access-service-token.ts`, read by `.github/scripts/staging-smoke-check.sh`, `e2e/playwright.config.ts` and `workers/api/api-test/lane-origin.ts` | Bump `clientSecretVersion` on the Pulumi resource; ESC re-reads the output on the next open. **The token itself still expires — see the deadline below** |
 | `CF_ACCESS_CLIENT_SECRET` | same | The secret half, matched in the `CF-Access-Client-Secret` header | Stack output `stagingAccessClientSecret`, sealed with `pulumi.secret` so it is ciphertext in Pulumi Cloud state | same | same |
 
-Production has neither key: it has no Access application. The two are useless apart — Access
+The same staging Service Auth policy also accepts `animichi-staging-service-principal`.
+Its separate stack outputs are `stagingServicePrincipalClientId` and
+`stagingServicePrincipalClientSecret` (sealed with `pulumi.secret`). After deployment the owner
+maps this pair separately in staging ESC. Keep the CI imports above unchanged. The service
+principal token has its own one-year expiry and rotates independently via `clientSecretVersion`.
+
+Production has no Access application or service tokens. The two CI keys are useless apart — Access
 answers a request carrying one of them exactly as it answers one carrying neither, so every
 consumer refuses a half-declared pair by name rather than sending a request that comes back
 looking like a broken deploy.

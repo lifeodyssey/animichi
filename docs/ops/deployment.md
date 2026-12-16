@@ -817,7 +817,7 @@ its login: humans sign in against an
 identity policy, automation presents a **service token**, and both are decided by Cloudflare
 before a request reaches the Worker.
 
-`infra/src/staging-access.ts` declares the token, the application and both policies on the
+`infra/src/staging-access.ts` declares both tokens, the application and both policies on the
 staging stack, and reads — never declares — the account's identity provider:
 
 - one `ZeroTrustAccessApplication` (`type: "self_hosted"`, `sessionDuration: "24h"`,
@@ -826,7 +826,7 @@ staging stack, and reads — never declares — the account's identity provider:
   origins. All three, because CD's smoke probe deliberately uses the workers.dev origins —
   GitHub-runner IPs get a managed challenge at the zone front door — and a staging surface CI
   can reach that Access cannot see is the hole (#539) this closes;
-- a `non_identity` (**Service Auth**) policy including the service token, first in precedence.
+- a `non_identity` (**Service Auth**) policy including both service tokens, first in precedence.
   Service Auth is the only decision that answers a service token; under a plain `allow` the CD
   probe is redirected to an identity provider and reads the login page as a broken deploy;
 - an `allow` policy with one include rule per address in the `stagingAccessAllowedEmails` stack
@@ -850,8 +850,9 @@ staging stack, and reads — never declares — the account's identity provider:
   apply now fails saying the account reports no `onetimepin` provider, check that permission on
   the Cloudflare API token before creating anything**; if it genuinely has none, create the
   One-time PIN login method once under Zero Trust → Settings → Authentication;
-- the `animichi-staging-ci` `ZeroTrustAccessServiceToken` (duration `8760h`) and two stack
-  outputs:
+- separate `ZeroTrustAccessServiceToken` resources for CI and the service principal (duration
+  `8760h` each). [The secrets inventory](./secrets.md) records the service principal outputs.
+  Existing callers continue to use the `animichi-staging-ci` output pair below.
 
 | Stack output | ESC key in `lifeodyssey/animichi/staging` | Request header |
 |---|---|---|
