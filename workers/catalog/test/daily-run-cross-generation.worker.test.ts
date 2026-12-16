@@ -109,8 +109,9 @@ async function generationsRace(runId: string): Promise<GenerationsRace> {
     ...store.ports,
     ingestWork: () => Promise.reject(new Error("worker evicted")),
   };
-  await runDailyIngestWith(crashing, planFor(runId, ["w3"], EPOCH + HOUR))
-    .catch(() => "crashed as scripted");
+  const crashExit = await runDailyIngestWith(crashing, planFor(runId, ["w3"], EPOCH + HOUR))
+    .then(() => "unexpectedly completed", (error: unknown) => error instanceof Error ? error.message : "unknown");
+  expect(crashExit).toBe("worker evicted");
   expect(store.row(runId)?.status).toBe("running");
 
   // Two full staleness windows later B finally acts.
@@ -123,10 +124,16 @@ describe("the stale-to-failed mark is append-only across generations of the row"
   it("a generations-old retry cannot erase a meanwhile attempt's quality failure", async () => {
     const { store, resultB, w2Attempts } = await generationsRace("daily-generations");
 
-    // A's quality failure survived BOTH windows: the append never replaced.
+    // A's quality failure survived BOTH windows, and BOTH reclaims are on the
+    // ledger in order — the second one is the cross-window evidence itself:
+    // a mark that skips its append when a reclaim is already present would
+    // still satisfy an unordered membership check.
     const failures = store.row("daily-generations")?.failures ?? [];
-    expect(failures).toContainEqual({ bangumiId: "w2", stage: "quality", reason: "no coordinates" });
-    expect(failures).toContainEqual({ stage: "reclaim", reason: "stale-reclaimed" });
+    expect(failures).toEqual([
+      { stage: "reclaim", reason: "stale-reclaimed" },
+      { bangumiId: "w2", stage: "quality", reason: "no coordinates" },
+      { stage: "reclaim", reason: "stale-reclaimed" },
+    ]);
     // B retried w2 — successfully, since the failure does not recur — so the
     // entry above can only be A's original record, preserved by the append.
     expect(resultB.published).toMatchObject({ w1: 1, w2: 1 });

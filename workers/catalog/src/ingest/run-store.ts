@@ -166,6 +166,11 @@ function recordPlan(query: CatalogPrisma, runId: string, snapshot: RunSnapshot, 
     })
     .where((fields, match) => match.and(
       match.eq(fields.run_id, runId),
+      // Still running: a row the stale-to-failed mark already sealed is a
+      // run this attempt no longer owns, lease or no lease — between the mark
+      // and the takeover's re-stamp the row still carries the exact timestamp
+      // the zombie's lease names, and without this guard its write lands.
+      match.eq(fields.status, "running"),
       lease.key === null
         ? match.raw`${fields.started_at} is null`.returns("pg/bool@1")
         : match.raw`${fields.started_at} = ${lease.key}::timestamptz`.returns("pg/bool@1"),

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { catalogClient } from "../src/db/prisma";
-import { atServerClock, atServerNow, upsert } from "../src/db/plans";
+import { appendJsonbEntries, atServerClock, atServerNow, upsert } from "../src/db/plans";
 
 /**
  * The two plan repairs (#1630), at the level they are stated.
@@ -95,5 +95,25 @@ describe("atServerNow / atServerClock", () => {
     const select = sql.public.ingest_jobs.select("work_id").build();
     expect(() => atServerNow(select as never, ["finished_at"])).toThrow(/expected an INSERT or UPDATE plan/);
     expect(() => atServerNow(updatePlan(), [])).toThrow(/at least one column/);
+  });
+});
+
+describe("appendJsonbEntries", () => {
+  it("re-points the column's assignment at an atomic append of the row's own array", () => {
+    const plan = appendJsonbEntries(updatePlan(), "failures", [{ stage: "reclaim" }]);
+
+    const setJson = JSON.stringify((plan.ast as { set?: unknown }).set);
+    // coalesce(col, '[]') || $entries: the row's own content leads, the
+    // appended entries travel as one bound jsonb parameter — never a
+    // whole-array replacement of a stale read.
+    expect(setJson).toContain("coalesce");
+    expect(setJson).toContain("||");
+    expect(setJson).toContain("pg/jsonb@1");
+    expect((plan.ast as { kind: string }).kind).toBe("update");
+  });
+
+  it("refuses a plan that is not an UPDATE", () => {
+    expect(() => appendJsonbEntries(insertPlan() as never, "failures", []))
+      .toThrow(/expected an UPDATE plan/);
   });
 });

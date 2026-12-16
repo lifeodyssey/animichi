@@ -10,7 +10,11 @@
  *     claims (`ingest/jobs.ts`, `ingest/run-store.ts`) state their predicate on
  *     an `update(…)` instead;
  *   - a write value is a BOUND value, so a column cannot be assigned the
- *     database's own clock: `now()` is not something the worker can bind;
+ *     database's own clock: `now()` is not something the worker can bind.
+ *     Nor can it append: a jsonb array written whole replaces whatever the
+ *     row holds, so an append-only write is `coalesce(col, '[]') || $entries`
+ *     — the column referenced in the expression, the entries a bound jsonb
+ *     parameter;
  *   - a column the database GENERATES cannot be written, yet since rc.20 the
  *     INSERT's row type requires it: the contract has no form for a stored
  *     generated column, so it types one as a plain required column.

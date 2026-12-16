@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { runDailyIngestWith, type RunPlan, type RunPorts } from "../src/ingest/daily-run";
-import { publishAfterRun } from "../src/publish/daily-snapshot";
-import type { PublishResult } from "../src/publish/snapshot";
 import { inMemoryRunStore } from "./fakes/in-memory-run-store";
-import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
+import { publishGateProbe } from "./fakes/publish-gate-probe";
 
 /**
  * A lost lease is not a completion: the fenced write answering zero rows must
@@ -102,8 +100,6 @@ async function zombieRace(runId: string): Promise<ZombieRace> {
 describe("a fenced write matching zero rows never reaches the publish gate as complete", () => {
   it("the zombie's lost write answers the row's authoritative state and publishes nothing", async () => {
     const { store, zombieSnapshot, winnerSnapshot } = await zombieRace("daily-lost");
-    const publishCalls: string[] = [];
-    const publishedResults: PublishResult[] = [];
 
     // The zombie's own attempt succeeded — z1 ingests cleanly by default —
     // yet its answer is NOT the complete it computed: the write hit nothing,
@@ -112,25 +108,10 @@ describe("a fenced write matching zero rows never reaches the publish gate as co
     expect(store.row("daily-lost")?.status).toBe("failed");
 
     // The real publish gate over both outcomes: nothing is publishable.
-    const { store: objects } = inMemoryObjectStore();
-    for (const snapshot of [zombieSnapshot, winnerSnapshot]) {
-      await publishAfterRun(objects, {
-        runDailyIngest: () => Promise.resolve({
-          status: snapshot.status,
-          runId: "daily-lost",
-          createdAt: new Date(snapshot.startedAtMs ?? EPOCH).toISOString(),
-        }),
-        publishRun: (target, runId, createdAt) => {
-          publishCalls.push(runId + "@" + createdAt);
-          const unreachable: PublishResult = { status: "invalid", reason: "unreachable in this test" };
-          publishedResults.push(unreachable);
-          return Promise.resolve(unreachable);
-        },
-        gcSnapshots: () => Promise.resolve({ deleted: 0, retained: [] }),
-      });
-    }
-    expect(publishCalls).toEqual([]);
-    expect(publishedResults).toEqual([]);
+    const probe = publishGateProbe();
+    await probe.run(zombieSnapshot, "daily-lost", EPOCH);
+    await probe.run(winnerSnapshot, "daily-lost", EPOCH);
+    expect(probe.calls).toEqual([]);
   });
 
   it("a lost write over a row that vanished entirely answers failed, never the local verdict", async () => {

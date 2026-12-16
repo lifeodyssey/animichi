@@ -133,9 +133,15 @@ function claim(rows: Map<string, FakeRunRow>, runId: string, clock: number): Run
   return claimResult;
 }
 
-/** The fenced completion write: a lease mismatch is a no-op, never a clobber; the hit is reported. */
+/**
+ * The fenced completion write: a lease mismatch, or a row no longer running,
+ * is a no-op — never a clobber; the hit is reported. The running guard is the
+ * contract too: between the stale-to-failed mark and the takeover's re-stamp
+ * the row still carries the zombie lease's exact timestamp, and only the
+ * status says the attempt lost the run.
+ */
 function record(row: FakeRunRow | undefined, snapshot: RunSnapshot, lease: RunLease): boolean {
-  if (row === undefined || row.leaseKey !== lease.key) return false;
+  if (row === undefined || row.leaseKey !== lease.key || row.status !== "running") return false;
   row.status = snapshot.status;
   row.published = { ...snapshot.published };
   row.failures = [...snapshot.failures];

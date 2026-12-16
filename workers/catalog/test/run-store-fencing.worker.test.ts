@@ -52,22 +52,12 @@ describe("the stale-to-failed mark appends rather than replaces", () => {
 });
 
 /**
- * The SQL predicate pins: exact operator, not fragments.
- *
- * A `whereText` substring search cannot tell `<` from `>` or `=` from `<>`:
- * both spellings contain every fragment either assertion looked for. Each
- * mutation below flips exactly one operator in one statement, and each test
- * walks the AST to the comparison ITSELF — the mutation inverts the expected
- * shape, so the pin fails where a substring search passes.
- *
- *   stale guard:   coalesce(started_at, '-infinity') < now() - interval
- *     flipped to `>` every fresh row matches the stale guard and rows hours
- *     past the threshold match nothing — live owners are failed, zombies run;
- *   take-over:     status <> 'complete' (alongside status <> 'running')
- *     dropped, a completed day is claimed again and re-ingested in full;
- *   lease fence:   started_at = $key::timestamptz
- *     flipped to `<>` the displaced attempt writes where the owner writes
- *     nothing — the fencing protects exactly the wrong rows.
+ * The SQL predicate pins: exact operator, not fragments — a substring search
+ * cannot tell `<` from `>` or `=` from `<>`, so each test walks the AST to
+ * the comparison itself. Each was verified red against its single-point
+ * mutation (the staleness direction flipped, the complete guard dropped, the
+ * lease operator inverted, the running guard removed) and green after
+ * reverting: the mutation inverts the exact shape the pin expects.
  */
 
 const RECLAIM = { stage: "reclaim", reason: "stale-reclaimed" } as const;
@@ -87,9 +77,9 @@ interface BinaryNode {
 
 /** Whether one AST node is the binary comparison on the named column and value. */
 function isBinaryOn(expr: unknown, column: string, value: unknown): expr is BinaryNode {
-  const binary = expr as BinaryNode;
-  if (binary.kind !== "binary" || binary.left?.kind !== "identifier-ref" || binary.left.name !== column) return false;
-  return value === undefined || binary.right?.value === value;
+  const b = expr as BinaryNode;
+  const onColumn = b.kind === "binary" && b.left?.kind === "identifier-ref" && b.left.name === column;
+  return onColumn && (value === undefined || b.right?.value === value);
 }
 
 /** The conjuncts of a where clause, failing the test when it is not one. */
@@ -168,6 +158,11 @@ describe("the lease fence is equality, not inequality", () => {
     expect(sql).not.toMatch(/started_at\s*<>\s*\$::timestamptz/);
     // The lease key travels as a bound parameter, never into the SQL text.
     expect(seam.params()).toContain(LEASE.key);
+    // And the row must still be running: in the window between the mark and
+    // the takeover's re-stamp the lease timestamp alone still matches, so the
+    // status equality is the fence that closes the window — dropping it lets
+    // the zombie write through a sealed row.
+    expect(binaryOn(seam.plans()[0], "status", "running")?.op).toBe("eq");
   });
 
   it("a null lease fences against a null start, never against everything", async () => {
