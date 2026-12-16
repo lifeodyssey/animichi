@@ -91,7 +91,7 @@ function staleWorksPlan(
     .build();
 }
 
-/** Oldest request-parked work, bounded for one scheduled drain. */
+/** Oldest eligible jobs, bounded for one scheduled drain. */
 export async function listDrainableBangumiIds(query: CatalogPrisma, cap: number): Promise<readonly string[]> {
   assertPositiveCap(cap);
   const rows = await query.executor.query(drainablePlan(query, cap));

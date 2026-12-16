@@ -66,17 +66,6 @@ export type BangumiSubject = Record<string, unknown>;
 /** A search result subject with its stable id normalized to a string. */
 export type BangumiSearchSubject = BangumiSubject & { id: string };
 
-/**
- * The fast L1 preview from Anitabi's `/lite` endpoint: the FIRST ~10 points
- * (`litePoints`, official geo[] schema) plus `total` (the work's full point
- * count, from `pointsLength`). One small fetch — the basis of
- * points-by-bangumi-id's immediate preview of a work whose full ingest is parked.
- */
-export interface AnitabiLite {
-  points: AnitabiPoint[];
-  total: number;
-}
-
 export const BANGUMI_FETCH_N = 8;
 
 /** Fetch the raw pilgrimage point list for a bangumi id, through the egress service. */
@@ -88,55 +77,12 @@ export async function fetchAnitabiPoints(
   return normalizePoints(body);
 }
 
-/**
- * Fetch the FAST L1 preview for a bangumi id from Anitabi's `/lite` endpoint.
- *
- * `/{id}/lite` returns metadata plus `litePoints` (the first ~10 points, the
- * official geo[] schema: `id`, `name`, `image`, `ep`, `s`, `geo`) and
- * `pointsLength` (the total point count). This is a single small response —
- * cheap enough to return inline as a preview while the full
- * `/points/detail` ingest waits for the pending drain. Defensive: a missing/garbage
- * body yields an empty preview rather than throwing.
- */
-export async function fetchAnitabiLite(
-  bangumiId: string,
-  cfg: SourceConfig = {},
-): Promise<AnitabiLite> {
-  const body = await fetchAnitabi("lite", bangumiId, cfg);
-  return parseLite(body);
-}
-
-/**
- * One anitabi fetch through the egress service (#1792): the request is the
- * service's named operation plus a validated id, the fetch signs it and
- * polices the markers, and the ordinary retry/status machinery runs on top.
- * The upstream URL itself is built inside the service.
- */
-async function fetchAnitabi(
-  operation: AnitabiOperation,
-  bangumiId: string,
-  cfg: SourceConfig,
-): Promise<unknown> {
+/** The scheduled request budget counts calls through this single signed transport. */
+async function fetchAnitabi(operation: AnitabiOperation, bangumiId: string, cfg: SourceConfig): Promise<unknown> {
   const signingKey = requireEgressSigningKey(cfg);
   const doFetch = signedEgressFetch(signingKey, cfg.fetchImpl ?? fetch, cfg.nowMs ?? Date.now);
-  // `await`, not a bare `return`: a request the builder refuses (a bad bangumi
-  // id) must reject through an awaited promise. Returning it defers handler
-  // attachment by a microtask, which workerd reports as an unhandled rejection.
-  return await fetchJson({ upstream: "anitabi", operation, bangumiId }, { ...cfg, fetchImpl: doFetch });
-}
-
-/** Read `litePoints` + `pointsLength` from a `/lite` body; empty on any miss. */
-function parseLite(body: unknown): AnitabiLite {
-  if (!isObject(body)) return { points: [], total: 0 };
-  const raw = body.litePoints;
-  const points = Array.isArray(raw) ? raw.filter(isObject) : [];
-  return { points, total: liteTotal(body, points.length) };
-}
-
-/** Coerce `pointsLength` to a non-negative count; fall back to the preview size. */
-function liteTotal(body: Record<string, unknown>, fallback: number): number {
-  const len = body.pointsLength;
-  return typeof len === "number" && Number.isFinite(len) && len >= 0 ? len : fallback;
+  const request: UpstreamRequest = { upstream: "anitabi", operation, bangumiId };
+  return await fetchJson(request, { ...cfg, fetchImpl: doFetch });
 }
 
 /** Fetch the raw subject metadata for a bangumi id from Bangumi v0. */

@@ -4,7 +4,7 @@ import type { CatalogPrisma } from "../src/db/prisma";
 import { PENDING_DRAIN_CRON, TTL_REFRESH_CRON } from "../src/cron-config";
 import { listDoneBangumiIds, listDrainableBangumiIds, listStaleBangumiIds } from "../src/ingest/cron-queries";
 import { catalogIngestBangumi } from "../src/ingest/ingest-bangumi";
-import { JobStore } from "../src/ingest/jobs";
+import { seedPendingJobs } from "./fixtures/job-claim";
 import type { FetchLike } from "../src/ingest/sources";
 import { createScheduledHandler, type CronDependencies } from "../src/scheduled/ingest-schedule";
 import { ANITABI_EGRESS_BASE_URL } from "../src/ingest/anitabi-egress";
@@ -107,7 +107,7 @@ const schedules = [
 
 databaseDescribe("scheduled pending drain on real Postgres (#1229)", () => {
   it.each(schedules)("drains a pending row to done in $environment", async ({ cron, environment, workId }) => {
-    await new JobStore(query).ensurePending(workId);
+    await seedPendingJobs(pool, [workId]);
 
     await runScheduled(cron, environment);
 

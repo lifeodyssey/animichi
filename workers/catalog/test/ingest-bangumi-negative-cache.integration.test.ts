@@ -48,7 +48,7 @@ databaseDescribe("IngestBangumi negative cache: empty upstream", () => {
     expect(result.status).toBe("empty");
     expect(ttl).toBeGreaterThan(6 * 24 * 60 * 60);
     expect(ttl).toBeLessThanOrEqual(7 * 24 * 60 * 60);
-    await expect(ingest.guard("460104")).resolves.toBe("empty");
+    await expect(ingest.ingest("460104", { fetchImpl: throwingFetch })).resolves.toMatchObject({ status: "empty" });
   });
 });
 
