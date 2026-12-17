@@ -12,8 +12,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { unrealisedApprovalMessage } from "../src/openapi-approvals.js";
-import { vetOpenApiDiff } from "../src/openapi-vet.js";
+import { unrealisedApprovalMessage } from "../scripts/openapi/openapi-approvals.js";
+import { vetOpenApiDiff } from "../scripts/openapi/openapi-vet.js";
 import { doc, op } from "./openapi-diff-builders.js";
 import {
   AGENT_DOCUMENT,

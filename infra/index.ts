@@ -28,6 +28,8 @@ export {
   snapshotBucketName,
   stagingAccessClientId,
   stagingAccessClientSecret,
+  stagingServicePrincipalClientId,
+  stagingServicePrincipalClientSecret,
 } from "./src/outputs.ts"
 
 // ── Neon Auth staging declarations (AUTH-2 #950) ─────────────────────────────

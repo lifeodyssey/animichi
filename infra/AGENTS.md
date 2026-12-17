@@ -68,14 +68,14 @@ bindings remain in Wrangler; route ownership stays here. Root guide: `../AGENTS.
   had always assumed.
 - `src/staging-access.ts` — the whole staging front door (D3 #1369): one
   `ZeroTrustAccessApplication` over `stagingDomain` plus the two `animichi-*-staging`
-  workers.dev origins, a `non_identity` (Service Auth) policy carrying the
-  `animichi-staging-ci` service token, an `allow` policy built from the
+  workers.dev origins, a `non_identity` (Service Auth) policy admitting `animichi-staging-ci` and
+  `animichi-staging-service-principal` with separate output pairs, an `allow` policy built from the
   `stagingAccessAllowedEmails` stack config, the account's `onetimepin`
   identity provider that policy's humans sign in through (an **account-level** object this stack
   reads and never creates — `src/access-identity-provider.ts` selects it from the
   `getZeroTrustAccessIdentityProviders` data source and refuses ≠1; declaring it is a `409
   Conflict`, since Cloudflare allows one per account and another Access app already made it),
-  and the two stack outputs the ESC environment
+  and the two CI stack outputs the ESC environment
   imports through its `pulumi-stacks` provider: `stagingAccessClientId` → `CF_ACCESS_CLIENT_ID`
   and `stagingAccessClientSecret` → `CF_ACCESS_CLIENT_SECRET` under `environmentVariables` of
   `lifeodyssey/animichi/staging`. **The output names are the wiring contract** — ESC resolves

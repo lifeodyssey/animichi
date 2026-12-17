@@ -20,7 +20,7 @@ import {
   type ApiDocument,
   type ApiOperation,
   type WireOperation,
-} from "./operation-set.js";
+} from "../../src/operation-set.js";
 import {
   evaluateApprovals,
   unrealisedApprovalMessage,

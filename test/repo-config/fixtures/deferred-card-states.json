@@ -14,11 +14,6 @@
       "title": "feat(edge): move edge runtime secrets into secrets store"
     },
     {
-      "number": 1523,
-      "state": "OPEN",
-      "title": "ops(infra): renew the staging access service token before 2027-09-08"
-    },
-    {
       "number": 1593,
       "state": "OPEN",
       "title": "arch(repo): adjudicate where platform semantics fall short"
