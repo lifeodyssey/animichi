@@ -8,7 +8,7 @@
  */
 
 import type { ApiDocument, WireOperation, WireSchema } from "../src/operation-set.js";
-import type { diffOpenApi } from "../src/openapi-diff.js";
+import type { diffOpenApi } from "../scripts/openapi/openapi-diff.js";
 
 const SUCCESS = { "200": { description: "OK" } } as const;
 

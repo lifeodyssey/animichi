@@ -68,7 +68,7 @@
     "submit": "发送登录链接",
     "submitting": "发送中…",
     "email_required": "请输入邮箱地址。",
-    "email_invalid": "邮箱地址需要包含 @（例如 you@example.com）。",
+    "email_invalid": "请输入有效的邮箱地址（例如 you@example.com）。",
     "sent": "登录链接已发送，请查收邮件。",
     "sent_title": "去邮箱完成登录",
     "sent_to": "收件邮箱",

@@ -11,7 +11,7 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import { REMOVAL_KINDS, type ApprovedBreakingChange } from "./openapi-approvals.js";
 
-const RECORD_DIRECTORY = fileURLToPath(new URL("../approved-breaking-changes/", import.meta.url));
+const RECORD_DIRECTORY = fileURLToPath(new URL("../../approved-breaking-changes/", import.meta.url));
 
 /** The shape a file has to parse to, written out for data no compiler has seen. */
 const ENTRY = z.object({

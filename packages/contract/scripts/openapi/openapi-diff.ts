@@ -27,7 +27,7 @@ import {
   type ApiOperation,
   type WireOperation,
   type WireSchema,
-} from "./operation-set.js";
+} from "../../src/operation-set.js";
 import { change, type ApiChange, type ChangeSink } from "./openapi-changes.js";
 import { diffSchema } from "./openapi-schema-diff.js";
 

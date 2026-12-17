@@ -68,7 +68,7 @@
     "submit": "ログインリンクを送信",
     "submitting": "送信中…",
     "email_required": "メールアドレスを入力してください。",
-    "email_invalid": "メールアドレスには @ が必要です（例: you@example.com）。",
+    "email_invalid": "有効なメールアドレスを入力してください（例: you@example.com）。",
     "sent": "ログインリンクを送ったよ。メールを確認してね。",
     "sent_title": "メールからログインしよう",
     "sent_to": "送信先",

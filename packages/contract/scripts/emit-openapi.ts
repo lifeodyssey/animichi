@@ -8,7 +8,7 @@
  *
  * This module performs NO filesystem or stdout writes on import: every write
  * is guarded behind `process.argv[1] === fileURLToPath(import.meta.url)`
- * (following `emit-tool-schemas.ts`), so `test/agent-openapi-drift.test.ts`
+ * so `test/agent-openapi-drift.test.ts`
  * can import `emitAgentOpenApi` and compare the committed document against a
  * fresh emission without the import itself overwriting the file first.
  */
