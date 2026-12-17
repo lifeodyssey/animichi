@@ -106,9 +106,15 @@ function ownClarifyVerdict(rows: readonly ConversationRow[], isOwnOperation: (op
 }
 
 /** Whether the trusted snapshot already contains this operation's committed
- * answer: only then can its verdict speak for the card the stream replays. */
+ * STRUCTURED clarify answer: only then can its verdict speak for the card
+ * the stream replays — the same evidence the history guard uses. The
+ * operation's opening prose rides the same operation id with
+ * `response_data: null` while the model is still working, and a snapshot
+ * that caught only those bytes still carries the PREVIOUS verdict. */
 function coversOperation(entries: readonly HistoryEntry[], operationId: string | undefined): boolean {
-  return operationId !== undefined && entries.some((entry) => entry.role === "assistant" && entry.operationId === operationId);
+  return operationId !== undefined && entries.some((entry) =>
+    entry.role === "assistant" && entry.operationId === operationId
+    && entry.responseData !== undefined && clarifyIdOf(entry.responseData) !== undefined);
 }
 
 type HistoryRowProps = Readonly<{ entry: HistoryEntry; dict: ChatDict; superseded: boolean; authority: ClarifyAuthority }>;

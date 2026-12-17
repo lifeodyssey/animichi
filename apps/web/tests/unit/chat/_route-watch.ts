@@ -1,6 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
 import type { AgentLane } from "@earendil-works/pi-agent-core";
-import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { fauxAssistantMessage, fauxText, fauxToolCall } from "@earendil-works/pi-ai";
 import { projectPilgrimage } from "../../../../../packages/agent/src/pilgrimage-projection";
 import { fixture, pilgrimageHarnessFor } from "../../../../../packages/agent/test/native-tool-fixture";
 import { nativeWatchResponse, watchNativeOperation } from "../../../../../workers/api/src/agent/views/watch-response";
@@ -173,8 +173,12 @@ function repeatClarifyStep(): ReturnType<typeof fauxAssistantMessage> {
   return step;
 }
 
-async function clarifyHarness(script = clarifyScript()) {
-  const resources = await fixture(() => Promise.resolve(Response.json({ outcome: "needs_disambiguation", reason: "anime_ambiguity", candidates: HARUHI_CANDIDATES })));
+function disambiguatingCatalog(): (request: Request) => Promise<Response> {
+  return () => Promise.resolve(Response.json({ outcome: "needs_disambiguation", reason: "anime_ambiguity", candidates: HARUHI_CANDIDATES }));
+}
+
+async function clarifyHarness(script = clarifyScript(), catalog: (request: Request) => Promise<Response> = disambiguatingCatalog()) {
+  const resources = await fixture(catalog);
   const { harness } = (await pilgrimageHarnessFor(resources.toolContext, script));
   const lane = await harness.lane("main", BACKGROUND_CONTEXT);
   return { resources, harness, lane };
@@ -439,19 +443,106 @@ export async function clarifySequenceLive(specs: readonly { readonly operationId
     await lane.drive({ operationId }, BACKGROUND_CONTEXT);
   };
   return {
-    response: async (operationId) => {
+    ...liveWatchFields({ resources, harness, lane }, sessionId),
+    drive: begin,
+    close: () => harness.close(BACKGROUND_CONTEXT),
+  };
+}
+
+/** The live fields every watch-backed harness builds the same way — the
+ * replay, the reconnect resolution and the pick all read the native lane's
+ * own truth, whichever script the harness drives. */
+function liveWatchFields(harnessParts: Awaited<ReturnType<typeof clarifyHarness>>, sessionId: string) {
+  const { resources, lane } = harnessParts;
+  return {
+    response: async (operationId: string) => {
       const watch = await watchNativeOperation(lane, operationId, BACKGROUND_CONTEXT);
       if (!watch) throw new Error(`the accepted operation ${operationId} holds no watch`);
       return nativeWatchResponse(watch, sessionId, operationId, new SecretScrub(), undefined);
     },
     latestOperation: async () => {
-      const state = (await resources.session.getValue(laneState("main"), BACKGROUND_CONTEXT))?.value as { currentOperationId?: string; lastOperationId?: string } | undefined;
-      return state?.currentOperationId ?? state?.lastOperationId;
+      /* The lane stores null, not undefined, for an absent operation — the
+       * honest type already says so, and a null must fall through exactly
+       * like a missing state: only then does an empty session resolve to
+       * `undefined`, the stream endpoint's 204 signal. */
+      const state = (await resources.session.getValue(laneState("main"), BACKGROUND_CONTEXT))?.value;
+      return state?.currentOperationId ?? state?.lastOperationId ?? undefined;
     },
     readSnapshot: () => readHistoryStorage(resources.session, { offset: 0, limit: 100 }, BACKGROUND_CONTEXT),
-    drive: begin,
     pendingClarificationId: async () => projectPilgrimage(await resources.session.findEntries(undefined, BACKGROUND_CONTEXT)).clarification?.id,
-    executePick: (candidateId, clarificationId, catalog) => executeCandidatePick({ session: resources.session, lane }, { candidateId, clarificationId }, catalog, sessionId),
+    executePick: (candidateId: string, clarificationId: number, pickCatalog: (request: Request) => Promise<Response>) =>
+      executeCandidatePick({ session: resources.session, lane }, { candidateId, clarificationId }, pickCatalog, sessionId),
+  };
+}
+
+export interface OpeningTextRaceLive extends ClarifySequenceLive {
+  /** Accepts the operation and sets it driving WITHOUT awaiting completion:
+   * the page's own POST is what brings it into existence, and its stream
+   * must serve whatever the operation commits while the drive is still
+   * parked inside the tool's catalog read. Resolves once the accept lands,
+   * so the watch exists before the response is built. */
+  readonly begin: (operationId: string) => Promise<void>;
+  /** The operation's own completion promise — the drive the page never
+   * awaits but a test must, if only so a harness failure surfaces there
+   * instead of as an orphaned rejection. */
+  readonly completion: (operationId: string) => Promise<unknown>;
+  /** Parks the NEXT catalog request (the second operation's resolve) until
+   * `resumeCatalog` — the window in which the transcript already holds the
+   * opening prose but the clarification answer has not committed yet. */
+  readonly pauseNextCatalogRequest: () => void;
+  readonly resumeCatalog: () => void;
+}
+
+const OPENING_TEXT = "候補を確認します。";
+
+/**
+ * The exact repro the kill verdict exists for: the follow-up operation's
+ * assistant message opens with PROSE in the same step as its `resolve_anime`
+ * tool call (`stopReason: "toolUse"`), so the transcript commits the opening
+ * text — tagged with the operation id and `response_data: null` — BEFORE the
+ * tool's catalog read returns and long before the clarify answer commits.
+ * `pauseNextCatalogRequest` parks that read, holding the window open. */
+export async function openingTextRaceLive(sessionId = "session-native"): Promise<OpeningTextRaceLive> {
+  const [, respondStep] = clarifyScript();
+  if (respondStep === undefined) throw new Error("the clarify script holds no respond step");
+  const script = [
+    ...clarifyScript(),
+    fauxAssistantMessage([fauxText(OPENING_TEXT), fauxToolCall("resolve_anime", { title: "ハルヒ" })], { stopReason: "toolUse" }),
+    respondStep,
+  ];
+  let parked: Promise<void> | undefined;
+  let resume: () => void = () => undefined;
+  const catalog = disambiguatingCatalog();
+  const gatedCatalog = async (request: Request): Promise<Response> => {
+    if (parked !== undefined) {
+      const gate = parked;
+      parked = undefined;
+      await gate;
+    }
+    return catalog(request);
+  };
+  const { resources, harness, lane } = await clarifyHarness(script, gatedCatalog);
+  const known = new Set(["op-1", "op-2"]);
+  const drives = new Map<string, Promise<void>>();
+  const accept = async (operationId: string) => {
+    if (!known.has(operationId) || drives.has(operationId)) throw new Error(`unknown or repeated operation ${operationId}`);
+    await lane.accept({ kind: "prompt", prompt: "ハルヒの聖地", operationId }, BACKGROUND_CONTEXT);
+    const driving: Promise<void> = lane.drive({ operationId }, BACKGROUND_CONTEXT).then(() => undefined);
+    drives.set(operationId, driving);
+    void driving.catch(() => undefined);
+  };
+  return {
+    ...liveWatchFields({ resources, harness, lane }, sessionId),
+    drive: async (operationId) => {
+      await accept(operationId);
+      await drives.get(operationId);
+    },
+    begin: accept,
+    completion: (operationId) => drives.get(operationId) ?? Promise.reject(new Error(`operation ${operationId} never began`)),
+    pauseNextCatalogRequest: () => {
+      parked = new Promise<void>((resolve) => { resume = resolve; });
+    },
+    resumeCatalog: () => { resume(); },
     close: () => harness.close(BACKGROUND_CONTEXT),
   };
 }
