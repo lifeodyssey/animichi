@@ -6,6 +6,7 @@ import { generateId } from "ai";
 import type { UIMessage } from "ai";
 import { useCallback, useEffect, useReducer, useRef } from "react";
 import type { RefObject } from "react";
+import type { PostedTurn } from "./native-chat-transport";
 import { assignedSessionIdIn } from "./data-parts";
 import { useResendCandidatePick, useSendCandidatePick } from "./selection/candidate-pick-transport";
 import type { SelectedPointsBody } from "./selection/use-recompute-turn";
@@ -33,7 +34,7 @@ const dataPartSchemas = {
 type SessionRef = RefObject<SessionTracker>;
 
 function emptyTracker(scope: string, sessionId: string | undefined): SessionTracker {
-  return { scope, id: sessionId, draftId: undefined, turn: undefined, replacedOperationId: undefined, operationId: undefined, ownOperations: new Set(), streamEnds: new Set(), streamActivity: 0, ...blankOffer(), ...blankRejection() };
+  return { scope, id: sessionId, draftId: undefined, turn: undefined, pendingPostStream: false, replacedOperationId: undefined, operationId: undefined, ownOperations: new Set(), streamEnds: new Set(), streamActivity: 0, ...blankOffer(), ...blankRejection() };
 }
 
 function blankOffer(): { revision: undefined; digest: undefined } {
@@ -209,8 +210,38 @@ export function useChatSession(chatUrl: string, sessionId?: string, resume = fal
 
 function useChatSessionHelpers(chat: Chat<ChatUIMessage>, ref: SessionRef, resume: boolean) {
   const helpers = useChat<ChatUIMessage>({ chat, resume });
+  useFallbackAttribution(helpers, ref);
   const selection = useSelectionSends(helpers), retry = { ...useTurnReading(helpers), ...useTurnResend(helpers, ref) };
   return { ...helpers, ...selection, ...retry, ...useTrackerReaders(ref), ...useTurnReaders(ref) };
+}
+
+/** Attribute the turn's assistant message when the server stamped nothing.
+ *
+ * The edge stamps every operation twice — the `x-operation-id` response
+ * header and the stream's `start.messageId` — so a stream answering this
+ * page's own POST normally enters `ownOperations` before its first frame.
+ * Neither stamp exists on a stream that is not the edge's live answer, yet
+ * attribution is sound for exactly one case: the stream answering this
+ * page's own POST (`pendingPostStream`), whose only assistant message is
+ * that POST's answer. A reconnect never opens that lane — the transport
+ * marks it only for an ok POST response — so a refusal followed by another
+ * client's replayed operation is never claimed. The claim clears the lane:
+ * the next turn re-marks it only when its own POST opens. */
+function claimableAssistant(messages: readonly ChatUIMessage[], turn: PostedTurn | undefined, status: string): string | undefined {
+  if (turn === undefined || turn.operationId !== undefined || status === "error") return undefined;
+  const last = messages.at(-1);
+  return last?.role === "assistant" ? last.id : undefined;
+}
+
+function useFallbackAttribution(helpers: UseChatHelpers<ChatUIMessage>, ref: SessionRef): void {
+  const { messages, status } = helpers;
+  useEffect(() => {
+    if (!ref.current.pendingPostStream) return;
+    const claim = claimableAssistant(messages, ref.current.turn, status);
+    if (claim === undefined) return;
+    if (ref.current.turn !== undefined) ref.current.turn.operationId = claim;
+    ref.current.ownOperations.add(claim); ref.current.pendingPostStream = false;
+  }, [messages, status, ref]);
 }
 
 /** The structured sends, whose requests carry a selection instead of an utterance. */

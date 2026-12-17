@@ -61,9 +61,9 @@ async function bodyOf(request: Request): Promise<PostedBody> {
 export function serveLiveLane(live: ClarifySequenceLive) {
   server.use(http.get(`${TEST_ORIGIN}/v1/conversations/session-native/messages`, async () => HttpResponse.json(await live.readSnapshot() as never)));
   server.use(http.get(/\/stream(?:\?.*)?$/u, async ({ request }) => {
-    /* The production gateway (`native-stream.ts`) resolves a bare reconnect
-     * to the lane's current or most recent operation, answering 204 only
-     * while nothing exists at all. */
+    /* The production gateway resolves a bare reconnect to the lane's
+     * current or most recent operation, answering 204 only while nothing
+     * exists at all. */
     const operation = new URL(request.url).searchParams.get("operation_id") ?? await live.latestOperation();
     if (operation === undefined) return new HttpResponse(null, { status: 204 });
     const response = await live.response(operation);

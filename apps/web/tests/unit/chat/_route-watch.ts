@@ -546,3 +546,50 @@ export async function openingTextRaceLive(sessionId = "session-native"): Promise
     close: () => harness.close(BACKGROUND_CONTEXT),
   };
 }
+
+export interface ClarifyFollowUpLive extends ClarifySequenceLive {
+  readonly kind: "cleared" | "kept";
+}
+
+/**
+ * A restored session whose first operation left a clarify offer open, then
+ * the page posts a follow-up WITHOUT picking a candidate:
+ * - `cleared` — the visitor typed the full title: the follow-up resolves it
+ *   cleanly (`resolve_anime` → resolved) and answers `general_qa`, which the
+ *   projection counts as closing the still-open clarification.
+ * - `kept` — the visitor typed plain small talk: the follow-up is pure prose
+ *   (no tool call at all), so the projection keeps the same clarification
+ *   open under the same id.
+ * Both share `clarifySequenceLive`'s posting semantics: nothing exists
+ * before the first POST, `drive` accepts and finishes one operation, and the
+ * snapshots follow the lane's own storage at request time.
+ */
+export async function clarifyFollowUpLive(kind: "cleared" | "kept", sessionId = "session-native"): Promise<ClarifyFollowUpLive> {
+  const followUp = kind === "cleared"
+    ? [
+        fauxAssistantMessage(fauxToolCall("resolve_anime", { title: "涼宮ハルヒの憂鬱" }), { stopReason: "toolUse" }),
+        fauxAssistantMessage(fauxToolCall("respond", { kind: "qa", message: "涼宮ハルヒの憂鬱ですね。" }), { stopReason: "toolUse" }),
+      ]
+    : [fauxAssistantMessage("こんにちは。何かお手伝いできますか？", { stopReason: "stop" })];
+  const script = [...clarifyScript(), ...followUp];
+  let calls = 0;
+  const catalog = (): Promise<Response> => {
+    calls += 1;
+    if (calls === 1) return disambiguatingCatalog()(new Request("https://catalog.invalid/resolve"));
+    return Promise.resolve(Response.json({ outcome: "resolved", match: { bangumi_id: "115908", title: "涼宮ハルヒの憂鬱", title_cn: "凉宫春日的忧郁" } }));
+  };
+  const { resources, harness, lane } = await clarifyHarness(script, catalog);
+  const operations = new Set(["op-1", "op-2"]);
+  const begin = async (operationId: string) => {
+    if (!operations.has(operationId)) throw new Error(`unknown operation ${operationId}`);
+    operations.delete(operationId);
+    await lane.accept({ kind: "prompt", prompt: "ハルヒの聖地", operationId }, BACKGROUND_CONTEXT);
+    await lane.drive({ operationId }, BACKGROUND_CONTEXT);
+  };
+  return {
+    ...liveWatchFields({ resources, harness, lane }, sessionId),
+    drive: begin,
+    kind,
+    close: () => harness.close(BACKGROUND_CONTEXT),
+  };
+}

@@ -46,6 +46,9 @@ export interface ConversationHistory {
   readonly revision: number;
   readonly pendingClarificationId: number | null;
   readonly run: SessionRunStatus | null;
+  /** A server read is in flight beyond the first load: its resolution
+   * already answers any verdict question a stream-end warrant could ask. */
+  readonly isRefetching: boolean;
   readonly retry: () => void;
 }
 
@@ -219,14 +222,14 @@ function toStatus(
 }
 
 function toConversationHistory(
-  query: { data: HistoryPage | undefined; isSuccess: boolean; isError: boolean },
+  query: { data: HistoryPage | undefined; isSuccess: boolean; isError: boolean; isRefetching: boolean },
   sessionId: string | undefined,
 ): Omit<ConversationHistory, "retry"> {
   const entries = query.data?.entries ?? [];
   const revision = query.data?.revision ?? 0;
   const pendingClarificationId = query.data?.pendingClarificationId ?? null;
   const run = query.data?.run ?? null;
-  return { status: toStatus(query, sessionId !== undefined), entries, revision, pendingClarificationId, run };
+  return { status: toStatus(query, sessionId !== undefined), entries, revision, pendingClarificationId, run, isRefetching: query.isRefetching };
 }
 
 /**

@@ -22,6 +22,11 @@ export interface SessionTracker {
    * in one conversation. It becomes `id` only when the host answers with it. */
   draftId: string | undefined;
   turn: PostedTurn | undefined;
+  /** Set when the stream answering this page's own POST opened: the one
+   * lane in which the fallback attribution may claim the trailing assistant
+   * message for the turn when the server stamps no operation identity.
+   * Cleared by the claim itself; a turn the server stamps never needs it. */
+  pendingPostStream: boolean;
   /** The saved operation whose question this page has asked again. */
   replacedOperationId: string | undefined;
   operationId: string | undefined;
@@ -111,11 +116,20 @@ async function trackedResponse(ref: SessionRef, { scope, turn }: SentRequest, re
   const rejection = await readRejection(response);
   if (ref.current.scope !== scope) return response;
   recordRejection(ref, response, rejection);
-  captureNativeIdentity(ref, response, turn);
-  return observedResponse(response, () => {
-    if (ref.current.scope !== scope) return;
-    ref.current.streamActivity = Date.now(); notify();
-  }, () => { trackStreamEnd(ref, scope, notify)(response.headers.get("x-operation-id")); });
+  captureNativeIdentity(ref, response, turn); markPostStream(ref, turn, response);
+  const activity = () => {
+    if (ref.current.scope === scope) { ref.current.streamActivity = Date.now(); notify(); }
+  };
+  return observedResponse(response, activity, () => { trackStreamEnd(ref, scope, notify)(response.headers.get("x-operation-id")); });
+}
+
+/** Mark the stream answering this page's own POST: the one stream whose
+ * trailing assistant message the fallback attribution may claim for the turn
+ * when the server stamps no operation identity on either channel. A refusal
+ * never opens this lane — only an ok response does — so another client's
+ * replayed operation is never claimed. */
+function markPostStream(ref: SessionRef, turn: PostedTurn | undefined, response: Response): void {
+  if (turn !== undefined && response.ok) ref.current.pendingPostStream = true;
 }
 
 type OutgoingTurn = Parameters<PrepareSendMessagesRequest<ChatUIMessage>>[0];
