@@ -4,6 +4,7 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../msw/node";
 import { CHAT_URL } from "../../msw/chat-handlers";
 import { TEST_ORIGIN } from "../../msw/fixtures";
+import { healthySelectionCatalog } from "./_route-watch";
 import type { ClarifySequenceLive } from "./_route-watch";
 
 /**
@@ -60,11 +61,22 @@ async function bodyOf(request: Request): Promise<PostedBody> {
 export function serveLiveLane(live: ClarifySequenceLive) {
   server.use(http.get(`${TEST_ORIGIN}/v1/conversations/session-native/messages`, async () => HttpResponse.json(await live.readSnapshot() as never)));
   server.use(http.get(/\/stream(?:\?.*)?$/u, async ({ request }) => {
-    const operation = new URL(request.url).searchParams.get("operation_id");
-    if (operation === null) return new HttpResponse(null, { status: 204 });
+    /* The production gateway (`native-stream.ts`) resolves a bare reconnect
+     * to the lane's current or most recent operation, answering 204 only
+     * while nothing exists at all. */
+    const operation = new URL(request.url).searchParams.get("operation_id") ?? await live.latestOperation();
+    if (operation === undefined) return new HttpResponse(null, { status: 204 });
     const response = await live.response(operation);
     return new HttpResponse(response.body, { status: response.status, headers: response.headers });
   }));
+}
+
+async function serveQuestion(live: ClarifySequenceLive, pending: string[]): Promise<Response> {
+  const operation = pending.shift();
+  if (operation === undefined) return HttpResponse.json({ error: "unscripted question" }, { status: 500 });
+  await live.drive(operation);
+  const response = await live.response(operation);
+  return new HttpResponse(response.body, { status: response.status, headers: response.headers });
 }
 
 /** The page's questions become the lane's operations in order; picks are
@@ -78,10 +90,22 @@ export function answerQuestions(live: ClarifySequenceLive, operations: readonly 
       picks.push(request.clone());
       return HttpResponse.json({ error: "unscripted pick" }, { status: 500 });
     }
-    const operation = pending.shift();
-    if (operation === undefined) return HttpResponse.json({ error: "unscripted question" }, { status: 500 });
-    await live.drive(operation);
-    const response = await live.response(operation);
-    return new HttpResponse(response.body, { status: response.status, headers: response.headers });
+    return serveQuestion(live, pending);
+  }));
+}
+
+/** The same wiring, except the pick actually executes: the production
+ * `executeSelection` over a healthy catalog, so a click on the LIVE card
+ * succeeds end to end exactly as the server answers it. */
+export function answerQuestionsAndPicks(live: ClarifySequenceLive, operations: readonly string[], picks: Request[]) {
+  const pending = [...operations];
+  server.use(http.post(CHAT_URL, async ({ request }) => {
+    const body = await bodyOf(request);
+    if (body.clarification_id !== undefined) {
+      picks.push(request.clone());
+      const pick = await live.executePick("115908", body.clarification_id ?? 0, healthySelectionCatalog());
+      return new HttpResponse(await pick.bytes(), { headers: pick.headers });
+    }
+    return serveQuestion(live, pending);
   }));
 }

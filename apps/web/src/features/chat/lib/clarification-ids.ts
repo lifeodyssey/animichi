@@ -20,7 +20,14 @@ function clarifyIdsIn(message: ChatUIMessage): readonly number[] {
   });
 }
 
-export function latestOwnClarification(messages: readonly ChatUIMessage[], isOwnOperation: (operationId: string) => boolean): number | undefined {
-  return messages.flatMap((message) =>
-    message.role === "assistant" && isOwnOperation(message.id) ? clarifyIdsIn(message) : []).at(-1);
+/** The newest own clarification offer, with the operation that produced it:
+ * the pair a publish needs so a late response's coverage can be judged
+ * against the transcript itself, not just the id. */
+export function latestOwnClarification(messages: readonly ChatUIMessage[], isOwnOperation: (operationId: string) => boolean): { readonly clarificationId: number; readonly operationId: string } | undefined {
+  let latest: { readonly clarificationId: number; readonly operationId: string } | undefined;
+  for (const message of messages) {
+    if (message.role !== "assistant" || !isOwnOperation(message.id)) continue;
+    for (const id of clarifyIdsIn(message)) latest = { clarificationId: id, operationId: message.id };
+  }
+  return latest;
 }

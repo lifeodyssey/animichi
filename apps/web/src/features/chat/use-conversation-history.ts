@@ -1,4 +1,4 @@
-import { skipToken, useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import type { UseQueryOptions } from "@tanstack/react-query";
 import { useCallback } from "react";
@@ -165,6 +165,14 @@ async function consistentHistory(baseUrl: string, sessionId: string, headers: He
   return consistentHistory(baseUrl, sessionId, headers, signal, attempt + 1);
 }
 
+/** The query-facing read: stamps the publish generation BEFORE the first
+ * byte goes out and applies the staleness judgment to whatever comes back. */
+async function guardedHistory(client: QueryClient, baseUrl: string, sessionId: string, signal?: AbortSignal): Promise<HistoryPage> {
+  const startedAtSeq = ledgerOf(client, baseUrl, sessionId).seq;
+  const result = await consistentHistory(baseUrl, sessionId, await authHeaders(), signal);
+  return guardVerdict(client, baseUrl, sessionId, startedAtSeq, result);
+}
+
 /** Anonymous when signed out (existing behaviour); adds a Bearer token once signed in.
  * Native history restores committed prompts and preceding operations; current
  * assistant state comes from the separate SDK snapshot/live stream. */
@@ -188,14 +196,14 @@ function retryTransient(failureCount: number, error: Error): boolean {
   return failureCount < HISTORY_TRANSIENT_RETRIES;
 }
 
-function historyQueryOptions(baseUrl: string, sessionId: string | undefined): UseQueryOptions<HistoryPage, Error, HistoryPage, (string | undefined)[]> {
+function historyQueryOptions(client: QueryClient, baseUrl: string, sessionId: string | undefined): UseQueryOptions<HistoryPage, Error, HistoryPage, (string | undefined)[]> {
   return {
     queryKey: ["chat", "history", baseUrl, sessionId],
     /* A sessionless page never reads history at all: `skipToken` is no
      * queryFn at all, so the cache cannot even poison itself with a missing
      * fetcher — and it IS the disabling, so no separate `enabled` exists
      * to disagree with it. */
-    queryFn: sessionId === undefined ? skipToken : ({ signal }: { signal: AbortSignal }) => fetchHistory(baseUrl, sessionId, signal),
+    queryFn: sessionId === undefined ? skipToken : ({ signal }: { signal: AbortSignal }) => guardedHistory(client, baseUrl, sessionId, signal),
     retry: retryTransient,
   };
 }
@@ -230,11 +238,118 @@ function toConversationHistory(
  * against the server instead of inheriting the thirty-second staleness of a
  * snapshot that predates the post. A plain completed replay publishes
  * nothing: only the page's own post can outrun the snapshot it rode. */
-export function publishPendingClarification(client: QueryClient, baseUrl: string, sessionId: string, clarificationId: number): void {
+/**
+ * The generation ledger of every clarification a page on this client has
+ * published, partitioned exactly like the cache itself: WeakMap-keyed by the
+ * QueryClient so a fresh client starts clean and the entries die with it, and
+ * per (baseUrl, sessionId) inside so neither leaks across sessions. `seq` is
+ * the monotonic generation of publishes: a `/messages` request that STARTED
+ * before the newest publish can never carry its answer, because the server
+ * only commits a clarification after the operation ends — so when such a
+ * response arrives, the published verdict is preserved instead of letting the
+ * stale read rewind the cache, and the query is re-invalidated without
+ * refetching so the next mount re-verifies rather than inheriting the rewind.
+ */
+interface PublishLedger {
+  seq: number;
+  readonly records: Map<string, { readonly operationId: string; readonly clarificationId: number }>;
+}
+
+const ledgersByClient = new WeakMap<QueryClient, Map<string, PublishLedger>>();
+
+function ledgersOf(client: QueryClient): Map<string, PublishLedger> {
+  const existing = ledgersByClient.get(client);
+  if (existing) return existing;
+  const ledgers = new Map<string, PublishLedger>();
+  ledgersByClient.set(client, ledgers);
+  return ledgers;
+}
+
+function ledgerOf(client: QueryClient, baseUrl: string, sessionId: string): PublishLedger {
+  const key = `${baseUrl}:${sessionId}`;
+  const existing = ledgersOf(client).get(key);
+  if (existing) return existing;
+  const ledger: PublishLedger = { seq: 0, records: new Map() };
+  ledgersOf(client).set(key, ledger);
+  return ledger;
+}
+
+function latestPublish(ledger: PublishLedger): { readonly operationId: string; readonly clarificationId: number } | undefined {
+  return ledger.records.get(String(ledger.seq));
+}
+
+export function publishPendingClarification(client: QueryClient, baseUrl: string, sessionId: string, clarificationId: number, operationId: string): void {
+  const ledger = ledgerOf(client, baseUrl, sessionId);
+  ledger.seq += 1;
+  ledger.records.set(String(ledger.seq), { operationId, clarificationId });
   const queryKey = ["chat", "history", baseUrl, sessionId];
   client.setQueryData<HistoryPage>(queryKey, (page) =>
     page === undefined ? undefined : { ...page, pendingClarificationId: clarificationId });
   void client.invalidateQueries({ queryKey, refetchType: "none" });
+}
+
+/** A successful pick clears the generation its id published: the verdict it
+ * wrote is closed history now, and nothing about it should survive into the
+ * staleness judgment of a late response. The generation counter still moves,
+ * so a request already in flight keeps no claim it never earned. */
+export function resolvePublishedClarification(client: QueryClient, baseUrl: string, sessionId: string, clarificationId: number): void {
+  const ledger = ledgerOf(client, baseUrl, sessionId);
+  ledger.seq += 1;
+  for (const [key, record] of ledger.records) {
+    if (record.clarificationId === clarificationId) ledger.records.delete(key);
+  }
+}
+
+/** The response's own coverage of a publish: either the transcript already
+ * records the operation's committed assistant answer, or the server's verdict
+ * names the very clarification the publish coined. Only then can the bytes
+ * speak for the verdict the publish wrote. */
+function responseCovers(result: HistoryPage, record: { readonly operationId: string; readonly clarificationId: number }): boolean {
+  if (result.pendingClarificationId === record.clarificationId) return true;
+  return result.entries.some((entry) => entry.role === "assistant" && entry.operationId === record.operationId);
+}
+
+/** The staleness judgment at the moment a response lands: a request that
+ * started BEFORE the newest publish and does not cover it is a rewind — the
+ * published verdict survives in its place and the query stays stale so the
+ * next mount re-verifies. A request that started after the publish — or a
+ * response that already covers it — is authoritative and clears the record. */
+/** The response is authoritative — the server itself already speaks for the
+ * publish: either the request went out after it (the publish was committed
+ * before the first byte left), or the returned transcript covers the
+ * operation despite the earlier start (a transient retry re-reading after
+ * the commit). The generation it covered is closed. */
+function closesGeneration(ledger: PublishLedger, startedAtSeq: number, result: HistoryPage, record: { readonly operationId: string; readonly clarificationId: number }): boolean {
+  if (startedAtSeq !== ledger.seq && !responseCovers(result, record)) return false;
+  ledger.records.delete(String(ledger.seq));
+  return true;
+}
+
+function guardVerdict(client: QueryClient, baseUrl: string, sessionId: string, startedAtSeq: number, result: HistoryPage): HistoryPage {
+  const ledger = ledgerOf(client, baseUrl, sessionId);
+  const record = latestPublish(ledger);
+  if (record === undefined || closesGeneration(ledger, startedAtSeq, result, record)) return result;
+  /* The rewind: the request predates the publish, so its bytes cannot know
+   * the newer verdict — preserve the published id in place of the stale one
+   * and re-mark the query stale without refetching, so the CURRENT page
+   * keeps the truth at zero extra reads while the next mount re-verifies. */
+  scheduleReinvalidate(client, baseUrl, sessionId);
+  return { ...result, pendingClarificationId: record.clarificationId };
+}
+
+/** A macrotask, deliberately: the success dispatch that would reset
+ * `isInvalidated` back to false rides the microtask chain this very
+ * resolution feeds, so only a task queued AFTER every microtask lands
+ * behind it — queueMicrotask would interleave mid-chain. */
+function scheduleReinvalidate(client: QueryClient, baseUrl: string, sessionId: string): void {
+  setTimeout(() => { reinvalidateStale(client, baseUrl, sessionId); }, 0);
+}
+
+/** Re-marking stale NEVER refetches: the query that just settled is idle, so
+ * the current page issues no extra read at all — the mark exists purely for
+ * the next mount, whose observer then re-verifies against the server. */
+function reinvalidateStale(client: QueryClient, baseUrl: string, sessionId: string): void {
+  void client.invalidateQueries({ queryKey: ["chat", "history", baseUrl, sessionId], refetchType: "none" });
 }
 
 /**
@@ -243,7 +358,8 @@ export function publishPendingClarification(client: QueryClient, baseUrl: string
  * writable-looking session.
  */
 export function useConversationHistory(baseUrl: string, sessionId?: string): ConversationHistory {
-  const query = useQuery(historyQueryOptions(baseUrl, sessionId));
+  const client = useQueryClient();
+  const query = useQuery(historyQueryOptions(client, baseUrl, sessionId));
   const { refetch } = query;
   const retry = useCallback(() => {
     if (sessionId === undefined) return;

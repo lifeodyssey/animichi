@@ -6,6 +6,7 @@ import { fixture, pilgrimageHarnessFor } from "../../../../../packages/agent/tes
 import { nativeWatchResponse, watchNativeOperation } from "../../../../../workers/api/src/agent/views/watch-response";
 import { selectionStream } from "../../../../../workers/api/src/agent/views/selection-stream";
 import { readHistoryStorage } from "../../../../../workers/api/src/agent/views/history";
+import { laneState } from "@earendil-works/pi-agent-core/harness/session";
 import { executeSelection, SELECTION_ENTRY, selectionEntryData } from "../../../../../packages/agent/src/selection";
 import { createCatalogClient } from "../../../../../packages/agent/src/catalog-client";
 import type { GetSessionHistoryResponse } from "@animichi/contract/session-history-contract";
@@ -407,6 +408,10 @@ export interface ClarifySequenceLive {
   /** Serve this as the POST response of the operation's own turn: the real
    * SSE the native lane emits, byte-identical to what a reconnect replays. */
   readonly response: (operationId: string) => Promise<Response>;
+  /** What a reconnect without an `operation_id` resolves to, mirroring the
+   * production gateway: the lane's current operation, or the last one once
+   * it settled — `undefined` only while nothing exists at all. */
+  readonly latestOperation: () => Promise<string | undefined>;
   readonly readSnapshot: () => Promise<GetSessionHistoryResponse>;
   /** Accepts AND finishes one operation: the page's post is what brings the
    * operation into existence, exactly as the host receives it. */
@@ -438,6 +443,10 @@ export async function clarifySequenceLive(specs: readonly { readonly operationId
       const watch = await watchNativeOperation(lane, operationId, BACKGROUND_CONTEXT);
       if (!watch) throw new Error(`the accepted operation ${operationId} holds no watch`);
       return nativeWatchResponse(watch, sessionId, operationId, new SecretScrub(), undefined);
+    },
+    latestOperation: async () => {
+      const state = (await resources.session.getValue(laneState("main"), BACKGROUND_CONTEXT))?.value as { currentOperationId?: string; lastOperationId?: string } | undefined;
+      return state?.currentOperationId ?? state?.lastOperationId;
     },
     readSnapshot: () => readHistoryStorage(resources.session, { offset: 0, limit: 100 }, BACKGROUND_CONTEXT),
     drive: begin,

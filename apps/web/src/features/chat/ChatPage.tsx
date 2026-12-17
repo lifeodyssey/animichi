@@ -198,11 +198,11 @@ function useRunningRestoreRefetch(chat: ChatSession, history: ConversationHistor
  * knows — but invalidates without refetching so a remount over the same
  * production client re-verifies instead of inheriting the snapshot's
  * staleness, while never locking the new card it just learned about. */
-function publishOnce(client: ReturnType<typeof useQueryClient>, baseUrl: string, sessionId: string | undefined, latest: number | undefined, published: { current: string | undefined }): void {
-  const key = `${sessionId ?? ""}:${String(latest ?? "")}`;
+function publishOnce(client: ReturnType<typeof useQueryClient>, baseUrl: string, sessionId: string | undefined, latest: ReturnType<typeof latestOwnClarification>, published: { current: string | undefined }): void {
+  const key = `${sessionId ?? ""}:${String(latest?.clarificationId ?? "")}`;
   if (sessionId === undefined || latest === undefined || published.current === key) return;
   published.current = key;
-  publishPendingClarification(client, baseUrl, sessionId, latest);
+  publishPendingClarification(client, baseUrl, sessionId, latest.clarificationId, latest.operationId);
 }
 
 function useOwnClarificationPublish(chat: ChatSession, baseUrl: string, sessionId: string | undefined): void {

@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
+import { resolvePublishedClarification } from "../use-conversation-history";
 import type { HistoryPage } from "../use-conversation-history";
 import type { ChatUIMessage } from "../use-chat-session";
 import type { ChatDataPart } from "@animichi/contract";
@@ -66,10 +67,12 @@ function historyKey(baseUrl: string, sessionId: string): readonly string[] {
   return ["chat", "history", baseUrl, sessionId];
 }
 
-function closeVerdict(client: ReturnType<typeof useQueryClient>, key: readonly string[], clarificationId: number): void {
+function closeVerdict(client: ReturnType<typeof useQueryClient>, key: readonly string[], baseUrl: string, sessionId: string, clarificationId: number): void {
   /* Only the verdict for THIS id closes: a snapshot already naming a newer
    * open clarification must survive — the pick that resolved the old one
-   * says nothing about the new. */
+   * says nothing about the new. The publish ledger drops the resolved id's
+   * generation the same moment, so no late response can resurrect it. */
+  resolvePublishedClarification(client, baseUrl, sessionId, clarificationId);
   client.setQueryData<HistoryPage>(key, (page) =>
     page?.pendingClarificationId === clarificationId ? { ...page, pendingClarificationId: null } : page);
   void client.invalidateQueries({ queryKey: key });
@@ -91,7 +94,7 @@ export function useClarifyResolution(baseUrl: string, sessionId: string | undefi
   const markResolved = useCallback((clarificationId: number) => {
     if (sessionId === undefined) return;
     recordResolution(client, sessionId, clarificationId);
-    closeVerdict(client, historyKey(baseUrl, sessionId), clarificationId);
+    closeVerdict(client, historyKey(baseUrl, sessionId), baseUrl, sessionId, clarificationId);
   }, [client, baseUrl, sessionId]);
   return useMemo(() => ({ resolvedIds, markResolved }), [resolvedIds, markResolved]);
 }

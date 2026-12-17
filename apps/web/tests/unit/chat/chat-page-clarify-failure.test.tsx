@@ -52,8 +52,8 @@ async function liveSequence(specs: readonly { readonly operationId: string; read
    * restore answers empty exactly as the host does for an operationless
    * conversation, so the composer never locks on a stream of nothing. */
   server.use(http.get(/\/stream(?:\?.*)?$/u, async ({ request }) => {
-    const operation = new URL(request.url).searchParams.get("operation_id");
-    if (operation === null) return new HttpResponse(null, { status: 204 });
+    const operation = new URL(request.url).searchParams.get("operation_id") ?? await live.latestOperation();
+    if (operation === undefined) return new HttpResponse(null, { status: 204 });
     const response = await live.response(operation);
     return new HttpResponse(response.body, { status: response.status, headers: response.headers });
   }));
