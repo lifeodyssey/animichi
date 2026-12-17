@@ -29,6 +29,11 @@ export interface SessionTracker {
    * fresh offers predate every history verdict. A replayed stream — even of
    * the same operation — never enters this set. */
   ownOperations: Set<string>;
+  /** Operations whose streamed response body this page read to its end — the
+   * ONLY signal a reconnect's operation is truly over. The SDK keeps
+   * `status === "ready"` while `reconnectToStream()` merely WAITS for the
+   * response headers, so no status guess can substitute for this. */
+  streamEnds: Set<string>;
   streamActivity: number;
   revision: number | undefined;
   digest: string | undefined;
@@ -94,6 +99,14 @@ function createTrackingFetch(ref: SessionRef, notify: () => void): typeof global
 
 type SentRequest = Readonly<{ scope: string; turn: PostedTurn | undefined }>;
 
+function trackStreamEnd(ref: SessionRef, scope: string, notify: () => void): (operation: string | null) => void {
+  return (operation) => {
+    if (ref.current.scope !== scope || operation === null) return;
+    ref.current.streamEnds.add(operation);
+    ref.current.streamActivity = Date.now(); notify();
+  };
+}
+
 async function trackedResponse(ref: SessionRef, { scope, turn }: SentRequest, response: Response, notify: () => void) {
   const rejection = await readRejection(response);
   if (ref.current.scope !== scope) return response;
@@ -102,7 +115,7 @@ async function trackedResponse(ref: SessionRef, { scope, turn }: SentRequest, re
   return observedResponse(response, () => {
     if (ref.current.scope !== scope) return;
     ref.current.streamActivity = Date.now(); notify();
-  });
+  }, () => { trackStreamEnd(ref, scope, notify)(response.headers.get("x-operation-id")); });
 }
 
 type OutgoingTurn = Parameters<PrepareSendMessagesRequest<ChatUIMessage>>[0];
@@ -143,12 +156,15 @@ function captureNativeIdentity(ref: SessionRef, response: Response, turn: Posted
   if (turn) { turn.operationId = operationId; ref.current.ownOperations.add(operationId); }
 }
 
-/** Observe network activity without decoding, buffering or rewriting the SDK stream. */
-function observedResponse(response: Response, activity: () => void): Response {
+/** Observe network activity without decoding, buffering or rewriting the SDK stream.
+ * `flush` is the stream's own end: the bytes are all read and the response is closed,
+ * which is exactly when a watched operation's output is complete. */
+function observedResponse(response: Response, activity: () => void, ended: () => void): Response {
   activity();
   if (!response.ok || !response.body) return response;
   const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) { activity(); controller.enqueue(chunk); },
+    flush() { ended(); },
   }));
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }

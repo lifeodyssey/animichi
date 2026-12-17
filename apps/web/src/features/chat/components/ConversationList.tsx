@@ -9,6 +9,7 @@ import type { ChatDict } from "../i18n";
 import { historyReplayCopy } from "../history-replay-copy";
 import type { ConversationHistoryStatus, HistoryEntry } from "../use-conversation-history";
 import type { ChatUIMessage } from "../use-chat-session";
+import type { ChatDataPart } from "@animichi/contract";
 import { ClarifyAuthorityProvider } from "../selection/use-clarify-pick";
 import type { ClarifyAuthority } from "../selection/use-clarify-pick";
 import { MESSAGE_LIST_CLASS, MessageText, MessageTurn } from "./MessagePresentation";
@@ -50,10 +51,14 @@ type VerdictInput = Readonly<{
   trusted: boolean;
   fresh: boolean;
   resolvedIds: ReadonlySet<number>;
+  /** Own ids a NEWER own clarification already superseded: the projection
+   * can never reopen them, so no verdict — however fresh-looking — may. */
+  supersededOwnIds: ReadonlySet<number>;
 }>;
 
 function mayPickOn(input: VerdictInput, clarificationId: number | undefined): boolean {
   if (clarificationId !== undefined && input.resolvedIds.has(clarificationId)) return false;
+  if (clarificationId !== undefined && input.supersededOwnIds.has(clarificationId)) return false;
   if (!input.trusted) return input.fresh;
   return input.fresh || clarificationId === input.pendingClarificationId;
 }
@@ -65,6 +70,42 @@ function rowAuthority(input: VerdictInput): ClarifyAuthority {
 /** The operation this stream row replays, when it commits messages under one. */
 function streamRowOperation(row: Extract<ConversationRow, { kind: "stream" }>): string | undefined {
   return row.messages.find((message) => message.role === "assistant")?.id;
+}
+
+/** The clarification id one envelope offers, when it carries a clarify card.
+ * The envelope is contract-validated at the stream boundary, so the only
+ * question left is whether this is a clarify offer with a revision. */
+function clarifyIdOf(data: ChatDataPart): number | undefined {
+  return data.intent === "clarify" ? data.data?.clarification_id : undefined;
+}
+
+/** The clarification ids this stream row's cards carry. */
+function rowClarifyIds(row: Extract<ConversationRow, { kind: "stream" }>): readonly number[] {
+  return row.messages.flatMap((message) =>
+    message.role !== "assistant" ? [] : message.parts.flatMap((part) => {
+      const id = part.type === "data-response" ? clarifyIdOf(part.data) : undefined;
+      return id === undefined ? [] : [id];
+    }));
+}
+
+/** One session holds at most ONE open clarification at a time: a newer
+ * clarify answer this page itself produced supersedes every older own id,
+ * because the server's projection can never reopen what a newer pending
+ * offer replaced. Returns the newest own clarify id plus every superseded one. */
+function ownClarifyVerdict(rows: readonly ConversationRow[], isOwnOperation: (operationId: string) => boolean): { latest: number | undefined; superseded: ReadonlySet<number> } {
+  const own = rows.flatMap((row) => {
+    if (row.kind !== "stream") return [];
+    const operation = streamRowOperation(row);
+    return operation !== undefined && isOwnOperation(operation) ? rowClarifyIds(row) : [];
+  });
+  const latest = own.at(-1);
+  return { latest, superseded: new Set(own.filter((id) => id !== latest)) };
+}
+
+/** Whether the trusted snapshot already contains this operation's committed
+ * answer: only then can its verdict speak for the card the stream replays. */
+function coversOperation(entries: readonly HistoryEntry[], operationId: string | undefined): boolean {
+  return operationId !== undefined && entries.some((entry) => entry.role === "assistant" && entry.operationId === operationId);
 }
 
 type HistoryRowProps = Readonly<{ entry: HistoryEntry; dict: ChatDict; superseded: boolean; authority: ClarifyAuthority }>;
@@ -202,16 +243,33 @@ interface AuthorityInput {
   readonly trusted: boolean;
   readonly resolvedIds: ReadonlySet<number>;
   readonly isOwnOperation: (operationId: string) => boolean;
+  readonly latestOwnId: number | undefined;
+  readonly supersededOwnIds: ReadonlySet<number>;
+  readonly covered: boolean;
+}
+
+/** The fresh exception, in full: this page's OWN stream row, carrying the
+ * NEWEST own clarification — or none competing with it — and not yet covered
+ * by the trusted snapshot. An older own id never qualifies, however new the
+ * row it rides: the offer it shows was superseded the moment the newer one
+ * streamed. A covered row obeys the verdict like any other, because the
+ * snapshot it came with already knows the operation's committed answer. */
+function isFreshRow(input: AuthorityInput): boolean {
+  if (input.row.kind !== "stream" || input.covered) return false;
+  const operation = streamRowOperation(input.row);
+  if (operation === undefined || !input.isOwnOperation(operation)) return false;
+  const ids = rowClarifyIds(input.row);
+  return ids.length === 0 || ids.every((id) => !input.supersededOwnIds.has(id));
 }
 
 function authorityOf(input: AuthorityInput): ClarifyAuthority {
-  if (input.row.kind === "history") return rowAuthority({ ...input, fresh: false });
-  const operation = streamRowOperation(input.row);
-  return rowAuthority({ ...input, fresh: operation !== undefined && input.isOwnOperation(operation) });
+  return rowAuthority({ ...input, fresh: isFreshRow(input) });
 }
 
 interface RowListProps {
   readonly rows: readonly ConversationRow[];
+  /** The trusted snapshot's rows: coverage for a replayed operation. */
+  readonly entries: readonly HistoryEntry[];
   readonly dict: ChatDict;
   readonly supersededKeys: ReadonlySet<string>;
   readonly status: ChatStatus;
@@ -224,11 +282,13 @@ interface RowListProps {
   readonly isOwnOperation: (operationId: string) => boolean;
 }
 
-function RowList({ rows, dict, supersededKeys, status, lastId, settledDurationMs, sessionId, pendingClarificationId, trusted, resolvedIds, isOwnOperation }: RowListProps) {
+function RowList({ rows, dict, supersededKeys, status, lastId, settledDurationMs, sessionId, pendingClarificationId, trusted, resolvedIds, isOwnOperation, entries }: RowListProps) {
   if (rows.length === 0) return null;
+  const verdict = ownClarifyVerdict(rows, isOwnOperation);
   return <ol key={sessionId} className={`chat-conversation ${MESSAGE_LIST_CLASS}`}>
     {rows.map((row) => <RowView key={row.key} row={row} dict={dict} supersededKeys={supersededKeys} status={status} lastId={lastId} settledDurationMs={settledDurationMs}
-      authority={authorityOf({ row, pendingClarificationId, trusted, resolvedIds, isOwnOperation })} />)}
+      authority={authorityOf({ row, pendingClarificationId, trusted, resolvedIds, isOwnOperation, latestOwnId: verdict.latest, supersededOwnIds: verdict.superseded,
+        covered: trusted && row.kind === "stream" && coversOperation(entries, streamRowOperation(row)) })} />)}
   </ol>;
 }
 
@@ -268,7 +328,7 @@ export function ConversationList({ entries, messages, dict, status, pendingClari
   const merged = useMergedConversation(shown, messages);
   if (isBareList(shown, merged.rows, historyStatus)) return null;
   return <ListSection shown={shown} messages={messages} historyStatus={historyStatus} onRetry={onRetry}
-    rows={merged.rows} dict={dict} supersededKeys={merged.supersededKeys} status={status}
+    rows={merged.rows} entries={shown} dict={dict} supersededKeys={merged.supersededKeys} status={status}
     lastId={merged.lastId} settledDurationMs={settledDurationMs} sessionId={sessionId}
     pendingClarificationId={pendingClarificationId ?? null} trusted={historyStatus === "success"}
     resolvedIds={resolvedIds ?? EMPTY_RESOLUTIONS} isOwnOperation={isOwnOperation ?? NEVER_OWNED} />;

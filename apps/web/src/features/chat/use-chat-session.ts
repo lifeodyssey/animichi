@@ -33,7 +33,7 @@ const dataPartSchemas = {
 type SessionRef = RefObject<SessionTracker>;
 
 function emptyTracker(scope: string, sessionId: string | undefined): SessionTracker {
-  return { scope, id: sessionId, draftId: undefined, turn: undefined, replacedOperationId: undefined, operationId: undefined, ownOperations: new Set(), streamActivity: 0, ...blankOffer(), ...blankRejection() };
+  return { scope, id: sessionId, draftId: undefined, turn: undefined, replacedOperationId: undefined, operationId: undefined, ownOperations: new Set(), streamEnds: new Set(), streamActivity: 0, ...blankOffer(), ...blankRejection() };
 }
 
 function blankOffer(): { revision: undefined; digest: undefined } {
@@ -141,15 +141,26 @@ function useScopedChat(chatUrl: string, scope: string, ref: SessionRef, notify: 
  * follow-up requests through the transport's `prepareSendMessagesRequest`,
  * which also derives the per-message `x-turn-id` (W1 #1220).
  */
+function useOperationReaders(ref: SessionRef) {
+  return {
+    operationIdOf: useCallback(() => ref.current.operationId, [ref]),
+    isOwnOperation: useCallback((operationId: string) => ref.current.ownOperations.has(operationId), [ref]),
+    streamEnded: useCallback((operationId: string) => ref.current.streamEnds.has(operationId), [ref]),
+  };
+}
+
+function useRejectionReaders(ref: SessionRef) {
+  return {
+    lastHttpStatus: useCallback(() => ref.current.lastHttpStatus, [ref]),
+    lastErrorCode: useCallback(() => ref.current.lastErrorCode, [ref]),
+    lastQuotaResetsAt: useCallback(() => ref.current.lastQuotaResetsAt, [ref]),
+  };
+}
+
 function useTrackerReaders(ref: SessionRef) {
-  const operationIdOf = useCallback(() => ref.current.operationId, [ref]);
-  const isOwnOperation = useCallback((operationId: string) => ref.current.ownOperations.has(operationId), [ref]);
   const sessionIdOf = useCallback(() => ref.current.id, [ref]);
   const sessionOfferOf = useCallback(() => offerOf(ref), [ref]);
-  const lastHttpStatus = useCallback(() => ref.current.lastHttpStatus, [ref]);
-  const lastErrorCode = useCallback(() => ref.current.lastErrorCode, [ref]);
-  const lastQuotaResetsAt = useCallback(() => ref.current.lastQuotaResetsAt, [ref]);
-  return { streamActivity: ref.current.streamActivity, operationIdOf, isOwnOperation, sessionIdOf, sessionOfferOf, lastHttpStatus, lastErrorCode, lastQuotaResetsAt };
+  return { streamActivity: ref.current.streamActivity, sessionIdOf, sessionOfferOf, ...useOperationReaders(ref), ...useRejectionReaders(ref) };
 }
 
 /** What the retry reads of the turns this page has posted and replaced. */

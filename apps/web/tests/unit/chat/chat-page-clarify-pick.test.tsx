@@ -156,7 +156,11 @@ describe("clarify → pick → results (W1 #1220, MSW seam)", () => {
     // server just called stale — a third turn never leaves the browser.
     const reconnects = reconnectPaths();
     fireEvent.click(screen.getByRole("button", { name: en.errorStates.d16Retry }));
-    await waitFor(() => { expect(reconnects).toEqual(["/v1/conversations/s-fixture/stream"]); });
+    /* The reconnect reads the conversation the host echoed back — the page's
+     * own minted id (#1901), which is what the recorded stream now names in
+     * both header and final frame. */
+    await waitFor(() => { expect(reconnects).toHaveLength(1); });
+    expect(reconnects[0]).toMatch(/^\/v1\/conversations\/[0-9a-f-]{36}\/stream$/u);
     expect(sent).toHaveLength(2);
   });
 });

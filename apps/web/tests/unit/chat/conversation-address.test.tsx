@@ -15,7 +15,7 @@ import { applyCpuContentionBudget } from "./cpu-contention-budget";
 applyCpuContentionBudget();
 
 const ja = chatDictFor("ja");
-const ASSIGNED = "sess-1337";
+const ASSIGNED = "01992000-0000-7000-8000-000000001337";
 const ROUTE_CARD_TEXT = "宇治の聖地を2件、徒歩ルートにまとめました。";
 
 beforeEach(() => { setLanguages(["ja"]); });
@@ -23,6 +23,14 @@ beforeEach(() => { setLanguages(["ja"]); });
 function sendText(text: string): void {
   fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: ja.send }));
+}
+
+/** The conversation id the page itself minted for this draft and posted
+ * under (#1901): production echoes THAT id — the test cannot name one for
+ * the host, because the host no longer assigns ids a minted draft did not
+ * already have. */
+function capturePostedSession(posted: { current: string | null }) {
+  return (request: Request) => { posted.current = request.headers.get("x-session-id"); };
 }
 
 function makeAssistantMessage(sessionId: string | null, id = "m1"): ChatUIMessage {
@@ -52,13 +60,15 @@ describe("assignedSessionId", () => {
 });
 
 describe("the chat page publishes its conversation to the address bar", () => {
-  it("writes the assigned session id into ?session= so a return resumes it", async () => {
-    server.use(chatStreamHandler("search", { sessionId: ASSIGNED }));
+  it("writes the posted session id into ?session= so a return resumes it", async () => {
+    const posted: { current: string | null } = { current: null };
+    server.use(chatStreamHandler("search", { spy: capturePostedSession(posted) }));
     const router = renderChatPage();
     sendText("ユーフォ");
     await screen.findByText(ROUTE_CARD_TEXT);
     await waitFor(() => {
-      expect(router.state.location.search).toEqual({ session: ASSIGNED });
+      expect(posted.current).toBeTruthy();
+      expect(router.state.location.search).toEqual({ session: posted.current });
     });
   });
 
@@ -68,24 +78,30 @@ describe("the chat page publishes its conversation to the address bar", () => {
   // on its own, so this pins the rendered `href`s rather than the mechanism —
   // a reader frozen to its first render leaves the URL correct and this
   // assertion red.
-  it("hands the assigned id to every settings link, not just to the address bar", async () => {
-    server.use(chatStreamHandler("search", { sessionId: ASSIGNED }));
+  it("hands the posted id to every settings link, not just to the address bar", async () => {
+    const posted: { current: string | null } = { current: null };
+    server.use(chatStreamHandler("search", { spy: capturePostedSession(posted) }));
     renderChatPage();
     sendText("ユーフォ");
     await screen.findByText(ROUTE_CARD_TEXT);
     await waitFor(() => {
+      expect(posted.current).toBeTruthy();
       const hrefs = screen.getAllByRole("link", { name: ja.appbar.settings })
         .map((link) => link.getAttribute("href"));
-      expect(hrefs).toEqual([`/settings?session=${ASSIGNED}`, `/settings?session=${ASSIGNED}`]);
+      expect(hrefs).toEqual([`/settings?session=${String(posted.current)}`, `/settings?session=${String(posted.current)}`]);
     });
   });
 
   it("keeps the conversation on screen: its own publication is not a new entry", async () => {
-    server.use(chatStreamHandler("search", { sessionId: ASSIGNED }));
+    const posted: { current: string | null } = { current: null };
+    server.use(chatStreamHandler("search", { spy: capturePostedSession(posted) }));
     const router = renderChatPage();
     sendText("ユーフォ");
     await screen.findByText(ROUTE_CARD_TEXT);
-    await waitFor(() => { expect(router.state.location.search).toEqual({ session: ASSIGNED }); });
+    await waitFor(() => {
+      expect(posted.current).toBeTruthy();
+      expect(router.state.location.search).toEqual({ session: posted.current });
+    });
     expect(screen.getByText(ROUTE_CARD_TEXT)).toBeTruthy();
     expect(screen.getAllByText("ユーフォ")).not.toHaveLength(0);
   });

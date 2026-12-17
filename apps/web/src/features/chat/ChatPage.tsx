@@ -121,9 +121,12 @@ function useFailedPick(clarifyPick: ClarifyPickTurn) {
 }
 
 /** Tray state: the recompute + clarify-pick turns, their masked failure, and the spot store. */
-function useTrayResolution(clarifyPick: ClarifyPickTurn, baseUrl: string, sessionKey: string | undefined) {
-  const resolution = useClarifyResolution(baseUrl, sessionKey);
-  useResolveSucceededPicks(clarifyPick, resolution.markResolved);
+function useTrayResolution(clarifyPick: ClarifyPickTurn, baseUrl: string, chat: ChatSession, entrySession: string | undefined) {
+  /* The resolution is keyed by the LIVE session id — a fresh draft answers
+   * its first clarify offer only after the host has assigned one, so keying
+   * by the entry search would record it under nothing at all. */
+  const resolution = useClarifyResolution(baseUrl, chat.sessionIdOf() ?? entrySession);
+  useResolveSucceededPicks(clarifyPick, chat.messages, resolution.markResolved);
   return resolution;
 }
 
@@ -133,7 +136,7 @@ function useTrayState(chat: ChatSession, gate: TurnFailureGate, sessionKey: stri
   const recompute = useRecomputeTurn(chat, sessionKey);
   const failure = maskRecomputeFailure(recompute, turn.view);
   const selection = useSpotSelectionState(sessionKey);
-  const resolution = useTrayResolution(clarifyPick, baseUrl, sessionKey);
+  const resolution = useTrayResolution(clarifyPick, baseUrl, chat, sessionKey);
   const locked = turn.quota.locked;
   return { recompute: lockedRecompute(recompute, locked), clarifyPick: lockedClarifyPick(clarifyPick, locked), failure, selection, quota: turn.quota, resolution };
 }
@@ -159,18 +162,31 @@ function useHeroSends(hero: HeroSession, chat: ChatSession, health: BackendHealt
 
 /** A restore whose snapshot caught the operation still RUNNING holds a
  * verdict from before its clarify card existed: `null`, which would lock the
- * card the stream then delivers. Once that stream settles, re-read the
- * verdict exactly once per snapshot — a completed replay whose snapshot was
- * already final never earns this read, and neither does any other turn. */
+ * card the stream then delivers. The verdict is re-read exactly once per
+ * snapshot — and only once the operation's stream has truly ENDED, never
+ * when the SDK's `ready` merely reflects a reconnect still waiting for its
+ * response headers: a re-read fired that early consumes the one latch with
+ * a verdict that cannot have moved yet. A completed replay whose snapshot
+ * was already final never earns this read, and neither does any other turn. */
+function shouldRefetch(chat: ChatSession, history: ConversationHistory, latch: string, latched: string | undefined): boolean {
+  if (latched === latch || history.run?.status !== "running") return false;
+  return chat.streamEnded(history.run.run_id);
+}
+
+function stepRestoreRefetch(chat: ChatSession, history: ConversationHistory, latched: { current: string | undefined }): void {
+  if (history.status !== "success" || history.run === null) return;
+  const latch = `${String(history.revision)}:${history.run.run_id}`;
+  if (!shouldRefetch(chat, history, latch, latched.current)) return;
+  latched.current = latch;
+  history.retry();
+}
+
 function useRunningRestoreRefetch(chat: ChatSession, history: ConversationHistory): void {
   const latched = useRef<string | undefined>(undefined);
+  const streamActivity = chat.streamActivity;
   useEffect(() => {
-    if (history.status !== "success" || history.run?.status !== "running") return;
-    const latch = `${String(history.revision)}:${history.run.run_id}`;
-    if (latched.current === latch || isTurnActive(chat.status)) return;
-    latched.current = latch;
-    history.retry();
-  }, [chat.status, history]);
+    stepRestoreRefetch(chat, history, latched);
+  }, [chat, streamActivity, history]);
 }
 
 function useChatWiring(hero: HeroSession, chat: ChatSession, health: BackendHealth, history: ConversationHistory): void {

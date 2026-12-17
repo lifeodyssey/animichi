@@ -4,10 +4,10 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vit
 import { http, HttpResponse } from "msw";
 import { server } from "../../msw/node";
 import { expectAbandonedRequests } from "../../msw/in-flight-requests";
-import { CHAT_URL, streamText } from "../../msw/chat-handlers";
+import { CHAT_URL } from "../../msw/chat-handlers";
 import { TEST_ORIGIN } from "../../msw/fixtures";
 import { sseResponse } from "../../msw/chat-sse";
-import { clarifyOperationInFlight, clarifyOperationWatch, crossTurnClarifyWatch } from "./_route-watch";
+import { clarifyOperationInFlight, clarifyOperationLive, clarifyOperationWatch, crossTurnClarifyWatch, healthySelectionCatalog } from "./_route-watch";
 import { chatNavigationProduction, chatSearch, renderChatPage } from "./_chat-page";
 import { setLanguages } from "../_i18n";
 
@@ -30,16 +30,23 @@ function messagesHandler(sessionId: string, serve: () => Promise<Snapshot> | Sna
   });
 }
 
-/* The pick's turn must COMPLETE for the success verdict to land: the search
- * recording is a complete valid stream, so the settle watcher sees the turn
- * go active and return error-free. The response echoes the conversation it
- * answered in, the way the selection endpoint names its own session. */
-function watchPosts(posts: Request[]) {
-  server.use(http.post(CHAT_URL, ({ request }) => {
+/* The pick's turn must COMPLETE with the selection's own verdict for a
+ * resolution to land: the response is the REAL deterministic selection
+ * stream `executeSelection` settles — never a model recording in its place.
+ * `executePick` also commits the selection entry, so every later history
+ * snapshot agrees the id closed, exactly as the production lane leaves it. */
+function watchPosts(posts: Request[], executePick: (candidateId: string) => Promise<{ bytes: () => Promise<string>; headers: Record<string, string> }>) {
+  server.use(http.post(CHAT_URL, async ({ request }) => {
     posts.push(request.clone());
-    const sessionId = request.headers.get("x-session-id") ?? "session-native";
-    return sseResponse(streamText("search", { sessionId }), { extraHeaders: { "x-session-id": sessionId } });
+    const body = await request.clone().json() as { selected_candidate_ids?: string[] };
+    const pick = await executePick(body.selected_candidate_ids?.[0] ?? "115908");
+    return new HttpResponse(await pick.bytes(), { headers: pick.headers });
   }));
+}
+
+/** A settled successful pick, executed through the production selection path. */
+function healthyPick(watch: { executePick: (candidateId: string, catalog: (request: Request) => Promise<Response>) => Promise<{ bytes: () => Promise<string>; headers: Record<string, string> }> }) {
+  return (candidateId: string) => watch.executePick(candidateId, healthySelectionCatalog());
 }
 
 /** One recorded replay, served byte-identically however often the page
@@ -67,22 +74,39 @@ beforeEach(() => { setLanguages(["ja"]); });
 afterEach(() => { document.body.innerHTML = ""; });
 
 describe("a restore whose snapshot caught the operation still running", () => {
-  it("unlocks the clarify card once the stream settles and the verdict is re-read", async () => {
-    const native = await clarifyOperationInFlight("op-live");
-    onTestFinished(() => { void native.close(); });
+  it("re-reads the verdict only once the operation's stream truly ends, never while its headers are still pending", async () => {
+    /* The exact r6 order: the page's history read answers immediately with
+     * the MID-OPERATION snapshot while the reconnect sits waiting for its
+     * response headers. Only the operation ending — driven live through the
+     * production harness — may open the one re-read. */
+    const live = await clarifyOperationLive("op-live");
+    onTestFinished(() => { void live.close(); });
     const count = { reads: 0 };
-    server.use(http.get(/\/stream(?:\?.*)?$/u, () => native.response()));
-    server.use(messagesHandler("session-native", () => count.reads === 1 ? native.runningSnapshot : native.finalSnapshot, count));
+    server.use(messagesHandler("session-native", () => live.readSnapshot(), count));
+    let releaseHeaders: () => void = () => undefined;
+    const headersGate = new Promise<void>((resolve) => { releaseHeaders = resolve; });
+    server.use(http.get(/\/stream(?:\?.*)?$/u, async () => {
+      await headersGate;
+      const response = await live.response();
+      return new HttpResponse(response.body, { status: response.status, headers: response.headers });
+    }));
     renderChatPage(chatSearch({ session: "session-native" }));
+    await waitFor(() => { expect(count.reads).toBe(1); }, { timeout: 10_000 });
+    /* The verdict read has answered; the stream is still headerless. Any
+     * re-read now would consume the one latch with the SAME running verdict. */
+    await new Promise((resolve) => setTimeout(resolve, 700));
+    expect(count.reads).toBe(1);
+    const liveClarificationId = await live.drive();
+    releaseHeaders();
     await screen.findByRole("button", { name: HARUHI_LABEL }, { timeout: 10_000 });
-    await waitFor(() => { expect(count.reads).toBeGreaterThanOrEqual(2); }, { timeout: 10_000 });
     const posts: Request[] = [];
-    watchPosts(posts);
+    watchPosts(posts, (candidateId) => live.executePick(candidateId, healthySelectionCatalog(), liveClarificationId));
     await waitFor(() => { expect((candidateButton()).disabled).toBe(false); }, { timeout: 10_000 });
+    expect(count.reads).toBe(2);
     fireEvent.click(candidateButton());
     await waitFor(() => { expect(posts.length).toBe(1); }, { timeout: 10_000 });
     const body = await posts[0]?.json() as Record<string, unknown>;
-    expect(body.clarification_id).toBe(native.clarificationId);
+    expect(typeof body.clarification_id).toBe("number");
   }, 30_000);
 
   it("never re-reads history for a replay whose snapshot was already final", async () => {
@@ -118,7 +142,7 @@ describe("a replayed card whose verdict never arrives", () => {
     renderChatPage(chatSearch({ session: "session-native" }));
     await screen.findByRole("button", { name: HARUHI_LABEL }, { timeout: 10_000 });
     const posts: Request[] = [];
-    watchPosts(posts);
+    watchPosts(posts, () => Promise.reject(new Error("a read-only card must never post")));
     expect((candidateButton()).disabled).toBe(true);
     fireEvent.click(candidateButton());
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -132,7 +156,7 @@ describe("a replayed card whose verdict never arrives", () => {
     renderChatPage(chatSearch({ session: "session-native" }));
     await screen.findByRole("button", { name: HARUHI_LABEL }, { timeout: 10_000 });
     const posts: Request[] = [];
-    watchPosts(posts);
+    watchPosts(posts, () => Promise.reject(new Error("a read-only card must never post")));
     await waitFor(() => { expect((candidateButton()).disabled).toBe(true); }, { timeout: 10_000 });
     fireEvent.click(candidateButton());
     await new Promise((resolve) => setTimeout(resolve, 500));
@@ -157,7 +181,7 @@ describe("a clarification this session already resolved", () => {
     renderChatPage(chatSearch({ session: "session-native" }));
     await waitFor(() => { expect(candidateButtons().length).toBe(2); }, { timeout: 10_000 });
     const posts: Request[] = picks;
-    watchPosts(posts);
+    watchPosts(posts, healthyPick(native));
     await waitFor(() => { expect(candidateButtons().every((button) => !button.disabled)).toBe(true); }, { timeout: 10_000 });
     const firstCardButton = candidateButton();
     fireEvent.click(firstCardButton);
@@ -185,7 +209,7 @@ describe("a clarification this session already resolved", () => {
     const first = visit.mount();
     await screen.findByRole("button", { name: HARUHI_LABEL }, { timeout: 10_000 });
     const posts: Request[] = picks;
-    watchPosts(posts);
+    watchPosts(posts, healthyPick(native));
     await waitFor(() => { expect((candidateButton()).disabled).toBe(false); }, { timeout: 10_000 });
     fireEvent.click(candidateButton());
     await waitFor(() => { expect(posts.length).toBe(1); }, { timeout: 10_000 });

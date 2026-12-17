@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { chatDictFor } from "../../../src/features/chat/i18n";
 import { setLanguages } from "../_i18n";
 import { server } from "../../msw/node";
-import { answeredWith, neverArrived, scriptedChat } from "../../msw/scripted-chat";
+import { answeredWith, droppedMidway, neverArrived, scriptedChat } from "../../msw/scripted-chat";
 import { chatStreamHandler, chatStreamRetryHandler } from "../../msw/chat-handlers";
 import { chatSearch, renderChatPage } from "./_chat-page";
 import { ask, askedBubbles, press } from "./retry-journey";
@@ -129,10 +129,30 @@ describe("stream error", () => {
     const { posts } = scriptedChat([neverArrived, answered]);
     renderChatPage();
     ask(QUESTION);
+    /* The failure shows BEFORE the retry, and is gone once the retry lands. */
+    await waitFor(() => { expect(screen.queryByRole("alert")).toBeTruthy(); });
     await press(ja.errorStates.d4Retry);
     await screen.findByText(ANSWER);
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(posts).toHaveLength(2);
     expect(posts[1]?.turn).toBe(posts[0]?.turn);
+    expect(askedBubbles()).toEqual([QUESTION]);
+  });
+
+  it("recovers a dropped stream that already had an operation by reading it back over GET", async () => {
+    /* The host TOOK this turn — `droppedMidway` answers with operation
+     * identity before the wire dies — so the retry cannot post again: it
+     * reads the operation's stream back, the second POST never exists. */
+    const { posts, reads } = scriptedChat([droppedMidway("op-stream")], (sessionId) =>
+      answered(sessionId));
+    renderChatPage();
+    ask(QUESTION);
+    await waitFor(() => { expect(screen.queryByRole("alert")).toBeTruthy(); });
+    await press(ja.errorStates.d4Retry);
+    await screen.findByText(ANSWER);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(posts).toHaveLength(1);
+    expect(reads.length).toBeGreaterThanOrEqual(1);
     expect(askedBubbles()).toEqual([QUESTION]);
   });
 });

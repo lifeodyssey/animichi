@@ -105,10 +105,15 @@ describe("session switch resets the chat instance", () => {
 
 describe("failure-signal observability", () => {
   it("exposes the captured session id for disconnect recovery", async () => {
-    server.use(chatStreamHandler("search", { sessionId: "srv-7" }));
+    /* The host echoes the page's own minted id (#1901): the tracker follows
+     * whatever the streamed frames name, and here that is the id the page
+     * itself posted under. */
+    let posted: string | null = null;
+    server.use(chatStreamHandler("search", { spy: (request) => { posted = request.headers.get("x-session-id"); } }));
     const view = renderSession();
     await sendAndSettle(view, "ユーフォ");
-    expect(view.result.current.sessionIdOf()).toBe("srv-7");
+    expect(posted).toBeTruthy();
+    expect(view.result.current.sessionIdOf()).toBe(posted);
   });
 
   it("records the HTTP status of a rejected chat request for classification", async () => {

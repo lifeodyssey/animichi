@@ -108,15 +108,18 @@ function responseSessionId(request: Request, body: string): string {
 }
 
 /** A chat POST that observes the request, then streams a prebuilt SSE body
- * under the operation identity the native edge stamps on its own responses. */
+ * under the operation identity the native edge stamps on its own responses.
+ * The final frame's `session_id` echoes the same conversation the header
+ * names — the host never disagrees with itself across body and headers. */
 export function chatStreamPost(body: string, options: ChatStreamOptions = {}): HttpHandler {
   return http.post(
     CHAT_URL,
     ({ request }) => {
       options.spy?.(request);
       const operationId = turnOperationId(request);
-      const headers = { "x-operation-id": operationId, "x-session-id": responseSessionId(request, body) };
-      return sseResponse(stampStreamIdentity(body, operationId), { extraHeaders: headers });
+      const sessionId = responseSessionId(request, body);
+      const headers = { "x-operation-id": operationId, "x-session-id": sessionId };
+      return sseResponse(stampStreamIdentity(patchSessionId(body, sessionId), operationId), { extraHeaders: headers });
     },
     { once: options.once === true },
   );
