@@ -86,13 +86,37 @@ export function streamText(name: ChatStreamFixture, options: ChatStreamOptions):
   );
 }
 
-/** A chat POST that observes the request, then streams a prebuilt SSE body. */
+/** The operation a POSTed turn opens. The recordings predate the native
+ * tier's `x-operation-id`/`start.messageId` identity, so the harness derives
+ * it exactly the way the production edge makes it stable: one operation per
+ * turn idempotency key, so a resent turn lands in the SAME operation. */
+function turnOperationId(request: Request): string {
+  return `op-${request.headers.get("x-turn-id") ?? "anonymous"}`;
+}
+
+/** Stamp the stream's opening frame with the operation id, matching the
+ * production `start` frame whose `messageId` IS the operation id. */
+function stampStreamIdentity(body: string, operationId: string): string {
+  return body.replace('data: {"type":"start"}', `data: {"type":"start","messageId":"${operationId}"}`);
+}
+
+/** The session the response answers under: the edge echoes the client's own
+ * id when the offer names one (a minted conversation keeps its identity) and
+ * assigns one only when the client sent none. */
+function responseSessionId(request: Request, body: string): string {
+  return request.headers.get("x-session-id") ?? /"session_id":"([^"]+)"/.exec(body)?.[1] ?? "s-fixture";
+}
+
+/** A chat POST that observes the request, then streams a prebuilt SSE body
+ * under the operation identity the native edge stamps on its own responses. */
 export function chatStreamPost(body: string, options: ChatStreamOptions = {}): HttpHandler {
   return http.post(
     CHAT_URL,
     ({ request }) => {
       options.spy?.(request);
-      return sseResponse(body);
+      const operationId = turnOperationId(request);
+      const headers = { "x-operation-id": operationId, "x-session-id": responseSessionId(request, body) };
+      return sseResponse(stampStreamIdentity(body, operationId), { extraHeaders: headers });
     },
     { once: options.once === true },
   );

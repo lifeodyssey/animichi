@@ -89,3 +89,17 @@ void test("a session without any clarification publishes null, not an invention"
   await drive([fauxAssistantMessage(fauxToolCall("respond", { kind: "qa", message: "Answer." }), { stopReason: "toolUse" })]);
   assert.equal(await pendingOf(storage), null);
 });
+
+void test("a malformed old selection record degrades the verdict to null instead of failing the read", async (t) => {
+  /* A record written against an older shape may no longer satisfy the
+   * selection schema; the transcript stays readable and every clarify card
+   * falls back to read-only — the safe direction. */
+  const { storage, session, drive } = openSession(t);
+  await drive(clarifyTurn());
+  const branch = await session.branch("main", context);
+  assert.ok(branch);
+  await branch.appendCustomEntry("animichi.selection", { requestKey: "old-pick", origin: "server", result: { step: 42, status: "ok" } }, context);
+  const page = await readHistoryStorage(storage, { offset: 0, limit: 100 }, context);
+  assert.equal(page.pending_clarification_id, null, "an unreadable verdict is no verdict: cards stay read-only");
+  assert.ok(page.messages.length > 0, "the transcript itself survives the malformed record");
+});

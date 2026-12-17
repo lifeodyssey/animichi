@@ -2,7 +2,9 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/contex
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { projectPilgrimage } from "../../../../../packages/agent/src/pilgrimage-projection";
 import { fixture, pilgrimageHarnessFor } from "../../../../../packages/agent/test/native-tool-fixture";
-import { nativeWatchResponse } from "../../../../../workers/api/src/agent/views/watch-response";
+import { nativeWatchResponse, watchNativeOperation } from "../../../../../workers/api/src/agent/views/watch-response";
+import { readHistoryStorage } from "../../../../../workers/api/src/agent/views/history";
+import type { GetSessionHistoryResponse } from "@animichi/contract/session-history-contract";
 import { SecretScrub } from "../../../../../workers/api/src/agent/egress/secret-scrub";
 
 export interface RoutePointSpec {
@@ -139,4 +141,89 @@ export async function proseOperationWatch(operationId: string, message: string, 
   await lane.drive({ operationId }, BACKGROUND_CONTEXT);
   const response = async () => nativeWatchResponse(await lane.watch(BACKGROUND_CONTEXT), sessionId, operationId, new SecretScrub(), undefined);
   return { response, close: () => harness.close(BACKGROUND_CONTEXT) };
+}
+
+const HARUHI_CANDIDATES = [
+  { bangumi_id: "115908", title: "涼宮ハルヒの憂鬱", title_cn: "凉宫春日的忧郁", points_count: 3 },
+  { bangumi_id: "117696", title: "長門有希ちゃんの消失", points_count: 1 },
+];
+
+function clarifyScript() {
+  return [
+    fauxAssistantMessage(fauxToolCall("resolve_anime", { title: "ハルヒ" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxToolCall("respond", { kind: "clarify", reason: "anime_ambiguity", message: "どちらの作品ですか？" }), { stopReason: "toolUse" }),
+  ];
+}
+
+async function clarifyHarness(script = clarifyScript()) {
+  const resources = await fixture(() => Promise.resolve(Response.json({ outcome: "needs_disambiguation", reason: "anime_ambiguity", candidates: HARUHI_CANDIDATES })));
+  const { harness } = (await pilgrimageHarnessFor(resources.toolContext, script));
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  return { resources, harness, lane };
+}
+
+export interface InFlightClarifyWatch {
+  /** The snapshot as the host served it MID-OPERATION: user row only,
+   * `run.status` still `running`, the verdict not yet coined. */
+  readonly runningSnapshot: GetSessionHistoryResponse;
+  /** The snapshot after the operation settled: the verdict is the card's id. */
+  readonly finalSnapshot: GetSessionHistoryResponse;
+  readonly response: () => Promise<Response>;
+  readonly clarificationId: number;
+  readonly close: () => Promise<unknown>;
+}
+
+/**
+ * The restore mid-flight: the prompt is accepted, the snapshot is read BEFORE
+ * the operation drives, exactly the order a reopened page meets it in, and
+ * only then does the operation complete its clarify answer. The replay the
+ * page resumes is the production watch response of that same operation.
+ */
+export async function clarifyOperationInFlight(operationId: string, sessionId = "session-native"): Promise<InFlightClarifyWatch> {
+  const { resources, harness, lane } = await clarifyHarness();
+  await lane.accept({ kind: "prompt", prompt: "ハルヒの聖地", operationId }, BACKGROUND_CONTEXT);
+  const runningSnapshot = await readHistoryStorage(resources.session, { offset: 0, limit: 100 }, BACKGROUND_CONTEXT);
+  const watch = await watchNativeOperation(lane, operationId, BACKGROUND_CONTEXT);
+  await lane.drive({ operationId }, BACKGROUND_CONTEXT);
+  const finalSnapshot = await readHistoryStorage(resources.session, { offset: 0, limit: 100 }, BACKGROUND_CONTEXT);
+  const entries = await resources.session.findEntries(undefined, BACKGROUND_CONTEXT);
+  const clarificationId = projectPilgrimage(entries).clarification?.id;
+  if (clarificationId === undefined || !watch) throw new Error("the driven operation holds no open clarification");
+  const response = () => Promise.resolve(nativeWatchResponse(watch, sessionId, operationId, new SecretScrub(), undefined));
+  return { runningSnapshot, finalSnapshot, response, clarificationId, close: () => harness.close(BACKGROUND_CONTEXT) };
+}
+
+export interface CrossTurnClarifyWatch {
+  /** The FIRST turn's card as the transcript saved it: same clarification id. */
+  readonly firstSnapshot: GetSessionHistoryResponse;
+  /** The SECOND turn's replay, whose card repeats the still-open id. */
+  readonly response: () => Promise<Response>;
+  readonly clarificationId: number;
+  readonly close: () => Promise<unknown>;
+}
+
+/**
+ * Two operations, one still-open clarification: the first asks it, the second
+ * — a follow-up that answers nothing — re-projects the SAME pending id into
+ * its own card (`respond` reads the projection, so both cards carry one id).
+ * The transcript snapshot predates the second operation, the way a restore
+ * meets it: first turn settled in history, second turn arriving live.
+ */
+export async function crossTurnClarifyWatch(firstOperationId: string, secondOperationId: string, sessionId = "session-native"): Promise<CrossTurnClarifyWatch> {
+  /* op-a resolves then clarifies; op-b re-projects the same pending offer —
+   * `respond` reads the projection, so the scripted model needs no second
+   * resolve and both cards carry one clarification id. */
+  const secondAsk = fauxAssistantMessage(fauxToolCall("respond", { kind: "clarify", reason: "anime_ambiguity", message: "どちらの作品ですか？" }), { stopReason: "toolUse" });
+  const { resources, harness, lane } = await clarifyHarness([...clarifyScript(), secondAsk]);
+  await lane.accept({ kind: "prompt", prompt: "ハルヒの聖地", operationId: firstOperationId }, BACKGROUND_CONTEXT);
+  await lane.drive({ operationId: firstOperationId }, BACKGROUND_CONTEXT);
+  const firstSnapshot = await readHistoryStorage(resources.session, { offset: 0, limit: 100 }, BACKGROUND_CONTEXT);
+  await lane.accept({ kind: "prompt", prompt: "教えて", operationId: secondOperationId }, BACKGROUND_CONTEXT);
+  const watch = await watchNativeOperation(lane, secondOperationId, BACKGROUND_CONTEXT);
+  await lane.drive({ operationId: secondOperationId }, BACKGROUND_CONTEXT);
+  const entries = await resources.session.findEntries(undefined, BACKGROUND_CONTEXT);
+  const clarificationId = projectPilgrimage(entries).clarification?.id;
+  if (clarificationId === undefined || !watch) throw new Error("the driven operations hold no open clarification");
+  const response = () => Promise.resolve(nativeWatchResponse(watch, sessionId, secondOperationId, new SecretScrub(), undefined));
+  return { firstSnapshot, response, clarificationId, close: () => harness.close(BACKGROUND_CONTEXT) };
 }

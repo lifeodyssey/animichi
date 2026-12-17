@@ -28,19 +28,38 @@ export function cardShowsMessage(data: HistoryEntry["responseData"]): boolean {
   return state === undefined || state === "D3";
 }
 
-/** Row-level verdict on clarify picks. Everything the transcript knows —
- * history rows and replayed operations alike — answers to the server's
- * `pending_clarification_id` alone: a successful pick closes the id in the
- * projection while the replay keeps offering the original card, so age can
- * never substitute for the verdict. A stream row whose operation is not in
- * the transcript yet is THIS session's own live turn, whose fresh offer the
- * snapshot simply has not caught up with. */
-function rowAuthority(pendingClarificationId: number | null, fresh: boolean): ClarifyAuthority {
-  return { mayPick: (clarificationId) => fresh || clarificationId === pendingClarificationId };
+/** Row-level verdict on clarify picks, in precedence order:
+ *
+ * 1. A clarification this session already RESOLVED is dead everywhere —
+ *    even on the fresh row its offer arrived on, because `fresh` exists to
+ *    cover offers newer than the snapshot, not to resurrect closed ones.
+ * 2. Without a trusted verdict (the read is pending or failed) nothing
+ *    replayed may pick: absence of evidence is not evidence of absence.
+ *    History rows are settled evidence in every state, and a replayed stream
+ *    cannot be told from a fresh one by anything the snapshot says.
+ * 3. A stream row THIS page opened with its own POST is fresh: its offer
+ *    is newer than any snapshot by construction, so the missing verdict
+ *    cannot be about it. Replayed operations never enter that set — the
+ *    user-row sharing the operation's id is exactly what a stale restore
+ *    snapshot always carries, so history presence must never be the test.
+ * 4. Otherwise the server's `pending_clarification_id` is the only judge:
+ *    a successful pick closes the id in the projection while the replay
+ *    keeps offering the original card, so age can never substitute. */
+type VerdictInput = Readonly<{
+  pendingClarificationId: number | null;
+  trusted: boolean;
+  fresh: boolean;
+  resolvedIds: ReadonlySet<number>;
+}>;
+
+function mayPickOn(input: VerdictInput, clarificationId: number | undefined): boolean {
+  if (clarificationId !== undefined && input.resolvedIds.has(clarificationId)) return false;
+  if (!input.trusted) return input.fresh;
+  return input.fresh || clarificationId === input.pendingClarificationId;
 }
 
-function historyIdentities(entries: readonly HistoryEntry[]): ReadonlySet<string> {
-  return new Set(entries.flatMap((entry) => [entry.operationId, entry.entryId].filter((id): id is string => id !== undefined)));
+function rowAuthority(input: VerdictInput): ClarifyAuthority {
+  return { mayPick: (clarificationId) => mayPickOn(input, clarificationId) };
 }
 
 /** The operation this stream row replays, when it commits messages under one. */
@@ -122,6 +141,10 @@ export interface ConversationListProps {
    * as `entries`; `null` whenever the snapshot names none — or none was
    * read — and a settled row then never picks. */
   readonly pendingClarificationId?: number | null;
+  /** Clarifications this session already resolved: dead on every card. */
+  readonly resolvedIds?: ReadonlySet<number>;
+  /** Whether an operation's stream came from THIS page's own POST. */
+  readonly isOwnOperation?: (operationId: string) => boolean;
   readonly historyStatus?: ConversationHistoryStatus;
   readonly settledDurationMs?: number;
   readonly sessionId?: string;
@@ -173,10 +196,18 @@ function RowView({ row, dict, supersededKeys, status, lastId, settledDurationMs,
     <MessageRow key={message.id} message={message} isLast={message.id === lastId} dict={dict} status={status} settledDurationMs={settledDurationMs} supersededKeys={supersededKeys} />)}</ClarifyAuthorityProvider>;
 }
 
-function authorityOf(row: ConversationRow, pendingClarificationId: number | null, identities: ReadonlySet<string>): ClarifyAuthority {
-  if (row.kind === "history") return rowAuthority(pendingClarificationId, false);
-  const operation = streamRowOperation(row);
-  return rowAuthority(pendingClarificationId, operation === undefined || !identities.has(operation));
+interface AuthorityInput {
+  readonly row: ConversationRow;
+  readonly pendingClarificationId: number | null;
+  readonly trusted: boolean;
+  readonly resolvedIds: ReadonlySet<number>;
+  readonly isOwnOperation: (operationId: string) => boolean;
+}
+
+function authorityOf(input: AuthorityInput): ClarifyAuthority {
+  if (input.row.kind === "history") return rowAuthority({ ...input, fresh: false });
+  const operation = streamRowOperation(input.row);
+  return rowAuthority({ ...input, fresh: operation !== undefined && input.isOwnOperation(operation) });
 }
 
 interface RowListProps {
@@ -188,14 +219,16 @@ interface RowListProps {
   readonly settledDurationMs?: number;
   readonly sessionId?: string;
   readonly pendingClarificationId: number | null;
-  readonly identities: ReadonlySet<string>;
+  readonly trusted: boolean;
+  readonly resolvedIds: ReadonlySet<number>;
+  readonly isOwnOperation: (operationId: string) => boolean;
 }
 
-function RowList({ rows, dict, supersededKeys, status, lastId, settledDurationMs, sessionId, pendingClarificationId, identities }: RowListProps) {
+function RowList({ rows, dict, supersededKeys, status, lastId, settledDurationMs, sessionId, pendingClarificationId, trusted, resolvedIds, isOwnOperation }: RowListProps) {
   if (rows.length === 0) return null;
   return <ol key={sessionId} className={`chat-conversation ${MESSAGE_LIST_CLASS}`}>
     {rows.map((row) => <RowView key={row.key} row={row} dict={dict} supersededKeys={supersededKeys} status={status} lastId={lastId} settledDurationMs={settledDurationMs}
-      authority={authorityOf(row, pendingClarificationId, identities)} />)}
+      authority={authorityOf({ row, pendingClarificationId, trusted, resolvedIds, isOwnOperation })} />)}
   </ol>;
 }
 
@@ -230,12 +263,16 @@ function ListSection({ shown, messages, historyStatus, onRetry, ...rowProps }: L
   </section>;
 }
 
-export function ConversationList({ entries, messages, dict, status, pendingClarificationId, historyStatus, settledDurationMs, sessionId, onRetry }: ConversationListProps) {
+export function ConversationList({ entries, messages, dict, status, pendingClarificationId, resolvedIds, isOwnOperation, historyStatus, settledDurationMs, sessionId, onRetry }: ConversationListProps) {
   const shown = historyStatus === "idle" ? [] : (entries ?? []);
   const merged = useMergedConversation(shown, messages);
   if (isBareList(shown, merged.rows, historyStatus)) return null;
   return <ListSection shown={shown} messages={messages} historyStatus={historyStatus} onRetry={onRetry}
     rows={merged.rows} dict={dict} supersededKeys={merged.supersededKeys} status={status}
     lastId={merged.lastId} settledDurationMs={settledDurationMs} sessionId={sessionId}
-    pendingClarificationId={pendingClarificationId ?? null} identities={historyIdentities(shown)} />;
+    pendingClarificationId={pendingClarificationId ?? null} trusted={historyStatus === "success"}
+    resolvedIds={resolvedIds ?? EMPTY_RESOLUTIONS} isOwnOperation={isOwnOperation ?? NEVER_OWNED} />;
 }
+
+const EMPTY_RESOLUTIONS: ReadonlySet<number> = new Set();
+const NEVER_OWNED = (): boolean => false;

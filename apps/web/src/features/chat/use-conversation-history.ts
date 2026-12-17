@@ -2,7 +2,7 @@ import { skipToken, useQuery } from "@tanstack/react-query";
 import type { UseQueryOptions } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { GetSessionHistoryResponse } from "@animichi/contract";
-import type { ChatDataPart } from "@animichi/contract";
+import type { ChatDataPart, SessionRunStatus } from "@animichi/contract";
 import { authHeaders } from "../../lib/auth/auth-session";
 import { conversationMessagesUrl } from "./config";
 import { parseChatDataPart } from "./data-parts";
@@ -25,6 +25,10 @@ export interface HistoryEntry {
 export interface HistoryPage {
   readonly entries: readonly HistoryEntry[];
   readonly revision: number;
+  /** The lane's latest run as of this snapshot: a restore whose read caught
+   * an operation still in flight carries `running`, which is the ONLY warrant
+   * for re-reading the verdict once that stream settles. */
+  readonly run: SessionRunStatus | null;
   /** The server's own verdict on which clarification is still open (`null`
    * when none is): the ONLY authority a clarify card's interactivity may
    * follow. Reads served before the field existed omit it, and an absent
@@ -39,6 +43,7 @@ export interface ConversationHistory {
   readonly entries: readonly HistoryEntry[];
   readonly revision: number;
   readonly pendingClarificationId: number | null;
+  readonly run: SessionRunStatus | null;
   readonly retry: () => void;
 }
 
@@ -127,6 +132,7 @@ export class HistoryContractError extends HistoryDeterministicError {
 interface HistoryPageRead {
   readonly entries: HistoryEntry[];
   readonly pendingClarificationId: number | null;
+  readonly run: SessionRunStatus | null;
   readonly revision: number;
   readonly consistent: boolean;
 }
@@ -143,9 +149,9 @@ async function historyEntries(baseUrl: string, sessionId: string, headers: Heade
   const page = await fetchHistoryPage(baseUrl, sessionId, offset, headers, signal);
   const mine = page.messages.map(toEntry);
   const next = cursorOf(page.next_offset, offset);
-  if (next === null) return { entries: mine, pendingClarificationId: page.pending_clarification_id ?? null, revision: page.revision, consistent: true };
+  if (next === null) return { entries: mine, pendingClarificationId: page.pending_clarification_id ?? null, run: page.run ?? null, revision: page.revision, consistent: true };
   const rest = await historyEntries(baseUrl, sessionId, headers, next, signal, depth + 1);
-  return { entries: [...mine, ...rest.entries], pendingClarificationId: rest.pendingClarificationId, revision: rest.revision, consistent: rest.consistent && rest.revision === page.revision };
+  return { entries: [...mine, ...rest.entries], pendingClarificationId: rest.pendingClarificationId, run: rest.run, revision: rest.revision, consistent: rest.consistent && rest.revision === page.revision };
 }
 
 /** One restore reads ONE revision: a retry folding in another tab shifts page
@@ -153,7 +159,7 @@ async function historyEntries(baseUrl: string, sessionId: string, headers: Heade
  * page. A revision that never settles is an error, never a cross-revision splice. */
 async function consistentHistory(baseUrl: string, sessionId: string, headers: HeadersInit, signal?: AbortSignal, attempt = 0): Promise<HistoryPage> {
   const read = await historyEntries(baseUrl, sessionId, headers, 0, signal);
-  if (read.consistent) return { entries: read.entries, pendingClarificationId: read.pendingClarificationId, revision: read.revision };
+  if (read.consistent) return { entries: read.entries, pendingClarificationId: read.pendingClarificationId, run: read.run, revision: read.revision };
   if (attempt >= REVISION_RETRIES) throw new HistoryRevisionError();
   return consistentHistory(baseUrl, sessionId, headers, signal, attempt + 1);
 }
@@ -209,7 +215,8 @@ function toConversationHistory(
   const entries = query.data?.entries ?? [];
   const revision = query.data?.revision ?? 0;
   const pendingClarificationId = query.data?.pendingClarificationId ?? null;
-  return { status: toStatus(query, sessionId !== undefined), entries, revision, pendingClarificationId };
+  const run = query.data?.run ?? null;
+  return { status: toStatus(query, sessionId !== undefined), entries, revision, pendingClarificationId, run };
 }
 
 /**

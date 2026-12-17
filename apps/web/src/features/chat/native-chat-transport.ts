@@ -25,6 +25,10 @@ export interface SessionTracker {
   /** The saved operation whose question this page has asked again. */
   replacedOperationId: string | undefined;
   operationId: string | undefined;
+  /** Operations THIS page instance's own POSTs opened: the only streams whose
+   * fresh offers predate every history verdict. A replayed stream — even of
+   * the same operation — never enters this set. */
+  ownOperations: Set<string>;
   streamActivity: number;
   revision: number | undefined;
   digest: string | undefined;
@@ -136,7 +140,7 @@ function captureNativeIdentity(ref: SessionRef, response: Response, turn: Posted
   if (sessionId) ref.current.id = sessionId;
   if (!operationId) return;
   ref.current.operationId = operationId;
-  if (turn) turn.operationId = operationId;
+  if (turn) { turn.operationId = operationId; ref.current.ownOperations.add(operationId); }
 }
 
 /** Observe network activity without decoding, buffering or rewriting the SDK stream. */

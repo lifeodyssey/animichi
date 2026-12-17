@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { useLocale } from "../../i18n/LocaleProvider";
 import type { Locale } from "../../i18n/locales";
@@ -19,6 +19,7 @@ import type { ChatDict } from "./i18n";
 import type { ChatSearch } from "./search";
 import { SpotSelectionProvider, useSpotSelectionState } from "./selection/use-spot-selection";
 import { ClarifyPickProvider, useClarifyPickState } from "./selection/use-clarify-pick";
+import { useClarifyResolution, useResolveSucceededPicks } from "./selection/use-clarify-resolution";
 import type { ClarifyPickTurn } from "./selection/use-clarify-pick";
 import { useRecomputeTurn } from "./selection/use-recompute-turn";
 import type { RecomputeTurn } from "./selection/use-recompute-turn";
@@ -120,14 +121,21 @@ function useFailedPick(clarifyPick: ClarifyPickTurn) {
 }
 
 /** Tray state: the recompute + clarify-pick turns, their masked failure, and the spot store. */
-function useTrayState(chat: ChatSession, gate: TurnFailureGate, sessionKey: string | undefined, saved: string | undefined) {
+function useTrayResolution(clarifyPick: ClarifyPickTurn, baseUrl: string, sessionKey: string | undefined) {
+  const resolution = useClarifyResolution(baseUrl, sessionKey);
+  useResolveSucceededPicks(clarifyPick, resolution.markResolved);
+  return resolution;
+}
+
+function useTrayState(chat: ChatSession, gate: TurnFailureGate, sessionKey: string | undefined, saved: string | undefined, baseUrl: string) {
   const clarifyPick = useClarifyPickState(chat, sessionKey);
   const turn = useTurnFailure(chat, gate, { failedPick: useFailedPick(clarifyPick), saved });
   const recompute = useRecomputeTurn(chat, sessionKey);
   const failure = maskRecomputeFailure(recompute, turn.view);
   const selection = useSpotSelectionState(sessionKey);
+  const resolution = useTrayResolution(clarifyPick, baseUrl, sessionKey);
   const locked = turn.quota.locked;
-  return { recompute: lockedRecompute(recompute, locked), clarifyPick: lockedClarifyPick(clarifyPick, locked), failure, selection, quota: turn.quota };
+  return { recompute: lockedRecompute(recompute, locked), clarifyPick: lockedClarifyPick(clarifyPick, locked), failure, selection, quota: turn.quota, resolution };
 }
 
 /** Locale-bound page copy plus the departure surface that shares it. */
@@ -138,8 +146,8 @@ function usePageSurfaces(actions: ChatActions) {
   return { dict, departure, locale };
 }
 
-function useGuardedTray(chat: ChatSession, auth: ReturnType<typeof useAuthStatus>, hero: HeroSession, history: ConversationHistory) {
-  return useTrayState(chat, { challenged: false, auth }, hero.entry.session, savedQuestion(history, chat.operationIdOf()));
+function useGuardedTray(chat: ChatSession, auth: ReturnType<typeof useAuthStatus>, hero: HeroSession, history: ConversationHistory, baseUrl: string) {
+  return useTrayState(chat, { challenged: false, auth }, hero.entry.session, savedQuestion(history, chat.operationIdOf()), baseUrl);
 }
 
 /** The hero entry's two sends: the first fire and the reconnect-404 resend share one send. */
@@ -149,15 +157,32 @@ function useHeroSends(hero: HeroSession, chat: ChatSession, health: BackendHealt
   return useHeroResend(hero, chat, health.healthy, heroSend);
 }
 
+/** A restore whose snapshot caught the operation still RUNNING holds a
+ * verdict from before its clarify card existed: `null`, which would lock the
+ * card the stream then delivers. Once that stream settles, re-read the
+ * verdict exactly once per snapshot — a completed replay whose snapshot was
+ * already final never earns this read, and neither does any other turn. */
+function useRunningRestoreRefetch(chat: ChatSession, history: ConversationHistory): void {
+  const latched = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (history.status !== "success" || history.run?.status !== "running") return;
+    const latch = `${String(history.revision)}:${history.run.run_id}`;
+    if (latched.current === latch || isTurnActive(chat.status)) return;
+    latched.current = latch;
+    history.retry();
+  }, [chat.status, history]);
+}
+
 function useChatWiring(hero: HeroSession, chat: ChatSession, health: BackendHealth, history: ConversationHistory): void {
   const resent = useHeroSends(hero, chat, health);
   useHeroHistoryRefetch(hero, chat, history, resent);
+  useRunningRestoreRefetch(chat, history);
 }
 
 function useChatPage(hero: HeroSession) {
   const { config, health, chat, history } = useChatState(hero);
   const auth = useAuthStatus();
-  const tray = useGuardedTray(chat, auth, hero, history);
+  const tray = useGuardedTray(chat, auth, hero, history, config.baseUrl);
   const actions = useLockedActions(useTurnActions(chat), tray.quota.locked);
   const surfaces = usePageSurfaces(actions);
   useChatWiring(hero, chat, health, history);
@@ -182,11 +207,11 @@ function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: Conve
 
 /** Plain page-level assembly (not a component): the `.chat-body` order spans
  * three regions whose state union exceeds the component prop ceiling. */
-function chatBody(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, dict: ChatDict, onSend: (text: string) => void, failure: TurnFailureView | undefined, locale: Locale, settledDurationMs: number | undefined): ReactNode {
+function chatBody(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, dict: ChatDict, onSend: (text: string) => void, failure: TurnFailureView | undefined, locale: Locale, settledDurationMs: number | undefined, resolvedIds: ReadonlySet<number>): ReactNode {
   return <>
     <ChatIntro entry={entry} chat={chat} history={history} dict={dict} onSend={onSend} />
     <ConversationList entries={history.entries} messages={chat.messages} dict={dict} status={chat.status}
-      pendingClarificationId={history.pendingClarificationId}
+      pendingClarificationId={history.pendingClarificationId} resolvedIds={resolvedIds} isOwnOperation={chat.isOwnOperation}
       historyStatus={history.status} settledDurationMs={settledDurationMs} onRetry={history.retry} />
     <TurnStream chat={chat} dict={dict} failure={failure} locale={locale} />
     <ScrollAnchor count={history.entries.length + chat.messages.length} />
@@ -216,7 +241,7 @@ function shellProps(search: ChatSearch, page: PageState, entry: ChatEntryState, 
     header: <ChatHeader dict={page.dict} title={journeyTitle(page.history.entries, page.chat.messages)} />,
     notices: <ChatNotices entry={entry} onRetry={page.health.retry} dict={page.dict} />,
   };
-  return { ...chrome, body: chatBody(entry, page.chat, page.history, page.dict, page.departure.onSend, page.failure, page.locale, page.settledDurationMs), dock: chatDock(page.departure, page.dict, page.chat, page.recompute), composer: chatComposer(page.dict, page.quota, page.departure.onSend, gate) };
+  return { ...chrome, body: chatBody(entry, page.chat, page.history, page.dict, page.departure.onSend, page.failure, page.locale, page.settledDurationMs, page.resolution.resolvedIds), dock: chatDock(page.departure, page.dict, page.chat, page.recompute), composer: chatComposer(page.dict, page.quota, page.departure.onSend, gate) };
 }
 
 function ChatPageView({ hero, page }: Readonly<{ hero: HeroSession; page: PageState }>) {

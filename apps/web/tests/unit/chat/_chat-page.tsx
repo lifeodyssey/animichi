@@ -77,6 +77,17 @@ export function chatNavigation(search: ChatSearch = EMPTY_SEARCH, healthy = true
   return { router, mount };
 }
 
+/** `chatNavigation` under the PRODUCTION query client (30s staleTime): the
+ * only faithful way to test what survives an unmount-remount cycle, since the
+ * test client disables retry AND keeps no meaningful staleness budget. */
+export function chatNavigationProduction(search: ChatSearch = EMPTY_SEARCH, healthy = true) {
+  if (healthy) server.use(healthzOkHandler);
+  const client = makeQueryClient();
+  const router = makeAppRouter(searchHref(search));
+  const mount = () => render(<ChatProviders router={router} client={client}><ChatHarness /></ChatProviders>);
+  return { router, mount, client };
+}
+
 /** Render the chat page with a fresh QueryClient; healthz answers OK by default. */
 export function renderChatPage(search: ChatSearch = EMPTY_SEARCH, healthy = true) {
   const visit = chatNavigation(search, healthy);
