@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures/anonymous-visitor";
 import { CHAT_NOTICES } from "./fixtures/chat-notices";
+import { historyReplayCopy } from "../apps/web/src/features/chat/history-replay-copy";
 
 // SUT: the chat page's one reading column. Whatever the page says between its
 // header and its input box starts on the line the messages start on, at every
@@ -23,7 +24,13 @@ const TALL = { width: 1440, height: 1080 };
 const EMPTY_CONVERSATION_GAPS = { above: 24, below: 24 + 12 };
 const DESKTOPS = [1280, 1440, 1920, 2560].map((width) => ({ width, height: 900 }));
 
-const messageList = (page: Page) => page.locator(".chat-messages, .chat-history").first();
+/** The one conversation list — `.chat-conversation` while it has rows, its
+ *  own region where a restore notice stands in for them (a failed or
+ *  never-arriving read has no list to measure). Both fill the column. */
+const messageList = (page: Page) => page
+  .locator(".chat-conversation")
+  .or(page.getByRole("region", { name: historyReplayCopy("ja").heading }))
+  .first();
 const inputBox = (page: Page) => page.locator("form").filter({ has: page.getByRole("textbox") });
 
 async function boxOf(locator: Locator) {

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test, type AnonymousVisitor } from "./fixtures/anonymous-visitor";
 import { RECORDING_SESSION_ID, SSE_HEADERS, chatStreamRecording } from "./fixtures/chat-stream";
+import { anySessionMessagesRoute, messagesRoute } from "./fixtures/conversation-routes";
 import { solveTurnstileEntry } from "./helpers/turnstile";
 
 /**
@@ -80,7 +81,7 @@ test("Back then Forward to /chat?q= does not re-send the hero query", { tag: "@b
     bodies.push(route.request().postDataJSON());
     return route.fulfill({ status: 200, headers: SSE_HEADERS, body: chatStreamRecording("search") });
   });
-  await page.route(`**/v1/conversations/${RECORDING_SESSION_ID}/messages`, (route) => {
+  await page.route(messagesRoute(RECORDING_SESSION_ID), (route) => {
     replays.push(route.request().url());
     return route.fulfill({ json: { messages: [], revision: 1, next_offset: null } });
   });
@@ -124,7 +125,7 @@ test("Back then Forward before the answer lands reattaches to the same answer", 
     reconnects.push(route.request().url());
     return route.fulfill({ status: 200, headers: SSE_HEADERS, body: chatStreamRecording("search") });
   });
-  await page.route("**/v1/conversations/*/messages", (route) =>
+  await page.route(anySessionMessagesRoute, (route) =>
     route.fulfill({ json: { messages: [], revision: 1, next_offset: null } }));
 
   await page.goto("/");

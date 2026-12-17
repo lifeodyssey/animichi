@@ -1,7 +1,8 @@
 import type { ChatStatus, UIMessage } from "ai";
 import { memo } from "react";
-import { HIDDEN_TOOL_STEPS } from "../i18n";
 import type { ChatDict } from "../i18n";
+import { isVisibleToolPart, nonToolParts } from "../lib/message-visibility";
+import type { ToolPart } from "../lib/message-visibility";
 import { formatElapsed } from "../telemetry";
 import { statusedSteps } from "../tool-steps";
 import { DataPartCard } from "./DataPartCard";
@@ -10,16 +11,7 @@ import { SettledFootprint } from "./SettledFootprint";
 import { ToolStepBadge } from "./ToolStepBadge";
 
 type Part = UIMessage["parts"][number];
-type ToolPart = Extract<Part, { toolCallId: string }>;
 type PartProps = Readonly<{ part: Part; dict: ChatDict; superseded: boolean; settled: boolean }>;
-
-function isToolPart(part: Part): part is ToolPart {
-  return part.type.startsWith("tool-") || part.type === "dynamic-tool";
-}
-
-function nonToolParts(message: UIMessage): readonly Part[] {
-  return message.parts.filter((part) => !isToolPart(part));
-}
 
 function MessagePart({ part, dict, superseded, settled }: PartProps) {
   if (part.type === "text") return <MessageText text={part.text} />;
@@ -60,7 +52,7 @@ type RailProps = Readonly<{ message: UIMessage; settled: boolean; elapsedLabel?:
  * detection deleted). Hidden steps are filtered here, the earliest point, so
  * no downstream component ever sees them. */
 function MessageRail({ message, settled, elapsedLabel, dict }: RailProps) {
-  const parts = message.parts.filter(isToolPart).filter((part) => !HIDDEN_TOOL_STEPS.has(part.type.replace(/^tool-/, "")));
+  const parts = message.parts.filter(isVisibleToolPart);
   return <Pipeline parts={parts} settled={settled} elapsedLabel={elapsedLabel} dict={dict} />;
 }
 

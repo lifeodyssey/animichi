@@ -57,6 +57,26 @@ export async function routeOperationWatch(operationId: string, message: string, 
   return { response, close: () => harness.close(BACKGROUND_CONTEXT) };
 }
 
+/**
+ * One completed operation whose FIRST step is the hidden `translate_anime_title`
+ * plumbing: its `/stream` replay opens with `start`/`start-step` and the hidden
+ * tool's input frames exactly as the live stream would — the shape a dropped
+ * replay leaves on screen when the connection dies before any answer frame.
+ */
+export async function hiddenToolOperationWatch(operationId: string, message: string, sessionId = "session-native") {
+  const resources = await fixture(() => Promise.reject(new Error("No catalog call expected")));
+  const scripted = [
+    fauxAssistantMessage(fauxToolCall("translate_anime_title", { title: "Your Name", target_language: "ja" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxToolCall("respond", { kind: "qa", message }), { stopReason: "toolUse" }),
+  ];
+  const { harness } = (await pilgrimageHarnessFor(resources.toolContext, scripted));
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.accept({ kind: "prompt", prompt: "Hello", operationId }, BACKGROUND_CONTEXT);
+  await lane.drive({ operationId }, BACKGROUND_CONTEXT);
+  const response = async () => nativeWatchResponse(await lane.watch(BACKGROUND_CONTEXT), sessionId, operationId, new SecretScrub(), undefined);
+  return { response, close: () => harness.close(BACKGROUND_CONTEXT) };
+}
+
 /** One completed prose operation (a follow-up answer without any route). */
 export async function proseOperationWatch(operationId: string, message: string, sessionId = "session-native") {
   const resources = await fixture(() => Promise.reject(new Error("No catalog call expected")));

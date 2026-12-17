@@ -1,5 +1,6 @@
 import type { ChatUIMessage } from "../use-chat-session";
 import type { HistoryEntry } from "../use-conversation-history";
+import { hasVisibleAnswer } from "./message-visibility";
 
 /**
  * The one ordering the conversation is displayed in (E1's "each round once, in
@@ -26,8 +27,12 @@ interface BlockDraft {
   messages: ChatUIMessage[];
 }
 
+/** A replay block covers its saved rows only once it SHOWS something: a
+ * replay cut short after step markers and hidden tool frames renders nothing
+ * (`MessageRow` filters exactly those), so it must never replace the answer
+ * the transcript already saved. */
 function isVisible(message: ChatUIMessage): boolean {
-  return message.parts.length > 0;
+  return hasVisibleAnswer(message);
 }
 
 function assistantBlock(drafts: ReadonlyMap<string, BlockDraft>, message: ChatUIMessage): BlockDraft {
