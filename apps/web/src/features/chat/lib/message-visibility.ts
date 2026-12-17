@@ -20,11 +20,19 @@ export function isVisibleToolPart(part: Part): part is ToolPart {
   return isToolPart(part) && !HIDDEN_TOOL_STEPS.has(part.type.replace(/^tool-/, ""));
 }
 
+/** A `text-start` frame creates its part with an EMPTY string before the
+ * first delta lands; that part renders nothing yet, so it must not cover a
+ * saved answer any more than a hidden tool frame may. */
+function isVisibleTextPart(part: Part): boolean {
+  return part.type === "text" && part.text.length > 0;
+}
+
 /** Whether the message renders anything at all — the ONE judgment the merge
  * and the row share, so a replay can never hide a saved answer behind a block
  * its own rendering would leave empty. Step markers, hidden tool steps and
  * every other non-rendering frame (usage telemetry included) count as
- * invisible; only text, structured answers and visible tool badges count. */
+ * invisible; only text that has begun, structured answers and visible tool
+ * badges count. */
 export function hasVisibleAnswer(message: UIMessage): boolean {
-  return message.parts.some((part) => isVisibleToolPart(part) || part.type === "text" || part.type === "data-response");
+  return message.parts.some((part) => isVisibleToolPart(part) || isVisibleTextPart(part) || part.type === "data-response");
 }

@@ -77,6 +77,22 @@ export async function hiddenToolOperationWatch(operationId: string, message: str
   return { response, close: () => harness.close(BACKGROUND_CONTEXT) };
 }
 
+/**
+ * One completed operation whose assistant message opens with TEXT: its
+ * `/stream` replay emits `text-start` ahead of every delta, exactly where a
+ * dropped connection can cut the stream before the first character arrives.
+ */
+export async function textOpeningOperationWatch(operationId: string, message: string, sessionId = "session-native") {
+  const resources = await fixture(() => Promise.reject(new Error("No catalog call expected")));
+  const scripted = [fauxAssistantMessage(message, { stopReason: "stop" })];
+  const { harness } = (await pilgrimageHarnessFor(resources.toolContext, scripted));
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.accept({ kind: "prompt", prompt: "Hello", operationId }, BACKGROUND_CONTEXT);
+  await lane.drive({ operationId }, BACKGROUND_CONTEXT);
+  const response = async () => nativeWatchResponse(await lane.watch(BACKGROUND_CONTEXT), sessionId, operationId, new SecretScrub(), undefined);
+  return { response, close: () => harness.close(BACKGROUND_CONTEXT) };
+}
+
 /** One completed prose operation (a follow-up answer without any route). */
 export async function proseOperationWatch(operationId: string, message: string, sessionId = "session-native") {
   const resources = await fixture(() => Promise.reject(new Error("No catalog call expected")));
