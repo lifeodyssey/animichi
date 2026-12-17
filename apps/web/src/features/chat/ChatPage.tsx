@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { ReactNode } from "react";
 import { useLocale } from "../../i18n/LocaleProvider";
@@ -37,7 +38,8 @@ import type { ChatSession } from "./use-chat-session";
 import { useChatSession } from "./use-chat-session";
 import { ConversationList } from "./components/ConversationList";
 import { businessEventCount, useTurnTiming } from "./use-turn-timing";
-import { savedQuestion, useConversationHistory, withoutOperation } from "./use-conversation-history";
+import { publishPendingClarification, savedQuestion, useConversationHistory, withoutOperation } from "./use-conversation-history";
+import { latestOwnClarification } from "./lib/clarification-ids";
 import type { ConversationHistory } from "./use-conversation-history";
 import { maskRecomputeFailure, useTurnFailure } from "./use-turn-failure";
 import type { TurnFailureGate } from "./use-turn-failure";
@@ -189,10 +191,32 @@ function useRunningRestoreRefetch(chat: ChatSession, history: ConversationHistor
   }, [chat, streamActivity, history]);
 }
 
-function useChatWiring(hero: HeroSession, chat: ChatSession, health: BackendHealth, history: ConversationHistory): void {
+/** Publish the page's own newest clarification into the history cache the
+ * moment its frame streams: the server's projection can never reopen what a
+ * newer own offer replaced, so this verdict is newer than anything the cached
+ * snapshot knows. The write refetches nothing on the page itself — it already
+ * knows — but invalidates without refetching so a remount over the same
+ * production client re-verifies instead of inheriting the snapshot's
+ * staleness, while never locking the new card it just learned about. */
+function publishOnce(client: ReturnType<typeof useQueryClient>, baseUrl: string, sessionId: string | undefined, latest: number | undefined, published: { current: string | undefined }): void {
+  const key = `${sessionId ?? ""}:${String(latest ?? "")}`;
+  if (sessionId === undefined || latest === undefined || published.current === key) return;
+  published.current = key;
+  publishPendingClarification(client, baseUrl, sessionId, latest);
+}
+
+function useOwnClarificationPublish(chat: ChatSession, baseUrl: string, sessionId: string | undefined): void {
+  const client = useQueryClient();
+  const latest = latestOwnClarification(chat.messages, chat.isOwnOperation);
+  const published = useRef<string | undefined>(undefined);
+  useEffect(() => { publishOnce(client, baseUrl, sessionId, latest, published); }, [client, baseUrl, sessionId, latest]);
+}
+
+function useChatWiring(hero: HeroSession, chat: ChatSession, health: BackendHealth, history: ConversationHistory, baseUrl: string): void {
   const resent = useHeroSends(hero, chat, health);
   useHeroHistoryRefetch(hero, chat, history, resent);
   useRunningRestoreRefetch(chat, history);
+  useOwnClarificationPublish(chat, baseUrl, chat.sessionIdOf() ?? hero.entry.session);
 }
 
 function useChatPage(hero: HeroSession) {
@@ -201,7 +225,7 @@ function useChatPage(hero: HeroSession) {
   const tray = useGuardedTray(chat, auth, hero, history, config.baseUrl);
   const actions = useLockedActions(useTurnActions(chat), tray.quota.locked);
   const surfaces = usePageSurfaces(actions);
-  useChatWiring(hero, chat, health, history);
+  useChatWiring(hero, chat, health, history, config.baseUrl);
   return { config, health, chat, history, actions, auth, settledDurationMs: useTurnTiming(chat.status, businessEventCount(chat.messages)), ...surfaces, ...tray };
 }
 

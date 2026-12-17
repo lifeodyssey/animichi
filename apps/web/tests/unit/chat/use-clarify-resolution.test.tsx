@@ -6,6 +6,7 @@ import { renderHook as renderPickHook } from "@testing-library/react";
 import { vi } from "vitest";
 import { describe, expect, it } from "vitest";
 import { useClarifyResolution, useResolveSucceededPicks, selectionSucceededIn } from "../../../src/features/chat/selection/use-clarify-resolution";
+import { ChatResponseDataPart } from "@animichi/contract";
 import { selectionResult } from "../../../../../packages/agent/src/selection-outcome";
 import { selectionStream } from "../../../../../workers/api/src/agent/views/selection-stream";
 import type { ClarifyPickTurn } from "../../../src/features/chat/selection/use-clarify-pick";
@@ -154,7 +155,7 @@ function pickTurn(status: "idle" | "busy" | "failed", clarificationId?: number):
 
 /** An assistant message whose streamed envelope declares the outcome it names. */
 function answerWith(success: boolean): ChatUIMessage {
-  return { id: "entry-1", role: "assistant", parts: [{ type: "data-response", data: { intent: "search_nearby", status: success ? "ok" : "error", success } } as ChatUIMessage["parts"][number]] };
+  return { id: "entry-1", role: "assistant", parts: [{ type: "data-response", data: { intent: "search_nearby", status: success ? "ok" : "error", success } }] };
 }
 
 interface ResolutionRun {
@@ -178,6 +179,15 @@ function drive(run: ResolutionRun): ReturnType<typeof vi.fn> {
   return markResolved;
 }
 
+/** One SSE success frame as the contract-validated part it names: the parse
+ * is unknown-first and schema-verified exactly the way the SDK's own data-part
+ * boundary validates it before any store write. */
+function successPartOf(line: string): ChatUIMessage["parts"][number] {
+  const frame: unknown = JSON.parse(line.slice("data: ".length));
+  if (typeof frame !== "object" || frame === null || !("data" in frame)) throw new Error("the selection stream carried a malformed frame");
+  return { type: "data-response", data: ChatResponseDataPart.parse(Reflect.get(frame, "data")) };
+}
+
 /* The REAL serialization boundary: `selectionResult` computes `success`
  * exactly as `pilgrimage-projection.ts` consumes it, `selectionStream`
  * renders it into the bytes the endpoint answers, and the scan must agree —
@@ -187,9 +197,7 @@ async function selectionFrame(outcome: Parameters<typeof selectionResult>[1]): P
   const bytes = await selectionStream("entry-pick", selectionResult(request, outcome), "s-1").text();
   return {
     id: "entry-pick", role: "assistant",
-    parts: bytes.split("\n").filter((line) => line.includes('"success"')).map((line) => ({
-      type: "data-response", data: JSON.parse(line.slice("data: ".length)).data,
-    }) as ChatUIMessage["parts"][number]),
+    parts: bytes.split("\n").filter((line) => line.includes('"success"')).map((line) => successPartOf(line)),
   };
 }
 
@@ -201,7 +209,7 @@ describe("the success watcher", () => {
   });
 
   it("resolves a search_nearby/empty answer: the shared success semantics name it successful", () => {
-    const empty: ChatUIMessage = { id: "entry-1", role: "assistant", parts: [{ type: "data-response", data: { intent: "search_nearby", status: "empty", success: true } } as ChatUIMessage["parts"][number]] };
+    const empty: ChatUIMessage = { id: "entry-1", role: "assistant", parts: [{ type: "data-response", data: { intent: "search_nearby", status: "empty", success: true } }] };
     const markResolved = drive({ turnStatuses: ["busy", "idle"], clarificationId: 27, answers: [empty] });
     expect(markResolved).toHaveBeenCalledTimes(1);
   });

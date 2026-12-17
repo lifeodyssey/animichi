@@ -163,6 +163,15 @@ function clarifyScript() {
   ];
 }
 
+/** The re-projection step of a follow-up operation: no fresh resolve, just the
+ * same open offer answered again — exactly what `respond` does when the
+ * projection still names the first clarification. */
+function repeatClarifyStep(): ReturnType<typeof fauxAssistantMessage> {
+  const step = clarifyScript()[1];
+  if (step === undefined) throw new Error("the clarify script holds no respond step");
+  return step;
+}
+
 async function clarifyHarness(script = clarifyScript()) {
   const resources = await fixture(() => Promise.resolve(Response.json({ outcome: "needs_disambiguation", reason: "anime_ambiguity", candidates: HARUHI_CANDIDATES })));
   const { harness } = (await pilgrimageHarnessFor(resources.toolContext, script));
@@ -370,7 +379,7 @@ async function responseOf(lane: Awaited<ReturnType<typeof clarifyHarness>>["lane
  * their replays stay valid forever — committed entries never change.
  */
 export async function clarifySequenceWatch(specs: readonly { readonly operationId: string; readonly fresh: boolean }[], sessionId = "session-native"): Promise<ClarifySequenceWatch> {
-  const script = specs.flatMap((spec) => spec.fresh ? clarifyScript() : [clarifyScript()[1] as ReturnType<typeof fauxAssistantMessage>]);
+  const script = specs.flatMap((spec) => spec.fresh ? clarifyScript() : [repeatClarifyStep()]);
   const { resources, harness, lane } = await clarifyHarness(script);
   for (const spec of specs) {
     await lane.accept({ kind: "prompt", prompt: "ハルヒの聖地", operationId: spec.operationId }, BACKGROUND_CONTEXT);
@@ -415,7 +424,7 @@ export interface ClarifySequenceLive {
  * are watched against a truth that never runs ahead of them.
  */
 export async function clarifySequenceLive(specs: readonly { readonly operationId: string; readonly fresh: boolean }[], sessionId = "session-native"): Promise<ClarifySequenceLive> {
-  const script = specs.flatMap((spec) => spec.fresh ? clarifyScript() : [clarifyScript()[1] as ReturnType<typeof fauxAssistantMessage>]);
+  const script = specs.flatMap((spec) => spec.fresh ? clarifyScript() : [repeatClarifyStep()]);
   const { resources, harness, lane } = await clarifyHarness(script);
   const prompts = new Map(specs.map((spec) => [spec.operationId, spec]));
   const begin = async (operationId: string) => {

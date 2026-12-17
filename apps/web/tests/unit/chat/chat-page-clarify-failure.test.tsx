@@ -82,7 +82,7 @@ async function ask(text: string) {
   fireEvent.click(screen.getByRole("button", { name: "送信" }));
 }
 
-async function typeAndWaitForCard(text: string, total: number) {
+async function askAndAwaitCard(text: string, total: number) {
   await ask(text);
   await waitFor(() => { expect(candidateButtons().length).toBe(total); }, { timeout: 10_000 });
 }
@@ -114,14 +114,14 @@ describe("a pick the transport refused (409), followed by a plain question", () 
     }));
     const visit = chatNavigationProduction(chatSearch({ session: "session-native" }));
     visit.mount();
-    await typeAndWaitForCard(QUESTION, 1);
+    await askAndAwaitCard(QUESTION, 1);
     /* The pick is refused; the card re-arms. */
     fireEvent.click(candidateButton());
     await waitFor(() => { expect(posts.length).toBe(2); }, { timeout: 10_000 });
     await waitFor(() => { expect(candidateButton().disabled).toBe(false); }, { timeout: 10_000 });
     /* The visitor simply asks something else; the model re-projects the SAME
      * still-open id into a second card. Neither card may close. */
-    await typeAndWaitForCard("もう少し教えて", 2);
+    await askAndAwaitCard("もう少し教えて", 2);
     await waitFor(() => { expect(candidateButtons().every((button) => !button.disabled)).toBe(true); }, { timeout: 10_000 });
     await new Promise((resolve) => setTimeout(resolve, 700));
     expect(candidateButtons().every((button) => !button.disabled)).toBe(true);
@@ -129,7 +129,9 @@ describe("a pick the transport refused (409), followed by a plain question", () 
      * fourth post, after question, refused pick and plain question. */
     fireEvent.click(candidateButton());
     await waitFor(() => { expect(posts.length).toBe(4); }, { timeout: 10_000 });
-    const retryBody = await bodyOf(posts[3] as Request);
+    const retryPost = posts[3];
+    if (retryPost === undefined) throw new Error("the retried pick never posted");
+    const retryBody = await bodyOf(retryPost);
     const firstId = await live.pendingClarificationId();
     expect(retryBody.clarification_id).toBe(firstId);
     expect(typeof retryBody.clarification_id).toBe("number");
@@ -155,7 +157,7 @@ describe("a pick the business layer refused (HTTP 200, success false)", () => {
     }));
     const visit = chatNavigationProduction(chatSearch({ session: "session-native" }));
     const first = visit.mount();
-    await typeAndWaitForCard(QUESTION, 1);
+    await askAndAwaitCard(QUESTION, 1);
     fireEvent.click(candidateButton());
     await waitFor(() => { expect(posts.length).toBe(2); }, { timeout: 10_000 });
     /* The business failure re-opens the card: a retry is possible right away. */
@@ -164,12 +166,10 @@ describe("a pick the business layer refused (HTTP 200, success false)", () => {
     expect(candidateButton().disabled).toBe(false);
     /* The same verdict must survive an immediate remount over the SAME client:
      * nothing resolved, so nothing may close. */
-    /* The first mount's verdict read predates everything this page did: it
-     * is invalidated here exactly the way the resolution invalidates it after
-     * a real pick — otherwise the 30-second production cache would keep the
-     * remount looking at a conversation that does not exist yet. */
+    /* No test-side invalidation: the page itself publishes its own newest
+     * clarification into the cache and marks the snapshot for re-verification
+     * — the exact product behaviour under test here. */
     first.unmount();
-    await visit.client.invalidateQueries({ queryKey: ["chat", "history"] });
     visit.mount();
     await waitFor(() => { expect(candidateButtons().length).toBe(1); }, { timeout: 10_000 });
     await waitFor(() => { expect(screen.getByRole<HTMLTextAreaElement>("textbox").disabled).toBe(false); }, { timeout: 10_000 });

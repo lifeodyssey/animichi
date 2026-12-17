@@ -43,6 +43,7 @@ type PickBody = Pick<ChatTurnRequest, "selected_candidate_ids" | "clarification_
 
 interface SentTurn {
   readonly turnId: string | null;
+  readonly sessionId: string | null;
   readonly body: Promise<PickBody>;
 }
 
@@ -53,7 +54,7 @@ interface ReadTurn {
 
 function recordInto(sent: SentTurn[]) {
   return (request: Request) => {
-    sent.push({ turnId: request.headers.get("x-turn-id"), body: request.clone().json() as Promise<PickBody> });
+    sent.push({ turnId: request.headers.get("x-turn-id"), sessionId: request.headers.get("x-session-id"), body: request.clone().json() as Promise<PickBody> });
   };
 }
 
@@ -89,8 +90,10 @@ function reconnectPaths(): string[] {
 }
 
 /** After this session answered the offer, the card is evidence even while it
- * still shows: the chosen state stays pressed and another click sends nothing. */
+ * still shows: the chosen state stays pressed — the visitor's bubble keeping
+ * the full label — and another click sends nothing. */
 async function staysEvidenceAfterPick(sent: SentTurn[]) {
+  expect(screen.getByText(HARUHI_LABEL).closest(".chat-message--user")).not.toBeNull();
   expect(screen.getByRole("button", { name: HARUHI_LABEL }).getAttribute("aria-pressed")).toBe("true");
   fireEvent.click(screen.getByRole("button", { name: HARUHI_LABEL }));
   await new Promise((resolve) => setTimeout(resolve, 200));
@@ -114,12 +117,9 @@ describe("clarify → pick → results (W1 #1220, MSW seam)", () => {
     await screen.findByText("宇治橋");
     const { typed, picks } = await turnsByChannel(sent);
     expect(picks).toHaveLength(1);
-    expect(picks[0]?.body.selected_candidate_ids).toEqual(["115908"]);
-    expect(picks[0]?.body.clarification_id).toBe(4);
+    expect(picks[0]?.body).toMatchObject({ selected_candidate_ids: ["115908"], clarification_id: 4 });
     expect(picks[0]?.turnId).toBeTruthy();
     expect(typed.map((turn) => turn.turnId)).not.toContain(picks[0]?.turnId);
-    // The option uses separate title lines; the visitor's bubble keeps the full label.
-    expect(screen.getByText(HARUHI_LABEL).closest(".chat-message--user")).not.toBeNull();
     await staysEvidenceAfterPick(sent);
   });
 
@@ -156,11 +156,13 @@ describe("clarify → pick → results (W1 #1220, MSW seam)", () => {
     // server just called stale — a third turn never leaves the browser.
     const reconnects = reconnectPaths();
     fireEvent.click(screen.getByRole("button", { name: en.errorStates.d16Retry }));
-    /* The reconnect reads the conversation the host echoed back — the page's
-     * own minted id (#1901), which is what the recorded stream now names in
-     * both header and final frame. */
+    /* The reconnect reads exactly the conversation the page POSTed under —
+     * the id the host echoes back (#1901), pinned to the first turn's own
+     * `x-session-id` rather than merely shaped like one. */
     await waitFor(() => { expect(reconnects).toHaveLength(1); });
-    expect(reconnects[0]).toMatch(/^\/v1\/conversations\/[0-9a-f-]{36}\/stream$/u);
+    const postedSessionId = sent[0]?.sessionId;
+    expect(postedSessionId).toBeTruthy();
+    expect(reconnects).toEqual([`/v1/conversations/${postedSessionId ?? "missing"}/stream`]);
     expect(sent).toHaveLength(2);
   });
 });

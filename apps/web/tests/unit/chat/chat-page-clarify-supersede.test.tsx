@@ -25,23 +25,32 @@ function candidateButtons(): HTMLButtonElement[] {
   return screen.getAllByRole<HTMLButtonElement>("button", { name: HARUHI_LABEL });
 }
 
+function firstCard(): HTMLButtonElement {
+  const card = candidateButtons()[0];
+  if (card === undefined) throw new Error("no card rendered yet");
+  return card;
+}
+
 interface PostedBody {
   readonly clarification_id?: number | null;
 }
 
-async function isPickRequest(request: Request): Promise<boolean> {
-  const body = await request.clone().json() as PostedBody;
+async function bodyOf(request: Request): Promise<PostedBody> {
+  return await request.clone().json() as PostedBody;
+}
+
+function isPickBody(body: PostedBody): boolean {
   return body.clarification_id !== undefined;
 }
 
 async function ask(text: string) {
   fireEvent.change(screen.getByRole("textbox"), { target: { value: text } });
-  await waitFor(() => { expect((screen.getByRole("button", { name: "送信" }) as HTMLButtonElement).disabled).toBe(false); }, { timeout: 10_000 });
+  await waitFor(() => { expect(screen.getByRole<HTMLButtonElement>("button", { name: "送信" }).disabled).toBe(false); }, { timeout: 10_000 });
   fireEvent.click(screen.getByRole("button", { name: "送信" }));
 }
 
 /** Two freshly-resolved clarifications in one session, posted by the page itself. */
-async function mountTwoClarifies(live: ClarifySequenceLive, picks: Request[]) {
+function mountTwoClarifies(live: ClarifySequenceLive, picks: Request[]) {
   server.use(http.get(`${TEST_ORIGIN}/v1/conversations/session-native/messages`, async () => HttpResponse.json(await live.readSnapshot() as never)));
   server.use(http.get(/\/stream(?:\?.*)?$/u, async ({ request }) => {
     const operation = new URL(request.url).searchParams.get("operation_id");
@@ -51,7 +60,7 @@ async function mountTwoClarifies(live: ClarifySequenceLive, picks: Request[]) {
   }));
   const questions = ["op-1", "op-2"];
   server.use(http.post(CHAT_URL, async ({ request }) => {
-    if (await isPickRequest(request)) { picks.push(request.clone()); return HttpResponse.json({ error: "unscripted pick" }, { status: 500 }); }
+    if (isPickBody(await bodyOf(request))) { picks.push(request.clone()); return HttpResponse.json({ error: "unscripted pick" }, { status: 500 }); }
     const operation = questions.shift() ?? "op-2";
     await live.drive(operation);
     const response = await live.response(operation);
@@ -66,7 +75,9 @@ async function mountTwoClarifies(live: ClarifySequenceLive, picks: Request[]) {
 function bothCards() {
   const buttons = candidateButtons();
   if (buttons.length !== 2) throw new Error(`expected two cards, found ${String(buttons.length)}`);
-  return { older: buttons[0] as HTMLButtonElement, newer: buttons[1] as HTMLButtonElement };
+  const [older, newer] = buttons;
+  if (older === undefined || newer === undefined) throw new Error("both cards must be present");
+  return { older, newer };
 }
 
 beforeEach(() => { setLanguages(["ja"]); });
@@ -80,12 +91,12 @@ describe("a newer own clarification superseding the older one", () => {
     ]);
     onTestFinished(() => { void live.close(); });
     const picks: Request[] = [];
-    const visit = await mountTwoClarifies(live, picks);
+    const visit = mountTwoClarifies(live, picks);
     await ask("ハルヒの聖地");
     await waitFor(() => { expect(candidateButtons().length).toBe(1); }, { timeout: 10_000 });
     /* The first card is the page's own newest offer under a snapshot that
      * cannot know it: it must be clickable — the positive control. */
-    await waitFor(() => { expect((candidateButtons()[0] as HTMLButtonElement).disabled).toBe(false); }, { timeout: 10_000 });
+    await waitFor(() => { expect(firstCard().disabled).toBe(false); }, { timeout: 10_000 });
     await ask("もう一度、別ので");
     await waitFor(() => { expect(candidateButtons().length).toBe(2); }, { timeout: 10_000 });
     const { older, newer } = bothCards();

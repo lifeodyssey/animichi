@@ -1,4 +1,5 @@
 import { skipToken, useQuery } from "@tanstack/react-query";
+import type { QueryClient } from "@tanstack/react-query";
 import type { UseQueryOptions } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { GetSessionHistoryResponse } from "@animichi/contract";
@@ -217,6 +218,23 @@ function toConversationHistory(
   const pendingClarificationId = query.data?.pendingClarificationId ?? null;
   const run = query.data?.run ?? null;
   return { status: toStatus(query, sessionId !== undefined), entries, revision, pendingClarificationId, run };
+}
+
+/**
+ * The page's own newest clarification, published ahead of any refetch: a
+ * post whose stream offers a new clarify card IS the server's newest verdict
+ * by construction (the projection can never reopen what it replaced), so the
+ * history cache carries it immediately. The write itself never refetches —
+ * the page already knows the truth — but the query is invalidated WITHOUT
+ * refetching, so a remount over the same production client re-verifies
+ * against the server instead of inheriting the thirty-second staleness of a
+ * snapshot that predates the post. A plain completed replay publishes
+ * nothing: only the page's own post can outrun the snapshot it rode. */
+export function publishPendingClarification(client: QueryClient, baseUrl: string, sessionId: string, clarificationId: number): void {
+  const queryKey = ["chat", "history", baseUrl, sessionId];
+  client.setQueryData<HistoryPage>(queryKey, (page) =>
+    page === undefined ? undefined : { ...page, pendingClarificationId: clarificationId });
+  void client.invalidateQueries({ queryKey, refetchType: "none" });
 }
 
 /**
