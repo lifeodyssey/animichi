@@ -34,6 +34,18 @@ function failingFetch(failure: () => never): { requests: number } {
   return state;
 }
 
+/** A response whose headers arrived but whose body read fails the way the
+ *  failure reports: json() rejects with the error shape in question. */
+function bodyFailureFetch(failure: () => Error): { requests: number } {
+  const state = { requests: 0 };
+  vi.stubGlobal("fetch", vi.fn(() => {
+    state.requests += 1;
+    const body = { ok: true, status: 200, json: () => Promise.reject(failure()) };
+    return Promise.resolve(body as unknown as Response);
+  }));
+  return state;
+}
+
 function contractFetch(payload: () => unknown): { requests: number } {
   const state = { requests: 0 };
   vi.stubGlobal("fetch", vi.fn(() => {
@@ -77,6 +89,49 @@ describe("useConversationHistory transient retry budget", () => {
     await advance(10);
     expect(view.result.current.status).toBe("success");
     expect(state.requests).toBe(2);
+  });
+});
+
+describe("useConversationHistory body-read failures", () => {
+  it("retries a connection cut mid-body within the transient budget, then recovers", async () => {
+    vi.useFakeTimers();
+    authHeaders.mockResolvedValue({});
+    let cuts = 0;
+    vi.stubGlobal("fetch", vi.fn(() => {
+      cuts += 1;
+      if (cuts === 1) {
+        const cut = { ok: true, status: 200, json: () => Promise.reject(new TypeError("network error")) };
+        return Promise.resolve(cut as unknown as Response);
+      }
+      return Promise.resolve(new Response(JSON.stringify(okPage), { status: 200, headers: { "content-type": "application/json" } }));
+    }));
+    const client = makeQueryClient();
+    const view = renderHook(() => useConversationHistory(TEST_ORIGIN, "s-midbody"), { wrapper: productionWrapper(client) });
+    await advance(10);
+    expect(view.result.current.status).toBe("success");
+    expect(cuts).toBe(2);
+  });
+
+  it("refuses malformed JSON once: a syntax error is a deterministic contract violation", async () => {
+    vi.useFakeTimers();
+    authHeaders.mockResolvedValue({});
+    const state = bodyFailureFetch(() => new SyntaxError("Unexpected end of JSON input"));
+    const client = makeQueryClient();
+    const view = renderHook(() => useConversationHistory(TEST_ORIGIN, "s-malformed"), { wrapper: productionWrapper(client) });
+    await advance(130);
+    expect(view.result.current.status).toBe("error");
+    expect(state.requests).toBe(1);
+  });
+
+  it("treats a persistent mid-body transport error as transient, never a contract violation", async () => {
+    vi.useFakeTimers();
+    authHeaders.mockResolvedValue({});
+    const state = bodyFailureFetch(() => new TypeError("network error"));
+    const client = makeQueryClient();
+    const view = renderHook(() => useConversationHistory(TEST_ORIGIN, "s-cut-forever"), { wrapper: productionWrapper(client) });
+    await advance(130);
+    expect(view.result.current.status).toBe("error");
+    expect(state.requests).toBe(1 + HISTORY_TRANSIENT_RETRIES);
   });
 });
 

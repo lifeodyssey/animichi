@@ -86,4 +86,16 @@ describe("mergeConversation restore identities", () => {
     expect(kinds(rows)).toEqual(["stream", "history"]);
     expect(rows[1]).toMatchObject({ kind: "history", entry: { entryId: "picked-second" } });
   });
+
+  it("holds one ordered block for assistant objects that share the operation's id", () => {
+    /* A reconnect can leave two live objects under one messageId when the
+     * partial from a dropped stream is not the tail any more; they are one
+     * turn, so they merge into one block once, in first-seen position. */
+    const rows = mergeConversation([], [assistant("op-dup", "前半"), user("u-after", "続き"), assistant("op-dup", "後半")]);
+    expect(rows.filter((row) => row.kind === "stream")).toHaveLength(1);
+    const streamRow = rows[0];
+    if (streamRow?.kind !== "stream") throw new Error("the duplicated operation must merge into one stream block");
+    expect(streamRow.key).toBe("stream-op-dup");
+    expect(streamRow.messages.filter((message: { role: string }) => message.role === "assistant")).toHaveLength(2);
+  });
 });

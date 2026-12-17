@@ -77,9 +77,12 @@ function parseHistoryPage(payload: unknown) {
 async function fetchHistoryPage(baseUrl: string, sessionId: string, offset: number, headers: HeadersInit, signal?: AbortSignal) {
   const response = await fetch(`${conversationMessagesUrl(baseUrl, sessionId)}?offset=${String(offset)}&limit=100`, { headers, signal });
   if (!response.ok) throw new HistoryHttpError(response.status);
+  /* Only malformed JSON is the contract defect: a connection cut AFTER the
+   * headers but mid-body rejects `json()` with a transport error (TypeError
+   * in browsers), and that transient failure must keep its bounded retry. */
   const payload: unknown = await response.json().catch((error: unknown) => {
-    if (error instanceof DOMException && error.name === "AbortError") throw error;
-    throw new HistoryContractError();
+    if (error instanceof SyntaxError) throw new HistoryContractError();
+    throw error;
   });
   return parseHistoryPage(payload);
 }
@@ -170,13 +173,12 @@ function retryTransient(failureCount: number, error: Error): boolean {
   return failureCount < HISTORY_TRANSIENT_RETRIES;
 }
 
-function historyQueryOptions(baseUrl: string, sessionId?: string) {
-  return {
-    queryKey: ["chat", "history", baseUrl, sessionId],
-    queryFn: ({ signal }: { signal: AbortSignal }) => fetchHistory(baseUrl, sessionId ?? "", signal),
-    enabled: sessionId !== undefined,
-    retry: retryTransient,
-  };
+function historyQueryOptions(baseUrl: string, sessionId: string | undefined) {
+  const base = { queryKey: ["chat", "history", baseUrl, sessionId], retry: retryTransient };
+  /* A sessionless page never reads history at all: no fetch, not even one
+   * fired by accident through a manual refetch. */
+  if (sessionId === undefined) return { ...base, enabled: false };
+  return { ...base, enabled: true, queryFn: ({ signal }: { signal: AbortSignal }) => fetchHistory(baseUrl, sessionId, signal) };
 }
 
 function toStatus(

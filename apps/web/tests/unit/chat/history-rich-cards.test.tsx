@@ -84,6 +84,15 @@ describe("degraded and legacy history rows keep their scrubbed text", () => {
     expect(document.querySelector(".chat-card--incomplete")).toBeNull();
     expect(document.querySelector(".chat-card")).toBeNull();
   });
+
+  it("keeps the scrubbed text of a row whose record is intent metadata only", () => {
+    /* Rows written before the widened projection carry the intent and nothing
+     * else; the skeleton card they open in the stream is never a settled
+     * answer, so the transcript bubble must not ride it. */
+    const intentOnly = dataPart({ intent: "plan_route" });
+    renderList([{ id: "meta", role: "assistant", content: "2件を巡るルートです。", responseData: intentOnly }]);
+    expect(screen.getByText("2件を巡るルートです。")).toBeTruthy();
+  });
 });
 
 describe("restoration state remains distinct from a fresh conversation", () => {

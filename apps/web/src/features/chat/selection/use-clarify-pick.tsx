@@ -38,6 +38,20 @@ const DISABLED_PICK: ClarifyPickTurn = {
   resend: () => undefined,
 };
 
+/** A settled transcript row is evidence, never a live channel: the pending
+ * clarification it once answered belongs to the turn that committed it, and
+ * a pick fired now would carry the stale clarification id the host closed
+ * long ago. The still-open clarification — the conversation's LAST operation
+ * — never renders here: its replay stream covers it as a live stream row. */
+export const READ_ONLY_PICK: ClarifyPickTurn = {
+  enabled: false,
+  sendable: false,
+  status: "idle",
+  lastPick: undefined,
+  pick: () => undefined,
+  resend: () => undefined,
+};
+
 const ClarifyPickContext = createContext<ClarifyPickTurn>(DISABLED_PICK);
 
 type SetPick = (pick: CandidatePick) => void;

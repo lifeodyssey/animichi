@@ -5,7 +5,8 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { useConversationHistory } from "../../../src/features/chat/use-conversation-history";
+import { http, HttpResponse } from "msw";
+import { fetchHistory, useConversationHistory } from "../../../src/features/chat/use-conversation-history";
 import { server } from "../../msw/node";
 import { TEST_ORIGIN } from "../../msw/fixtures";
 import { conversationMessagesHandler, conversationMessagesPagedHandler } from "../../msw/chat-handlers";
@@ -90,5 +91,63 @@ describe("useConversationHistory legacy intent rows", () => {
     const entry = view.result.current.entries[0];
     expect(entry?.intent).toBe("plan_route");
     expect(entry?.responseData).toBeUndefined();
+  });
+
+  it("carries no intent for a row whose null marker is not a valid intent", async () => {
+    authHeaders.mockResolvedValue({});
+    server.use(conversationMessagesHandler("s-odd", [{
+      role: "assistant",
+      content: "古い回答",
+      response_data: { intent: null, success: true },
+    }]));
+    const view = renderHistory("s-odd");
+    await waitFor(() => { expect(view.result.current.status).toBe("success"); });
+    expect(view.result.current.entries[0]?.intent).toBeUndefined();
+  });
+});
+
+describe("a sessionless page", () => {
+  it("never reads history, not even through a manual retry", async () => {
+    authHeaders.mockResolvedValue({});
+    let reads = 0;
+    server.use(http.get("*/v1/conversations/:sessionId/messages", () => {
+      reads += 1;
+      return HttpResponse.json({ messages: [], revision: 0, next_offset: null });
+    }));
+    const view = renderHook(() => useConversationHistory(TEST_ORIGIN), { wrapper });
+    expect(view.result.current.status).toBe("idle");
+    view.result.current.retry();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(reads).toBe(0);
+  });
+});
+
+describe("useConversationHistory pagination defects", () => {
+  it("stops an endlessly paginating transcript at the page cap instead of reading forever", async () => {
+    authHeaders.mockResolvedValue({});
+    let reads = 0;
+    server.use(http.get("*/v1/conversations/:sessionId/messages", ({ request }) => {
+      reads += 1;
+      const offset = Number(new URL(request.url).searchParams.get("offset") ?? 0);
+      return HttpResponse.json({ messages: [], revision: 0, next_offset: offset + 1 });
+    }));
+    const view = renderHistory("s-endless");
+    await waitFor(() => { expect(view.result.current.status).toBe("error"); });
+    expect(reads).toBe(12);
+  });
+});
+
+describe("fetchHistory cancellation", () => {
+  it("aborts before spending a request when the caller's signal is already aborted", async () => {
+    authHeaders.mockResolvedValue({});
+    let reads = 0;
+    server.use(http.get("*/v1/conversations/:sessionId/messages", () => {
+      reads += 1;
+      return HttpResponse.json({ messages: [], revision: 0, next_offset: null });
+    }));
+    const controller = new AbortController();
+    controller.abort();
+    await expect(fetchHistory(TEST_ORIGIN, "s-aborted", controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(reads).toBe(0);
   });
 });

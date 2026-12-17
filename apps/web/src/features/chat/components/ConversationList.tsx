@@ -9,6 +9,7 @@ import type { ChatDict } from "../i18n";
 import { historyReplayCopy } from "../history-replay-copy";
 import type { ConversationHistoryStatus, HistoryEntry } from "../use-conversation-history";
 import type { ChatUIMessage } from "../use-chat-session";
+import { ClarifyPickProvider, READ_ONLY_PICK } from "../selection/use-clarify-pick";
 import { MESSAGE_LIST_CLASS, MessageText, MessageTurn } from "./MessagePresentation";
 import { DataPartCard } from "./DataPartCard";
 import { HistoryRestoreNotice } from "./HistoryRestoreNotice";
@@ -35,7 +36,7 @@ function HistoryRow({ entry, dict, superseded }: HistoryRowProps) {
   const ridesCard = entry.responseData !== undefined && cardShowsMessage(entry.responseData) && entry.responseData.message === entry.content;
   return <MessageTurn role={entry.role}>
     {entry.content.trim() && !ridesCard ? <MessageText text={entry.content} /> : null}
-    {entry.responseData === undefined ? null : <DataPartCard data={entry.responseData} dict={dict} superseded={superseded} pending={false} retryable={false} />}
+    {entry.responseData === undefined ? null : <ClarifyPickProvider turn={READ_ONLY_PICK}><DataPartCard data={entry.responseData} dict={dict} superseded={superseded} pending={false} retryable={false} /></ClarifyPickProvider>}
   </MessageTurn>;
 }
 
@@ -102,12 +103,22 @@ export interface ConversationListProps {
   readonly onRetry?: () => void;
 }
 
-function NoticeAndEmpty({ entries, messages, dict, historyStatus, onRetry }: Pick<ConversationListProps, "entries" | "messages" | "dict" | "historyStatus" | "onRetry">) {
+/* `entries` here is the caller's `shown` — always a defined array, even for
+ * a sessionless page — so none of these reads needs a fallback of its own. */
+interface NoticeProps {
+  readonly entries: readonly HistoryEntry[];
+  readonly messages: readonly ChatUIMessage[];
+  readonly dict: ChatDict;
+  readonly historyStatus: ConversationListProps["historyStatus"];
+  readonly onRetry?: () => void;
+}
+
+function NoticeAndEmpty({ entries, messages, dict, historyStatus, onRetry }: NoticeProps) {
   const copy = historyReplayCopy(dict.locale);
   const status = historyStatus ?? "success";
-  const empty = (entries ?? []).length === 0 && messages.length === 0 && status === "success";
+  const empty = entries.length === 0 && messages.length === 0 && status === "success";
   return <>
-    {status === "loading" || status === "error" ? <HistoryRestoreNotice dict={dict} status={status} hasEntries={(entries ?? []).length > 0} onRetry={onRetry} /> : null}
+    {status === "loading" || status === "error" ? <HistoryRestoreNotice dict={dict} status={status} hasEntries={entries.length > 0} onRetry={onRetry} /> : null}
     {empty ? <p className="text-sm leading-6 text-muted-fg">{copy.empty}</p> : null}
   </>;
 }
