@@ -58,8 +58,12 @@ export async function buildStack(
   pulumi.runtime.setMocks(
     {
       newResource: (args: pulumi.runtime.MockResourceArgs) => {
-        built.push({ type: args.type, name: args.name, inputs: args.inputs });
-        return { id: `${args.name}-id`, state: args.inputs };
+        const inputs = args.inputs as Record<string, unknown>;
+        built.push({ type: args.type, name: args.name, inputs });
+        const state = args.type.endsWith(":ZeroTrustAccessServiceToken")
+          ? { ...inputs, clientId: `${args.name}-client`, clientSecret: `${args.name}-secret` }
+          : inputs;
+        return { id: `${args.name}-id`, state };
       },
       call: (args: pulumi.runtime.MockCallArgs) =>
         args.token === IDENTITY_PROVIDERS_INVOKE

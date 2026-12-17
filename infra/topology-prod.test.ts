@@ -166,7 +166,7 @@ test("production declares no R2 custom domain, so all buckets stay private", () 
   assert.deepEqual(customDomains, []);
 });
 
-test("production has no Cloudflare Access door and mints no token for one", () => {
+test("production has no Cloudflare Access door and mints no token for one", async () => {
   // D3 #1369: only staging goes behind Cloudflare Access — production has a real
   // login. An application here would put every visitor behind an identity
   // provider, and a token minted for a door that does not exist is a live
@@ -180,6 +180,11 @@ test("production has no Cloudflare Access door and mints no token for one", () =
   // fight over one account object on every apply, which is the same failure the
   // zone-hardening assertions above exist to prevent.
   assert.deepEqual(ofType(built, ACCESS_IDP), []);
+  const program = await import("./index.ts");
+  assert.equal(program.stagingAccessClientId, undefined);
+  assert.equal(program.stagingAccessClientSecret, undefined);
+  assert.equal(program.stagingServicePrincipalClientId, undefined);
+  assert.equal(program.stagingServicePrincipalClientSecret, undefined);
 });
 
 test("a production state with the intake switch unset routes no mail", () => {
