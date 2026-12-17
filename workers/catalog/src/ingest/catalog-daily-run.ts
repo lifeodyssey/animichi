@@ -43,10 +43,10 @@ export async function catalogDailyRun(
   inputs: DailyRunInputs,
   policy: RunPolicy,
   upstream: UpstreamAccess = {},
+  runId: string = dailyRunKey(epochMs),
 ): Promise<DailyRunOutcome> {
-  const runId = dailyRunKey(epochMs);
   const plan: RunPlan = { runId, epochMs, discovery: inputs.discovery, knownIds: inputs.knownIds, tiered: inputs.tiered, policy };
-  const ports = catalogPorts(query, runId, policy.keepHistory, upstream);
+  const ports = catalogPorts(query, runId, policy.keepHistory, upstream, policy.staleRunningMs);
   const run = await runDailyIngestWith({ ...ports, ingestWork: alarmingIngest(query, ports.ingestWork) }, plan);
   // A completed run reused from the store keeps its persisted start time so a
   // same-day retry replays that run's publish instead of minting a new snapshot.
@@ -71,14 +71,23 @@ function alarmingIngest(query: CatalogPrisma, ingest: RunPorts["ingestWork"]): R
   };
 }
 
+/** The staleness window the mark-failed fence uses when a caller does not name the policy's own. */
+const DEFAULT_STALE_RUNNING_MS = 6 * 60 * 60 * 1000;
+
 /** The RunPorts bound to one request's Prisma runtime for one run id (#1792: egress required for anitabi). */
-export function catalogPorts(query: CatalogPrisma, runId: string, keepHistory: number, upstream: UpstreamAccess = {}): RunPorts {
+export function catalogPorts(
+  query: CatalogPrisma,
+  runId: string,
+  keepHistory: number,
+  upstream: UpstreamAccess = {},
+  policyStaleMs = DEFAULT_STALE_RUNNING_MS,
+): RunPorts {
   return {
     readRun: (id) => readRunRow(query, id),
     beginRun: (id) => beginRunRow(query, id),
-    recordRun: (id, snapshot) => recordRunRow(query, id, snapshot),
+    recordRun: (id, snapshot, lease) => recordRunRow(query, id, snapshot, lease),
     ingestWork: (bangumiId, tier, budget) => ingestRunWork(query, bangumiId, runId, budget, upstream),
     cleanup: (id) => cleanupRawHistory(query, id, keepHistory),
-    markRunFailed: (id, failures) => markRunFailedRow(query, id, failures),
+    markRunFailed: (id) => markRunFailedRow(query, id, policyStaleMs),
   };
 }
