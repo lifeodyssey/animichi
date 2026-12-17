@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Dispatch, RefObject, SetStateAction } from "react";
+import { z } from "zod";
 import { type MagicLinkRequest, type MagicLinkResult, sendMagicLink } from "../../../lib/auth/neon-auth";
 import { sanitizeReturnTarget } from "../../../lib/auth/return-target";
 
@@ -19,10 +20,12 @@ export interface MagicLinkForm {
   editEmail: () => void;
 }
 
+const emailSchema = z.email();
+
 export function validateEmail(email: string): ValidationKey | null {
   const trimmed = email.trim();
   if (trimmed.length === 0) return "email_required";
-  return trimmed.includes("@") ? null : "email_invalid";
+  return emailSchema.safeParse(trimmed).success ? null : "email_invalid";
 }
 
 /**
