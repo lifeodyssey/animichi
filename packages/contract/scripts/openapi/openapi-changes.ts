@@ -14,7 +14,7 @@
  * an entry names its document, method, path and kind exactly.
  */
 
-import type { ApiOperation } from "./operation-set.js";
+import type { ApiOperation } from "../../src/operation-set.js";
 
 export type ApiChangeKind =
   | "endpoint-added"

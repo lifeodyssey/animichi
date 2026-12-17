@@ -29,10 +29,10 @@
  */
 
 import { readFileSync } from "node:fs";
-import { readApprovedBreakingChanges } from "../src/approved-breaking-changes.js";
-import { approvalProvenance } from "../src/openapi-approvals.js";
-import type { ApiChange } from "../src/openapi-changes.js";
-import { vetOpenApiDiff, type VetResult } from "../src/openapi-vet.js";
+import { readApprovedBreakingChanges } from "./openapi/approved-breaking-changes.js";
+import { approvalProvenance } from "./openapi/openapi-approvals.js";
+import type { ApiChange } from "./openapi/openapi-changes.js";
+import { vetOpenApiDiff, type VetResult } from "./openapi/openapi-vet.js";
 import type { ApiDocument } from "../src/operation-set.js";
 
 const USAGE = "usage: vet-openapi <baseline.json> <candidate.json> --document <name> [--allow-breaking]\n";

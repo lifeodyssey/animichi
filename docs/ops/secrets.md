@@ -240,19 +240,23 @@ external IAM check and GCP-side revocation for `GCP_SA_KEY`, the provider-side r
 Mapbox token, and a keep-or-retire decision (not a delete) on the one remaining broken chain,
 `OPENAI_COMPAT_API_KEY` — `ZETA_API_KEY`'s retirement was already decided in #684 (MiMo-only).
 
-## Staging access: the Cloudflare Access service token (D3 #1369)
+## Staging Cloudflare Access service tokens (D3 #1369)
 
-Its own section, not a row in the two tables above, because those tables are the GitHub-secret
-inventory: their scope is `${{ secrets.X }}` references and the edge Worker's declared vars and
-bindings, and these two
-names appear in neither. They were never GitHub secrets and never will be.
+The staging stack exports a client ID and a client secret for each of two service tokens.
+Only the secrets are sealed with `pulumi.secret`. Neither pair belongs in GitHub secrets or
+Worker bindings. Staging ESC imports the following pair for `animichi-staging-ci`.
 
 | ESC key | Scope | What it is | Source | Read by | Rotation |
 |---|---|---|---|---|---|
 | `CF_ACCESS_CLIENT_ID` | `environmentVariables` of `lifeodyssey/animichi/staging` only | The public half of the Cloudflare Access service token; Access matches it in the `CF-Access-Client-Id` header | Stack output `stagingAccessClientId` of `seichijunrei-infra`/`staging` (`infra/src/staging-access.ts`), imported by the environment's `pulumi-stacks` provider | CI: `pulumi/esc-action` in `cd.yml`'s `smoke` job, which exports these two names and nothing else. Local: `esc env open`. In code: `packages/contract/src/access-service-token.ts`, read by `.github/scripts/staging-smoke-check.sh`, `e2e/playwright.config.ts` and `workers/api/api-test/lane-origin.ts` | Bump `clientSecretVersion` on the Pulumi resource; ESC re-reads the output on the next open. **The token itself still expires — see the deadline below** |
 | `CF_ACCESS_CLIENT_SECRET` | same | The secret half, matched in the `CF-Access-Client-Secret` header | Stack output `stagingAccessClientSecret`, sealed with `pulumi.secret` so it is ciphertext in Pulumi Cloud state | same | same |
 
-Production has neither key: it has no Access application. The two are useless apart — Access
+The same staging Service Auth policy also accepts `animichi-staging-service-principal`.
+After deployment the owner maps `stagingServicePrincipalClientId` and
+`stagingServicePrincipalClientSecret` separately in staging ESC, leaving the CI imports above
+unchanged. Rotate each token independently via its own `clientSecretVersion`.
+
+Production has no Access application or service tokens. The two CI keys are useless apart — Access
 answers a request carrying one of them exactly as it answers one carrying neither, so every
 consumer refuses a half-declared pair by name rather than sending a request that comes back
 looking like a broken deploy.
@@ -264,14 +268,12 @@ default, written out so the number is visible. An earlier revision of this table
 "never rotated by time"; that was true of *rotation* and false about *expiry*, which is the
 distinction that matters at 03:00 when CI cannot reach staging.
 
-- **Created** by the first staging topology apply that carries `infra/src/staging-access.ts`
-  (2026-09, the CD run that lands PR #1498). **Expires one year later.** The exact instant is the
-  resource's `expiresAt` attribute. It is deliberately NOT a stack output — the two exported
-  outputs are the ones ESC imports and nothing else, and a third would be a name ESC could import
-  by accident — so read it from Zero Trust → Access → Service Auth in the dashboard, or from the
-  service-tokens API. **Concretely: minted by CD run 34189880991 on 2026-09-08, so it expires on
-  or about 2026-09-08 of next year.** That date is the one an operator has to put somewhere a
-  machine will remind them; see "who gets warned" below.
+- **Check each expiry separately.** Each token expires one year after creation. The four Access
+  stack outputs cover the two credential pairs. Neither token's `expiresAt` is exported. Read
+  each date under Zero Trust → Access → Service Auth or through the service-tokens API.
+- **CI token.** CD run 34189880991 created `animichi-staging-ci` on 2026-09-08 (PR #1498),
+  so its original expiry is around 2027-09-08. Track the service principal's expiry separately
+  from its first staging apply.
 - **Extend it** (same client id and secret, one more year): the dashboard's **Refresh** button on
   the token, or `POST …/access/service_tokens/{id}/refresh`. Changing `duration` on the Pulumi
   resource sets a new lifetime too.
@@ -284,7 +286,7 @@ distinction that matters at 03:00 when CI cannot reach staging.
   notification a week before expiry, but it is a Notifications rule an account admin has to create
   by hand; it is not on by default, and nothing in this repository creates or asserts it. Unless
   the owner has already added it out of band, expiry surfaces as
-  every automated caller getting the Access login page at once — the same symptom as a wrong value.
+  callers using the expired token getting the Access login page — the same symptom as a wrong value.
   **It is declarable, and this PR deliberately did not declare it.**
   `@pulumi/cloudflare@6.19.0` does carry the alert: `NotificationPolicy` accepts
   `alertType: "expiring_service_token_alert"` (`notificationPolicy.d.ts`, in the `alertType`
@@ -294,7 +296,7 @@ distinction that matters at 03:00 when CI cannot reach staging.
   `CD / staging` job's foundation unit, which would take the whole release cohort down for a
   reminder. Declaring it
   is a small, separate change once the owner has confirmed a verified destination.
-- **Until then the deadline is tracked as issue #1523**, "ops(infra): renew the staging access
+- **Issue #1523 tracks only the CI token's deadline**, "ops(infra): renew the staging access
   service token before 2027-09-08" — the owner reminder this subsection previously left to a
   calendar nobody could see from the repository, which is the gap CodeRabbit flagged on PR #1520.
   It is the one place the date is actionable rather than merely written down. When the token is

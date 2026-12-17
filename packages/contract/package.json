@@ -20,8 +20,6 @@
     "./public-catalog": "./src/public-catalog.ts",
     "./route-planning": "./src/route-planning.ts",
     "./agent-step-origin": "./src/agent-step-origin.ts",
-    "./agent-tool-parameters": "./src/agent-tool-parameters.ts",
-    "./agent-tool-schemas": "./src/agent-tool-schemas.ts",
     "./internal-binding": "./src/internal-binding.ts",
     "./constants": "./src/constants.ts",
     "./anitabi-display": "./src/anitabi-display.ts",
@@ -36,7 +34,6 @@
     "test": "vitest run --reporter=default --reporter=junit --outputFile.junit=junit-results/unit.junit.xml && pnpm run vet:baseline && pnpm run test:openapi-drift",
     "test:openapi-drift": "pnpm run emit:openapi && bash ../../scripts/local-gates/contract-drift.sh",
     "emit:openapi": "node --import tsx scripts/emit-openapi.ts",
-    "emit:tool-schemas": "node --import tsx scripts/emit-tool-schemas.ts",
     "vet:openapi": "node --import tsx scripts/vet-openapi.ts",
     "vet:baseline": "node --import tsx scripts/vet-openapi-baseline.ts"
   },

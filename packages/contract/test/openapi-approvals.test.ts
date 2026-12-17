@@ -15,12 +15,12 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { change } from "../src/openapi-changes.js";
+import { change } from "../scripts/openapi/openapi-changes.js";
 import {
   evaluateApprovals,
   unrealisedApprovalMessage,
-} from "../src/openapi-approvals.js";
-import { diffOpenApi } from "../src/openapi-diff.js";
+} from "../scripts/openapi/openapi-approvals.js";
+import { diffOpenApi } from "../scripts/openapi/openapi-diff.js";
 import { operationsFromOpenApi } from "../src/operation-set.js";
 import { doc, op } from "./openapi-diff-builders.js";
 import {

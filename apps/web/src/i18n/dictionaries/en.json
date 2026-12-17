@@ -68,7 +68,7 @@
     "submit": "Send sign-in link",
     "submitting": "Sending…",
     "email_required": "Please enter your email address.",
-    "email_invalid": "Email needs an @ (for example you@example.com).",
+    "email_invalid": "Please enter a valid email address (for example you@example.com).",
     "sent": "Your sign-in link has been sent. Check your email.",
     "sent_title": "Check your email to sign in",
     "sent_to": "Sent to",
