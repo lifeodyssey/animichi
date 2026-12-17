@@ -186,6 +186,7 @@ function chatBody(entry: ChatEntryState, chat: ChatSession, history: Conversatio
   return <>
     <ChatIntro entry={entry} chat={chat} history={history} dict={dict} onSend={onSend} />
     <ConversationList entries={history.entries} messages={chat.messages} dict={dict} status={chat.status}
+      pendingClarificationId={history.pendingClarificationId}
       historyStatus={history.status} settledDurationMs={settledDurationMs} onRetry={history.retry} />
     <TurnStream chat={chat} dict={dict} failure={failure} locale={locale} />
     <ScrollAnchor count={history.entries.length + chat.messages.length} />

@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import { isIntentOnly, parseChatDataPart } from "../data-parts";
 import { HIDDEN_TOOL_STEPS } from "../tool-steps-i18n";
 
 type Part = UIMessage["parts"][number];
@@ -27,12 +28,28 @@ function isVisibleTextPart(part: Part): boolean {
   return part.type === "text" && part.text.length > 0;
 }
 
-/** Whether the message renders anything at all — the ONE judgment the merge
- * and the row share, so a replay can never hide a saved answer behind a block
- * its own rendering would leave empty. Step markers, hidden tool steps and
- * every other non-rendering frame (usage telemetry included) count as
- * invisible; only text that has begun, structured answers and visible tool
- * badges count. */
+/** Whether the message renders anything at all — skeletons included: a
+ * bare `text-start` or an intent-only `data-response` is a working surface
+ * the user SEES, so rows render it and the merge gives it the stage. Step
+ * markers, hidden tool steps and every other non-rendering frame (usage
+ * telemetry included) still count as invisible. */
+export function rendersAnything(message: UIMessage): boolean {
+  return message.parts.some((part) => isVisibleToolPart(part) || part.type === "text" || part.type === "data-response");
+}
+
+/** Whether the message shows what the answer actually IS: text that has
+ * begun, a visible tool badge, or a structured answer with real payload.
+ * The intent-first skeleton frame — a bare `{intent}` `data-response` —
+ * is working, not the answer, so a replay cut right after it must never
+ * replace the transcript's saved answer. An unparseable payload is the
+ * fallback card, which does show real content. */
+function showsStructuredAnswer(part: Part): boolean {
+  if (part.type !== "data-response") return false;
+  const parsed = parseChatDataPart(part.data);
+  /* unparseable payloads render the fallback card, which IS real content. */
+  return parsed === null || !isIntentOnly(parsed);
+}
+
 export function hasVisibleAnswer(message: UIMessage): boolean {
-  return message.parts.some((part) => isVisibleToolPart(part) || isVisibleTextPart(part) || part.type === "data-response");
+  return message.parts.some((part) => isVisibleToolPart(part) || isVisibleTextPart(part) || showsStructuredAnswer(part));
 }

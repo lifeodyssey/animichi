@@ -1,6 +1,6 @@
 import type { ChatUIMessage } from "../use-chat-session";
 import type { HistoryEntry } from "../use-conversation-history";
-import { hasVisibleAnswer } from "./message-visibility";
+import { hasVisibleAnswer, rendersAnything } from "./message-visibility";
 
 /**
  * The one ordering the conversation is displayed in (E1's "each round once, in
@@ -27,12 +27,11 @@ interface BlockDraft {
   messages: ChatUIMessage[];
 }
 
-/** A replay block covers its saved rows only once it SHOWS something: a
- * replay cut short after step markers and hidden tool frames renders nothing
- * (`MessageRow` filters exactly those), so it must never replace the answer
- * the transcript already saved. */
+/** A replay cut short after step markers and hidden tool frames renders
+ * nothing at all (`MessageRow` filters exactly those): it joins no block, so
+ * the transcript keeps the stage until real content lands. */
 function isVisible(message: ChatUIMessage): boolean {
-  return hasVisibleAnswer(message);
+  return rendersAnything(message);
 }
 
 function assistantBlock(drafts: ReadonlyMap<string, BlockDraft>, message: ChatUIMessage): BlockDraft {
@@ -93,8 +92,16 @@ function historyKey(entry: HistoryEntry, index: number): string {
  * turn it replays always, the question only when its own echo carries one —
  * the restore stream projects the assistant alone, and swallowing the saved
  * question then would erase it from the page. */
+/** Covering the saved ANSWER is stricter than rendering: a skeleton or a
+ * bare text-start shows working, not the answer, so the transcript row stays
+ * beside the stream until the block shows what the answer actually is. */
+function coversAnswer(block: StreamBlock): boolean {
+  return block.messages.some((message) => message.role === "assistant" && hasVisibleAnswer(message));
+}
+
 function blockCoversEntry(block: StreamBlock, entry: HistoryEntry): boolean {
-  return entry.role !== "user" || block.messages.some((message) => message.role === "user");
+  if (entry.role === "user") return block.messages.some((message) => message.role === "user");
+  return coversAnswer(block);
 }
 
 function mergeEntry(rows: ConversationRow[], blocks: ReadonlyMap<string, StreamBlock>, inserted: Set<string>, entry: HistoryEntry, index: number): void {

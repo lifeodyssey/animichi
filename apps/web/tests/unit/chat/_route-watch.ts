@@ -1,5 +1,6 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
 import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
+import { projectPilgrimage } from "../../../../../packages/agent/src/pilgrimage-projection";
 import { fixture, pilgrimageHarnessFor } from "../../../../../packages/agent/test/native-tool-fixture";
 import { nativeWatchResponse } from "../../../../../workers/api/src/agent/views/watch-response";
 import { SecretScrub } from "../../../../../workers/api/src/agent/egress/secret-scrub";
@@ -91,6 +92,41 @@ export async function textOpeningOperationWatch(operationId: string, message: st
   await lane.drive({ operationId }, BACKGROUND_CONTEXT);
   const response = async () => nativeWatchResponse(await lane.watch(BACKGROUND_CONTEXT), sessionId, operationId, new SecretScrub(), undefined);
   return { response, close: () => harness.close(BACKGROUND_CONTEXT) };
+}
+
+export interface ClarifyWatch {
+  readonly response: () => Promise<Response>;
+  /** The id the replay's clarify card carries — the server's own
+   * `pending_clarification_id` while the offer is open. */
+  readonly clarificationId: number;
+  readonly close: () => Promise<unknown>;
+}
+
+/**
+ * One completed operation whose answer is a REAL clarify card, driven through
+ * the production harness: the replay offers the candidates exactly as a
+ * reopened conversation's stream does — including long after a pick closed
+ * the offer, because the selection commits no new model operation.
+ */
+export async function clarifyOperationWatch(operationId: string, sessionId = "session-native"): Promise<ClarifyWatch> {
+  const candidates = [
+    { bangumi_id: "115908", title: "涼宮ハルヒの憂鬱", title_cn: "凉宫春日的忧郁", points_count: 3 },
+    { bangumi_id: "117696", title: "長門有希ちゃんの消失", points_count: 1 },
+  ];
+  const resources = await fixture(() => Promise.resolve(Response.json({ outcome: "needs_disambiguation", reason: "anime_ambiguity", candidates })));
+  const scripted = [
+    fauxAssistantMessage(fauxToolCall("resolve_anime", { title: "ハルヒ" }), { stopReason: "toolUse" }),
+    fauxAssistantMessage(fauxToolCall("respond", { kind: "clarify", reason: "anime_ambiguity", message: "どちらの作品ですか？" }), { stopReason: "toolUse" }),
+  ];
+  const { harness } = (await pilgrimageHarnessFor(resources.toolContext, scripted));
+  const lane = await harness.lane("main", BACKGROUND_CONTEXT);
+  await lane.accept({ kind: "prompt", prompt: "ハルヒの聖地", operationId }, BACKGROUND_CONTEXT);
+  await lane.drive({ operationId }, BACKGROUND_CONTEXT);
+  const entries = await resources.session.findEntries(undefined, BACKGROUND_CONTEXT);
+  const clarificationId = projectPilgrimage(entries).clarification?.id;
+  if (clarificationId === undefined) throw new Error("the driven operation holds no open clarification");
+  const response = async () => nativeWatchResponse(await lane.watch(BACKGROUND_CONTEXT), sessionId, operationId, new SecretScrub(), undefined);
+  return { response, clarificationId, close: () => harness.close(BACKGROUND_CONTEXT) };
 }
 
 /** One completed prose operation (a follow-up answer without any route). */

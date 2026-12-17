@@ -1,5 +1,6 @@
 import { historySteps } from "./history-steps.ts";
 import { historyOperations } from "./history-operations.ts";
+import { projectPilgrimage } from "@animichi/agent/tools";
 import type { GetSessionHistoryResponse, SessionHistoryMessage, SessionRunStatus } from "@animichi/contract/session-history-contract";
 import { NeonStorage } from "@animichi/pi-session-neon";
 import { branchTip, laneState, operationResult, type Entry, type LaneState, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
@@ -59,7 +60,8 @@ async function historyPageOf(storage: Storage | Session, input: HistoryPageInput
   const calls = await historyCalls(storage, entries, byEntry, context, scrub);
   const runWithReason = run && withAdmissionReason(run, reasons);
   const runs = historyRuns(operations, state, admittedIds).map((item) => withAdmissionReason(item, reasons));
-  return { ...transcriptPage(entries, byEntry, unfinished, page), run: runWithReason, tool_results: toolResults, calls, runs };
+  const pendingClarificationId = projectPilgrimage(entries).clarification?.id ?? null;
+  return { ...transcriptPage(entries, byEntry, unfinished, page), pending_clarification_id: pendingClarificationId, run: runWithReason, tool_results: toolResults, calls, runs };
 }
 
 function transcriptPage(entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, unfinished: ReadonlySet<string>, page: HistoryPage) {

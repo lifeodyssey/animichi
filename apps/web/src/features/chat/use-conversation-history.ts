@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { skipToken, useQuery } from "@tanstack/react-query";
+import type { UseQueryOptions } from "@tanstack/react-query";
 import { useCallback } from "react";
 import { GetSessionHistoryResponse } from "@animichi/contract";
 import type { ChatDataPart } from "@animichi/contract";
@@ -24,6 +25,11 @@ export interface HistoryEntry {
 export interface HistoryPage {
   readonly entries: readonly HistoryEntry[];
   readonly revision: number;
+  /** The server's own verdict on which clarification is still open (`null`
+   * when none is): the ONLY authority a clarify card's interactivity may
+   * follow. Reads served before the field existed omit it, and an absent
+   * verdict means the settled rows cannot be trusted either way. */
+  readonly pendingClarificationId: number | null;
 }
 
 export type ConversationHistoryStatus = "idle" | "loading" | "error" | "success";
@@ -32,6 +38,7 @@ export interface ConversationHistory {
   readonly status: ConversationHistoryStatus;
   readonly entries: readonly HistoryEntry[];
   readonly revision: number;
+  readonly pendingClarificationId: number | null;
   readonly retry: () => void;
 }
 
@@ -119,6 +126,7 @@ export class HistoryContractError extends HistoryDeterministicError {
 
 interface HistoryPageRead {
   readonly entries: HistoryEntry[];
+  readonly pendingClarificationId: number | null;
   readonly revision: number;
   readonly consistent: boolean;
 }
@@ -135,9 +143,9 @@ async function historyEntries(baseUrl: string, sessionId: string, headers: Heade
   const page = await fetchHistoryPage(baseUrl, sessionId, offset, headers, signal);
   const mine = page.messages.map(toEntry);
   const next = cursorOf(page.next_offset, offset);
-  if (next === null) return { entries: mine, revision: page.revision, consistent: true };
+  if (next === null) return { entries: mine, pendingClarificationId: page.pending_clarification_id ?? null, revision: page.revision, consistent: true };
   const rest = await historyEntries(baseUrl, sessionId, headers, next, signal, depth + 1);
-  return { entries: [...mine, ...rest.entries], revision: rest.revision, consistent: rest.consistent && rest.revision === page.revision };
+  return { entries: [...mine, ...rest.entries], pendingClarificationId: rest.pendingClarificationId, revision: rest.revision, consistent: rest.consistent && rest.revision === page.revision };
 }
 
 /** One restore reads ONE revision: a retry folding in another tab shifts page
@@ -145,7 +153,7 @@ async function historyEntries(baseUrl: string, sessionId: string, headers: Heade
  * page. A revision that never settles is an error, never a cross-revision splice. */
 async function consistentHistory(baseUrl: string, sessionId: string, headers: HeadersInit, signal?: AbortSignal, attempt = 0): Promise<HistoryPage> {
   const read = await historyEntries(baseUrl, sessionId, headers, 0, signal);
-  if (read.consistent) return { entries: read.entries, revision: read.revision };
+  if (read.consistent) return { entries: read.entries, pendingClarificationId: read.pendingClarificationId, revision: read.revision };
   if (attempt >= REVISION_RETRIES) throw new HistoryRevisionError();
   return consistentHistory(baseUrl, sessionId, headers, signal, attempt + 1);
 }
@@ -173,12 +181,16 @@ function retryTransient(failureCount: number, error: Error): boolean {
   return failureCount < HISTORY_TRANSIENT_RETRIES;
 }
 
-function historyQueryOptions(baseUrl: string, sessionId: string | undefined) {
-  const base = { queryKey: ["chat", "history", baseUrl, sessionId], retry: retryTransient };
-  /* A sessionless page never reads history at all: no fetch, not even one
-   * fired by accident through a manual refetch. */
-  if (sessionId === undefined) return { ...base, enabled: false };
-  return { ...base, enabled: true, queryFn: ({ signal }: { signal: AbortSignal }) => fetchHistory(baseUrl, sessionId, signal) };
+function historyQueryOptions(baseUrl: string, sessionId: string | undefined): UseQueryOptions<HistoryPage, Error, HistoryPage, (string | undefined)[]> {
+  return {
+    queryKey: ["chat", "history", baseUrl, sessionId],
+    /* A sessionless page never reads history at all: `skipToken` is no
+     * queryFn at all, so the cache cannot even poison itself with a missing
+     * fetcher — and it IS the disabling, so no separate `enabled` exists
+     * to disagree with it. */
+    queryFn: sessionId === undefined ? skipToken : ({ signal }: { signal: AbortSignal }) => fetchHistory(baseUrl, sessionId, signal),
+    retry: retryTransient,
+  };
 }
 
 function toStatus(
@@ -194,11 +206,10 @@ function toConversationHistory(
   query: { data: HistoryPage | undefined; isSuccess: boolean; isError: boolean },
   sessionId: string | undefined,
 ): Omit<ConversationHistory, "retry"> {
-  return {
-    status: toStatus(query, sessionId !== undefined),
-    entries: query.data?.entries ?? [],
-    revision: query.data?.revision ?? 0,
-  };
+  const entries = query.data?.entries ?? [];
+  const revision = query.data?.revision ?? 0;
+  const pendingClarificationId = query.data?.pendingClarificationId ?? null;
+  return { status: toStatus(query, sessionId !== undefined), entries, revision, pendingClarificationId };
 }
 
 /**
@@ -209,6 +220,9 @@ function toConversationHistory(
 export function useConversationHistory(baseUrl: string, sessionId?: string): ConversationHistory {
   const query = useQuery(historyQueryOptions(baseUrl, sessionId));
   const { refetch } = query;
-  const retry = useCallback(() => void refetch(), [refetch]);
+  const retry = useCallback(() => {
+    if (sessionId === undefined) return;
+    void refetch();
+  }, [refetch, sessionId]);
   return { ...toConversationHistory(query, sessionId), retry };
 }

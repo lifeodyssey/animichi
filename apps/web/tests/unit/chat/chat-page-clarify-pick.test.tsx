@@ -88,6 +88,15 @@ function reconnectPaths(): string[] {
   return seen;
 }
 
+/** After this session answered the offer, the card is evidence even while it
+ * still shows: the chosen state stays pressed and another click sends nothing. */
+async function staysEvidenceAfterPick(sent: SentTurn[]) {
+  expect(screen.getByRole("button", { name: HARUHI_LABEL }).getAttribute("aria-pressed")).toBe("true");
+  fireEvent.click(screen.getByRole("button", { name: HARUHI_LABEL }));
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect((await turnsByChannel(sent)).picks).toHaveLength(1);
+}
+
 async function openClarify(sent: SentTurn[]) {
   server.use(chatStreamPatchedHandler("clarify", clarifyCandidatesPatch, { spy: recordInto(sent) }));
   const answered = chatTurnsAnswered();
@@ -111,7 +120,7 @@ describe("clarify → pick → results (W1 #1220, MSW seam)", () => {
     expect(typed.map((turn) => turn.turnId)).not.toContain(picks[0]?.turnId);
     // The option uses separate title lines; the visitor's bubble keeps the full label.
     expect(screen.getByText(HARUHI_LABEL).closest(".chat-message--user")).not.toBeNull();
-    expect(screen.getByRole("button", { name: HARUHI_LABEL }).getAttribute("aria-pressed")).toBe("true");
+    await staysEvidenceAfterPick(sent);
   });
 
   it("shows the honest in-flight copy on 409, re-arms the card, and retry resends the pick", async () => {

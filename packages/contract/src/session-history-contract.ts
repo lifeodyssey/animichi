@@ -203,6 +203,15 @@ export const GetSessionHistoryResponse = z.object({
   messages: z.array(SessionHistoryMessage),
   revision: z.number().int().nonnegative(),
   next_offset: z.number().int().nonnegative().nullable(),
+  /**
+   * The server's own verdict on which clarification is still open: the id
+   * (`clarification_id`) of the pending clarification on this session's
+   * branch, projected from committed entries — `null` once its candidate was
+   * picked or another answer closed it. Clients must judge every clarify
+   * card's interactivity against this alone; payloads recorded before the
+   * field existed omit it, and a client reading them cannot know, so their
+   * clarify rows stay read-only. */
+  pending_clarification_id: z.number().int().nullable().optional(),
   run: SessionRunStatus.nullable().optional(),
   steps: z.array(SessionHistoryStep).nullable().optional(),
   /**

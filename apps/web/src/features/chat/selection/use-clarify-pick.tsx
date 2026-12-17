@@ -38,19 +38,30 @@ const DISABLED_PICK: ClarifyPickTurn = {
   resend: () => undefined,
 };
 
-/** A settled transcript row is evidence, never a live channel: the pending
- * clarification it once answered belongs to the turn that committed it, and
- * a pick fired now would carry the stale clarification id the host closed
- * long ago. The still-open clarification — the conversation's LAST operation
- * — never renders here: its replay stream covers it as a live stream row. */
-export const READ_ONLY_PICK: ClarifyPickTurn = {
-  enabled: false,
-  sendable: false,
-  status: "idle",
-  lastPick: undefined,
-  pick: () => undefined,
-  resend: () => undefined,
-};
+/** A settled transcript row is evidence, never a live channel — UNLESS the
+ * server's own projection still names its clarification as the open one.
+ * `native-selection.ts` records a successful pick without opening a new
+ * model operation, so the replay keeps offering the ORIGINAL clarify
+ * operation long after its id closed; row age alone can never tell the two
+ * apart, only `pending_clarification_id` can. */
+export interface ClarifyAuthority {
+  /** Whether a card carrying this clarification id may send a pick NOW. */
+  readonly mayPick: (clarificationId: number | undefined) => boolean;
+}
+
+/** Bare card surfaces (stories, isolated tests) carry no transcript verdict:
+ * they keep the historical live behaviour. */
+const UNWIRED_AUTHORITY: ClarifyAuthority = { mayPick: () => true };
+
+const ClarifyAuthorityContext = createContext<ClarifyAuthority>(UNWIRED_AUTHORITY);
+
+export function ClarifyAuthorityProvider({ authority, children }: Readonly<{ authority: ClarifyAuthority; children: ReactNode }>) {
+  return <ClarifyAuthorityContext.Provider value={authority}>{children}</ClarifyAuthorityContext.Provider>;
+}
+
+export function useClarifyAuthority(): ClarifyAuthority {
+  return useContext(ClarifyAuthorityContext);
+}
 
 const ClarifyPickContext = createContext<ClarifyPickTurn>(DISABLED_PICK);
 

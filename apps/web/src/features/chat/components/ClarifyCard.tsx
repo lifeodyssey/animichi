@@ -1,12 +1,12 @@
 import type { ChatDataPart } from "@animichi/contract";
 import { Button } from "animal-island-ui-tailwind/button";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { chatButtonClass } from "./chat-button-classes";
 import { ClarifyCandidateOption } from "./ClarifyCandidateOption";
 import type { ClarifyOptionState } from "./ClarifyCandidateOption";
 import { sendWithOriginOf, useChatActions } from "../ChatActions";
 import type { ChatDict } from "../i18n";
-import { useClarifyPick } from "../selection/use-clarify-pick";
+import { ClarifyPickProvider, useClarifyAuthority, useClarifyPick } from "../selection/use-clarify-pick";
 import type { ClarifyPickTurn } from "../selection/use-clarify-pick";
 import type { IntentCardProps } from "./Cards";
 import { candidatesOf } from "./Cards";
@@ -162,7 +162,7 @@ function ClarifyFooter({ reason, dict, phase, onEscape, onCancel, hasCandidates 
   return <EscapeHatch label={label} disabled={phase.kind !== "open" || !sendable} onEscape={onEscape} />;
 }
 
-export function ClarifyCard({ part, dict }: IntentCardProps) {
+function ClarifyCardBody({ part, dict }: IntentCardProps) {
   const { phase, choose, escape, cancel } = useClarifyPhase({ part, dict });
   return (
     <div className="chat-clarify grid w-full gap-3 data-[has-candidates=true]:gap-5" data-has-candidates={candidatesOf(part).length > 0}>
@@ -171,4 +171,16 @@ export function ClarifyCard({ part, dict }: IntentCardProps) {
       <ClarifyFooter reason={reasonOf(part)} dict={dict} phase={phase} onEscape={escape} onCancel={cancel} hasCandidates={candidatesOf(part).length > 0} />
     </div>
   );
+}
+
+/** The row's authority narrows the ambient turn: a card whose clarification
+ * the server no longer holds open is evidence, and every control inside —
+ * candidates, escape hatch, location prompt, free-text entry — reads the
+ * narrowed `sendable` from this one re-provision. */
+export function ClarifyCard({ part, dict }: IntentCardProps) {
+  const ambient = useClarifyPick();
+  const authority = useClarifyAuthority();
+  const sendable = ambient.sendable && authority.mayPick(clarificationIdOf(part));
+  const turn = useMemo(() => ({ ...ambient, sendable }), [ambient, sendable]);
+  return <ClarifyPickProvider turn={turn}><ClarifyCardBody part={part} dict={dict} /></ClarifyPickProvider>;
 }

@@ -44,6 +44,25 @@ describe("mergeConversation", () => {
     expect(rows[0]).toMatchObject({ kind: "stream", messages: [{ role: "user" }, { role: "assistant" }] });
   });
 
+  it("keeps the saved answer beside an intent-only replay — a bare `{intent}` frame is working, not the answer", () => {
+    /* The replay opens EVERY operation with the intent-first skeleton frame;
+     * a connection cut right after it must leave the transcript's saved
+     * answer on screen next to the working skeleton, never swallow it. */
+    const skeleton = { id: "op-model", role: "assistant", parts: [{ type: "data-response", data: { intent: "general_qa" } }] } as unknown as ChatUIMessage;
+    const entries = [entry("user", "ルートを組んで", "op-model"), entry("assistant", "模型ルート", "op-model")];
+    const rows = mergeConversation(entries, [skeleton]);
+    expect(rows.filter((row) => row.kind === "stream")).toHaveLength(1);
+    const answers = rows.flatMap((row) => row.kind === "history" && row.entry.role === "assistant" ? [row.entry] : []);
+    expect(answers).toHaveLength(1);
+    expect(answers[0]?.content).toBe("模型ルート");
+  });
+
+  it("hands the answer to the stream once the real payload lands in the same message", () => {
+    const full = { id: "op-model", role: "assistant", parts: [{ type: "data-response", data: { intent: "general_qa", success: true, message: "模型ルート" } }] } as unknown as ChatUIMessage;
+    const entries = [entry("user", "ルートを組んで", "op-model"), entry("assistant", "模型ルート", "op-model")];
+    expect(kinds(mergeConversation(entries, [full]))).toEqual(["history", "stream"]);
+  });
+
 });
 
 describe("mergeConversation restore identities", () => {

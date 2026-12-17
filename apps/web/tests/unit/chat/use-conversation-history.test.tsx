@@ -122,6 +122,20 @@ describe("a sessionless page", () => {
   });
 });
 
+describe("a sessionless page", () => {
+  it("never poisons its cache entry — retry stays a no-op and no error exists", async () => {
+    /* `skipToken` means there IS no queryFn, so the cache cannot even mint
+     * its `Missing queryFn` error; the hook's `retry` simply returns. */
+    authHeaders.mockResolvedValue({});
+    const view = renderHook(() => useConversationHistory(TEST_ORIGIN, undefined), { wrapper });
+    expect(view.result.current.status).toBe("idle");
+    view.result.current.retry();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(view.result.current.status).toBe("idle");
+    expect(view.result.current.entries).toEqual([]);
+  });
+});
+
 describe("useConversationHistory pagination defects", () => {
   it("stops an endlessly paginating transcript at the page cap instead of reading forever", async () => {
     authHeaders.mockResolvedValue({});
