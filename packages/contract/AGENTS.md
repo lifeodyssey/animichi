@@ -17,18 +17,12 @@ Worker keeps a deliberate hand-mirror where bundling requires it. Root guide: `.
 - `pnpm test` — vitest, then the compat gate (`vet:baseline`) and the OpenAPI drift check
   (`test:openapi-drift`). One command, the same one CI runs (#1358).
 - `pnpm run emit:openapi` — regenerate `openapi.json`, `users-openapi.json`, and `agent-openapi.json`.
-- `pnpm run emit:tool-schemas` — regenerate `src/agent-tool-schemas.ts` from
-  `src/agent-tool-parameters.ts`. This is the repo's **single** zod↔JSON-Schema conversion
-  (agent TS rewrite spec §二, "schema 边界"): the agent's four catalog tool parameter schemas, the
-  two web tools' (`web_search`, `translate_anime_title`, #1287) and the `respond` answer tool's are
-  declared here in zod — the catalog ones composed from the catalog's own request constraints, the
-  web ones composing nothing because there is no second declaration for them to agree with.
-  Native Pi tools consume the generated JSON Schema; the actual oRPC catalog client also uses
-  the contract's runtime validators. The module carries `ANSWER_TOOL_NAME` and
-  `CHAT_RESPONSE_INTENTS` (read off `ChatResponseDataPart`'s own union, #1283) for consumers that
-  only need those values. `test/agent-tool-schemas.test.ts` fails on committed drift,
-  the way the OpenAPI documents do; `test/chat-answer-part.test.ts` parses what the edge's
-  projection actually emits. Never hand-edit the generated file.
+  The native Pi agent tier's tool parameters are declared in TypeBox next to their tools in
+  `packages/agent` (`resolve-anime.ts`, `respond.ts`, …): the retired zod copy here
+  (`agent-tool-parameters.ts` → generated `agent-tool-schemas.ts`) had no consumer once the
+  tools moved onto `@earendil-works/pi-agent-core`'s own schema shape and was deleted, so
+  nothing in this package declares an LLM-facing surface anymore. `test/chat-answer-part.test.ts`
+  parses what the edge's projection actually emits.
 - `pnpm run vet:openapi <baseline.json> <candidate.json> --document <name>` — OpenAPI
   compat gate (issue #1005 AC4/AC5): fails on unapproved breaking changes, approves
   additive ones, and rejects a future major path unless its superseded operation
@@ -46,7 +40,7 @@ unapproved breaking `/v1` changes fail closed there, locally and in CI alike. An
 change is approved by adding a dated entry file to `approved-breaking-changes/` that names it exactly
 (document, method, path, kind) with the issue that argued it; nothing else approves one. Each entry has
 its own file, so two cards adding an approval never edit the same lines: name it
-`<issue>-<method>-<path-slug>-<kind>.json`, and `src/approved-breaking-changes.ts` reads the directory
+`<issue>-<method>-<path-slug>-<kind>.json`, and `scripts/openapi/approved-breaking-changes.ts` reads the directory
 without a list any new entry would have to register itself in. An entry is
 valid while its removal is realised in the document being vetted — an `endpoint-removed` path answers
 no method, a `method-removed` method+path is absent — so it stays valid once its own
@@ -92,11 +86,7 @@ fallback (#1005 AC3) was deleted in #1347 once every branch was post-cut.
   schema (`RoutePlanningInput`, the caps of a saved route), its byte ceiling and the oRPC contract
   `apps/web` builds its client from. The edge validates with it and forwards to the catalog's
   private `planItinerary` (`CATALOG_ITINERARY_PATH`, `src/internal-binding.ts`).
-- `src/agent-tool-parameters.ts` — the agent's catalog tool parameters, the two web tools' and the
-  `respond` answer tool's, in zod (not a wire type: no oRPC procedure and no OpenAPI document references them) ·
-  `src/agent-tool-schemas.ts` — their generated JSON Schema · `scripts/emit-tool-schemas.ts` — the
-  conversion · `test/agent-tool-schemas.test.ts` — its drift gate ·
-  `test/chat-answer-part.test.ts` — the conformance gate on the edge's `data-response` projection.
+- `test/chat-answer-part.test.ts` — the conformance gate on the edge's `data-response` projection.
 - `src/access-service-token.ts` — the Cloudflare Access service token every automated
   caller presents at staging (D3 #1369): the two variable names, the two header names,
   and the fail-closed reader that refuses a HALF-declared token. Import-free because its consumers are a Playwright config
@@ -124,12 +114,12 @@ fallback (#1005 AC3) was deleted in #1347 once every branch was post-cut.
 - `scripts/vet-openapi.ts` — OpenAPI compat gate CLI (baseline vs candidate, record vs document) ·
   `scripts/vet-openapi-baseline.ts` — the merge-base baseline the package's `test` vets against ·
   `approved-breaking-changes/` — the committed approval record, one JSON entry per file (#1673) ·
-  `src/approved-breaking-changes.ts` — `readApprovedBreakingChanges`, the loader the CLI reads it
+  `scripts/openapi/approved-breaking-changes.ts` — `readApprovedBreakingChanges`, the loader the CLI reads it
   through (the record is filesystem data, not a module: nothing that ships to a Worker imports it).
 - `openapi.json` · `users-openapi.json` · `agent-openapi.json` — committed generated wire artifacts.
-- `src/openapi-changes.ts` · `src/openapi-approvals.ts` · `src/openapi-schema-diff.ts` ·
-  `src/openapi-diff.ts` ·
-  `src/openapi-vet.ts` · `test/openapi-diff-endpoints.test.ts` ·
+- `scripts/openapi/openapi-changes.ts` · `scripts/openapi/openapi-approvals.ts` · `scripts/openapi/openapi-schema-diff.ts` ·
+  `scripts/openapi/openapi-diff.ts` ·
+  `scripts/openapi/openapi-vet.ts` · `test/openapi-diff-endpoints.test.ts` ·
   `test/openapi-diff-schemas.test.ts` · `test/openapi-diff-errors.test.ts` ·
   `test/openapi-gate.test.ts` · `test/vet-gate.test.ts` · `test/openapi-approvals.test.ts` ·
   `test/approved-breaking-changes.test.ts` · `test/vet-record-cli.test.ts` — change vocabulary

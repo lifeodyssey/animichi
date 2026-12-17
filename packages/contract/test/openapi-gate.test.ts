@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { SUNSET_EXTENSION, vetOpenApiDiff } from "../src/openapi-vet.js";
+import { SUNSET_EXTENSION, vetOpenApiDiff } from "../scripts/openapi/openapi-vet.js";
 import type { ApiDocument, WireContent, WireOperation, WireSchema } from "../src/operation-set.js";
 import usersOpenApiJson from "../users-openapi.json";
 

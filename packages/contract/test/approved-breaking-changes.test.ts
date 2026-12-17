@@ -10,9 +10,9 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { readApprovedBreakingChanges } from "../src/approved-breaking-changes.js";
-import { change } from "../src/openapi-changes.js";
-import { REMOVAL_KINDS, type ApprovedBreakingChange } from "../src/openapi-approvals.js";
+import { readApprovedBreakingChanges } from "../scripts/openapi/approved-breaking-changes.js";
+import { change } from "../scripts/openapi/openapi-changes.js";
+import { REMOVAL_KINDS, type ApprovedBreakingChange } from "../scripts/openapi/openapi-approvals.js";
 
 const RECORD = readApprovedBreakingChanges();
 const PUBLISHED_DOCUMENTS = ["openapi.json", "users-openapi.json", "agent-openapi.json"];

@@ -84,7 +84,7 @@ The package's own `test` script runs the gate (`vet:baseline` →
   document the run names. A near
   miss approves nothing, and no entry can approve a category. Adding an approval
   is adding a file named `<issue>-<method>-<path-slug>-<kind>.json`:
-  `src/approved-breaking-changes.ts` reads the directory, so two cards approving
+  `scripts/openapi/approved-breaking-changes.ts` reads the directory, so two cards approving
   a change at the same time never touch the same file. An entry is valid
   while its removal is realised in the document being vetted — an
   `endpoint-removed` path answers no method, a `method-removed` method+path is

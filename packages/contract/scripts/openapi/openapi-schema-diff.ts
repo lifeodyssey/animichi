@@ -10,7 +10,7 @@
  */
 
 import { change, type ApiChange, type ChangeSink } from "./openapi-changes.js";
-import type { WireSchema } from "./operation-set.js";
+import type { WireSchema } from "../../src/operation-set.js";
 
 function pushChange(sink: ChangeSink, kind: ApiChange["kind"], at: string, suffix: string): void {
   sink.out.push(change(kind, `${at} ${suffix}`, sink.operation));
