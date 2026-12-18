@@ -31,6 +31,7 @@ interface ServedRoute {
 
 const JSON_TYPE = "application/json";
 const USER_CHARGE = ["auth u1", "coarse authed:u1", "rate:authed:u1 POST /rate-limit"];
+const USER_ROUTE = "/v1/users/saved-routes/00000000-0000-4000-8000-00000000000a";
 const VISITOR_CHARGE = [`coarse ${VISITOR}`, `rate:${VISITOR} POST /rate-limit`, "budget GET /budget"];
 
 function tierBody(handler: string, user: string, type: string, session: string): string {
@@ -57,8 +58,8 @@ const ROUTES: readonly ServedRoute[] = [
     body: "users GET /v1/users/saved-routes", log: ["auth u1", "users GET /v1/users/saved-routes as u1/human"] },
   { who: "a verified caller", method: "POST", path: "/v1/users/saved-routes", headers: HUMAN, status: 200, type: "text/plain",
     body: "users POST /v1/users/saved-routes", log: [...USER_CHARGE, "users POST /v1/users/saved-routes as u1/human"] },
-  { who: "a verified caller", method: "DELETE", path: "/v1/users/saved-routes/r-1", headers: HUMAN, status: 200, type: "text/plain",
-    body: "users DELETE /v1/users/saved-routes/r-1", log: [...USER_CHARGE, "users DELETE /v1/users/saved-routes/r-1 as u1/human"] },
+  { who: "a verified caller", method: "DELETE", path: USER_ROUTE, headers: HUMAN, status: 200, type: "text/plain",
+    body: `users DELETE ${USER_ROUTE}`, log: [...USER_CHARGE, `users DELETE ${USER_ROUTE} as u1/human`] },
   { who: "a verified caller with no anonymous history", method: "POST", path: "/v1/sessions/adopt", headers: HUMAN, status: 200,
     type: JSON_TYPE, body: '{"adopted":0,"noop_class":"no_anonymous_identity","revisions_bumped":0}', log: USER_CHARGE },
   { who: "a verified caller carrying an aid", method: "POST", path: "/v1/sessions/adopt", headers: { ...HUMAN, Cookie: AID },

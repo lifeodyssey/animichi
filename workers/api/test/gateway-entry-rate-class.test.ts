@@ -6,8 +6,9 @@
  * coarse damper alone; `none` asks neither. How each class answers a limiter
  * outage is pinned in `gateway-entry-limiter-outage.test.ts`. A visitor's HEAD
  * of a conversation read is metered as its GET is: no limiter is asked and the
- * budget latch is not read. A HEAD to the users prefix is metered as its GET
- * is, and an OPTIONS to it is answered before identity or any limiter.
+ * budget latch is not read. A HEAD to a users contract path is metered as its
+ * GET is, and an OPTIONS to either contract path is answered before identity or
+ * any limiter.
  *
  * Routing and rate classification read one table: each entry of the route
  * table (`src/gateway/route-table.ts`) carries its rate class, so a request is
@@ -41,6 +42,7 @@ const CALLERS = {
 
 const WRITE = ["auth u1", "coarse authed:u1", "rate:authed:u1 POST /rate-limit"];
 const USERS = "/v1/users/saved-routes";
+const ROUTE_ID = "00000000-0000-4000-8000-00000000000a";
 
 const CLASSIFIED: readonly Classified[] = [
   ["GET", "/healthz", "anyone", "none", 200, []],
@@ -54,10 +56,14 @@ const CLASSIFIED: readonly Classified[] = [
   ["GET", USERS, "a verified caller", "none", 200, ["auth u1", `users GET ${USERS} as u1/human`]],
   ["HEAD", USERS, "a verified caller", "none", 200, ["auth u1", `users GET ${USERS} as u1/human`]],
   ["OPTIONS", USERS, "a verified caller", "none", 204, []],
+  ["OPTIONS", `${USERS}/${ROUTE_ID}`, "a verified caller", "none", 204, []],
   ["POST", USERS, "a verified caller", "durable", 200, [...WRITE, `users POST ${USERS} as u1/human`]],
-  ["PUT", `${USERS}/r-1`, "a verified caller", "durable", 200, [...WRITE, `users PUT ${USERS}/r-1 as u1/human`]],
-  ["PATCH", `${USERS}/r-1`, "a verified caller", "durable", 200, [...WRITE, `users PATCH ${USERS}/r-1 as u1/human`]],
-  ["DELETE", `${USERS}/r-1`, "a verified caller", "durable", 200, [...WRITE, `users DELETE ${USERS}/r-1 as u1/human`]],
+  ["DELETE", `${USERS}/${ROUTE_ID}`, "a verified caller", "durable", 200, [...WRITE, `users DELETE ${USERS}/${ROUTE_ID} as u1/human`]],
+  ["PUT", `${USERS}/r-1`, "a verified caller", "none", 404, []],
+  ["PATCH", `${USERS}/r-1`, "a verified caller", "none", 404, []],
+  ["DELETE", `${USERS}/r-1`, "a verified caller", "none", 404, []],
+  ["POST", "/v1/users/unknown", "a verified caller", "none", 404, []],
+  ["OPTIONS", "/v1/users/unknown", "a verified caller", "none", 404, []],
   ["POST", "/v1/sessions/adopt", "a verified caller", "durable", 200, WRITE],
   ["POST", "/v1/turnstile/verify", "a verified caller", "none", 204, ["auth u1"]],
   ["POST", "/v1/turnstile/verify", "a visitor with a solved token", "none", 204, ["auth absent", "turnstile solved-token"]],

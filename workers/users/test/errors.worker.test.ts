@@ -1,9 +1,11 @@
 /**
  * SUT: the error envelopes the users worker puts on the wire — the defined oRPC
- * errors `src/lib/errors.ts` constructs, and the Idempotency-Key 400 that
- * `src/index.ts` writes before dispatch. Each carries the status and message the
- * contract's `USERS_ERROR_DEFS` registry gives its code, for every code the
- * registry holds.
+ * errors `src/lib/errors.ts` constructs and the admission/service refusals
+ * `src/index.ts` writes before dispatch. Each carries the status, message and
+ * data schema the contract's `USERS_ERROR_DEFS` registry gives its code, for
+ * every business/admission code the Worker entry can return. Framework 404 and
+ * oRPC's own BAD_REQUEST/INTERNAL_SERVER_ERROR are deliberately outside the
+ * registry and this parity list.
  *
  * A code, status or message changed in the registry is therefore either followed
  * here (the worker reads the registry) or turns this file red (a copy that
@@ -69,8 +71,19 @@ async function conflictingSave(): Promise<WireError> {
   return wire(save(app, KEY, OSAKA));
 }
 
-/** How each registry code reaches a client of this worker. */
-const PRODUCERS: Record<UsersErrorCode, () => Promise<WireError>> = {
+/** The business/admission codes the Worker entry can put on the wire. */
+const ENTRY_CODES = [
+  "UNAUTHORIZED", "USERS_UNAVAILABLE", "IDEMPOTENCY_KEY_INVALID",
+  "SAVED_ROUTE_NOT_FOUND", "SAVED_ROUTE_NOT_OWNED",
+  "IDEMPOTENCY_CONFLICT", "IDEMPOTENCY_IN_FLIGHT",
+] as const satisfies readonly UsersErrorCode[];
+
+/** How each entry-produced code reaches a client of this worker. */
+const PRODUCERS: Record<(typeof ENTRY_CODES)[number], () => Promise<WireError>> = {
+  UNAUTHORIZED: () => wire(createUsersApp().request("/v1/users/saved-routes", {}, TEST_ENV)),
+  USERS_UNAVAILABLE: () => wire(createUsersApp().request(
+    "/v1/users/saved-routes", { headers: identityHeaders("user-a") }, { ENVIRONMENT: "test" },
+  )),
   SAVED_ROUTE_NOT_FOUND: () => wire(remove(usersApp(), UNKNOWN_ID)),
   SAVED_ROUTE_NOT_OWNED: () => wire(remove(usersApp([routeOwnedBy("user-b")]), ROUTE_ID)),
   IDEMPOTENCY_CONFLICT: conflictingSave,
@@ -82,13 +95,23 @@ const PRODUCERS: Record<UsersErrorCode, () => Promise<WireError>> = {
 };
 
 describe("the users worker's error envelopes follow the contract registry", () => {
-  it.each(Object.keys(USERS_ERROR_DEFS) as UsersErrorCode[])(
-    "puts %s on the wire with the registry's status and message",
+  it("the entry's business and admission codes are exactly the registry's codes", () => {
+    expect([...ENTRY_CODES].sort()).toEqual(Object.keys(USERS_ERROR_DEFS).sort());
+    expect(Object.keys(USERS_ERROR_DEFS)).not.toContain("BAD_REQUEST");
+    expect(Object.keys(USERS_ERROR_DEFS)).not.toContain("INTERNAL_SERVER_ERROR");
+  });
+
+  it.each(ENTRY_CODES)(
+    "puts %s on the wire as a contract-defined envelope with its registry status, message and data",
     async (code) => {
-      const { status, message } = USERS_ERROR_DEFS[code];
+      const definition = USERS_ERROR_DEFS[code];
       const error = await PRODUCERS[code]();
-      expect(error.status).toBe(status);
-      expect(error.body).toMatchObject({ defined: true, code, status, message });
+      expect(error.status).toBe(definition.status);
+      expect(error.body).toMatchObject({
+        defined: true, code, status: definition.status, message: definition.message,
+      });
+      const { data } = error.body as { data: unknown };
+      expect(definition.data.safeParse(data).success).toBe(true);
     },
   );
 });

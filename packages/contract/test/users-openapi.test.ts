@@ -32,6 +32,27 @@ describe("users OpenAPI security", () => {
     expect(usersOpenApi.paths["/v1/users/saved-routes"].post.security).toEqual(BEARER_SECURITY);
     expect(usersOpenApi.paths["/v1/users/saved-routes/{id}"].delete.security).toEqual(BEARER_SECURITY);
   });
+
+  it("declares the defined 401 and 503 on all three saved-route operations", () => {
+    const operations = [
+      usersOpenApi.paths["/v1/users/saved-routes"].get,
+      usersOpenApi.paths["/v1/users/saved-routes"].post,
+      usersOpenApi.paths["/v1/users/saved-routes/{id}"].delete,
+    ];
+    for (const operation of operations) {
+      expect(operation.responses["401"]).toBeDefined();
+      expect(operation.responses["503"]).toBeDefined();
+    }
+  });
+
+  it("declares IDEMPOTENCY_KEY_INVALID only on the save operation", () => {
+    const post = JSON.stringify(usersOpenApi.paths["/v1/users/saved-routes"].post);
+    const get = JSON.stringify(usersOpenApi.paths["/v1/users/saved-routes"].get);
+    const del = JSON.stringify(usersOpenApi.paths["/v1/users/saved-routes/{id}"].delete);
+    expect(post).toContain("IDEMPOTENCY_KEY_INVALID");
+    expect(get).not.toContain("IDEMPOTENCY_KEY_INVALID");
+    expect(del).not.toContain("IDEMPOTENCY_KEY_INVALID");
+  });
 });
 
 describe("retry-safe SavedRoute creation is documented and owner-scoped (issue #1011 AC1)", () => {

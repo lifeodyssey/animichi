@@ -10,8 +10,9 @@
  * - the conversation index against the transcript and stream templates, whose
  *   session id may itself read `messages` or `stream`; the index and the probe
  *   never admit an anonymous visitor, while the turn, transcript and stream do;
- * - the `/v1/users/` prefix against every other `/v1` name: the prefix wins, and
- *   it never admits a visitor however good their cookies;
+ * - the users contract routes against every other `/v1` name: only the exact
+ *   contract paths answer, and they never admit a visitor however good their
+ *   cookies;
  * - adoption against the retired migration path, Turnstile verification against
  *   the tier, and the public catalog against the rest of `/catalog/`.
  *
@@ -36,7 +37,6 @@ interface Claim {
   readonly log: readonly string[];
 }
 
-const USER_CHARGE = ["auth u1", "coarse authed:u1", "rate:authed:u1 POST /rate-limit"];
 const ORIGIN = "origin https://image.anitabi.cn";
 
 function tier(handler: string, user: string, type: string, session: string): string {
@@ -87,12 +87,12 @@ const CLAIMS: readonly Claim[] = [
   { who: "the transcript, which admits a visitor", method: "GET", path: "/v1/conversations/s-42/messages", headers: ADMITTED,
     vars: {}, status: 200, body: tier("transcript", VISITOR, "anonymous", "s-42"),
     log: ["auth absent", `tier transcript ${VISITOR} anonymous s-42`] },
-  { who: "the users prefix, over a tier name", method: "GET", path: "/v1/users/conversations", headers: HUMAN, vars: {},
-    status: 200, body: "users GET /v1/users/conversations", log: ["auth u1", "users GET /v1/users/conversations as u1/human"] },
-  { who: "the users prefix, over the turn name", method: "POST", path: "/v1/users/chat", headers: HUMAN, vars: {}, status: 200,
-    body: "users POST /v1/users/chat", log: [...USER_CHARGE, "users POST /v1/users/chat as u1/human"] },
-  { who: "the users prefix, over the adoption path", method: "POST", path: "/v1/users/sessions/adopt", headers: HUMAN, vars: {},
-    status: 200, body: "users POST /v1/users/sessions/adopt", log: [...USER_CHARGE, "users POST /v1/users/sessions/adopt as u1/human"] },
+  { who: "nothing, for a users prefix over a tier name", method: "GET", path: "/v1/users/conversations", headers: HUMAN, vars: {},
+    status: 404, body: NOT_FOUND, log: [] },
+  { who: "nothing, for a users prefix over the turn name", method: "POST", path: "/v1/users/chat", headers: HUMAN, vars: {},
+    status: 404, body: NOT_FOUND, log: [] },
+  { who: "nothing, for a users prefix over the adoption path", method: "POST", path: "/v1/users/sessions/adopt",
+    headers: HUMAN, vars: {}, status: 404, body: NOT_FOUND, log: [] },
   { who: "the users prefix, which never admits a visitor", method: "GET", path: "/v1/users/saved-routes", headers: ADMITTED,
     vars: {}, status: 401, body: UNAUTHORIZED, log: ["auth absent"] },
   { who: "the retired migration path, before any identity", method: "POST", path: "/v1/session/migrate", headers: HUMAN, vars: {},
