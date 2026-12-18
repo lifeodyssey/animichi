@@ -129,7 +129,9 @@ async function trackedResponse(ref: SessionRef, { scope, turn }: SentRequest, re
  * never opens this lane — only an ok response does — so another client's
  * replayed operation is never claimed. */
 function markPostStream(ref: SessionRef, turn: PostedTurn | undefined, response: Response): void {
-  if (turn !== undefined && response.ok) ref.current.pendingPostStream = true;
+  if (turn !== undefined && turn === ref.current.turn) {
+    ref.current.pendingPostStream = response.ok && turn.operationId === undefined && response.body !== null;
+  }
 }
 
 type OutgoingTurn = Parameters<PrepareSendMessagesRequest<ChatUIMessage>>[0];
@@ -138,9 +140,17 @@ function headerEntries(headers: HeadersInit | undefined): Record<string, string>
   return Object.fromEntries(new Headers(headers).entries());
 }
 
+/** Open the new turn's tracker state: the lane closes with whatever turn
+ * came before — only an ok, unstamped, streaming answer to THIS turn
+ * re-opens it — and the tracker points at the turn now in flight. */
+function openTurn(ref: SessionRef, body: OutgoingTurn["body"]): void {
+  ref.current.pendingPostStream = false;
+  ref.current.turn = { body, operationId: undefined };
+}
+
 /** Rebuild the default request wire shape, adding the message-derived key. */
 async function prepareTurnRequest(ref: SessionRef, turn: OutgoingTurn) {
-  ref.current.turn = { body: turn.body, operationId: undefined };
+  openTurn(ref, turn.body);
   return {
     body: { ...turn.body, id: turn.id, messages: turn.messages, trigger: turn.trigger, messageId: turn.messageId },
     headers: {

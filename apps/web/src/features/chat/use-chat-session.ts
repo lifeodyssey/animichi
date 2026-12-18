@@ -235,6 +235,14 @@ function claimableAssistant(messages: readonly ChatUIMessage[], turn: PostedTurn
 
 function useFallbackAttribution(helpers: UseChatHelpers<ChatUIMessage>, ref: SessionRef): void {
   const { messages, status } = helpers;
+  useClaimTrailingAssistant(messages, status, ref);
+  useLaneExpiry(status, ref);
+}
+
+/** The claim, first: while the lane is open and the unstamped stream's
+ * trailing assistant message is the only thing it could have answered, the
+ * turn takes that message as its operation and the lane closes with it. */
+function useClaimTrailingAssistant(messages: readonly ChatUIMessage[], status: string, ref: SessionRef): void {
   useEffect(() => {
     if (!ref.current.pendingPostStream) return;
     const claim = claimableAssistant(messages, ref.current.turn, status);
@@ -242,6 +250,20 @@ function useFallbackAttribution(helpers: UseChatHelpers<ChatUIMessage>, ref: Ses
     if (ref.current.turn !== undefined) ref.current.turn.operationId = claim;
     ref.current.ownOperations.add(claim); ref.current.pendingPostStream = false;
   }, [messages, status, ref]);
+}
+
+/** The lane never survives the turn that opened it: when the unstamped
+ * stream settles WITHOUT yielding an assistant message — an abnormal end,
+ * an empty stream, a rejection consumed as one — nothing more can ever
+ * arrive for this turn, and a lane left open would let the NEXT stream
+ * (a replay of another client's operation included) be claimed as this
+ * page's own. Runs after the claim effect, so a claim in the same pass
+ * closes the lane before the expiry reads it. */
+function useLaneExpiry(status: string, ref: SessionRef): void {
+  useEffect(() => {
+    if (!ref.current.pendingPostStream) return;
+    if (status === "ready" || status === "error") ref.current.pendingPostStream = false;
+  }, [status, ref]);
 }
 
 /** The structured sends, whose requests carry a selection instead of an utterance. */
