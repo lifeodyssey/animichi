@@ -66,4 +66,9 @@ describe("the notice itself", () => {
     fireEvent.click(screen.getByRole("button", { name: copy.retry }));
     expect(retry).toHaveBeenCalledOnce();
   });
+
+  it("aligns the borderless retry flush left with the copy above it, no horizontal inset", () => {
+    render(<HistoryRestoreNotice dict={dict} status="error" hasEntries={false} onRetry={vi.fn()} />);
+    expect(screen.getByRole("button", { name: copy.retry }).className).toContain("[padding:8px_0]!");
+  });
 });

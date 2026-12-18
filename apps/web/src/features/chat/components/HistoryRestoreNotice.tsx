@@ -11,7 +11,7 @@ interface Props {
   readonly onRetry?: () => void;
 }
 
-const RETRY = chatActionClass({ tone: "quiet-strong", className: "[padding:10px_14px]!" });
+const RETRY = chatActionClass({ tone: "quiet-strong", className: "[padding:8px_0]!" });
 
 function LoadingHistory({ dict, hasEntries }: Pick<Props, "dict" | "hasEntries">) {
   const copy = historyReplayCopy(dict.locale);
