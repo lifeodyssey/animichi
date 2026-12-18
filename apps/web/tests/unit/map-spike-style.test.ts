@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMapStyle } from "../../src/features/map-spike/map-style";
+import { createMapStyle, createOfflineMapStyle } from "../../src/features/map-spike/map-style";
 
 const source = (style: ReturnType<typeof createMapStyle>) => {
   return style.sources.protomaps;
@@ -28,5 +28,18 @@ describe("createMapStyle", () => {
   it("honors a custom pmtiles path for bbox-coverage checks", () => {
     const built = source(createMapStyle("pmtiles", "/tiles/missing.pmtiles"));
     expect(built).toMatchObject({ url: "pmtiles:///tiles/missing.pmtiles" });
+  });
+
+  it("returns a tile-free ground style for dev mock offline mode", () => {
+    const style = createOfflineMapStyle();
+    expect(style.version).toBe(8);
+    expect(style.sources).toEqual({});
+    expect(style.layers).toEqual([
+      {
+        id: "background",
+        type: "background",
+        paint: { "background-color": "#f2eee2" },
+      },
+    ]);
   });
 });

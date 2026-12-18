@@ -49,6 +49,7 @@ export const RUNTIME_PACKAGE_IMPORTS = ["@orpc/client", "@orpc/openapi-client"];
 export const STORAGE_ADAPTERS: readonly string[] = [
   "lib/byok/byok-storage.ts",
   "lib/auth/save-failure-notice.ts",
+  "lib/auth/dev-mock-auth-storage.ts",
   "features/chat/lib/draft-storage.ts",
   "features/chat/save/deferred-save.ts",
   "features/config/lib/theme-storage.ts",

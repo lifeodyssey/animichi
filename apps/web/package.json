@@ -10,6 +10,7 @@
     "test": "vitest run --config vitest.config.ts --coverage --reporter=default --reporter=junit --outputFile.junit=junit-results/unit.junit.xml",
     "test:integration": "vitest run --config vitest.integration.config.ts --reporter=default --reporter=junit --outputFile.junit=junit-results/integration.junit.xml",
     "dev": "vite dev",
+    "dev:mock": "VITE_SHOWCASE_MODE=false VITE_MSW=true vite dev",
     "build": "vite build",
     "routes:generate": "node tests/setup/generate-route-tree.ts",
     "preview": "wrangler dev",

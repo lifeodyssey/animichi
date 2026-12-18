@@ -183,7 +183,7 @@ function RootDocument({ children }: RootDocumentProps) {
   const matches = useMatches();
   const lang = langFromMatches(matches);
   return (
-    <html lang={lang}>
+    <html lang={lang} suppressHydrationWarning>
       <head><HeadContent /><ThemeColorMeta /></head>
       <body><Splash hold={isIndexMatch(matches)} /><SkipLink lang={useDocumentLang(lang)} /><RuntimeConfigSeed /><div id="main-content" tabIndex={-1}>{children}</div><Scripts /></body>
     </html>

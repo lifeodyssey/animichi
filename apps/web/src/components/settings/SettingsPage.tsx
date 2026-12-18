@@ -5,6 +5,7 @@ import type { ChatDict } from "../../features/chat/i18n";
 import { ByokSettings } from "../../features/chat/components/ByokSettings";
 import { useDict } from "../../i18n/LocaleProvider";
 import { AppPreferences } from "./AppPreferences";
+import { DevMockSettings } from "./DevMockSettings";
 import { SaveFailureNotice } from "./SaveFailureNotice";
 
 type Props = Readonly<{
@@ -81,7 +82,7 @@ function SettingsContent(props: Props) {
   return (
     <div className="settings-page__layout">
       <SettingsNav />
-      <div className="settings-page__content"><PreferencesSection /><ApiKeySection {...props} /><LegalLinks /></div>
+      <div className="settings-page__content"><PreferencesSection />{__ANIMICHI_DEV_MOCK__ ? <DevMockSettings auth={props.auth} /> : null}<ApiKeySection {...props} /><LegalLinks /></div>
     </div>
   );
 }

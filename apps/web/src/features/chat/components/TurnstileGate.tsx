@@ -104,6 +104,7 @@ export function configuredTurnstileSiteKey(
   dev: boolean = import.meta.env.DEV,
 ): string | undefined {
   if (siteKey !== undefined && siteKey.length > 0) return resolveTurnstileSiteKey(siteKey);
+  if (__ANIMICHI_DEV_MOCK__) return undefined;
   return dev ? TURNSTILE_TEST_SITE_KEY : undefined;
 }
 

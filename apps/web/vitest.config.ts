@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 import { animalIslandAliases } from "./animal-island-vite";
 
 export default defineConfig({
+  define: { __ANIMICHI_DEV_MOCK__: false },
   resolve: { alias: animalIslandAliases, dedupe: ["react", "react-dom"] },
   test: {
     // Let jsdom install origin-scoped storage instead of Node's host WebStorage globals.
