@@ -3,10 +3,9 @@
  *
  * SUT: `HomeView` — whether `/` builds the saved-route read at all. Only a
  * signed-in visitor may get one. A `pending` or anonymous `/` must not: a
- * disabled `useQuery` still creates its cache entry, `routerWithQueryClient`
- * subscribes to every `added` entry during the server pass, and the
- * `@tanstack/router-core` this app installs has no `serverSsr.isDehydrated` —
- * so an entry created there fails every server render of `/`.
+ * disabled `useQuery` still creates its cache entry, and the query SSR
+ * integration subscribes to server-pass cache entries, so `/` must not create
+ * a saved-route read until the visitor is known to be signed in.
  */
 import type { QueryClient } from "@tanstack/react-query";
 import { cleanup, screen } from "@testing-library/react";

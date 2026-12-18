@@ -16,6 +16,9 @@ export interface ItineraryWire {
   readonly timed_itinerary: TimedItinerary;
   readonly status: string;
   readonly total_walk_minutes: number;
+  readonly anime_title?: string;
+  readonly anime_title_cn?: string;
+  readonly cover_url?: string;
 }
 
 export interface ChatDataWire {

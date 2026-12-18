@@ -93,9 +93,30 @@ type AnonymousProps = Readonly<{
   phase: GatePhase; retry: () => void; solve: (token: string) => void; children: ReactNode;
 }>;
 
+function mockSignInTarget(): string {
+  if (typeof window === "undefined") return "/chat?mockAuth=signed-in";
+  const url = new URL(window.location.href);
+  url.searchParams.set("mockAuth", "signed-in");
+  return `${url.pathname}${url.search}`;
+}
+
+/** Dev-mock signed-out entry: one click flips the tab back to mock sign-in. */
+export function MockSignedOutEntry({ loginLabel }: Readonly<{ loginLabel: string }>) {
+  return <section className="turnstile-entry__card" aria-label="Mock sign in">
+    <h1>Mock signed-out mode</h1>
+    <p role="status">This offline tab is signed out. Sign in to open chat.</p>
+    <a href={mockSignInTarget()} data-dev-mock-signin="true">{loginLabel}</a>
+  </section>;
+}
+
+function MissingSiteKeyGate({ dict }: Readonly<{ dict: ChatDict }>) {
+  if (__ANIMICHI_DEV_MOCK__) return <div className="turnstile-entry"><MockSignedOutEntry loginLabel={dict.appbar.login} /></div>;
+  return <div className="turnstile-entry"><RetryOnly {...dict.turnstile} /></div>;
+}
+
 function GateOverlay({ dict, siteKey, phase, retry, solve }: Omit<AnonymousProps, "children">) {
   const active = phase !== "passed";
-  if (siteKey === undefined) return <div className="turnstile-entry"><RetryOnly {...dict.turnstile} /></div>;
+  if (siteKey === undefined) return <MissingSiteKeyGate dict={dict} />;
   return <div className="turnstile-entry" data-active={String(active)} aria-busy={phase === "verifying"}>
     <TurnstileGate dict={dict} siteKey={siteKey} failed={phase === "failed"}
       onRetry={retry} onToken={solve} onInvalid={retry} />

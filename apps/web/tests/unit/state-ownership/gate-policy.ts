@@ -50,6 +50,7 @@ export const STORAGE_ADAPTERS: readonly string[] = [
   "lib/byok/byok-storage.ts",
   "lib/auth/save-failure-notice.ts",
   "lib/auth/dev-mock-auth-storage.ts",
+  "lib/dev-mock-session-storage.ts",
   "features/chat/lib/draft-storage.ts",
   "features/chat/save/deferred-save.ts",
   "features/config/lib/theme-storage.ts",

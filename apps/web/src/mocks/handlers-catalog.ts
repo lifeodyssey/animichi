@@ -6,8 +6,9 @@ import {
 } from "@animichi/contract";
 import { http, HttpResponse } from "msw";
 import type { JsonBodyType } from "msw";
+import { isMockAuthorizedRequest } from "./auth-source";
 import { buildMockItinerary, findAnimeOverview, mockPopular } from "./data";
-import { jsonError, jsonHeaders } from "./http";
+import { jsonError, jsonHeaders, jsonUnauthorized } from "./http";
 
 function overviewHandler({ params }: { params: { bangumiId?: string | readonly string[] } }): HttpResponse<JsonBodyType> {
   const overview: AnimeOverviewType | undefined = findAnimeOverview(String(params.bangumiId));
@@ -20,6 +21,7 @@ function popularHandler(): HttpResponse<JsonBodyType> {
 }
 
 async function itineraryHandler({ request }: { request: Request }): Promise<HttpResponse<JsonBodyType>> {
+  if (!isMockAuthorizedRequest(request)) return jsonUnauthorized();
   const input = RoutePlanningInput.safeParse(await request.json().catch(() => ({})));
   if (!input.success) return jsonError(400, "BAD_REQUEST", "invalid itinerary request");
   return HttpResponse.json(buildMockItinerary(input.data.point_ids), { headers: jsonHeaders });

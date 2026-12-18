@@ -8,28 +8,10 @@ import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
 import { animalIslandAliases } from "./animal-island-vite";
-import { findAnimeOverview, mockPopular } from "./src/mocks/data";
+import { catalogMockResponse } from "./src/mocks/dev-catalog";
 
 const require = createRequire(import.meta.url);
 const MSW_WORKER_PATH = join(dirname(require.resolve("msw")), "..", "mockServiceWorker.js");
-
-interface MockResponse {
-  readonly status: number;
-  readonly body: string;
-}
-
-function catalogMockResponse(pathname: string): MockResponse | undefined {
-  const overviewPrefix = "/catalog/public/anime-overview/";
-  if (pathname === "/catalog/public/popular") {
-    return { status: 200, body: JSON.stringify({ bangumi: mockPopular }) };
-  }
-  if (!pathname.startsWith(overviewPrefix)) return undefined;
-  const bangumiId = decodeURIComponent(pathname.slice(overviewPrefix.length));
-  const overview = findAnimeOverview(bangumiId);
-  return overview === undefined
-    ? { status: 404, body: JSON.stringify({ defined: true, code: "NOT_FOUND", status: 404, message: "anime overview not found" }) }
-    : { status: 200, body: JSON.stringify(overview) };
-}
 
 function serveMockRoute(pathname: string, res: ServerResponse): boolean {
   if (pathname === "/mockServiceWorker.js") {

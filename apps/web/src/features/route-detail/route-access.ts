@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { isUnauthorized } from "../../api/unauthorized";
+import { getAuthToken } from "../../lib/auth/auth-session";
 import { listSavedRoutesOptions } from "./hooks";
 
 /** A real `Error` carrying TanStack's not-found marker (`isNotFound: true`). */
@@ -20,6 +21,9 @@ async function assertRouteExists(queryClient: QueryClient, routeId: string): Pro
  * failure reaches the error page.
  */
 export async function signedInAndOwns(queryClient: QueryClient, routeId: string): Promise<boolean> {
+  // Dev mock only: signed-out tabs answer locally so no offline request fails
+  // in the browser console; the handler still returns the contract 401.
+  if (__ANIMICHI_DEV_MOCK__ && !(await getAuthToken())) return false;
   try {
     await assertRouteExists(queryClient, routeId);
     return true;

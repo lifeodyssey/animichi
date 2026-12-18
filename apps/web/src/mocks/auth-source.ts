@@ -6,11 +6,17 @@ import { MOCK_AUTH_STORAGE_KEY } from "./data";
 export { parseMockAuthMode };
 export type { MockAuthMode };
 
-const MOCK_JWT = [
+export const MOCK_AUTH_TOKEN = [
   "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9",
   "eyJleHAiOjQxMDI0NDQ4MDAsInN1YiI6ImRldi1tb2NrLXVzZXIifQ",
   "mock-signature",
 ].join(".");
+export const MOCK_AUTH_HEADER = `Bearer ${MOCK_AUTH_TOKEN}`;
+
+/** Whether a mock-layer request carries the dev-only signed-in credential. */
+export function isMockAuthorizedRequest(request: Request): boolean {
+  return request.headers.get("Authorization") === MOCK_AUTH_HEADER;
+}
 
 function readStorage(): MockAuthMode | undefined {
   return parseMockAuthMode(readMockAuthModeKey(MOCK_AUTH_STORAGE_KEY));
@@ -52,6 +58,6 @@ function notSignedIn(): { readonly error: { readonly message: string } } {
 /** Dev-only auth source: a stable fake JWT, no network, no production auth changes. */
 export const mockAuthSource: AuthSessionSource = {
   sendMagicLink: () => Promise.resolve("sent"),
-  redeemAuthToken: () => Promise.resolve(isMockSignedIn() ? { token: MOCK_JWT } : notSignedIn()),
-  fetchAuthToken: () => Promise.resolve(isMockSignedIn() ? MOCK_JWT : undefined),
+  redeemAuthToken: () => Promise.resolve(isMockSignedIn() ? { token: MOCK_AUTH_TOKEN } : notSignedIn()),
+  fetchAuthToken: () => Promise.resolve(isMockSignedIn() ? MOCK_AUTH_TOKEN : undefined),
 };

@@ -81,7 +81,7 @@ Root guide: `../../AGENTS.md`.
   browser; on the server, the runtime-config field `api.siteOrigin` (#1013) when set, else the SSR
   request's own origin (`getRequestUrl`), and it throws when neither exists rather than fall back to
   a relative base. `query-client.ts` builds a fresh `QueryClient`; `getRouter`
-  creates one per request and `routerWithQueryClient` wires dehydrate/hydrate (no cross-request leak,
+  creates one per request and `setupRouterSsrQueryIntegration` wires dehydrate/hydrate (no cross-request leak,
   no double fetch).
 - MSW has two swimlanes (`tests/msw/`): `node.ts` (`setupServer`, component/loader unit tests),
   `browser.ts` (`setupWorker`, client-navigation tests). SSR is deliberately NOT covered by MSW —

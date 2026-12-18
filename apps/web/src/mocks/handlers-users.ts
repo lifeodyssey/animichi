@@ -1,73 +1,91 @@
 import {
+  IDEMPOTENCY_KEY_HEADER,
   ListSavedRoutesResult,
   SaveSavedRouteInput,
   SavedRoute,
   type SavedRoute as SavedRouteType,
-  type SavedRouteStatus,
 } from "@animichi/contract";
+import type { z } from "zod";
 import { http, HttpResponse } from "msw";
 import type { JsonBodyType } from "msw";
-import { mockSavedRoutes } from "./data";
-import { jsonError, jsonHeaders } from "./http";
+import { isMockAuthorizedRequest } from "./auth-source";
+import {
+  deleteMockSavedRoute,
+  insertMockSavedRoute,
+  listMockSavedRoutes,
+  updateMockSavedRoute,
+} from "./saved-route-store";
+import { jsonError, jsonHeaders, jsonUnauthorized } from "./http";
 
-interface UserState {
-  routes: SavedRouteType[];
-}
-
-interface SaveRouteData {
-  readonly id?: string | undefined;
-  readonly title: string;
-  readonly point_ids: readonly string[];
-  readonly status: SavedRouteStatus;
-}
+type SaveRouteInput = z.infer<typeof SaveSavedRouteInput>;
 
 const SAVED_ROUTE_CREATED_AT = "2026-10-04T09:00:00.000Z";
-const DEFAULT_ROUTE_ID = "44444444-4444-4444-8444-444444444444";
 
-function copyRoute(route: SavedRouteType): SavedRouteType {
-  return { ...route, point_ids: [...route.point_ids] };
-}
-
-function appendRoute(state: UserState, route: SavedRouteType): void {
-  state.routes = [route, ...state.routes.filter((existing) => existing.id !== route.id)];
-}
-
-function buildRoute(input: SaveRouteData): SavedRouteType {
+function buildRoute(input: SaveRouteInput, id: string): SavedRouteType {
   return SavedRoute.parse({
-    id: input.id ?? DEFAULT_ROUTE_ID, title: input.title, point_ids: input.point_ids, status: input.status,
+    id, title: input.title, point_ids: input.point_ids, status: input.status,
     saved_at: input.status === "draft" ? null : SAVED_ROUTE_CREATED_AT, updated_at: SAVED_ROUTE_CREATED_AT,
   });
 }
 
-function listRoutesHandler(state: UserState): () => HttpResponse<JsonBodyType> {
-  return (): HttpResponse<JsonBodyType> => HttpResponse.json(ListSavedRoutesResult.parse({ saved_routes: state.routes }), { headers: jsonHeaders });
+function createFingerprint(input: SaveRouteInput): string {
+  return JSON.stringify({ title: input.title, point_ids: input.point_ids, status: input.status });
 }
 
-function saveRouteHandler(state: UserState) {
-  return async ({ request }: { request: Request }): Promise<HttpResponse<JsonBodyType>> => {
-    const input = SaveSavedRouteInput.safeParse(await request.json().catch(() => ({})));
-    if (!input.success) return jsonError(400, "BAD_REQUEST", "invalid saved route request");
-    const route = buildRoute(input.data);
-    appendRoute(state, route);
-    return HttpResponse.json(route, { headers: jsonHeaders });
-  };
+function unauthorizedFor(request: Request): HttpResponse<JsonBodyType> | undefined {
+  return isMockAuthorizedRequest(request) ? undefined : jsonUnauthorized();
 }
 
-function deleteRouteHandler(state: UserState) {
-  return ({ params }: { params: { routeId?: string | readonly string[] } }): HttpResponse<JsonBodyType> => {
-    const id = String(params.routeId);
-    if (!state.routes.some((route) => route.id === id)) return jsonError(404, "NOT_FOUND", "saved route not found");
-    state.routes = state.routes.filter((route) => route.id !== id);
+function listRoutes({ request }: { request: Request }): HttpResponse<JsonBodyType> {
+  const refused = unauthorizedFor(request);
+  if (refused !== undefined) return refused;
+  return HttpResponse.json(ListSavedRoutesResult.parse({ saved_routes: listMockSavedRoutes() }), { headers: jsonHeaders });
+}
+
+function saveNewRoute(input: SaveRouteInput, key: string | undefined): HttpResponse<JsonBodyType> {
+  const route = buildRoute(input, globalThis.crypto.randomUUID());
+  const saved = insertMockSavedRoute(route, { key, fingerprint: createFingerprint(input) });
+  if (saved === "conflict") return jsonError(409, "IDEMPOTENCY_CONFLICT", "Idempotency-Key was already used with a different payload");
+  return HttpResponse.json(saved, { headers: jsonHeaders });
+}
+
+function saveExplicitRoute(input: SaveRouteInput & { readonly id: string }): HttpResponse<JsonBodyType> {
+  const updated = updateMockSavedRoute(buildRoute(input, input.id));
+  if (updated === undefined) return jsonError(404, "SAVED_ROUTE_NOT_FOUND", "saved route not found");
+  return HttpResponse.json(updated, { headers: jsonHeaders });
+}
+
+async function parseSaveInput(request: Request): Promise<SaveRouteInput | HttpResponse<JsonBodyType>> {
+  const input = SaveSavedRouteInput.safeParse(await request.json().catch(() => ({})));
+  return input.success ? input.data : jsonError(400, "BAD_REQUEST", "invalid saved route request");
+}
+
+async function handleSaveRoute(request: Request): Promise<HttpResponse<JsonBodyType>> {
+  const refused = unauthorizedFor(request);
+  if (refused !== undefined) return refused;
+  const parsed = await parseSaveInput(request);
+  if (parsed instanceof HttpResponse) return parsed;
+  return parsed.id === undefined ? saveNewRoute(parsed, request.headers.get(IDEMPOTENCY_KEY_HEADER) ?? undefined) : saveExplicitRoute({ ...parsed, id: parsed.id });
+}
+
+function saveRouteHandler() {
+  return ({ request }: { request: Request }): Promise<HttpResponse<JsonBodyType>> => handleSaveRoute(request);
+}
+
+function deleteRouteHandler() {
+  return ({ request, params }: { request: Request; params: { routeId?: string | readonly string[] } }): HttpResponse<JsonBodyType> => {
+    const refused = unauthorizedFor(request);
+    if (refused !== undefined) return refused;
+    if (!deleteMockSavedRoute(String(params.routeId))) return jsonError(404, "SAVED_ROUTE_NOT_FOUND", "saved route not found");
     return HttpResponse.json({ deleted: true }, { headers: jsonHeaders });
   };
 }
 
-/** Saved-route CRUD backed by in-memory state per worker. */
+/** Saved-route CRUD backed by tab-scoped state shared across mock documents. */
 export function userHandlers(origin: string) {
-  const state: UserState = { routes: mockSavedRoutes.map(copyRoute) };
   return [
-    http.get(`${origin}/v1/users/saved-routes`, listRoutesHandler(state)),
-    http.post(`${origin}/v1/users/saved-routes`, saveRouteHandler(state)),
-    http.delete(`${origin}/v1/users/saved-routes/:routeId`, deleteRouteHandler(state)),
+    http.get(`${origin}/v1/users/saved-routes`, listRoutes),
+    http.post(`${origin}/v1/users/saved-routes`, saveRouteHandler()),
+    http.delete(`${origin}/v1/users/saved-routes/:routeId`, deleteRouteHandler()),
   ];
 }
