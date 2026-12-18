@@ -14,13 +14,15 @@ function fromMemory(key: string): string | null {
 }
 
 export function readMockSessionValue(key: string): string | null {
+  const pending = fromMemory(key);
+  if (pending !== null) return pending;
   try {
     const storage = sessionStorageOrUndefined();
-    if (storage !== undefined) return storage.getItem(key) ?? fromMemory(key);
+    if (storage !== undefined) return storage.getItem(key);
   } catch {
     // Fall through to the in-memory store.
   }
-  return fromMemory(key);
+  return null;
 }
 
 function storageWrote(storage: Storage, key: string, value: string): boolean {

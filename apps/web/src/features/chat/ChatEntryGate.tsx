@@ -2,6 +2,7 @@ import { TURNSTILE_HEADER, TURNSTILE_VERIFY_PATH } from "@animichi/contract/cons
 import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { useLocale } from "../../i18n/LocaleProvider";
+import { mockSignedInUrl } from "../../lib/auth/dev-mock-auth-url";
 import { useAuthStatus } from "../../lib/auth/session";
 import { clearTurnstileToken, rememberTurnstileToken } from "../../lib/turnstile/token-store";
 import { currentChatConfig } from "./config";
@@ -93,19 +94,12 @@ type AnonymousProps = Readonly<{
   phase: GatePhase; retry: () => void; solve: (token: string) => void; children: ReactNode;
 }>;
 
-function mockSignInTarget(): string {
-  if (typeof window === "undefined") return "/chat?mockAuth=signed-in";
-  const url = new URL(window.location.href);
-  url.searchParams.set("mockAuth", "signed-in");
-  return `${url.pathname}${url.search}`;
-}
-
 /** Dev-mock signed-out entry: one click flips the tab back to mock sign-in. */
 export function MockSignedOutEntry({ loginLabel }: Readonly<{ loginLabel: string }>) {
   return <section className="turnstile-entry__card" aria-label="Mock sign in">
     <h1>Mock signed-out mode</h1>
     <p role="status">This offline tab is signed out. Sign in to open chat.</p>
-    <a href={mockSignInTarget()} data-dev-mock-signin="true">{loginLabel}</a>
+    <a href={mockSignedInUrl("/chat")} data-dev-mock-signin="true">{loginLabel}</a>
   </section>;
 }
 

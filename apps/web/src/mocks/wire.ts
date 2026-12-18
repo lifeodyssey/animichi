@@ -39,6 +39,7 @@ export interface ChatEnvelopeWire {
 
 export interface TurnBody {
   readonly query: string;
+  readonly history: readonly string[];
   readonly selected: readonly string[];
 }
 
@@ -46,6 +47,7 @@ export type StreamIntent = "search_bangumi" | "plan_route" | "plan_selected";
 
 export interface StreamRequest {
   readonly query: string;
+  readonly history: readonly string[];
   readonly intent: StreamIntent;
   readonly pointIds: readonly string[];
   readonly sessionId: string;

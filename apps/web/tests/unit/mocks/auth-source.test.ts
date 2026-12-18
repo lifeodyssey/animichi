@@ -71,3 +71,14 @@ describe("mock auth source", () => {
     await expect(mockAuthSource.fetchAuthToken()).resolves.toBeUndefined();
   });
 });
+
+describe("mock auth source server fallback", () => {
+  it("resolves signed-in on the server when window is unavailable", () => {
+    vi.stubGlobal("window", undefined);
+    try {
+      expect(currentMockAuthMode()).toBe("signed-in");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});

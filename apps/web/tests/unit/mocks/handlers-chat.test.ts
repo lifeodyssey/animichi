@@ -2,7 +2,7 @@
  * @vitest-environment jsdom
  */
 import { ChatResponseDataPart, GetSessionHistoryResponse } from "@animichi/contract";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockHandlers } from "../../../src/mocks/handlers";
 import { MOCK_CONVERSATION_ID, MOCK_ORIGIN } from "../../../src/mocks/data";
 import { MOCK_CHAT_STORE_KEY } from "../../../src/mocks/chat-store";
@@ -145,6 +145,58 @@ describe("mock chat route and selection streaming", () => {
     expect(selected.message).toContain("君の名は。");
     expect(toolOutput(selectedText, "plan_selected")?.output?.point_count).toBe(2);
   });
+});
+
+function twoTurn(previous: string, followUp: string) {
+  return {
+    messages: [
+      { role: "user", parts: [{ type: "text", text: previous }] },
+      { role: "assistant", parts: [] },
+      { role: "user", parts: [{ type: "text", text: followUp }] },
+    ],
+  };
+}
+
+describe("mock conversation persistence", () => {
+  it("inherits the prior resolved work on an unnamed route follow-up", async () => {
+    server.use(...createMockHandlers());
+    const sessionId = "22222222-2222-4222-8222-bbbbbbbbbbbb";
+    await (await post(query("Find Your Name. locations"), { "x-session-id": sessionId, "x-turn-id": "turn-context-1" })).text();
+    const text = await (await post(twoTurn("Find Your Name. locations", "Plan a route from those spots"), {
+      "x-session-id": sessionId, "x-turn-id": "turn-context-2",
+    })).text();
+    const route = settled(text);
+    expect(route.intent).toBe("plan_route");
+    expect(itineraryOf(route)).toMatchObject({ anime_title: "君の名は。", point_count: 2 });
+    expect(itineraryOf(route)?.ordered_points?.map((point) => point.id)).toEqual(["hida-station", "hida-suga"]);
+    expect(route.generated_title).toContain("君の名は。");
+  });
+
+});
+
+describe("mock conversation context and quota fallback", () => {
+  it("keeps an explicit work in the latest message ahead of inherited history", async () => {
+    server.use(...createMockHandlers());
+    const text = await (await post(twoTurn("Find Your Name. locations", "宇治の巡礼ルートを作って"))).text();
+    expect(itineraryOf(settled(text))?.ordered_points?.map((point) => point.id)).toContain("uji-keihan");
+  });
+
+  it("keeps the updated chat turn visible when sessionStorage writes quota-fail", async () => {
+    server.use(...createMockHandlers());
+    const sessionId = "33333333-3333-4333-8333-cccccccccccc";
+    await (await post(query("Find Your Name. locations"), { "x-session-id": sessionId, "x-turn-id": "quota-1" })).text();
+    const stale = globalThis.sessionStorage.getItem(MOCK_CHAT_STORE_KEY);
+    const setItem = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("quota", "QuotaExceededError"); });
+    await (await post(twoTurn("Find Your Name. locations", "Plan a route from those spots"), {
+      "x-session-id": sessionId, "x-turn-id": "quota-2",
+    })).text();
+    const history = GetSessionHistoryResponse.parse(await (await fetch(`${MOCK_ORIGIN}/v1/conversations/${sessionId}/messages`)).json());
+    expect(history.messages).toHaveLength(4);
+    expect(history.messages.at(-1)?.response_data?.intent).toBe("plan_route");
+    expect(globalThis.sessionStorage.getItem(MOCK_CHAT_STORE_KEY)).toBe(stale);
+    setItem.mockRestore();
+  });
+
 });
 
 describe("mock conversation persistence", () => {

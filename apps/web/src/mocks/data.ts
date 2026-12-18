@@ -44,6 +44,7 @@ export const mockPoints: readonly Point[] = [
   {
     id: "hida-station", name: "飛騨古川駅", name_cn: "飞驒古川站", bangumi_id: "1001", episode: 1,
     screenshot_url: `${IMG}/landing/route-suga.webp`, latitude: 36.2385, longitude: 137.1862,
+    cover_url: `${IMG}/landing/route-suga.webp`,
     title: "君の名は。", title_cn: "你的名字。", city: "飛騨",
   },
   {

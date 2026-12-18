@@ -37,6 +37,7 @@ describe("offline mock data", () => {
     expect(full.timed_itinerary.legs).toHaveLength(3);
     expect(full.anime_title).toBe("響け！ユーフォニアム");
     expect(full.timed_itinerary.total_minutes).toBe(125);
+    expect(buildMockItinerary(["hida-station"]).cover_url).toBe("/images/landing/route-suga.webp");
     const empty = buildMockItinerary(["missing"]);
     expect(empty.point_count).toBe(0);
     expect(empty.timed_itinerary.total_minutes).toBe(0);

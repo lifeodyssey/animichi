@@ -8,7 +8,7 @@ import {
   PopularBangumi,
   SavedRoute,
 } from "@animichi/contract";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MOCK_AUTH_HEADER } from "../../../src/mocks/auth-source";
 import { MOCK_ORIGIN } from "../../../src/mocks/data";
 import { createMockHandlers } from "../../../src/mocks/handlers";
@@ -34,6 +34,10 @@ function signed(path: string, method: "GET" | "POST" | "DELETE", body?: unknown,
 beforeEach(() => {
   globalThis.sessionStorage.clear();
   resetMockSessionMemory();
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe("mock catalog handlers", () => {
@@ -73,6 +77,9 @@ describe("mock saved-route handlers", () => {
     }
   });
 
+});
+
+describe("mock saved-route CRUD", () => {
   it("keeps distinct creates, dedupes idempotent retries, updates by id, and survives a new handler set", async () => {
     server.use(...createMockHandlers());
     const initial = ListSavedRoutesResult.parse(await (await signed("/v1/users/saved-routes", "GET")).json());
@@ -109,5 +116,18 @@ describe("mock saved-route handlers", () => {
     expect((await signed(`/v1/users/saved-routes/${fresh.id}`, "DELETE")).status).toBe(200);
     expect((await signed(`/v1/users/saved-routes/${fresh.id}`, "DELETE")).status).toBe(404);
     expect((await signed("/v1/users/saved-routes", "POST", { id: "44444444-4444-4444-8444-444444444444", title: "なし", point_ids: [], status: "saved" })).status).toBe(404);
+  });
+
+  it("keeps a newly saved route visible when sessionStorage writes quota-fail", async () => {
+    server.use(...createMockHandlers());
+    await signed("/v1/users/saved-routes", "GET");
+    const stale = globalThis.sessionStorage.getItem(MOCK_SAVED_ROUTES_KEY);
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("quota", "QuotaExceededError"); });
+    const fresh = SavedRoute.parse(await (await signed("/v1/users/saved-routes", "POST", {
+      title: "quota 中の保存", point_ids: ["hida-station"], status: "saved",
+    })).json());
+    const after = ListSavedRoutesResult.parse(await (await signed("/v1/users/saved-routes", "GET")).json());
+    expect(after.saved_routes.some((route) => route.id === fresh.id)).toBe(true);
+    expect(globalThis.sessionStorage.getItem(MOCK_SAVED_ROUTES_KEY)).toBe(stale);
   });
 });
