@@ -11,10 +11,11 @@
 # would hide the very failure this exists to record. Both timings are in the log before either
 # answer is judged, so a failed request still leaves its number behind.
 #
-# Staging's catalog answers this route with a `Server-Timing` header that splits its own share of
-# the time: the database connect, the query and catalog's total, in milliseconds
-# (`workers/catalog/src/server-timing.ts`). Each answer's value goes to the log on a line of its own
-# beside its timing, `none` when it carried none, and decides nothing.
+# Staging answers this route with a combined `Server-Timing` header in milliseconds: catalog's
+# database connect, query and total (`workers/catalog/src/server-timing.ts`), followed by the edge
+# gateway's rate-limit check, catalog forward and gateway total
+# (`workers/api/src/gateway/server-timing.ts`). Each answer's value goes to the log on a line of its
+# own beside its timing, `none` when it carried none, and decides nothing.
 #
 # No `limit` query: catalog reads a query value as a string and the contract's `limit` is a number,
 # so `?limit=1` answers 400. The route's own default answers 200.

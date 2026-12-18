@@ -13,6 +13,7 @@ import {
 } from "./rate-policy.ts";
 import type { RequestClass } from "./request-record.ts";
 import { notFoundResponse } from "./responses.ts";
+import type { EdgeSegmentTimer } from "./server-timing.ts";
 import {
   adoptResponse, healthzResponse, imageResponse, publicCatalogResponse, tilesResponse, turnstileVerifyResponse, usersOptionsResponse,
   usersResponse, type GatewayDeps,
@@ -45,6 +46,8 @@ export interface RouteCall {
   readonly route: GatewayRoute;
   /** The path as the request spells it, escapes and all: what routing matched. */
   readonly path: string;
+  /** Segment timer for staging's public popularity read; a no-op on every other route and env. */
+  readonly timing: EdgeSegmentTimer;
 }
 
 export interface GatewayRoute {

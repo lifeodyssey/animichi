@@ -6,6 +6,9 @@ import { withRequestId } from "./request-id.ts";
 import { notFoundResponse } from "./responses.ts";
 import { GATEWAY_ROUTES, type GatewayRoute, type RouteCall } from "./route-table.ts";
 import type { GatewayDeps } from "./route-services.ts";
+import {
+  edgeSegmentTimer, popularServerTiming, TIMED_PUBLIC_CATALOG_PATH, type EdgeTimingRecorder,
+} from "./server-timing.ts";
 
 /**
  * The gateway on Hono's router: each entry of `route-table.ts` is a framework
@@ -21,7 +24,7 @@ import type { GatewayDeps } from "./route-services.ts";
 
 export interface GatewayEnv {
   Bindings: Env;
-  Variables: { requestClass?: RequestClass };
+  Variables: { requestClass?: RequestClass; edgeTiming?: EdgeTimingRecorder };
 }
 
 export type GatewayApp = Hono<GatewayEnv>;
@@ -35,6 +38,7 @@ export function routingPath(request: Request): string {
 }
 
 export function routeGateway(app: GatewayApp, gates: GatewayDeps): void {
+  app.use(TIMED_PUBLIC_CATALOG_PATH, popularServerTiming);
   app.use("*", headAnswer);
   for (const route of GATEWAY_ROUTES) app.on(route.method, honoPath(route.template), routeHandler(route, gates));
   app.notFound((c) => answered(c, "not-found", () => Promise.resolve(notFoundResponse())));
@@ -85,5 +89,5 @@ function answered(
 }
 
 function routeCall(c: GatewayContext, gates: GatewayDeps, route: GatewayRoute): RouteCall {
-  return { env: c.env, request: c.req.raw, ctx: c.executionCtx, gates, route, path: c.req.path };
+  return { env: c.env, request: c.req.raw, ctx: c.executionCtx, gates, route, path: c.req.path, timing: edgeSegmentTimer(c.get("edgeTiming")) };
 }
