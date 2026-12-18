@@ -123,12 +123,19 @@ describe("rolling N/N-1 wire compatibility", () => {
     expect(kinds).toHaveLength(5);
     expect(kinds.every((kind) => kind === "endpoint-removed")).toBe(true);
     // Issue #1011 adds an optional Idempotency-Key header and a typed 400
-    // (IDEMPOTENCY_KEY_INVALID) and 409 to saveSavedRoute. All three are
-    // additive on a shared operation — they never change the request/success
-    // wire shape an N-1 client relies on.
+    // (IDEMPOTENCY_KEY_INVALID) and 409 to saveSavedRoute; this change adds the
+    // defined 401 (UNAUTHORIZED) and 503 (USERS_UNAVAILABLE) declarations to
+    // every saved-route procedure. All are additive on shared operations —
+    // they never change the request/success wire shape an N-1 client relies on.
     expect(diff.additive.map((item) => item.message)).toEqual([
+      "DELETE /v1/users/saved-routes/{id} gained 401 error response",
+      "DELETE /v1/users/saved-routes/{id} gained 503 error response",
+      "GET /v1/users/saved-routes gained 401 error response",
+      "GET /v1/users/saved-routes gained 503 error response",
       "POST /v1/users/saved-routes gained 400 error response",
+      "POST /v1/users/saved-routes gained 401 error response",
       "POST /v1/users/saved-routes gained 409 error response",
+      "POST /v1/users/saved-routes gained 503 error response",
     ]);
   });
 

@@ -14,7 +14,7 @@ export type IdempotencyErrorData = Record<string, never>;
  * implements `usersContract` from the same module), so a hand-kept copy here
  * could only drift. The category stays in the registry; it never crosses the wire.
  */
-function definedError<Code extends UsersErrorCode, Data>(code: Code, data: Data): ORPCError<Code, Data> {
+export function definedError<Code extends UsersErrorCode, Data>(code: Code, data: Data): ORPCError<Code, Data> {
   const { status, message } = USERS_ERROR_DEFS[code];
   return new ORPCError(code, { defined: true, status, message, data });
 }

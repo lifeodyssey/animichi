@@ -8,7 +8,7 @@
  * answered before `connect()`, and for an unreachable database to be handled at the `connect()`
  * call. The boundary admits the request first (`index.ts`), and oRPC runs this middleware after it
  * matched the route and validated the input (`router.ts` sets the validation index that puts it
- * there), so an unknown path keeps Hono's 404 and invalid input oRPC's 400, without a connection.
+ * there), so an unknown path is the app's structured 404 and invalid input oRPC's 400, without a connection.
  * A `connect()` that fails rejects inside the procedure, where oRPC answers it as it answered a
  * failed first query before rc.14: 500 with its JSON error body, which carries neither the URL nor
  * the driver's message. The failure is logged, as Hono's default handler logged it while the

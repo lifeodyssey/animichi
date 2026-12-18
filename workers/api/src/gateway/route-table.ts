@@ -1,6 +1,6 @@
+import { operationsFromContractRouter, usersContract, type ApiOperation } from "@animichi/contract";
 import { AGENT_PATHS } from "@animichi/contract/agent-paths";
 import { TURNSTILE_VERIFY_PATH } from "@animichi/contract/constants";
-import { USERS_BINDING_PREFIX } from "@animichi/contract/internal-binding";
 import { ROUTE_PLANNING_PATH } from "@animichi/contract/route-planning";
 import { isPublicCatalogPath, PUBLIC_CATALOG_ROUTES, type PublicCatalogRoute } from "@animichi/contract/public-catalog";
 import type { Env, WorkerExecutionContext } from "../env.ts";
@@ -29,13 +29,12 @@ import {
  * that claims the request answers it. A GET entry answers a HEAD too: Hono
  * dispatches a HEAD to the GET routes, and `router.ts` answers it with the GET
  * answer's status and headers and no body. A namespace passes on its bare name,
- * and `accepts` passes on a path the template matched but the route refuses. So
- * order only matters where templates overlap: the users read and the users
- * OPTIONS before the users writes, and the `/v1/*` fallback last.
+ * and `accepts` passes on a path the template matched but the route refuses. The
+ * `/v1/*` fallback stays last.
  */
 
 /** The methods an entry answers. A GET entry also answers HEAD, as its GET. */
-export type RouteMethod = "GET" | "POST" | "OPTIONS" | "ALL";
+export type RouteMethod = "GET" | "POST" | "DELETE" | "OPTIONS" | "ALL";
 
 /** One request an entry answers, with everything its service reads. */
 export interface RouteCall {
@@ -99,7 +98,67 @@ function publicCatalogRoute(route: PublicCatalogRoute): GatewayRoute {
  * a route that no longer exists, and so the records still name it. */
 const SESSION_MIGRATE_PATH = "/v1/session/migrate";
 
-const USERS_NAMESPACE = `${USERS_BINDING_PREFIX}*`;
+/** The contract's `{id}` parameter is a `z.uuid()`: RFC 9562/4122 form,
+ * including the nil and max UUIDs, and never an encoded or slash-bearing run. */
+const UUID_SEGMENT = "(?:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}"
+  + "|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)";
+
+const USERS_PARAM_PATTERNS: Readonly<Record<string, string>> = { id: UUID_SEGMENT };
+
+function literalSegment(segment: string): string {
+  return segment.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function segmentPattern(segment: string): string {
+  const param = /^\{([^}]+)\}$/.exec(segment);
+  if (param === null) return literalSegment(segment);
+  return `(?:${USERS_PARAM_PATTERNS[param[1] ?? ""] ?? "[^/]+"})`;
+}
+
+/** Whether a raw path is the users route's template, with its `{id}` segment valid. */
+function usersPathAccepts(template: string): (path: string) => boolean {
+  const source = template.split("/").map(segmentPattern).join("/");
+  const matcher = new RegExp(`^${source}$`);
+  return (path) => matcher.test(path);
+}
+
+function usersRouteMethod(method: string): RouteMethod {
+  if (method === "GET" || method === "POST" || method === "DELETE") return method;
+  throw new Error(`users contract declares an unsupported route method: ${method}`);
+}
+
+/** One users contract operation, forwarded by the edge with the same method and template. */
+function usersRoute(operation: ApiOperation): GatewayRoute {
+  const method = usersRouteMethod(operation.method);
+  return {
+    method,
+    template: operation.path,
+    requestClass: "users",
+    rate: method === "GET" ? UNMANAGED_READ : DURABLE_USER_MUTATION,
+    accepts: usersPathAccepts(operation.path),
+    serve: usersResponse,
+  };
+}
+
+function usersOptionsRoute(template: string): GatewayRoute {
+  return {
+    method: "OPTIONS",
+    template,
+    requestClass: "users",
+    rate: UNMANAGED_READ,
+    accepts: usersPathAccepts(template),
+    serve: usersOptionsResponse,
+  };
+}
+
+const USERS_OPERATIONS = operationsFromContractRouter(usersContract);
+const USERS_TEMPLATES = [...new Set(USERS_OPERATIONS.map((operation) => operation.path))];
+
+/** The users contract's exact routes, plus the gateway's OPTIONS answer per template. */
+const USERS_ROUTES: readonly GatewayRoute[] = [
+  ...USERS_OPERATIONS.map(usersRoute),
+  ...USERS_TEMPLATES.map(usersOptionsRoute),
+];
 
 function notFound(): Promise<Response> {
   return Promise.resolve(notFoundResponse());
@@ -119,9 +178,7 @@ export const GATEWAY_ROUTES: readonly GatewayRoute[] = [
   { method: "ALL", template: "/img/*", requestClass: "landing", rate: UNMANAGED_READ, accepts: servesImagePath, serve: imageResponse },
   ...PUBLIC_CATALOG_ROUTES.map(publicCatalogRoute),
   { method: "ALL", template: SESSION_MIGRATE_PATH, requestClass: "retired", rate: UNMANAGED_READ, serve: notFound },
-  { method: "GET", template: USERS_NAMESPACE, requestClass: "users", rate: UNMANAGED_READ, serve: usersResponse },
-  { method: "OPTIONS", template: USERS_NAMESPACE, requestClass: "users", rate: UNMANAGED_READ, serve: usersOptionsResponse },
-  { method: "ALL", template: USERS_NAMESPACE, requestClass: "users", rate: DURABLE_USER_MUTATION, serve: usersResponse },
+  ...USERS_ROUTES,
   { method: "ALL", template: SESSION_ADOPT_PATH, requestClass: "adopt", rate: DURABLE_ADOPT, serve: adoptResponse },
   { method: "ALL", template: TURNSTILE_VERIFY_PATH, requestClass: "v1", rate: UNMANAGED_READ, serve: turnstileVerifyResponse },
   { method: "POST", template: inventoryPath(ROUTE_PLANNING_PATH), requestClass: "v1", rate: DURABLE_PLANNING, serve: itineraryResponse },

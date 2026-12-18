@@ -15,9 +15,10 @@
  *   OPTIONS with the 204 preflight the private asset arms answer, and refuses
  *   every other method 405 with `Allow: GET, HEAD, OPTIONS`, in the shared JSON
  *   envelope, before the origin is asked.
- * - The `/v1/users/` prefix answers OPTIONS itself with a 204, before identity.
- *   It forwards every other method, a HEAD as a GET; GET and HEAD are charged
- *   nothing, and every other method is charged to the durable limiter.
+ * - The two `/v1/users/` contract paths answer OPTIONS themselves with a 204,
+ *   before identity. Their declared methods forward (HEAD as GET), GET and HEAD
+ *   are charged nothing, and POST/DELETE are charged to the durable limiter;
+ *   any undeclared method or unknown path is the shared 404.
  *
  * A variant of the private `/img/docs` name (`/img/Docs/…`) is no route, so
  * every method answers the shared 404, a HEAD with no body, and none reaches the
@@ -42,7 +43,6 @@ const POPULAR = "/catalog/public/popular";
 const OVERVIEW = "/catalog/public/anime-overview/3302";
 const USERS = "/v1/users/saved-routes";
 const ORIGIN_READ = ["origin https://image.anitabi.cn/a.jpg?plan=h160"];
-const USER_CHARGE = ["auth u1", "coarse authed:u1", "rate:authed:u1 POST /rate-limit"];
 
 const NEIGHBOURS: readonly Neighbour[] = [
   ["HEAD", "/healthz", 200, "", []],
@@ -85,10 +85,13 @@ const NEIGHBOURS: readonly Neighbour[] = [
   ["DELETE", OVERVIEW, 404, NOT_FOUND, []],
   ["OPTIONS", OVERVIEW, 404, NOT_FOUND, []],
   ["HEAD", USERS, 200, "", ["auth u1", `users GET ${USERS} as u1/human`]],
-  ["PUT", USERS, 200, `users PUT ${USERS}`, [...USER_CHARGE, `users PUT ${USERS} as u1/human`]],
-  ["PATCH", USERS, 200, `users PATCH ${USERS}`, [...USER_CHARGE, `users PATCH ${USERS} as u1/human`]],
-  ["DELETE", USERS, 200, `users DELETE ${USERS}`, [...USER_CHARGE, `users DELETE ${USERS} as u1/human`]],
+  ["PUT", USERS, 404, NOT_FOUND, []],
+  ["PATCH", USERS, 404, NOT_FOUND, []],
+  ["DELETE", USERS, 404, NOT_FOUND, []],
   ["OPTIONS", USERS, 204, "", []],
+  ["OPTIONS", `${USERS}/00000000-0000-4000-8000-00000000000a`, 204, "", []],
+  ["OPTIONS", `${USERS}/r-1`, 404, NOT_FOUND, []],
+  ["OPTIONS", "/v1/users/unknown", 404, NOT_FOUND, []],
   ["GET", "/v1/sessions/adopt", 405, METHOD_NOT_ALLOWED, []],
   ["HEAD", "/v1/sessions/adopt", 405, "", []],
   ["PUT", "/v1/sessions/adopt", 405, METHOD_NOT_ALLOWED, []],
@@ -131,7 +134,7 @@ const NEIGHBOURS: readonly Neighbour[] = [
   ["PATCH", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],
   ["DELETE", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],
   ["OPTIONS", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],
-  ["PROPFIND", USERS, 200, `users PROPFIND ${USERS}`, [...USER_CHARGE, `users PROPFIND ${USERS} as u1/human`]],
+  ["PROPFIND", USERS, 404, NOT_FOUND, []],
   ["PROPFIND", "/v1/chat", 404, NOT_FOUND, []],
   ["PROPFIND", IMAGE, 405, METHOD_NOT_ALLOWED, []],
 ];

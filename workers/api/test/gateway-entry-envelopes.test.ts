@@ -81,8 +81,12 @@ const ENVELOPES: readonly Envelope[] = [
     { headers: HUMAN, vars: { EDGE_GUARD: undefined } }),
   envelope("a users write with its guard binding unbound", "POST", "/v1/users/saved-routes", 503, RATE_LIMIT_UNAVAILABLE,
     { headers: HUMAN, vars: { EDGE_GUARD: undefined } }),
-  envelope("a users DELETE with its guard binding unbound", "DELETE", "/v1/users/saved-routes", 503, RATE_LIMIT_UNAVAILABLE,
+  envelope("a users DELETE with its guard binding unbound", "DELETE",
+    "/v1/users/saved-routes/00000000-0000-4000-8000-00000000000a", 503, RATE_LIMIT_UNAVAILABLE,
     { headers: HUMAN, vars: { EDGE_GUARD: undefined } }),
+  envelope("an undeclared users path", "POST", "/v1/users/never-a-procedure", 404, NOT_FOUND, { headers: HUMAN }),
+  envelope("an undeclared users OPTIONS path", "OPTIONS", "/v1/users/never-a-procedure", 404, NOT_FOUND,
+    { headers: HUMAN }),
   envelope("an adoption with its guard binding unbound", "POST", "/v1/sessions/adopt", 503, RATE_LIMIT_UNAVAILABLE,
     { headers: HUMAN, vars: { EDGE_GUARD: undefined } }),
 ];
