@@ -19,6 +19,8 @@ import type { Context, Hono } from "hono";
 import type { CatalogPrisma } from "../db/prisma";
 import { prismaAccess } from "../db/prisma-first-use";
 import type { Env } from "../index";
+import { egressSigningKeyFromEnv } from "../ingest/anitabi-egress";
+import type { UpstreamAccess } from "../ingest/sources";
 import { fullIngest, runCanaryCommand } from "./admin-commands";
 import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import type { ObjectStore } from "../publish/object-store";
@@ -27,6 +29,8 @@ import { bearerGuard } from "../adapters/inbound/http/bearer-guard";
 /** The seam one admin command runs on, resolved from the environment. */
 export interface AdminSeams {
   readonly query: CatalogPrisma;
+  /** The egress signing key the run's upstream calls sign with — the manual entry holds the pipeline to the same rule the cron does: no key, no run. */
+  readonly upstream: UpstreamAccess;
 }
 
 /** The injectable admin pipeline runner (defaults to the production path). */
@@ -84,8 +88,8 @@ export interface AdminRouteOptions {
 /** Build the production admin runner. */
 export function createAdminDeps(): AdminDeps {
   return {
-    runFull: (seams, epochMs, store) => fullIngest(seams.query, epochMs, store),
-    runCanary: (seams, epochMs) => runCanaryCommand(seams.query, epochMs),
+    runFull: (seams, epochMs, store) => fullIngest(seams.query, epochMs, store, undefined, seams.upstream),
+    runCanary: (seams, epochMs) => runCanaryCommand(seams.query, epochMs, seams.upstream),
   };
 }
 
@@ -115,11 +119,16 @@ function adminHandler(
   return async (c) => {
     const connection = resolveDb === null ? null : await resolveDb(c.env);
     if (connection === null) return c.json({ error: "catalog database not configured" }, 503);
+    // Fail closed before the pipeline is touched: a run without the egress
+    // signing key can only fail every anitabi fetch while burning works into
+    // the run ledger. Absent OR malformed resolves nothing, and nothing signs.
+    const egressSigningKey = await egressSigningKeyFromEnv(c.env);
+    if (egressSigningKey === undefined) return c.json({ error: "anitabi egress signing key not configured" }, 503);
     const store = resolveStore === null ? null : resolveStore(c.env);
     // One runtime for this request, given back when the handler returns.
     const prisma = await acquire(connection.connStr);
     try {
-      const seams: AdminSeams = { query: prisma.query };
+      const seams: AdminSeams = { query: prisma.query, upstream: { egressSigningKey } };
       return c.json(await runner(seams, nowClock(), store));
     } finally {
       await prisma.dispose();

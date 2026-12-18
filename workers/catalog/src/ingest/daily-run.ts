@@ -16,10 +16,11 @@
  * discovery, ingest, provenance, and raw-history persistence through the
  * CatalogDb seam (see `catalogDailyRun`).
  */
-import { Budget, INGEST_WORK_COST, type BudgetLimits } from "./budgets";
-import { mergeDiscovery, type DiscoveryInput, type DiscoveryResult } from "./discovery";
-import { carriedFailures, emptyPublished, pendingOf, resumeOf } from "./run-resume";
-import { selectDueWorks, tiersFromConfig, type DueWork, type TierName, type TieredWork } from "./tiers";
+import type { Budget, BudgetLimits } from "./budgets";
+import type { DiscoveryInput, DiscoveryResult } from "./discovery";
+import { resumeOf } from "./run-resume";
+import { freshSnapshot, runAttempt, type AttemptSnapshot } from "./run-execution";
+import type { TierName, TieredWork } from "./tiers";
 
 /** The completion state a run may reach. */
 export type RunStatus = "pending" | "running" | "partial" | "failed" | "complete";
@@ -69,15 +70,10 @@ export interface RunSnapshot {
   budgetUsed: { workUsed: number; requestUsed: number };
   firstExhausted: string | null;
   failures: RunLedgerEntry[];
-  /** Each work this run published, marked {@link PUBLISHED_MARKER}; a resumed row's older versions are kept as read. */
+  /** Each work this run published, marked with the numeric marker the store keeps; a resumed row's older versions are kept as read. */
   published: Record<string, number>;
   /** When the run row was started (ms epoch); null when unknown. Drives stale reclaim. */
   startedAtMs: number | null;
-}
-
-/** One attempt's own snapshot: every failure in it is one this attempt recorded, so its status counts nothing carried. */
-interface AttemptSnapshot extends RunSnapshot {
-  failures: RunFailure[];
 }
 
 /** Non-source-code knobs for the run (all caller-supplied). */
@@ -109,26 +105,55 @@ export type RunWorkOutcome =
   | { outcome: "exhausted" };
 
 /**
- * What an `ingested` work is marked with in `RunSnapshot.published`. A number,
- * because every reader of that map keeps only numeric values, the code that
- * recorded versions there included.
+ * The lease a successful reservation returns: the takeover's own start, stamped
+ * by the database clock at the moment of the claim. `key` is the raw persisted
+ * form of that stamp — the fencing token the completion write compares, so an
+ * attempt whose claim another caller displaced can never overwrite the new
+ * owner's row. It is exact and opaque: nothing parses or rewrites it.
  */
-const PUBLISHED_MARKER = 1;
+export interface RunLease {
+  /** The lease's start as an ms epoch (what the snapshot records); null when unknown. */
+  readonly atMs: number | null;
+  /** The lease's raw persisted form for the fencing comparison; null for a row that never stamped one. */
+  readonly key: string | null;
+}
+
+/**
+ * The authoritative claim a successful reservation hands back: the lease, plus
+ * the row's content AT THE MOMENT OF THE CLAIM. Everything the attempt plans
+ * with — the remaining cap, the works to skip, the failure ledger it appends
+ * to — comes from here and never from the pre-claim read, which a concurrent
+ * attempt may have overtaken.
+ */
+export interface RunClaim {
+  readonly lease: RunLease;
+  readonly published: Record<string, number>;
+  readonly failures: RunLedgerEntry[];
+}
 
 /** Ports the run plan calls; production wires these to the CatalogDb seam. */
 export interface RunPorts {
   /** Read the stable run row (idempotency gate). */
   readRun: (runId: string) => Promise<RunSnapshot | null>;
-  /** Reserve the run row atomically; returns its persisted start time, or false when another invocation owns it. */
-  beginRun: (runId: string) => Promise<number | null | false>;
-  /** Persist a run snapshot transition. */
-  recordRun: (runId: string, snapshot: RunSnapshot) => Promise<void>;
+  /** Reserve the run row atomically; returns the authoritative claim, or false when another invocation owns it. */
+  beginRun: (runId: string) => Promise<RunClaim | false>;
+  /**
+   * Persist a run snapshot transition, fenced to the lease this attempt was
+   * granted; true when the write hit. A false answer means the attempt lost
+   * its lease — its local outcome is not the run's and must not be published.
+   */
+  recordRun: (runId: string, snapshot: RunSnapshot, lease: RunLease) => Promise<boolean>;
   /** Ingest one work; consumes budget and reports a per-source outcome. */
   ingestWork: (bangumiId: string, tier: TierName, budget: Budget) => Promise<RunWorkOutcome>;
   /** Bounded raw-history cleanup after the run (protects this run's evidence). */
   cleanup: (runId: string) => Promise<number>;
-  /** Mark a stale run failed before a retry re-runs it, recording its ledger with the reclaim entry appended. */
-  markRunFailed: (runId: string, failures: readonly RunLedgerEntry[]) => Promise<void>;
+/**
+   * Mark a stale running row failed, appending the reclaim entry to the row's
+   * own ledger. The append is atomic and conditional on the row still being
+   * the stale running one: the ledger gains the reclaim and loses nothing a
+   * meanwhile attempt recorded.
+   */
+  markRunFailed: (runId: string) => Promise<void>;
 }
 
 /** Plan inputs for one run. */
@@ -141,7 +166,14 @@ export interface RunPlan {
   policy: RunPolicy;
 }
 
-/** Run the daily ingest over injected ports (pure protocol). */
+/**
+ * Run the daily ingest over injected ports (pure protocol).
+ *
+ * The claim's readback — never the pre-claim read — is what the attempt plans
+ * with: a concurrent retry may have rewritten the row between this attempt's
+ * read and its claim, and the pre-claim snapshot would then miscount the
+ * remaining cap and overwrite the other attempt's markers and ledger.
+ */
 export async function runDailyIngestWith(
   ports: RunPorts,
   plan: RunPlan,
@@ -150,28 +182,12 @@ export async function runDailyIngestWith(
   if (existing?.status === "complete") return existing;
   const resume = resumeOf(existing, plan);
   if (resume.kind === "skip") return resume.existing;
-  const carried = carriedFailures(existing, resume.kind);
-  if (resume.kind === "stale") await ports.markRunFailed(plan.runId, carried);
-  const startedAtMs = await ports.beginRun(plan.runId);
-  if (startedAtMs === false) return inFlight();
-  const snapshot = await runAttempt(ports, plan, resume.published, startedAtMs);
-  return recordAttempt(ports, plan.runId, snapshot, carried);
-}
-
-/** Ingest the due works this run id has not published yet; the status counts this attempt alone. */
-async function runAttempt(
-  ports: RunPorts,
-  plan: RunPlan,
-  published: ReadonlyMap<string, number>,
-  startedAtMs: number | null,
-): Promise<AttemptSnapshot> {
-  const budget = new Budget(plan.policy.budget);
-  const merged = mergeDiscovery(plan.knownIds, plan.discovery, plan.policy.newWorkCap);
-  const due = selectDueWorks(plan.tiered, tiersFromConfig(plan.policy.tierIntervals), plan.epochMs, plan.policy.budget.workLimit);
-  const snapshot = freshSnapshot(merged, startedAtMs, published);
-  await executeDue(ports, plan, pendingOf(due, published), snapshot, budget);
-  snapshot.status = finalStatus(due.length, snapshot);
-  return snapshot;
+  if (resume.kind === "stale") await ports.markRunFailed(plan.runId);
+  const claim = await ports.beginRun(plan.runId);
+  if (claim === false) return inFlight();
+  const published = new Map(Object.entries(claim.published));
+  const snapshot = await runAttempt(ports, plan, published, claim.lease.atMs);
+  return recordAttempt(ports, plan.runId, snapshot, claim, claim.lease);
 }
 
 /**
@@ -183,118 +199,21 @@ async function recordAttempt(
   ports: RunPorts,
   runId: string,
   snapshot: AttemptSnapshot,
-  carried: readonly RunLedgerEntry[],
+  claim: RunClaim,
+  lease: RunLease,
 ): Promise<RunSnapshot> {
-  const recorded: RunSnapshot = { ...snapshot, failures: [...carried, ...snapshot.failures] };
+  const recorded: RunSnapshot = { ...snapshot, failures: [...claim.failures, ...snapshot.failures] };
   await ports.cleanup(runId);
-  await ports.recordRun(runId, recorded);
-  return recorded;
-}
-
-/** A zeroed snapshot for a fresh run, seeding the works an earlier attempt published. */
-function freshSnapshot(
-  targets: DiscoveryResult,
-  startedAtMs: number | null,
-  seed: ReadonlyMap<string, number> = emptyPublished(),
-): AttemptSnapshot {
-  return {
-    status: "running",
-    targets,
-    sources: sourceLedger(),
-    budgetUsed: { workUsed: 0, requestUsed: 0 },
-    firstExhausted: null,
-    failures: [],
-    published: Object.fromEntries(seed),
-    startedAtMs,
-  };
+  if (await ports.recordRun(runId, recorded, lease)) return recorded;
+  // The write hit nothing: the lease is lost, so this attempt's outcome is not
+  // the run's. The answer is the row's authoritative state, or a failed local
+  // snapshot when even the row is gone — never this attempt's own verdict.
+  const authoritative = await ports.readRun(runId);
+  if (authoritative !== null) return authoritative;
+  return { ...recorded, status: "failed" };
 }
 
 /** A minimal snapshot for a run owned by another live invocation. */
 function inFlight(): RunSnapshot {
   return { ...freshSnapshot({ works: [], uniqueSeen: 0, knownCount: 0, newCount: 0, cappedCount: 0 }, null), status: "running" };
-}
-
-/** A zeroed per-source ledger for the two upstream sources. */
-function sourceLedger(): Record<string, SourceOutcome> {
-  return { bangumi: zeroSource(), anitabi: zeroSource() };
-}
-
-function zeroSource(): SourceOutcome {
-  return { attempted: 0, ok: 0, failed: 0, empty: 0 };
-}
-
-/** Ingest each due work until a budget is exhausted or the set is processed. */
-async function executeDue(
-  ports: RunPorts,
-  plan: RunPlan,
-  due: readonly DueWork[],
-  snapshot: AttemptSnapshot,
-  budget: Budget,
-): Promise<void> {
-  for (const work of due) {
-    if (budget.firstExhausted() !== null) break;
-    const outcome = await ports.ingestWork(work.bangumiId, work.tier, budget);
-    if (outcome.outcome === "exhausted") {
-      snapshot.firstExhausted = budget.blockedBy(INGEST_WORK_COST);
-      break;
-    }
-    applyOutcome(snapshot, budget, work.bangumiId, outcome);
-  }
-  if (budget.firstExhausted() !== null) snapshot.firstExhausted = budget.firstExhausted();
-}
-/** Fold one work outcome into the snapshot ledger. */
-function applyOutcome(
-  snapshot: AttemptSnapshot,
-  budget: Budget,
-  bangumiId: string,
-  outcome: RunWorkOutcome,
-): void {
-  if (outcome.outcome === "exhausted") {
-    snapshot.firstExhausted = budget.firstExhausted();
-    return;
-  }
-  snapshot.budgetUsed = budget.usage();
-  if (outcome.outcome === "ingested") {
-    snapshot.published[bangumiId] = PUBLISHED_MARKER;
-    markSource(snapshot.sources, "bangumi", "ok");
-    markSource(snapshot.sources, "anitabi", "ok");
-    return;
-  }
-  if (outcome.outcome === "empty") {
-    markSource(snapshot.sources, outcome.source, "empty");
-    markOther(snapshot.sources, outcome.source, "ok");
-    return;
-  }
-  if (outcome.outcome === "fetchFailed") {
-    for (const source of outcome.attempted) {
-      markSource(snapshot.sources, source, source === outcome.source ? "failed" : "ok");
-    }
-    return;
-  }
-  snapshot.failures.push({ bangumiId, stage: outcome.stage, reason: outcome.reason });
-  markSource(snapshot.sources, "bangumi", "ok");
-  markSource(snapshot.sources, "anitabi", "ok");
-}
-/** Tally one source as a given outcome (attempted + the specific counter). */
-function markSource(ledger: Record<string, SourceOutcome>, source: RunSource, field: keyof SourceOutcome): void {
-  const entry = ledger[source];
-  if (entry) {
-    entry[field] = entry[field] + 1;
-    entry.attempted = entry.attempted + 1;
-  }
-}
-
-/** Tally the OTHER source as ok (the one that did not fail/empty). */
-function markOther(ledger: Record<string, SourceOutcome>, source: RunSource, field: keyof SourceOutcome): void {
-  const other: RunSource = source === "bangumi" ? "anitabi" : "bangumi";
-  markSource(ledger, other, field);
-}
-
-/** The final run status from how many works succeeded vs failed. */
-function finalStatus(dueCount: number, snapshot: AttemptSnapshot): RunStatus {
-  const successCount = Object.keys(snapshot.published).length;
-  if (dueCount === 0) return "complete";
-  if (successCount === dueCount && snapshot.failures.length === 0) return "complete";
-  if (successCount > 0) return "partial";
-  return "failed";
 }

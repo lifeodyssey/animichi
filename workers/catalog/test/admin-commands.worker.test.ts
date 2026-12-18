@@ -18,6 +18,7 @@ import { canaryPolicy, canarySelection } from "../src/import/admin-commands";
 import type { CatalogPrisma } from "../src/db/prisma";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
 import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
+import { stubEgressSigningKey } from "./egress-stub";
 
 const query: CatalogPrisma = unreachableCatalogPrisma();
 const CONN_STR = "postgresql://user:password@catalog.example/animichi";
@@ -32,7 +33,7 @@ function options(overrides: Partial<AdminRouteOptions> = {}): AdminRouteOptions 
 const COMPLETE = { status: "complete", runId: "daily-2026-08-14", createdAt: "2026-08-14T00:00:00Z" } as const;
 
 function authorizedEnv(): Env {
-  return { ENVIRONMENT: "staging", CATALOG_ADMIN_TOKEN: "ops-token" };
+  return { ENVIRONMENT: "staging", CATALOG_ADMIN_TOKEN: "ops-token", INGEST_SIGNING_KEY: stubEgressSigningKey() };
 }
 
 describe("authorized admin command (AC5)", () => {
