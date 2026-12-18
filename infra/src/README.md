@@ -10,10 +10,10 @@ Thin composition root is `../index.ts` (stable public exports for topology tests
 | `hardening.ts` | Prod zone DNSSEC, CAA, API rate limit, HSTS |
 | `support-mail.ts` | Prod Email Routing (support address → intake Worker, behind a switch) and Email Sending |
 | `staging.ts` | Staging WAF gate, IP helpers, per-host config settings |
-| `staging-access.ts` | The staging Cloudflare Access service token (D3 #1369) and the two outputs ESC imports |
+| `staging-access.ts` | Staging Cloudflare Access policies and separate token outputs for CI and the service principal |
 | `access-identity-provider.ts` | Which of the ACCOUNT's Access identity providers the staging door offers, and why ≠1 is refused |
 | `neon-auth.ts` | Pure Neon Auth derivation (JWKS URL ↔ issuer base URL, env-var names) |
-| `outputs.ts` | Stack outputs (bucket names, Access service token) |
+| `outputs.ts` | Stack outputs (bucket names, Access service tokens) |
 
 ## TODOs left intentionally
 

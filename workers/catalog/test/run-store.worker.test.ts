@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { beginRunRow, markRunFailedRow, readRunRow, recordRunRow } from "../src/ingest/run-store";
+import { beginRunRow, readRunRow, recordRunRow } from "../src/ingest/run-store";
 import type { RunSnapshot } from "../src/ingest/daily-run";
 import { recordingCatalogPrisma } from "./fakes/plan-inspection";
 import { UNRECOGNISED_LEDGER_ELEMENTS } from "./fixtures/unrecognised-ledger-elements";
@@ -20,12 +20,19 @@ import { UNRECOGNISED_LEDGER_ELEMENTS } from "./fixtures/unrecognised-ledger-ele
 
 const ENRICH_7 = { bangumiId: "7", stage: "enrich", reason: "boom" } as const;
 const RECLAIM = { stage: "reclaim", reason: "stale-reclaimed" } as const;
+const LEASE = { atMs: 1723000000000, key: "2024-08-06T06:00:00.000000+00:00" } as const;
 
 describe("Run reservation (AC1)", () => {
-  it("acquires by reclaiming an existing, not-running row", async () => {
-    const seam = recordingCatalogPrisma([{ run_id: "daily-x" }]);
+  it("acquires by reclaiming an existing, not-running row and returns its persisted start time", async () => {
+    const seam = recordingCatalogPrisma([{
+      run_id: "daily-x", started_at: "2024-08-06T00:00:00.000Z", published_versions: {}, failures: [],
+    }]);
 
-    await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(true);
+    await expect(beginRunRow(seam.query, "daily-x")).resolves.toEqual({
+      lease: { atMs: Date.parse("2024-08-06T00:00:00.000Z"), key: "2024-08-06T00:00:00.000Z" },
+      published: {},
+      failures: [],
+    });
 
     // One statement: the reclaim UPDATE. The row came back, so no INSERT follows.
     expect(seam.statements()).toBe(1);
@@ -33,16 +40,28 @@ describe("Run reservation (AC1)", () => {
     expect(seam.params()).toContain("daily-x");
   });
 
-  it("falls through to the INSERT when no reclaimable row exists", async () => {
-    const seam = recordingCatalogPrisma([], [{ run_id: "daily-x" }]);
+  it("falls through to the INSERT when no reclaimable row exists and returns its database start time", async () => {
+    const seam = recordingCatalogPrisma([], [{
+      run_id: "daily-x", started_at: "2024-08-06T00:00:00.000Z", published_versions: {}, failures: [],
+    }]);
 
-    await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(true);
+    await expect(beginRunRow(seam.query, "daily-x")).resolves.toEqual({
+      lease: { atMs: Date.parse("2024-08-06T00:00:00.000Z"), key: "2024-08-06T00:00:00.000Z" },
+      published: {},
+      failures: [],
+    });
 
     expect(seam.statements()).toBe(2);
     const [reclaim, insert] = seam.plans();
     expect(reclaim?.ast).toMatchObject({ kind: "update" });
     expect(insert?.ast).toMatchObject({ kind: "insert" });
     expect(seam.params()).toContain("running");
+  });
+
+  it("does not acquire when the INSERT returns no row", async () => {
+    const seam = recordingCatalogPrisma([]);
+
+    await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(false);
   });
 
   it("does not acquire when the INSERT loses the unique key to another caller", async () => {
@@ -63,10 +82,13 @@ describe("Run reservation (AC1)", () => {
     await expect(beginRunRow(raced, "daily-x")).resolves.toBe(false);
   });
 
+});
+
+describe("Run snapshot recording (AC1)", () => {
   it("serializes each jsonb snapshot field exactly once", async () => {
     const seam = recordingCatalogPrisma();
 
-    await recordRunRow(seam.query, "daily-1", snapshot());
+    await recordRunRow(seam.query, "daily-1", snapshot(), LEASE);
 
     const parsed = seam.params().map((param) => tryParse(param));
     expect(parsed).toContainEqual({ works: [], uniqueSeen: 0, knownCount: 0, newCount: 0, cappedCount: 0 });
@@ -79,7 +101,7 @@ describe("Run reservation (AC1)", () => {
   it("records budget use as the work and request counts and the dimension that stopped the run", async () => {
     const seam = recordingCatalogPrisma();
 
-    await recordRunRow(seam.query, "daily-1", snapshot());
+    await recordRunRow(seam.query, "daily-1", snapshot(), LEASE);
 
     expect(seam.params().filter(isBudgetUse)).toStrictEqual([{ workUsed: 1, requestUsed: 2, firstExhausted: null }]);
   });
@@ -125,22 +147,16 @@ describe("Run published read-back", () => {
   });
 });
 
+
 describe("Run ledger write-back", () => {
   it.each(UNRECOGNISED_LEDGER_ELEMENTS)("records $label as the value it was read as", async ({ element }) => {
     const seam = recordingCatalogPrisma();
 
-    await recordRunRow(seam.query, "daily-1", { ...snapshot(), failures: [ENRICH_7, { unrecognised: element }] });
+    await recordRunRow(seam.query, "daily-1", { ...snapshot(), failures: [ENRICH_7, { unrecognised: element }] }, LEASE);
 
     expect(seam.params().map(tryParse)).toContainEqual([ENRICH_7, element]);
   });
 
-  it.each(UNRECOGNISED_LEDGER_ELEMENTS)("marks a stale run failed with $label as the value it was read as", async ({ element }) => {
-    const seam = recordingCatalogPrisma();
-
-    await markRunFailedRow(seam.query, "daily-1", [{ unrecognised: element }, RECLAIM]);
-
-    expect(seam.params().map(tryParse)).toContainEqual([element, RECLAIM]);
-  });
 });
 
 /** A `catalog_runs` row as the read gate selects it. */

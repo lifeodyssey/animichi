@@ -4,6 +4,7 @@ import { waitingCopy } from "../../apps/web/src/features/chat/waiting-copy";
 import type { Locale } from "../../apps/web/src/i18n/locales";
 import type { AnonymousVisitor } from "./anonymous-visitor";
 import { SSE_HEADERS, chatStreamRecording } from "./chat-stream";
+import { messagesRoute } from "./conversation-routes";
 
 /** Everything the chat page can say between its header and its input box, and how
  *  to bring each one up beside a conversation it has to line up with. */
@@ -70,7 +71,7 @@ const savedConversation: Answer = (route) => route.fulfill({ json: {
 /** A return to a saved conversation, whose last turn the host still streams. */
 function returned(history: Answer, probeStatus?: number): ChatNotice["stage"] {
   return async (page, visitor) => {
-    await page.route(`**/v1/conversations/${SESSION}/messages*`, history);
+    await page.route(messagesRoute(SESSION), history);
     await page.route(`**/v1/conversations/${SESSION}/stream*`, answered);
     await visitor.enterChat(`/chat?session=${SESSION}`, probeStatus);
   };
@@ -85,17 +86,27 @@ async function returnedToFailedHistory(page: Page, visitor: AnonymousVisitor): P
   await returned((route) => route.fulfill({ status: 500 }))(page, visitor);
   await expect(async () => {
     await page.clock.fastForward(PAST_RETRY_MS);
-    expect(await page.locator(".chat-error-banner").count()).toBe(1);
+    expect(await historyFailure(page, "ja").count()).toBe(1);
   }).toPass();
 }
 
 const at = (selector: string): ChatNotice["locate"] => (page) => page.locator(selector);
 const strip = (state: string) => at(`.chat-interruption[data-state="${state}"]`);
 
+/** The conversation's own region: where its rows, its loading note and its
+ * failure alert all render, labelled by the localized heading. */
+const conversation = (page: Page, locale: Locale): Locator =>
+  page.getByRole("region", { name: historyReplayCopy(locale).heading });
+
+/** The restore failure, inside the conversation: the only alert the
+ * conversation region owns, never the page-level reachability banner. */
+const historyFailure = (page: Page, locale: Locale): Locator =>
+  conversation(page, locale).getByRole("alert");
+
 export const CHAT_NOTICES: readonly ChatNotice[] = [
   { name: "server unreachable", stage: returned(savedConversation, 503), locate: at(".chat-error-banner") },
-  { name: "history failed", stage: returnedToFailedHistory, locate: at(".chat-error-banner") },
-  { name: "history loading", stage: returned(silence), locate: at('.chat-page p[role="status"][aria-busy="true"]') },
+  { name: "history failed", stage: returnedToFailedHistory, locate: historyFailure },
+  { name: "history loading", stage: returned(silence), locate: (page, locale) => conversation(page, locale).getByRole("status").filter({ hasText: historyReplayCopy(locale).loading }) },
   { name: "previous conversation", stage: returned(savedConversation), locate: (page, locale) => page.getByText(historyReplayCopy(locale).heading, { exact: true }) },
   { name: "waiting for a reply", stage: asked(silence), locate: (page, locale) => page.getByRole("status").filter({ hasText: waitingCopy(locale).label }) },
   { name: "departure question", stage: askedForRoute, locate: at(".chat-departure") },

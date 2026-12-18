@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   runDailyIngestWith, type RunFailure, type RunLedgerEntry, type RunPlan, type RunPolicy, type RunSnapshot, type RunStatus,
-  type RunWorkOutcome,
 } from "../src/ingest/daily-run";
-import { canSpendWork, spendRequests, spendWork } from "../src/ingest/budgets";
-import type { RunPorts } from "../src/ingest/daily-run";
+import { canSpendWork, spendWork } from "../src/ingest/budgets";
+import { runRecorder } from "./fakes/run-recorder";
 
 const POLICY: RunPolicy = {
   staleRunningMs: 15 * 60_000,
@@ -31,24 +30,10 @@ function plan(runId: string, budgetRequestLimit = 20): RunPlan {
   };
 }
 
-interface Recorder {
-  ports: RunPorts;
-  calls: () => string[];
-  setOutcome: (o: RunWorkOutcome) => void;
-}
 
-function recorder(): Recorder {
-  const calls: string[] = [];
-  let outcome: RunWorkOutcome = { outcome: "ingested" };
-  const ports: RunPorts = {
-    readRun: () => Promise.resolve(null),
-    beginRun: () => { calls.push("begin"); return Promise.resolve(true); },
-    recordRun: () => { calls.push("record"); return Promise.resolve(); },
-    ingestWork: (bangumiId, _tier, budget) => { calls.push("ingest:" + bangumiId); spendRequests(budget, 2); return Promise.resolve(outcome); },
-    cleanup: () => { calls.push("cleanup"); return Promise.resolve(0); },
-    markRunFailed: () => { calls.push("reclaim"); return Promise.resolve(); },
-  };
-  return { ports, calls: () => calls, setOutcome: (o) => { outcome = o; } };
+
+function recorder(): ReturnType<typeof runRecorder> {
+  return runRecorder(DATA_EPOCH);
 }
 
 describe("Budget boundary stops cleanly (AC3)", () => {
@@ -80,7 +65,7 @@ describe("Concurrent reservation (AC1)", () => {
 
   it("resumes a partial run by reserving it and re-ingesting the remainder", async () => {
     const rec = recorder();
-    rec.ports.readRun = () => Promise.resolve(snapshot("partial", { published: { "1": 4 } }));
+    rec.seed(snapshot("partial", { published: { "1": 4 } }));
     const result = await runDailyIngestWith(rec.ports, plan("daily-resume-running"));
     expect(rec.calls()).toContain("begin");
     expect(rec.calls()).toContain("record");
@@ -115,8 +100,8 @@ describe("Failure ledger across attempts", () => {
   it("a resumed run records an earlier attempt's failure and still completes", async () => {
     const rec = recorder();
     const recorded: RunSnapshot[] = [];
-    rec.ports.readRun = () => Promise.resolve(snapshot("partial", { published: { "1": 4, "3": 5 }, failures: [ENRICH_2] }));
-    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(); };
+    rec.seed(snapshot("partial", { published: { "1": 4, "3": 5 }, failures: [ENRICH_2] }));
+    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(true); };
     await runDailyIngestWith(rec.ports, plan("daily-ledger-resume"));
     expect(recorded).toEqual([expect.objectContaining({ status: "complete", failures: [ENRICH_2] })]);
   });
@@ -124,19 +109,24 @@ describe("Failure ledger across attempts", () => {
   it("a resumed run records an entry it does not recognise unread, and completes on its own outcomes", async () => {
     const rec = recorder();
     const recorded: RunSnapshot[] = [];
-    rec.ports.readRun = () => Promise.resolve(snapshot("partial", { published: { "1": 4, "3": 5 }, failures: [UNREAD] }));
-    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(); };
+    rec.seed(snapshot("partial", { published: { "1": 4, "3": 5 }, failures: [UNREAD] }));
+    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(true); };
     await runDailyIngestWith(rec.ports, plan("daily-ledger-unread"));
     expect(recorded).toEqual([expect.objectContaining({ status: "complete", failures: [UNREAD] })]);
   });
 
-  it("a stale reclaim marks the run failed with its earlier entries and a reclaim entry naming no work", async () => {
+  it("a stale reclaim keeps the row's earlier entries and appends a reclaim entry naming no work", async () => {
     const rec = recorder();
-    const marked: (readonly RunLedgerEntry[])[] = [];
-    rec.ports.readRun = () => Promise.resolve(snapshot("running", { startedAtMs: DATA_EPOCH - 3_600_000, failures: [ENRICH_2] }));
-    rec.ports.markRunFailed = (_id, failures) => { marked.push(failures); return Promise.resolve(); };
+    const recorded: RunSnapshot[] = [];
+    rec.seed(snapshot("running", { startedAtMs: DATA_EPOCH - 3_600_000, failures: [ENRICH_2] }));
+    rec.ports.recordRun = (_id, run) => { recorded.push(run); return Promise.resolve(true); };
     await runDailyIngestWith(rec.ports, plan("daily-ledger-stale"));
-    expect(marked).toEqual([[ENRICH_2, { stage: "reclaim", reason: "stale-reclaimed" }]]);
+    // The mark is an atomic APPEND, never a replacement: the observed entry
+    // survives generations of the row, and the reclaim lands after it.
+    expect(rec.markedCount()).toBe(1);
+    expect(recorded).toEqual([expect.objectContaining({
+      failures: [ENRICH_2, { stage: "reclaim", reason: "stale-reclaimed" }],
+    })]);
   });
 });
 

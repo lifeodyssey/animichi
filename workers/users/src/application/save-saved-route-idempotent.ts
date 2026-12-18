@@ -42,6 +42,10 @@ export interface AtomicCommitStore {
     ownerUserId: string;
     op: string;
     key: string;
+    /** The claim or takeover's own generation token. The ledger UPDATE matches
+     * it, so a stalled claim holder whose row a takeover superseded rolls back
+     * with zero rows touched instead of landing a duplicate route. */
+    attemptId: string;
   }): Promise<SavedRoute>;
 }
 
@@ -49,10 +53,15 @@ export interface AtomicCommitStore {
 export interface IdempotencyStore {
   claim(params: {
     ownerUserId: string; op: string; key: string; fingerprint: string; expiresAt: string;
-  }): Promise<{ kind: "claimed" } | { kind: "exists"; row: IdempotencyRow }>;
+    /** The action's own clock (ms). The claim INSERT stamps it as the row's
+     * `created_at`, so the liveness instant the takeover predicate judges is
+     * written by the same clock that will judge it — the database guard makes
+     * tokened in-progress rows immune to later re-dating UPDATEs. */
+    now: number;
+  }): Promise<{ kind: "claimed"; attemptId: string } | { kind: "exists"; row: IdempotencyRow }>;
   reclaim(params: {
     ownerUserId: string; op: string; key: string; fingerprint: string; expiresAt: string; now: number;
-  }): Promise<{ kind: "claimed" } | { kind: "exists"; row: IdempotencyRow }>;
+  }): Promise<{ kind: "claimed"; attemptId: string } | { kind: "exists"; row: IdempotencyRow }>;
   read(params: { ownerUserId: string; op: string; key: string }): Promise<IdempotencyRow | undefined>;
 }
 
@@ -113,8 +122,8 @@ export async function saveSavedRouteIdempotent(
     ownerUserId: userId, op: SAVED_ROUTE_OP, key,
     fingerprint: canonicalFingerprint(input), expiresAt: retentionExpiry(now),
   };
-  const first = await idempotencyStore.claim(claim);
-  if (first.kind === "claimed") return executeAndCommit(atomicStore, claim, userId, input, now);
+  const first = await idempotencyStore.claim({ ...claim, now });
+  if (first.kind === "claimed") return executeAndCommit(atomicStore, claim, userId, input, now, first.attemptId);
   if (isExpired(first.row.expiresAt, now)) return reclaimOrExecute(idempotencyStore, atomicStore, claim, userId, input, now);
   if (first.row.fingerprint !== claim.fingerprint) throw savedRouteIdempotencyConflict();
   return replay(idempotencyStore, claim, first.row, userId, input, opts, atomicStore, now);
@@ -127,11 +136,12 @@ async function executeAndCommit(
   userId: string,
   input: SaveSavedRouteInput,
   now: number,
+  attemptId: string,
 ): Promise<SavedRoute> {
   return atomicStore.insertRouteAndCommit({
     userId, input,
     savedAt: savedAtForStatus(input.status, null, new Date(now).toISOString()),
-    now, ownerUserId: userId, op: claim.op, key: claim.key,
+    now, ownerUserId: userId, op: claim.op, key: claim.key, attemptId,
   });
 }
 
@@ -163,7 +173,7 @@ async function reclaimOrExecute(
   now: number,
 ): Promise<SavedRoute> {
   const outcome = await idempotencyStore.reclaim({ ...claim, now });
-  if (outcome.kind === "claimed") return executeAndCommit(atomicStore, claim, userId, input, now);
+  if (outcome.kind === "claimed") return executeAndCommit(atomicStore, claim, userId, input, now, outcome.attemptId);
   throw savedRouteIdempotencyInFlight();
 }
 

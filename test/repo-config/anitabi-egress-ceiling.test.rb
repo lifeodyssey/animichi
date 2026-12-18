@@ -123,15 +123,14 @@ class AnitabiEgressCeilingTest < Minitest::Test
         import { signedEgressFetch } from "./anitabi-egress";
         const warmLite = (id: string) => fetchAnitabi("lite", id);
         export async function fetchAnitabiPoints(id: string) { await warmLite(id); return fetchAnitabi("points", id); }
-        export async function fetchAnitabiLite(id: string) { return fetchAnitabi("lite", id); }
         async function fetchAnitabi(op: string, id: string) { return signedEgressFetch(op, id); }
       TS
       AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS[0] => 'import { fetchAnitabiPoints } from "./sources"; fetchAnitabiPoints("1");',
-      AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS[1] => 'import { fetchAnitabiPoints, fetchAnitabiLite } from "./sources"; const ref = fetchAnitabiLite; fetchAnitabiPoints("1");',
+      AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS[1] => 'import { fetchAnitabiPoints } from "./sources"; const ref = fetchAnitabiPoints; fetchAnitabiPoints("1");',
     ) do |root|
       scan = AnitabiEgressCeiling::IngestEgressScan.new(root)
       assert_equal 2, scan.fetcher_costs.fetch("fetchAnitabiPoints")
-      assert_includes scan.chokepoint_violations.join("\n"), "fetchAnitabiLite"
+      assert_includes scan.chokepoint_violations.join("\n"), "unattributed reference to fetchAnitabiPoints"
     end
   end
 
@@ -141,7 +140,6 @@ class AnitabiEgressCeilingTest < Minitest::Test
         import { signedEgressFetch } from "./anitabi-egress";
         const bag = { warm: (id: string) => fetchAnitabi("lite", id) };
         export async function fetchAnitabiPoints(id: string) { await bag.warm(id); return fetchAnitabi("points", id); }
-        export async function fetchAnitabiLite(id: string) { return fetchAnitabi("lite", id); }
         async function fetchAnitabi(op: string, id: string) { return signedEgressFetch(op, id); }
       TS
       AnitabiEgressCeiling::SCHEDULED_INGEST_PATHS[0] => 'import { fetchAnitabiPoints } from "./sources"; fetchAnitabiPoints("1");',

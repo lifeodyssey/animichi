@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { runDailyIngestWith, type RunPlan, type RunPorts, type RunPolicy, type RunSnapshot, type RunStatus, type RunWorkOutcome } from "../src/ingest/daily-run";
-import { spendRequests } from "../src/ingest/budgets";
+import { runDailyIngestWith, type RunPlan, type RunPolicy, type RunSnapshot, type RunStatus, type RunWorkOutcome } from "../src/ingest/daily-run";
+import { runRecorder } from "./fakes/run-recorder";
 
 const POLICY: RunPolicy = {
   staleRunningMs: 15 * 60_000,
@@ -25,32 +25,15 @@ function plan(runId: string): RunPlan {
   };
 }
 
-interface Recorder {
-  ports: RunPorts;
-  calls: () => string[];
-  setOutcome: (o: RunWorkOutcome) => void;
-}
 
-function recorder(): Recorder {
-  const calls: string[] = [];
-  let outcome: RunWorkOutcome = { outcome: "ingested" };
-  const ports: RunPorts = {
-    readRun: () => Promise.resolve(null),
-    beginRun: () => { calls.push("begin"); return Promise.resolve(true); },
-    recordRun: () => { calls.push("record"); return Promise.resolve(); },
-    ingestWork: (bangumiId, _tier, budget) => { calls.push("ingest:" + bangumiId); spendRequests(budget, 2); return Promise.resolve(outcome); },
-    cleanup: () => { calls.push("cleanup"); return Promise.resolve(0); },
-    markRunFailed: () => { calls.push("reclaim"); return Promise.resolve(); },
-  };
-  return { ports, calls: () => calls, setOutcome: (o) => { outcome = o; } };
+
+function recorder(): ReturnType<typeof runRecorder> {
+  return runRecorder(1723000000000);
 }
 
 describe("Daily run protocol — idempotency (AC1)", () => {
   it("returns a completed run unchanged on retry (idempotent no-op)", async () => {
-    let stored: RunSnapshot | null = null;
     const rec = recorder();
-    rec.ports.recordRun = (_id, snapshot) => { rec.calls().push("record"); stored = snapshot; return Promise.resolve(); };
-    rec.ports.readRun = () => Promise.resolve(stored);
     await runDailyIngestWith(rec.ports, plan("daily-1"));
     const firstRuns = rec.calls().filter((c) => c.startsWith("ingest:")).length;
     await runDailyIngestWith(rec.ports, plan("daily-1"));
@@ -128,7 +111,7 @@ describe("Daily run protocol — stale running reclaim (MAJOR-2)", () => {
   it("reclaims a stale running run before re-running it", async () => {
     const rec = recorder();
     const staleStarted = DATA_EPOCH - 10 * 60 * 60 * 1000; // older than the 15 min threshold
-    rec.ports.readRun = () => Promise.resolve(snapshot("running", { startedAtMs: staleStarted }));
+    rec.seed(snapshot("running", { startedAtMs: staleStarted }));
     const result = await runDailyIngestWith(rec.ports, plan("daily-reclaim"));
     expect(rec.calls()).toContain("reclaim");
     expect(rec.calls()).toContain("begin");
@@ -140,7 +123,7 @@ describe("Daily run protocol — stale running reclaim (MAJOR-2)", () => {
     const rec = recorder();
     const recentStarted = DATA_EPOCH - 1000;
     const existing = snapshot("running", { startedAtMs: recentStarted });
-    rec.ports.readRun = () => Promise.resolve(existing);
+    rec.seed(existing);
     const result = await runDailyIngestWith(rec.ports, plan("daily-inflight"));
     expect(rec.calls()).not.toContain("reclaim");
     expect(rec.calls().filter((c) => c.startsWith("ingest:")).length).toBe(0);
@@ -151,7 +134,7 @@ describe("Daily run protocol — stale running reclaim (MAJOR-2)", () => {
 describe("Daily run protocol — partial/failed resume is idempotent (MAJOR-2)", () => {
   it("skips already-published works and re-ingests only the remainder", async () => {
     const rec = recorder();
-    rec.ports.readRun = () => Promise.resolve(snapshot("partial", { published: { "1": 4, "2": 5 } }));
+    rec.seed(snapshot("partial", { published: { "1": 4, "2": 5 } }));
     const result = await runDailyIngestWith(rec.ports, plan("daily-resume"));
     const ingested = rec.calls().filter((c) => c.startsWith("ingest:")).map((c) => c.slice("ingest:".length));
     expect(ingested).toEqual(["3"]);
@@ -162,7 +145,7 @@ describe("Daily run protocol — partial/failed resume is idempotent (MAJOR-2)",
 
   it("does not re-run anything when every due work is already published", async () => {
     const rec = recorder();
-    rec.ports.readRun = () => Promise.resolve(snapshot("failed", { published: { "1": 1, "2": 2, "3": 3 } }));
+    rec.seed(snapshot("failed", { published: { "1": 1, "2": 2, "3": 3 } }));
     const result = await runDailyIngestWith(rec.ports, plan("daily-all-done"));
     expect(rec.calls().filter((c) => c.startsWith("ingest:")).length).toBe(0);
     expect(result.status).toBe("complete");

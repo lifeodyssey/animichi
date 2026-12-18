@@ -231,7 +231,7 @@ action's non-GitHub half (a provider-side revocation, a Worker still to retire) 
 | `USERS_DATABASE_URL` | Migrated to the Cloudflare Secrets Store (#912 PR2): the users Worker's staging DSN now arrives via the `[[env.staging.secrets_store_secrets]]` binding in `workers/users/wrangler.toml`, so no workflow or GH secret reference remains. The staging GitHub copy has since been deleted | Nothing left on GitHub: the Secrets Store binding is the only home this DSN has | gone by 2026-09-23 |
 | `SUPABASE_DB_URL` | The Python runtime reads only `AGENT_SVC_DATABASE_URL`. #1370 removed this unused key from forwarding, required inputs and proposed Store resources/bindings. Existing online copies are outside this source change | The GitHub copies were deleted on 2026-11-23; retiring any other online copy still needs its own live-state review | deleted 2026-11-23 (repository · `staging`) |
 | `TURNSTILE_SECRET` · `ANON_ID_SECRET` | CD no longer uploads runtime secrets, and since #1676 neither is ESC config either. Active anonymous access reads both; provisioning and bindings follow `anonymousAccessEnabled`. `TURNSTILE_SECRET` is the adopted widget's provider-read secret, `ANON_ID_SECRET` is generated (`random.RandomPassword`), the staging stack owns the account's one widget and any other stack reads it through the `getTurnstileWidget` data source. The owner authorized the first-apply rotation of the staging identity seed | Preserve legacy Worker copies until the applicable live cutover gates pass; later identity resets require their own authorization. A declaration removal leaves the live copy in place (`retainOnDelete`), and re-enabling access must import that retained secret by id or delete it — re-declaring the name fails | deleted 2026-11-23: `TURNSTILE_SECRET` (repository · `staging`), `ANON_ID_SECRET` (repository) |
-| `NEON_DATABASE_URL` | Was Live (this table, above) until #1365 (C3): production migrations now go through the migrator Worker on GitHub OIDC exactly like staging, so the Atlas transitional step and its `${{ secrets.NEON_DATABASE_URL }}` are gone from `.github/workflows/cd.yml` — no workflow references the name any more (`workers/api/test/migration-boundary.test.ts` asserts zero occurrences). The catalog/users runtime DSNs already came from Cloudflare Secrets Store bindings, and the migrator reads its own `MIGRATOR_DATABASE_URL` store secret provisioned by `infra/database-access/index.ts` | Not deleted piecemeal: the repo, `staging` and `production` copies went with the other GitHub secrets on 2026-11-23, when nothing read them (#1057 closed not-planned) | deleted 2026-11-23 (repository · `staging` · `production`) |
+| `NEON_DATABASE_URL` | Was Live (this table, above) until #1365 (C3): production migrations now go through the migrator Worker on GitHub OIDC exactly like staging, so the Atlas transitional step and its `${{ secrets.NEON_DATABASE_URL }}` are gone from `.github/workflows/cd.yml` — no workflow references the name any more (`.github/test/cd-credentials.test.rb` asserts zero database credential references). The catalog/users runtime DSNs already came from Cloudflare Secrets Store bindings, and the migrator reads its own `MIGRATOR_DATABASE_URL` store secret provisioned by `infra/database-access/index.ts` | Not deleted piecemeal: the repo, `staging` and `production` copies went with the other GitHub secrets on 2026-11-23, when nothing read them (#1057 closed not-planned) | deleted 2026-11-23 (repository · `staging` · `production`) |
 | `SUPABASE_URL` · `SUPABASE_ANON_KEY` | Retired Supabase auth-plane credentials. No source, workflow, release manifest, or runtime reads either name after the Neon Auth hard cut | `gh secret delete SUPABASE_URL` then `gh secret delete SUPABASE_ANON_KEY`. (`SUPABASE_DB_URL` is a separate retired DSN input.) | both deleted 2026-11-23 (repository) |
 | `SUPABASE_SERVICE_ROLE_KEY` | Retired Supabase service-role credential. No source, workflow, release manifest, or runtime reads it | `gh secret delete SUPABASE_SERVICE_ROLE_KEY` | deleted 2026-11-23 (repository) |
 
@@ -240,19 +240,23 @@ external IAM check and GCP-side revocation for `GCP_SA_KEY`, the provider-side r
 Mapbox token, and a keep-or-retire decision (not a delete) on the one remaining broken chain,
 `OPENAI_COMPAT_API_KEY` — `ZETA_API_KEY`'s retirement was already decided in #684 (MiMo-only).
 
-## Staging access: the Cloudflare Access service token (D3 #1369)
+## Staging Cloudflare Access service tokens (D3 #1369)
 
-Its own section, not a row in the two tables above, because those tables are the GitHub-secret
-inventory: their scope is `${{ secrets.X }}` references and the edge Worker's declared vars and
-bindings, and these two
-names appear in neither. They were never GitHub secrets and never will be.
+The staging stack exports a client ID and a client secret for each of two service tokens.
+Only the secrets are sealed with `pulumi.secret`. Neither pair belongs in GitHub secrets or
+Worker bindings. Staging ESC imports the following pair for `animichi-staging-ci`.
 
 | ESC key | Scope | What it is | Source | Read by | Rotation |
 |---|---|---|---|---|---|
 | `CF_ACCESS_CLIENT_ID` | `environmentVariables` of `lifeodyssey/animichi/staging` only | The public half of the Cloudflare Access service token; Access matches it in the `CF-Access-Client-Id` header | Stack output `stagingAccessClientId` of `seichijunrei-infra`/`staging` (`infra/src/staging-access.ts`), imported by the environment's `pulumi-stacks` provider | CI: `pulumi/esc-action` in `cd.yml`'s `smoke` job, which exports these two names and nothing else. Local: `esc env open`. In code: `packages/contract/src/access-service-token.ts`, read by `.github/scripts/staging-smoke-check.sh`, `e2e/playwright.config.ts` and `workers/api/api-test/lane-origin.ts` | Bump `clientSecretVersion` on the Pulumi resource; ESC re-reads the output on the next open. **The token itself still expires — see the deadline below** |
 | `CF_ACCESS_CLIENT_SECRET` | same | The secret half, matched in the `CF-Access-Client-Secret` header | Stack output `stagingAccessClientSecret`, sealed with `pulumi.secret` so it is ciphertext in Pulumi Cloud state | same | same |
 
-Production has neither key: it has no Access application. The two are useless apart — Access
+The same staging Service Auth policy also accepts `animichi-staging-service-principal`.
+After deployment the owner maps `stagingServicePrincipalClientId` and
+`stagingServicePrincipalClientSecret` separately in staging ESC, leaving the CI imports above
+unchanged. Rotate each token independently via its own `clientSecretVersion`.
+
+Production has no Access application or service tokens. The two CI keys are useless apart — Access
 answers a request carrying one of them exactly as it answers one carrying neither, so every
 consumer refuses a half-declared pair by name rather than sending a request that comes back
 looking like a broken deploy.
@@ -264,14 +268,12 @@ default, written out so the number is visible. An earlier revision of this table
 "never rotated by time"; that was true of *rotation* and false about *expiry*, which is the
 distinction that matters at 03:00 when CI cannot reach staging.
 
-- **Created** by the first staging topology apply that carries `infra/src/staging-access.ts`
-  (2026-09, the CD run that lands PR #1498). **Expires one year later.** The exact instant is the
-  resource's `expiresAt` attribute. It is deliberately NOT a stack output — the two exported
-  outputs are the ones ESC imports and nothing else, and a third would be a name ESC could import
-  by accident — so read it from Zero Trust → Access → Service Auth in the dashboard, or from the
-  service-tokens API. **Concretely: minted by CD run 34189880991 on 2026-09-08, so it expires on
-  or about 2026-09-08 of next year.** That date is the one an operator has to put somewhere a
-  machine will remind them; see "who gets warned" below.
+- **Check each expiry separately.** Each token expires one year after creation. The four Access
+  stack outputs cover the two credential pairs. Neither token's `expiresAt` is exported. Read
+  each date under Zero Trust → Access → Service Auth or through the service-tokens API.
+- **CI token.** CD run 34189880991 created `animichi-staging-ci` on 2026-09-08 (PR #1498),
+  so its original expiry is around 2027-09-08. Track the service principal's expiry separately
+  from its first staging apply.
 - **Extend it** (same client id and secret, one more year): the dashboard's **Refresh** button on
   the token, or `POST …/access/service_tokens/{id}/refresh`. Changing `duration` on the Pulumi
   resource sets a new lifetime too.
@@ -284,7 +286,7 @@ distinction that matters at 03:00 when CI cannot reach staging.
   notification a week before expiry, but it is a Notifications rule an account admin has to create
   by hand; it is not on by default, and nothing in this repository creates or asserts it. Unless
   the owner has already added it out of band, expiry surfaces as
-  every automated caller getting the Access login page at once — the same symptom as a wrong value.
+  callers using the expired token getting the Access login page — the same symptom as a wrong value.
   **It is declarable, and this PR deliberately did not declare it.**
   `@pulumi/cloudflare@6.19.0` does carry the alert: `NotificationPolicy` accepts
   `alertType: "expiring_service_token_alert"` (`notificationPolicy.d.ts`, in the `alertType`
@@ -294,7 +296,7 @@ distinction that matters at 03:00 when CI cannot reach staging.
   `CD / staging` job's foundation unit, which would take the whole release cohort down for a
   reminder. Declaring it
   is a small, separate change once the owner has confirmed a verified destination.
-- **Until then the deadline is tracked as issue #1523**, "ops(infra): renew the staging access
+- **Issue #1523 tracks only the CI token's deadline**, "ops(infra): renew the staging access
   service token before 2027-09-08" — the owner reminder this subsection previously left to a
   calendar nobody could see from the repository, which is the gap CodeRabbit flagged on PR #1520.
   It is the one place the date is actionable rather than merely written down. When the token is

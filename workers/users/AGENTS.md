@@ -29,8 +29,12 @@ Root guide: `../../AGENTS.md`. Template sibling: `../catalog/AGENTS.md`.
   (+ `X-User-Type`) after the edge stripped `Authorization` and any caller-supplied identity
   headers (see `workers/api/src/gateway/forward.ts`).
 - A request that still carries `Authorization` is raw bearer access (it did not come from the
-  edge) → flat **401**. Missing/empty `X-User-Id` → **401**. Anonymous access is NEVER allowed
-  here. Cross-user access to an owned row → defined **403** `ROUTE_NOT_OWNED`.
+  edge) → defined oRPC **401** `UNAUTHORIZED`. Missing/empty `X-User-Id` → **401** `UNAUTHORIZED`.
+  Anonymous access is NEVER allowed here. Cross-user access to an owned row → defined **403**
+  `SAVED_ROUTE_NOT_OWNED`. An unconfigured database — including a Secrets Store binding whose
+  secret is missing and `.get()` rejects — returns defined **503** `USERS_UNAVAILABLE`.
+  A path no procedure serves → structured JSON **404** `{ error: { code: "not_found" } }` (the
+  framework fallback, outside `USERS_ERROR_DEFS`).
 - There is no service-to-service secret beyond this no-public-route premise: the users worker has
   no route that is reachable outside the edge binding.
 - The gateway's request ID arrives on the same binding as `X-Request-Id`, and `admit` takes it with
@@ -41,9 +45,12 @@ Root guide: `../../AGENTS.md`. Template sibling: `../catalog/AGENTS.md`.
 ## Stack + workerd gotchas (mirrors catalog — read `../catalog/AGENTS.md` for the long form)
 
 - Hono + oRPC; contract source of truth = `packages/contract/src/users-contract.ts`.
-  The error constructors (`src/lib/errors.ts`) and the Idempotency-Key 400 (`src/index.ts`) read
-  status and message from its `USERS_ERROR_DEFS`; there is no mirror to keep in lockstep, and
-  `test/errors.worker.test.ts` goes red when a registry code has no producer here.
+  The error constructors (`src/lib/errors.ts`) and the entry refusals (`src/index.ts`:
+  401 `UNAUTHORIZED`, 503 `USERS_UNAVAILABLE`, and the Idempotency-Key 400 `IDEMPOTENCY_KEY_INVALID`)
+  read status and message from its `USERS_ERROR_DEFS` through the exported `definedError`; there is
+  no mirror to keep in lockstep, and `test/errors.worker.test.ts` goes red when a registry code has
+  no producer here or a producer leaves the registry. The bounded Idempotency-Key check applies only
+  to `POST /v1/users/saved-routes`; reads and deletes ignore the header.
 - **Prisma 8 through the `UsersPrisma` seam** (`src/db/prisma.ts`, #1632): statements are built with
   the contract-bound builder (`query.builder.public.<table>…`) and executed through one call,
   `query.executor.query(plan)`, which returns the plan's own `Row[]` — the result type comes from the

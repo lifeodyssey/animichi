@@ -17,7 +17,7 @@ import { draftRoute, USERS_SAVED_ROUTES_URL } from "../../msw/users";
  * Unit leg for the hydration handoff: the SSR request cache is isolated per
  * request (`makeQueryClient`), and a dehydrated cache hydrates the client
  * instead of refetching. The test replays React Query's `dehydrate`/`hydrate`
- * by hand, the calls `routerWithQueryClient` makes between the server render
+ * by hand, the calls `setupRouterSsrQueryIntegration` makes between the server render
  * and the browser's first render; it does not run the router itself. The
  * counting handler proves the fetch count: zero after hydration, one for a cold
  * client.
@@ -55,7 +55,7 @@ function renderSavedRoutes(client: QueryClient): void {
 
 function SavedRoutesValue() {
   const state = useMyRoutes();
-  return <p>{state.routes[0]?.title ?? "no route"}</p>;
+  return <p>{state.routes[0]?.title}</p>;
 }
 
 describe("useMyRoutes over a hand-dehydrated cache", () => {

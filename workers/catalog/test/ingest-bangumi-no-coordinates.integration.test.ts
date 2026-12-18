@@ -18,7 +18,7 @@ import { PENDING_DRAIN_BATCH_CAP, PENDING_DRAIN_CRON } from "../src/cron-config"
 import { ANITABI_EGRESS_BASE_URL } from "../src/ingest/anitabi-egress";
 import { listDoneBangumiIds, listDrainableBangumiIds, listStaleBangumiIds } from "../src/ingest/cron-queries";
 import { catalogIngestBangumi } from "../src/ingest/ingest-bangumi";
-import { JobStore } from "../src/ingest/jobs";
+import { seedPendingJobs } from "./fixtures/job-claim";
 import type { FetchLike } from "../src/ingest/sources";
 import { createScheduledHandler, type CronDependencies } from "../src/scheduled/ingest-schedule";
 import { stubEgressSigningKey } from "./egress-stub";
@@ -76,12 +76,8 @@ const dependencies: CronDependencies = {
   runImport: () => Promise.resolve({ status: "invalid", reason: "unused" }),
 };
 
-/** Park `count` request-triggered works the way a request scope does. */
 async function parkWorks(count: number): Promise<void> {
-  const jobs = new JobStore(query);
-  for (const n of Array.from({ length: count }, (_, index) => index)) {
-    await jobs.ensurePending(String(470000 + n));
-  }
+  await seedPendingJobs(pool, Array.from({ length: count }, (_, index) => String(470000 + index)));
 }
 
 /** Run the hourly drain until it has looked at `count` works. */

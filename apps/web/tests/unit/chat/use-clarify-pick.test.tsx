@@ -28,10 +28,23 @@ type ChatStub = Readonly<{
   resendCandidatePick: ReturnType<typeof vi.fn>;
   status: string;
   error: Error | undefined;
+  messages: readonly unknown[];
 }>;
 
-function chatStub(status: string, error?: Error): ChatStub {
-  return { sendCandidatePick: vi.fn(), resendCandidatePick: vi.fn(), status, error };
+/** The assistant answer a settled selection leaves behind: its final envelope
+ * declares success exactly the way the server's own outcome semantics compute it. */
+function successAnswer() {
+  return { id: "entry-1", role: "assistant", parts: [{ type: "data-response", data: { intent: "search_nearby", status: "ok", success: true } }] };
+}
+
+/** An envelope that streamed fine but declares the SELECTION itself failed:
+ * the business outcome the transport can never see. */
+function failureAnswer() {
+  return { id: "entry-1", role: "assistant", parts: [{ type: "data-response", data: { intent: "search_nearby", status: "error", success: false } }] };
+}
+
+function chatStub(status: string, error?: Error, messages: readonly unknown[] = []): ChatStub {
+  return { sendCandidatePick: vi.fn(), resendCandidatePick: vi.fn(), status, error, messages };
 }
 
 function renderPickTurn(initial: ChatStub) {
@@ -41,16 +54,25 @@ function renderPickTurn(initial: ChatStub) {
 }
 
 describe("useClarifyPickState", () => {
-  it("fires the structured pick and settles back to idle on success", () => {
+  it("fires the structured pick and settles back to idle when the answer declares success", () => {
     const chat = chatStub("ready");
     const { result, rerender } = renderPickTurn(chat);
     act(() => { result.current.pick(PICK); });
     expect(chat.sendCandidatePick).toHaveBeenCalledExactlyOnceWith(PICK);
     expect(result.current.status).toBe("busy");
     rerender({ chat: { ...chat, status: "streaming" } });
-    rerender({ chat: { ...chat, status: "ready" } });
+    rerender({ chat: { ...chat, status: "ready", messages: [successAnswer()] } });
     expect(result.current.status).toBe("idle");
     expect(result.current.lastPick).toEqual(PICK);
+  });
+
+  it("reports failed when the transport succeeded but the envelope declares failure", () => {
+    const chat = chatStub("ready");
+    const { result, rerender } = renderPickTurn(chat);
+    act(() => { result.current.pick(PICK); });
+    rerender({ chat: { ...chat, status: "streaming" } });
+    rerender({ chat: { ...chat, status: "ready", messages: [failureAnswer()] } });
+    expect(result.current.status).toBe("failed");
   });
 
   it("reports failed on a settled error so the card can re-arm", () => {

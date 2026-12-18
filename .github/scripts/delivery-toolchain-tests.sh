@@ -15,13 +15,12 @@
 #
 # One thing is not parallel-safe, and it is declared rather than listed: a test
 # that runs a real gate against the real repo root can hold a path in the
-# checkout, and the two Pulumi gate tests share one — `infra-check.sh` creates
-# and removes `infra/Pulumi.preflight.yaml` as it goes, so `infra-check.test.sh`'s
-# runs were deleting the file `infra-check-unauthorized.test.sh` was asserting
-# about (measured 2026-09-18: three rounds of the pair concurrently, three
-# failures). A test whose header carries `# EXCLUSIVE:` therefore runs with the
-# tree to itself, after the rest; the marker is the test's own declaration, so a
-# new test joins that pass by saying so where a reader looks for it.
+# checkout — `infra-check.test.sh` still runs `infra-check.sh` in the tree, and
+# the gate creates and removes `infra/Pulumi.preflight.yaml` as it goes. A test
+# whose header carries `# EXCLUSIVE:` therefore runs with the tree to itself,
+# after the rest; the marker is the test's own declaration, so a new test joins
+# that pass by saying so where a reader looks for it. Tests that need the gate's
+# stack file use their own throwaway root instead of declaring exclusivity.
 #
 # `--list` prints the suite, one path per line: workflow-invocations.test.rb
 # expands the lane's invocation of this runner through it, so a committed test

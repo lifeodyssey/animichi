@@ -9,7 +9,7 @@
  * plus the one unrelated additive path.
  */
 
-import type { ApprovedBreakingChange, ApprovalRecord } from "../src/openapi-approvals.js";
+import type { ApprovedBreakingChange, ApprovalRecord } from "../scripts/openapi/openapi-approvals.js";
 import type { ApiDocument, ApiOperation } from "../src/operation-set.js";
 import { operationsFromOpenApi } from "../src/operation-set.js";
 import { doc, op } from "./openapi-diff-builders.js";

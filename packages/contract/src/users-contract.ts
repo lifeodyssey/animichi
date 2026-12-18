@@ -3,6 +3,7 @@
 import { oc, type OpenAPI } from "@orpc/contract";
 import { z } from "zod";
 import { pickErrors } from "./error-registry.js";
+import { gatewayRejectionEnvelopes } from "./gateway-rejections.js";
 import { requireBearer } from "./openapi-security.js";
 
 /** Users error category semantics; categories never cross the wire. */
@@ -24,6 +25,11 @@ export type SavedRouteNotOwnedData = z.infer<typeof SavedRouteNotOwnedData>;
 export const IdempotencyErrorData = z.object({});
 /** Inferred idempotency-rejection data. */
 export type IdempotencyErrorData = z.infer<typeof IdempotencyErrorData>;
+
+/** No data on admission or service-availability failures. */
+export const EmptyErrorData = z.object({});
+/** Inferred empty error data. */
+export type EmptyErrorData = z.infer<typeof EmptyErrorData>;
 
 /** The documented request header enabling retry-safe SavedRoute creation (issue #1011 AC1). */
 export const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
@@ -64,6 +70,18 @@ interface UsersErrorDefItem {
 
 /** Users error registry with registry-only categories kept out of oRPC responses. */
 export const USERS_ERROR_DEFS = {
+  UNAUTHORIZED: {
+    status: 401,
+    category: "user_actionable",
+    message: "Valid credentials required.",
+    data: EmptyErrorData,
+  },
+  USERS_UNAVAILABLE: {
+    status: 503,
+    category: "system",
+    message: "The users service is temporarily unavailable",
+    data: EmptyErrorData,
+  },
   SAVED_ROUTE_NOT_FOUND: {
     status: 404,
     category: "user_actionable",
@@ -158,6 +176,35 @@ function idempotentSaveSpec(operation: OpenAPI.OperationObject): OpenAPI.Operati
   };
 }
 
+/** Every saved-route operation runs the edge's credential admission first, so
+ * all three can answer the gateway's own nested envelope before the service is
+ * ever reached: 401 for an absent or rejected bearer, and 503 when the
+ * credential could not be verified at all. The mutations additionally run the
+ * durable write limiter, whose outage is a second 503 code. These envelopes
+ * merge into the operation's documented responses beside the defined oRPC
+ * errors; the service errors themselves never change. */
+const GATEWAY_AUTH_ENVELOPES = {
+  "401": ["unauthorized"],
+  "503": ["verification_unavailable"],
+} as const;
+
+const GATEWAY_WRITE_ENVELOPES = {
+  ...GATEWAY_AUTH_ENVELOPES,
+  "503": [...GATEWAY_AUTH_ENVELOPES["503"], "rate_limit_unavailable"],
+} as const;
+
+function bearerReadSpec(operation: OpenAPI.OperationObject): OpenAPI.OperationObject {
+  return gatewayRejectionEnvelopes(GATEWAY_AUTH_ENVELOPES)(requireBearer(operation));
+}
+
+function bearerWriteSpec(operation: OpenAPI.OperationObject): OpenAPI.OperationObject {
+  return gatewayRejectionEnvelopes(GATEWAY_WRITE_ENVELOPES)(requireBearer(operation));
+}
+
+function idempotentSaveWriteSpec(operation: OpenAPI.OperationObject): OpenAPI.OperationObject {
+  return gatewayRejectionEnvelopes(GATEWAY_WRITE_ENVELOPES)(idempotentSaveSpec(operation));
+}
+
 /** oRPC contract for authenticated saved-route operations. */
 export const usersContract = {
   listSavedRoutes: oc
@@ -165,8 +212,9 @@ export const usersContract = {
       method: "GET",
       path: "/v1/users/saved-routes",
       summary: "List the caller's saved routes",
-      spec: requireBearer,
+      spec: bearerReadSpec,
     })
+    .errors(pickUsersErrors(["UNAUTHORIZED", "USERS_UNAVAILABLE"]))
     .output(ListSavedRoutesResult),
   saveSavedRoute: oc
     .route({
@@ -178,12 +226,13 @@ export const usersContract = {
         " is supplied: the key is scoped to the authenticated owner + this operation, so " +
         "retrying the same key/payload returns the original result, a different payload under " +
         "the same key returns 409, and concurrent retries create exactly one route.",
-      spec: idempotentSaveSpec,
+      spec: idempotentSaveWriteSpec,
     })
     .input(SaveSavedRouteInput)
     .errors(pickUsersErrors([
       "SAVED_ROUTE_NOT_FOUND", "SAVED_ROUTE_NOT_OWNED",
       "IDEMPOTENCY_CONFLICT", "IDEMPOTENCY_IN_FLIGHT", "IDEMPOTENCY_KEY_INVALID",
+      "UNAUTHORIZED", "USERS_UNAVAILABLE",
     ]))
     .output(SavedRoute),
   deleteSavedRoute: oc
@@ -191,10 +240,12 @@ export const usersContract = {
       method: "DELETE",
       path: "/v1/users/saved-routes/{id}",
       summary: "Delete a saved route",
-      spec: requireBearer,
+      spec: bearerWriteSpec,
     })
     .input(DeleteSavedRouteInput)
-    .errors(pickUsersErrors(["SAVED_ROUTE_NOT_FOUND", "SAVED_ROUTE_NOT_OWNED"]))
+    .errors(pickUsersErrors([
+      "SAVED_ROUTE_NOT_FOUND", "SAVED_ROUTE_NOT_OWNED", "UNAUTHORIZED", "USERS_UNAVAILABLE",
+    ]))
     .output(DeleteSavedRouteResult),
 };
 

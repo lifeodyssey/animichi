@@ -6,13 +6,17 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { chatDictFor } from "../../../src/features/chat/i18n";
 import { setLanguages } from "../_i18n";
 import { server } from "../../msw/node";
+import { answeredWith, droppedMidway, neverArrived, scriptedChat } from "../../msw/scripted-chat";
 import { chatStreamHandler, chatStreamRetryHandler } from "../../msw/chat-handlers";
 import { chatSearch, renderChatPage } from "./_chat-page";
+import { ask, askedBubbles, press } from "./retry-journey";
 import { applyCpuContentionBudget } from "./cpu-contention-budget";
 
 applyCpuContentionBudget();
 
 const ja = chatDictFor("ja");
+const QUESTION = "ユーフォ", ANSWER = "宇治の聖地を2件、徒歩ルートにまとめました。";
+const answered = answeredWith(ANSWER, "op-stream");
 
 beforeEach(() => {
   setLanguages(["ja"]);
@@ -118,17 +122,37 @@ describe("stream error", () => {
     });
   });
 
-  it("retries the failed turn via regenerate instead of leaving a partial message", async () => {
-    server.use(chatStreamHandler("error"));
+  it("retries a turn that never arrived under its own key instead of leaving a partial message", async () => {
+    /* A network error before the host answered never opens an operation, so
+     * the retry re-sends the SAME turn key — the host runs it once however
+     * many times the wire carried it — rather than asking anew. */
+    const { posts } = scriptedChat([neverArrived, answered]);
     renderChatPage();
-    sendText("ユーフォ");
-    await waitFor(() => {
-      expect(screen.queryByRole("alert")).toBeTruthy();
-    });
-    server.use(chatStreamHandler("search"));
-    fireEvent.click(screen.getByRole("button", { name: ja.errorStates.d4Retry }));
-    await screen.findByText("宇治の聖地を2件、徒歩ルートにまとめました。");
+    ask(QUESTION);
+    /* The failure shows BEFORE the retry, and is gone once the retry lands. */
+    await waitFor(() => { expect(screen.queryByRole("alert")).toBeTruthy(); });
+    await press(ja.errorStates.d4Retry);
+    await screen.findByText(ANSWER);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getAllByText("ユーフォ", { selector: ".chat-message--user .chat-bubble" })).toHaveLength(1);
+    expect(posts).toHaveLength(2);
+    expect(posts[1]?.turn).toBe(posts[0]?.turn);
+    expect(askedBubbles()).toEqual([QUESTION]);
+  });
+
+  it("recovers a dropped stream that already had an operation by reading it back over GET", async () => {
+    /* The host TOOK this turn — `droppedMidway` answers with operation
+     * identity before the wire dies — so the retry cannot post again: it
+     * reads the operation's stream back, the second POST never exists. */
+    const { posts, reads } = scriptedChat([droppedMidway("op-stream")], (sessionId) =>
+      answered(sessionId));
+    renderChatPage();
+    ask(QUESTION);
+    await waitFor(() => { expect(screen.queryByRole("alert")).toBeTruthy(); });
+    await press(ja.errorStates.d4Retry);
+    await screen.findByText(ANSWER);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(posts).toHaveLength(1);
+    expect(reads.length).toBeGreaterThanOrEqual(1);
+    expect(askedBubbles()).toEqual([QUESTION]);
   });
 });

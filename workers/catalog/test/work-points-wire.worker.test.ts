@@ -1,99 +1,101 @@
+/** The points endpoint must serve only published rows and never start an ingest. */
 import { OpenAPIHandler } from "@orpc/openapi/fetch";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { catalogRouter, type CatalogContext } from "../src/router";
-import { fakeCatalogPrisma, unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
-import type { UpstreamUnavailableData } from "../src/adapters/inbound/http/errors";
+import { fakeCatalogPrisma, unreachableCatalogPrisma, withJoinedTransaction } from "./fakes/fake-catalog-prisma";
+import { tracingExecutor, type PlanAnswers } from "./fakes/plan-inspection";
+import { catalogRequest } from "./catalog-request";
 import { stubEgressSigningKey } from "./egress-stub";
 
 const handler = new OpenAPIHandler(catalogRouter);
 
-async function call(body: unknown, context: CatalogContext): Promise<Response> {
-  const { matched, response } = await handleRequest(body, context);
-  expect(matched).toBe(true);
+async function call(bangumiId: string, context: CatalogContext): Promise<Response> {
+  const request = new Request("https://catalog.test/catalog/points-by-bangumi-id", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ bangumi_id: bangumiId }),
+  });
+  const { response } = await handler.handle(request, { context });
   if (!response) throw new Error("expected OpenAPI handler response");
   return response;
 }
 
-async function handleRequest(body: unknown, context: CatalogContext) {
-  const request = new Request("https://catalog.test/catalog/points-by-bangumi-id", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify(body),
+/** A claim would succeed and both upstreams would answer, even on a first request. */
+async function readPoints(answers: PlanAnswers = {}) {
+  const trace: string[] = [];
+  const executor = tracingExecutor({
+    "insert ingest_jobs": [{ work_id: "3302", started_at: "2026-07-17T00:00:00.000Z" }],
+    ...answers,
+  }, trace);
+  const prisma = withJoinedTransaction({ builder: fakeCatalogPrisma().builder, executor });
+  const fetchImpl = vi.fn<typeof fetch>(() => Promise.resolve(new Response(null, { status: 404 })));
+  vi.stubGlobal("fetch", fetchImpl);
+  const response = await call("3302", { prisma, fetchImpl });
+  expect(fetchImpl).not.toHaveBeenCalled();
+  expect(response.status).toBe(200);
+  return { trace, body: await response.json<{ rows: { id: string }[]; partial?: boolean; synced_at: string }>() };
+}
+
+afterEach(() => { vi.unstubAllGlobals(); });
+
+it("rejects GET /catalog/points-by-bangumi-id without resolving the ingest signing key", async () => {
+  const get = vi.fn(() => Promise.resolve(stubEgressSigningKey()));
+  const fetchImpl = vi.fn<typeof fetch>();
+  vi.stubGlobal("fetch", fetchImpl);
+  const response = await catalogRequest("/catalog/points-by-bangumi-id", { method: "GET" }, {
+    DATABASE_URL: "postgresql://fixture@db.test/catalog", INGEST_SIGNING_KEY: { get },
   });
-  return handler.handle(request, { context });
-}
+  expect(response.status).toBe(404);
+  expect(get).not.toHaveBeenCalled();
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
 
-/** A context whose READ answers on the plane (#1631). The ingest's own claim
- * read finds no parked job, so the route's uncovered-work path runs end to
- * end. */
-function context(responses: unknown[][], fetchImpl?: typeof fetch): CatalogContext {
-  return { prisma: fakeCatalogPrisma(...responses), fetchImpl };
-}
-
-/**
- * A context for a work nobody has fetched, whose upstream answers the first-ten `/lite` body
- * (stamped as the egress service stamps a relayed answer) but cannot deliver the whole work:
- * the egress's own upstream timeout refuses it, so the answer is the preview.
- */
-function liteContext(litePoints: unknown[]): CatalogContext {
-  const body = JSON.stringify({ pointsLength: litePoints.length, litePoints });
-  const refused = { "x-egress-response": "refused-here", "x-egress-refusal": "upstream-timeout" };
-  const fetchImpl = vi.fn<typeof fetch>((input) => {
-    const url = input instanceof Request ? input.url : String(input);
-    if (url.includes("/anitabi/lite/")) return Promise.resolve(new Response(body, { headers: { "x-egress-response": "relayed-upstream" } }));
-    if (url.includes("/anitabi/points/")) return Promise.resolve(new Response("", { status: 429, headers: refused }));
-    return Promise.resolve(Response.json({ id: 3302, name: "響け！ユーフォニアム" }));
-  });
-  // published read, guard read, the stored answer read, the claim's UPDATE, the park of the refused attempt.
-  const claimed = [[], [], [], [{ work_id: "3302", started_at: "2026-12-09T00:00:00.000Z" }], [{ work_id: "3302" }]];
-  return { prisma: fakeCatalogPrisma(...claimed), fetchImpl, egressSigningKey: stubEgressSigningKey() };
-}
-
-function unreachableContext(): CatalogContext {
-  return { prisma: unreachableCatalogPrisma() };
-}
-
-describe("work-id contract on the OpenAPI wire", () => {
-  it("rejects a nonnumeric work id before SQL or upstream access", async () => {
-    const response = await call({ bangumi_id: "not-a-number" }, unreachableContext());
+describe("points-by-bangumi-id on the OpenAPI wire", () => {
+  it("rejects a nonnumeric id before SQL or upstream access", async () => {
+    const response = await call("not-a-number", { prisma: unreachableCatalogPrisma() });
     expect(response.status).toBe(400);
     expect(await response.json()).toMatchObject({ defined: false, status: 400 });
   });
 
-  it("serializes UPSTREAM_UNAVAILABLE for a preview outage, after the whole-work attempt has failed and parked", async () => {
-    const fetchImpl = (() => Promise.reject(new Error("anitabi down"))) as unknown as typeof fetch;
-    // published read, guard read, the stored answer read, the claim's UPDATE, the park of the failed attempt.
-    const claimed = [[], [], [], [{ work_id: "3302", started_at: "2026-12-09T00:00:00.000Z" }], [{ work_id: "3302" }]];
-    const response = await call({ bangumi_id: "3302" }, context(claimed, fetchImpl));
-    expect(response.status).toBe(502);
-    expect(await response.json()).toEqual({
-      defined: true, code: "UPSTREAM_UNAVAILABLE", status: 502,
-      message: "Upstream catalog source unavailable",
-      data: { upstream: "anitabi" } satisfies UpstreamUnavailableData,
-    });
-  });
-});
-
-describe("a work-id preview with points the upstream gave no position", () => {
-  const PLACED = { id: "p1", name: "宇治橋", geo: [34.8915, 135.8078], image: "https://cdn.example/p1.jpg" };
-  const UNPLACED = { id: "p2", name: "平等院", image: "https://cdn.example/p2.jpg" };
-
-  it("leaves the unplaced point out of the answer and keeps the placed one as it was", async () => {
-    const response = await call({ bangumi_id: "3302" }, liteContext([UNPLACED, PLACED]));
-
-    expect(response.status).toBe(200);
-    const body = await response.json<{ rows: unknown[]; partial: boolean }>();
-    expect(body.rows).toEqual([{
-      id: "p1", name: "宇治橋", bangumi_id: "3302", screenshot_url: "https://cdn.example/p1.jpg",
-      latitude: 34.8915, longitude: 135.8078,
-    }]);
-    expect(body.partial).toBe(true);
+  it("returns an empty result on a first miss without fetching, claiming or queuing", async () => {
+    const { trace, body } = await readPoints();
+    expect(trace).toEqual(["select points", "select ingest_jobs"]);
+    expect(body.rows).toEqual([]);
+    expect(body.synced_at).toBeTypeOf("string");
+    expect(body.partial).toBeUndefined();
   });
 
-  it("answers 200 with no rows and a sync in progress when no point has a position", async () => {
-    const response = await call({ bangumi_id: "3302" }, liteContext([UNPLACED]));
+  it("never serves unpublished raw points on a miss", async () => {
+    const raw = [{ id: "p1", name: "Bridge", geo: [34.8915, 135.8078] }];
+    const { trace, body } = await readPoints({ "select raw_anitabi": [{ payload: raw }] });
+    expect(trace).toEqual(["select points", "select ingest_jobs"]);
+    expect(body.rows).toEqual([]);
+    expect(body.partial).toBeUndefined();
+  });
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({ rows: [], partial: true });
+  it.each([
+    { error_code: "not_found", running_live: false, cache_live: true, partial: undefined },
+    { error_code: "ingest_error", running_live: false, cache_live: true, partial: true },
+    { error_code: "no_coordinates", running_live: false, cache_live: true, partial: true },
+    { error_code: null, running_live: true, cache_live: false, partial: true },
+  ])("preserves the existing job state $error_code / running $running_live", async ({ partial, ...guard }) => {
+    const { trace, body } = await readPoints({ "select ingest_jobs": [guard] });
+    expect(trace).toEqual(["select points", "select ingest_jobs"]);
+    expect(body.rows).toEqual([]);
+    expect(body.partial).toBe(partial);
+  });
+
+  it("serves published rows and their timestamp in one read", async () => {
+    const row = {
+      id: "published-1", name: "宇治橋", name_cn: null, bangumi_id: "3302", episode: 1,
+      time_seconds: 120, image: "published.jpg", latitude: 34.8915, longitude: 135.8078,
+      title: "響け！ユーフォニアム", title_cn: null, cover_url: null, city: null,
+      origin: null, origin_url: null, synced_at: "2026-07-17T00:00:00.000Z",
+    };
+    const { trace, body } = await readPoints({ "select points": [row] });
+    expect(trace).toEqual(["select points"]);
+    expect(body.rows.map((point) => point.id)).toEqual(["published-1"]);
+    expect(body.synced_at).toBe(row.synced_at);
+    expect(body.partial).toBeUndefined();
   });
 });

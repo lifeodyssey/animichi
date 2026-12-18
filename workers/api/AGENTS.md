@@ -151,14 +151,12 @@ retired run engine and envelope paths have no forwarding modules.
 
 ## Tests
 
-node:test (no vitest, no workers pool). Two files in the suite still read a workflow verbatim,
-and they are the whole list: `auth-config.test.ts` (#1047 — no deploy surface may carry
-`secrets.NEON_AUTH_JWKS_URL` / `secrets.CORS_ALLOWED_ORIGIN`) and `migration-boundary.test.ts`
-(every environment reaches the database only through the migrator Worker). A change under
-`.github/workflows/` must keep `pnpm run test:worker` green for those two. Everything else that
-used to pin pipeline text was deleted or repointed at the file owning the contract (#1373) —
-`release-toolchain.test.ts` reads `package.json` manifests, not workflows, and
-`staging-baseline-reset.test.ts` reads the reset SQL and the committed chain rather than
-extracting shell out of `cd.yml`.
+node:test (no vitest, no workers pool). No file in this suite reads a workflow verbatim:
+pipeline shape belongs to the contract tests in `.github/test` (#1047 auth config and the migrator
+boundary live in `.github/test/cd-credentials.test.rb`), which run in the always-on `contracts`
+job without this package's Docker-backed suite. `auth-config.test.ts` reads only the wrangler
+config, and `migration-boundary.test.ts` reads the migration chain and the handshake scripts.
+`release-toolchain.test.ts` reads `package.json` manifests, and `staging-baseline-reset.test.ts`
+reads the reset SQL and the committed chain rather than extracting shell out of `cd.yml`.
 Do not add a new assertion about a job name, a step name, or an `if:` condition: pipeline shape
 belongs to the contract tests in `.github/test`.

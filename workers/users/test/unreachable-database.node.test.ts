@@ -49,10 +49,12 @@ it("answers a saved-route list with oRPC's 500 when the URL is not a Postgres UR
   expect(logged).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ code: "RUNTIME.BINDING_INVALID" }));
 });
 
-it("answers a path no procedure serves with Hono's 404, without a connection", async () => {
+it("answers a path no procedure serves with the structured 404, without a connection", async () => {
   const database = await droppingDatabase();
   const answer = await answerOf("/v1/users/never-a-procedure", ADMITTED, database.url);
-  expect({ ...answer, connections: database.connections() }).toEqual({ status: 404, body: "404 Not Found", connections: 0 });
+  expect({ ...answer, connections: database.connections() }).toEqual({
+    status: 404, body: '{"error":{"code":"not_found","message":"No route matches this request."}}', connections: 0,
+  });
 });
 
 it("answers input that fails the contract with oRPC's 400, without a connection", async () => {
@@ -62,11 +64,13 @@ it("answers input that fails the contract with oRPC's 400, without a connection"
   expect(answer.body).toContain('"code":"BAD_REQUEST"');
 });
 
-it("answers a request it does not admit with its 401, without a connection", async () => {
+it("answers a request it does not admit with its defined 401, without a connection", async () => {
   const database = await droppingDatabase();
   const answer = await answerOf(SAVED_ROUTES, {}, database.url);
   expect({ ...answer, connections: database.connections() }).toEqual({
-    status: 401, body: '{"error":{"code":"unauthorized","message":"Valid credentials required."}}', connections: 0,
+    status: 401,
+    body: '{"defined":true,"code":"UNAUTHORIZED","status":401,"message":"Valid credentials required.","data":{}}',
+    connections: 0,
   });
 });
 

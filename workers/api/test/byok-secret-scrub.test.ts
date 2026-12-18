@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { REDACTED, SecretScrub } from "../src/agent/egress/secret-scrub.ts";
+import { REDACTED, SecretScrub, redactCredentialShapes } from "../src/agent/egress/secret-scrub.ts";
 
 // W0-S5 (#1248): the last red line — a key must not survive into a log line,
 // a span attribute or an error body. Every shape below is one the three BYOK
@@ -46,9 +46,8 @@ const SHAPE_ROWS: readonly [string, string, string][] = [
   ["an OpenAI key", `Incorrect API key provided: ${OPENAI_KEY}`, `Incorrect API key provided: ${REDACTED}`],
   ["an Anthropic key", `invalid x-api-key ${ANTHROPIC_KEY}`, `invalid x-api-key ${REDACTED}`],
   ["a Google key", `API key not valid: ${GOOGLE_KEY}`, `API key not valid: ${REDACTED}`],
-  // The `sk-` pattern runs before the `Bearer` one and eats the value first;
-  // the key is gone either way, so the next row is what pins `Bearer` itself.
-  ["a Bearer-wrapped OpenAI key", `authorization: Bearer ${OPENAI_KEY}`, `authorization: Bearer ${REDACTED}`],
+  // Authorization redaction covers the full scheme and credential, so neither the key nor `Bearer` remains.
+  ["a Bearer-wrapped OpenAI key", `authorization: Bearer ${OPENAI_KEY}`, `authorization: ${REDACTED}`],
   ["an opaque bearer token", `authorization: Bearer ${OPAQUE_KEY}`, `authorization: ${REDACTED}`],
 ];
 
@@ -57,6 +56,13 @@ for (const [label, text, expected] of SHAPE_ROWS) {
     assert.equal(shapes.text(text), expected);
   });
 }
+
+void test("a query value stops before a literal fragment while an encoded hash stays redacted", () => {
+  assert.equal(shapes.text("https://example.com/route?api_key=sample#walking"), "https://example.com/route?api_key=[redacted]#walking");
+  assert.equal(shapes.text("https://example.com/route?api_key=sample%23walking#walking"), "https://example.com/route?api_key=[redacted]#walking");
+  assert.equal(shapes.text("api_key=sample#walking"), "api_key=[redacted]");
+  assert.equal(shapes.text("password=sample#walking"), "password=[redacted]");
+});
 
 void test("a key with no recognisable shape is redacted by its literal value", () => {
   const opaque = new SecretScrub([OPAQUE_KEY]);
@@ -86,15 +92,13 @@ void test("diagnostic text around the key is preserved", () => {
   assert.equal(scrubbed, `401 Unauthorized from api.openai.com: ${REDACTED} is revoked`);
 });
 
+function providerErrorPayload() {
+  return { provider: "openai", status: 401, retried: false, cause: null,
+    attempts: [{ header: `Bearer ${OPENAI_KEY}` }, { token: OPAQUE_KEY }] };
+}
+
 void test("a log payload is scrubbed all the way down", () => {
-  const scrub = new SecretScrub([OPAQUE_KEY]);
-  const scrubbed = scrub.payload({
-    provider: "openai",
-    attempts: [{ header: `Bearer ${OPENAI_KEY}` }, { token: OPAQUE_KEY }],
-    status: 401,
-    retried: false,
-    cause: null,
-  });
+  const scrubbed = new SecretScrub([OPAQUE_KEY]).payload(providerErrorPayload());
   assert.equal(JSON.stringify(scrubbed).includes(OPENAI_KEY), false);
   assert.equal(JSON.stringify(scrubbed).includes(OPAQUE_KEY), false);
 });
@@ -113,4 +117,12 @@ void test("an Error's name and message are scrubbed together", () => {
 void test("a thrown non-Error is still turned into scrubbed text", () => {
   assert.equal(shapes.errorText(`raw ${GOOGLE_KEY}`), `raw ${REDACTED}`);
   assert.equal(shapes.errorText({ nested: "object" }), "unknown error");
+});
+
+void test("secret assignments redact URL-like values while ordinary URLs stay intact", () => {
+  assert.equal(redactCredentialShapes("api_key=https://secret.example/x"), `api_key=${REDACTED}`);
+  assert.equal(redactCredentialShapes("token=//secret-val"), `token=${REDACTED}`);
+  assert.equal(redactCredentialShapes("url: https://example.com/a"), "url: https://example.com/a");
+  assert.equal(redactCredentialShapes("https://example.com/route?api_key=sample#walking"), `https://example.com/route?api_key=${REDACTED}#walking`);
+  assert.equal(redactCredentialShapes("https://example.com/?api_key=s%23ample#frag"), `https://example.com/?api_key=${REDACTED}#frag`);
 });

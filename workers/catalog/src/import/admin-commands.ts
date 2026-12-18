@@ -22,6 +22,7 @@ import { gcSnapshots } from "../publish/snapshot-gc";
 import type { ObjectStore } from "../publish/object-store";
 import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import type { TierName, TieredWork } from "../ingest/tiers";
+import type { UpstreamAccess } from "../ingest/sources";
 import { bangumiSeasonResolver, SNAPSHOT_KEEP } from "../scheduled/cron-jobs";
 
 /** A clock seam so the rotating canary selection is deterministic in tests. */
@@ -70,8 +71,9 @@ export async function fullIngest(
   epochMs: number,
   store: ObjectStore | null,
   seasonalResolver: SeasonalResolver = bangumiSeasonResolver(),
+  upstream: UpstreamAccess,
 ): Promise<DailyRunOutcome> {
-  const outcome = controlledDailyRun(query, epochMs, seasonalResolver);
+  const outcome = controlledDailyRun(query, epochMs, seasonalResolver, upstream);
   const ports: DailyPublishPorts = {
     runDailyIngest: () => outcome,
     publishRun: (s, sourceRunId, createdAt) =>
@@ -87,9 +89,10 @@ function controlledDailyRun(
   query: CatalogPrisma,
   epochMs: number,
   seasonalResolver: SeasonalResolver,
+  upstream: UpstreamAccess,
 ): Promise<DailyRunOutcome> {
   return buildDailyInventory(query, seasonalResolver).then((inventory) =>
-    catalogDailyRun(query, epochMs, inventory, dailyPolicy()),
+    catalogDailyRun(query, epochMs, inventory, dailyPolicy(), upstream),
   );
 }
 
@@ -105,6 +108,7 @@ function controlledDailyRun(
 export async function runCanaryCommand(
   query: CatalogPrisma,
   epochMs: number,
+  upstream: UpstreamAccess,
 ): Promise<DailyRunOutcome> {
   const tiered = canarySelection(epochMs);
   const inputs: DailyRunInputs = {
@@ -112,5 +116,17 @@ export async function runCanaryCommand(
     knownIds: new Set(tiered.map((work) => work.bangumiId)),
     tiered,
   };
-  return catalogDailyRun(query, epochMs, inputs, canaryPolicy());
+  return catalogDailyRun(query, epochMs, inputs, canaryPolicy(), upstream, canaryRunKey(epochMs));
+}
+
+/**
+ * The canary's durable run id, in its own namespace: never the day's
+ * `daily-YYYY-MM-DD`. Sharing the daily key once meant a successful canary
+ * left a completed daily row behind, the day's real full ingest then skipped
+ * its inventory as already done, and the publish gate mistook the canary's row
+ * for the day's run. Under its own key a canary can neither suppress the daily
+ * run nor speak for it, and the publish gate never sees its row.
+ */
+export function canaryRunKey(epochMs: number): string {
+  return `canary-${new Date(epochMs).toISOString().slice(0, 10)}`;
 }

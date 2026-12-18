@@ -22,9 +22,23 @@ export interface SessionTracker {
    * in one conversation. It becomes `id` only when the host answers with it. */
   draftId: string | undefined;
   turn: PostedTurn | undefined;
+  /** Set when the stream answering this page's own POST opened: the one
+   * lane in which the fallback attribution may claim the trailing assistant
+   * message for the turn when the server stamps no operation identity.
+   * Cleared by the claim itself; a turn the server stamps never needs it. */
+  pendingPostStream: boolean;
   /** The saved operation whose question this page has asked again. */
   replacedOperationId: string | undefined;
   operationId: string | undefined;
+  /** Operations THIS page instance's own POSTs opened: the only streams whose
+   * fresh offers predate every history verdict. A replayed stream — even of
+   * the same operation — never enters this set. */
+  ownOperations: Set<string>;
+  /** Operations whose streamed response body this page read to its end — the
+   * ONLY signal a reconnect's operation is truly over. The SDK keeps
+   * `status === "ready"` while `reconnectToStream()` merely WAITS for the
+   * response headers, so no status guess can substitute for this. */
+  streamEnds: Set<string>;
   streamActivity: number;
   revision: number | undefined;
   digest: string | undefined;
@@ -90,15 +104,34 @@ function createTrackingFetch(ref: SessionRef, notify: () => void): typeof global
 
 type SentRequest = Readonly<{ scope: string; turn: PostedTurn | undefined }>;
 
+function trackStreamEnd(ref: SessionRef, scope: string, notify: () => void): (operation: string | null) => void {
+  return (operation) => {
+    if (ref.current.scope !== scope || operation === null) return;
+    ref.current.streamEnds.add(operation);
+    ref.current.streamActivity = Date.now(); notify();
+  };
+}
+
 async function trackedResponse(ref: SessionRef, { scope, turn }: SentRequest, response: Response, notify: () => void) {
   const rejection = await readRejection(response);
   if (ref.current.scope !== scope) return response;
   recordRejection(ref, response, rejection);
-  captureNativeIdentity(ref, response, turn);
-  return observedResponse(response, () => {
-    if (ref.current.scope !== scope) return;
-    ref.current.streamActivity = Date.now(); notify();
-  });
+  captureNativeIdentity(ref, response, turn); markPostStream(ref, turn, response);
+  const activity = () => {
+    if (ref.current.scope === scope) { ref.current.streamActivity = Date.now(); notify(); }
+  };
+  return observedResponse(response, activity, () => { trackStreamEnd(ref, scope, notify)(response.headers.get("x-operation-id")); });
+}
+
+/** Mark the stream answering this page's own POST: the one stream whose
+ * trailing assistant message the fallback attribution may claim for the turn
+ * when the server stamps no operation identity on either channel. A refusal
+ * never opens this lane — only an ok response does — so another client's
+ * replayed operation is never claimed. */
+function markPostStream(ref: SessionRef, turn: PostedTurn | undefined, response: Response): void {
+  if (turn !== undefined && turn === ref.current.turn) {
+    ref.current.pendingPostStream = response.ok && turn.operationId === undefined && response.body !== null;
+  }
 }
 
 type OutgoingTurn = Parameters<PrepareSendMessagesRequest<ChatUIMessage>>[0];
@@ -107,9 +140,17 @@ function headerEntries(headers: HeadersInit | undefined): Record<string, string>
   return Object.fromEntries(new Headers(headers).entries());
 }
 
+/** Open the new turn's tracker state: the lane closes with whatever turn
+ * came before — only an ok, unstamped, streaming answer to THIS turn
+ * re-opens it — and the tracker points at the turn now in flight. */
+function openTurn(ref: SessionRef, body: OutgoingTurn["body"]): void {
+  ref.current.pendingPostStream = false;
+  ref.current.turn = { body, operationId: undefined };
+}
+
 /** Rebuild the default request wire shape, adding the message-derived key. */
 async function prepareTurnRequest(ref: SessionRef, turn: OutgoingTurn) {
-  ref.current.turn = { body: turn.body, operationId: undefined };
+  openTurn(ref, turn.body);
   return {
     body: { ...turn.body, id: turn.id, messages: turn.messages, trigger: turn.trigger, messageId: turn.messageId },
     headers: {
@@ -136,15 +177,24 @@ function captureNativeIdentity(ref: SessionRef, response: Response, turn: Posted
   if (sessionId) ref.current.id = sessionId;
   if (!operationId) return;
   ref.current.operationId = operationId;
-  if (turn) turn.operationId = operationId;
+  if (turn) { turn.operationId = operationId; ref.current.ownOperations.add(operationId); }
 }
 
-/** Observe network activity without decoding, buffering or rewriting the SDK stream. */
-function observedResponse(response: Response, activity: () => void): Response {
+/** Statuses the spec forbids a response body on. Chromium sometimes hands
+ * such answers a non-null but empty stream, and rewrapping one —
+ * `new Response(stream, { status: 204 })` — throws `TypeError: Response with
+ * null body status cannot have body`, so the wrapper is never applied to them. */
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
+
+/** Observe network activity without decoding, buffering or rewriting the SDK stream.
+ * `flush` is the stream's own end: the bytes are all read and the response is closed,
+ * which is exactly when a watched operation's output is complete. */
+export function observedResponse(response: Response, activity: () => void, ended: () => void): Response {
   activity();
-  if (!response.ok || !response.body) return response;
+  if (!response.ok || !response.body || NULL_BODY_STATUSES.has(response.status)) return response;
   const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) { activity(); controller.enqueue(chunk); },
+    flush() { ended(); },
   }));
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }

@@ -17,8 +17,8 @@
     "lint": "pnpm run lint:oxlint",
     "lint:oxlint": "oxlint --type-aware --deny-warnings .",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"test/*.test.ts\"",
-    "test:integration": "node --test \"test/integration/*.test.ts\""
+    "test": "mkdir -p junit-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit-results/unit.junit.xml \"test/*.test.ts\"",
+    "test:integration": "mkdir -p junit-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit-results/integration.junit.xml \"test/integration/*.test.ts\""
   },
   "dependencies": {
     "pg": "catalog:",

@@ -17,6 +17,8 @@ import {
 import { canaryPolicy, canarySelection } from "../src/import/admin-commands";
 import type { CatalogPrisma } from "../src/db/prisma";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
+import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
+import { stubEgressSigningKey } from "./egress-stub";
 
 const query: CatalogPrisma = unreachableCatalogPrisma();
 const CONN_STR = "postgresql://user:password@catalog.example/animichi";
@@ -31,7 +33,7 @@ function options(overrides: Partial<AdminRouteOptions> = {}): AdminRouteOptions 
 const COMPLETE = { status: "complete", runId: "daily-2026-08-14", createdAt: "2026-08-14T00:00:00Z" } as const;
 
 function authorizedEnv(): Env {
-  return { ENVIRONMENT: "staging", CATALOG_ADMIN_TOKEN: "ops-token" };
+  return { ENVIRONMENT: "staging", CATALOG_ADMIN_TOKEN: "ops-token", INGEST_SIGNING_KEY: stubEgressSigningKey() };
 }
 
 describe("authorized admin command (AC5)", () => {
@@ -56,7 +58,7 @@ describe("authorized admin command (AC5)", () => {
     const runner = vi.fn<AdminDeps["runFull"]>().mockResolvedValue(COMPLETE);
     const deps: AdminDeps = { runFull: runner, runCanary: vi.fn() };
     const testApp = new Hono<{ Bindings: Env }>();
-    const store = { put: vi.fn(), get: vi.fn(), list: vi.fn(), delete: vi.fn() } as import("../src/publish/object-store").ObjectStore;
+    const store = inMemoryObjectStore().store;
     mountAdminRoutes(testApp, options({ deps, nowClock: () => 1_700_000_000_000, resolveStore: () => store }));
     const res = await testApp.request("/catalog/admin/full-ingest", {
       method: "POST",

@@ -33,10 +33,20 @@ import { SavedRoute } from "@animichi/contract";
 import type { IdempotencyRow, IdempotencyStore } from "../application/save-saved-route-idempotent";
 import type { RowOf, UsersPrisma, UsersStatementBuilder } from "../db/prisma";
 import { iso, nullableIso } from "../db/timestamptz";
-import { IDEMPOTENCY_EXECUTION_TIMEOUT_MS } from "../domain/saved-route-idempotency";
+import { IDEMPOTENCY_EXECUTION_TIMEOUT_MS, mintAttemptId } from "../domain/saved-route-idempotency";
+import { savedRouteIdempotencyInFlight } from "../lib/errors";
 import { firstRow } from "./neon-saved-route-repo";
 
 const IDEMPOTENCY_TABLE = "saved_route_idempotency";
+
+/** How many times a vanished conflicting row is re-inserted before the claim
+ * gives up. Each round is one INSERT whose conflict is followed by a read that
+ * finds nothing — a row-level anomaly, because nothing in this service deletes
+ * ledger rows. A round ends naturally the moment the anomaly stops (its row
+ * then reads back, or the winner's own re-claim ends the conflict); the bound
+ * exists so an anomaly that never stops cannot spin the promise "claimed"
+ * forever, and exhaustion is reported as the retryable in-flight error. */
+export const MAX_CLAIM_CONFLICT_RETRIES = 5;
 
 /** Columns every idempotency read/returning path selects. */
 const IDEMPOTENCY_COLUMNS = ["state", "fingerprint", "result", "created_at", "expires_at"] as const;
@@ -91,14 +101,18 @@ function insertPlan(builder: UsersStatementBuilder, values: IdempotencyInsertRow
 
 interface IdempotencyKey { ownerUserId: string; op: string; key: string }
 
+/** The write facts of one claim. `now` is the action's own clock (ms) — NOT
+ * re-derived from `expiresAt`, so the stale-takeover predicate stays
+ * independent of the retention constant. The claim INSERT also stamps it as
+ * the new row's `created_at`: the liveness instant the takeover predicate
+ * will judge must be written when the row is born — not picked up later
+ * from the column's default (reclaim, which refreshes a row, stamps the same
+ * column the same way). Under the mixed-version guard, an old-image
+ * takeover of a tokened in-progress row sets `NEW.attempt_id` to NULL, which
+ * fences the previous new-image attempt: its late commit matches no row and
+ * rolls back. */
 interface ClaimParams extends IdempotencyKey {
-  fingerprint: string; expiresAt: string;
-}
-
-interface ReclaimParams extends ClaimParams {
-  /** The action's own clock (ms) — NOT re-derived from `expiresAt`, so the
-   * staleness check below is independent of the retention constant. */
-  now: number;
+  fingerprint: string; expiresAt: string; now: number;
 }
 
 /**
@@ -116,13 +130,13 @@ interface ReclaimParams extends ClaimParams {
  * created_at and expires_at, so a second concurrent reclaimer re-evaluates the
  * predicate against the just-updated (now live-looking) row and loses.
  */
-function reclaimPlan(builder: UsersStatementBuilder, params: ReclaimParams) {
+function reclaimPlan(builder: UsersStatementBuilder, params: ClaimParams, attemptId: string) {
   const now = new Date(params.now).toISOString();
   const staleBefore = new Date(params.now - IDEMPOTENCY_EXECUTION_TIMEOUT_MS).toISOString();
   return builder.public.saved_route_idempotency
     .update({
       fingerprint: params.fingerprint, result: null, result_id: null,
-      created_at: now, expires_at: params.expiresAt, state: "in_progress",
+      created_at: now, expires_at: params.expiresAt, state: "in_progress", attempt_id: attemptId,
     })
     .where((fields, fns) => fns.eq(fields.owner_user_id, params.ownerUserId))
     .where((fields, fns) => fns.eq(fields.op, params.op))
@@ -165,25 +179,27 @@ function isUniqueViolationOn(error: unknown, table: string): boolean {
 export class NeonIdempotencyStore implements IdempotencyStore {
   constructor(private readonly prisma: UsersPrisma) {}
 
-  async claim(params: ClaimParams): Promise<{ kind: "claimed" } | { kind: "exists"; row: IdempotencyRow }> {
-    return this.claimOrExisting(params, {
+  async claim(params: ClaimParams): Promise<{ kind: "claimed"; attemptId: string } | { kind: "exists"; row: IdempotencyRow }> {
+    const attemptId = mintAttemptId();
+    return this.claimOrExisting(params, attemptId, {
       owner_user_id: params.ownerUserId, op: params.op, key: params.key,
       fingerprint: params.fingerprint, result: null, result_id: null,
-      expires_at: params.expiresAt,
+      created_at: new Date(params.now).toISOString(), expires_at: params.expiresAt, attempt_id: attemptId,
     });
   }
 
-  async reclaim(params: ReclaimParams): Promise<{ kind: "claimed" } | { kind: "exists"; row: IdempotencyRow }> {
-    const reclaimed = await firstRow(this.prisma.executor, reclaimPlan(this.prisma.builder, params));
-    if (reclaimed !== undefined) return { kind: "claimed" };
+  async reclaim(params: ClaimParams): Promise<{ kind: "claimed"; attemptId: string } | { kind: "exists"; row: IdempotencyRow }> {
+    const attemptId = mintAttemptId();
+    const reclaimed = await firstRow(this.prisma.executor, reclaimPlan(this.prisma.builder, params, attemptId));
+    if (reclaimed !== undefined) return { kind: "claimed", attemptId };
     const live = await this.existing(params);
     if (live !== undefined) return { kind: "exists", row: live };
     // The row is gone entirely (nothing in this service deletes ledger rows):
     // create it as this caller's fresh claim rather than reporting a conflict.
-    return this.claimOrExisting(params, {
+    return this.claimOrExisting(params, attemptId, {
       owner_user_id: params.ownerUserId, op: params.op, key: params.key,
       fingerprint: params.fingerprint, result: null, result_id: null,
-      created_at: new Date(params.now).toISOString(), expires_at: params.expiresAt,
+      created_at: new Date(params.now).toISOString(), expires_at: params.expiresAt, attempt_id: attemptId,
     });
   }
 
@@ -191,14 +207,26 @@ export class NeonIdempotencyStore implements IdempotencyStore {
     return this.existing(params);
   }
 
-  /** INSERT the claim; the composite key's unique violation means it exists. */
+  /** INSERT the claim; the composite key's unique violation means it exists.
+   * A conflict whose row reads back settles as "exists"; a conflict whose row
+   * has vanished is re-inserted as this caller's fresh claim, because the
+   * promise "claimed" requires the row to exist SOMEWHERE — otherwise the
+   * commit behind it would land under no ledger row at all. */
   private async claimOrExisting(
     key: IdempotencyKey,
+    attemptId: string,
     values: IdempotencyInsertRow,
-  ): Promise<{ kind: "claimed" } | { kind: "exists"; row: IdempotencyRow }> {
-    if (await this.insertClaim(values)) return { kind: "claimed" };
-    const row = await this.existing(key);
-    return row === undefined ? { kind: "claimed" } : { kind: "exists", row };
+  ): Promise<{ kind: "claimed"; attemptId: string } | { kind: "exists"; row: IdempotencyRow }> {
+    for (let attempt = 0; attempt < MAX_CLAIM_CONFLICT_RETRIES; attempt++) {
+      if (await this.insertClaim(values)) return { kind: "claimed", attemptId };
+      const row = await this.existing(key);
+      if (row !== undefined) return { kind: "exists", row };
+    }
+    // MAX_CLAIM_CONFLICT_RETRIES INSERTs all conflicted and none of their rows
+    // ever read back: this key is not settling into a readable state, so the
+    // caller's save is still in flight from the client's point of view — the
+    // retryable answer, not a success that would commit behind nothing.
+    throw savedRouteIdempotencyInFlight();
   }
 
   /** True when this caller's INSERT is the one that created the row. */

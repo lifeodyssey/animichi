@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { RecomputeStatus } from "../components/SelectionTray";
 import { isTurnActive } from "../lib/turn-gate";
-import type { ChatSession } from "../use-chat-session";
+import type { ChatSession, ChatUIMessage } from "../use-chat-session";
 import type { CandidatePick } from "./candidate-pick";
 import { useSelectionSettle } from "./use-selection-settle";
+import { selectionSucceededIn } from "./use-clarify-resolution";
 import type { SetSelectionStatus } from "./use-selection-settle";
 
 /**
@@ -37,6 +38,31 @@ const DISABLED_PICK: ClarifyPickTurn = {
   pick: () => undefined,
   resend: () => undefined,
 };
+
+/** A settled transcript row is evidence, never a live channel — UNLESS the
+ * server's own projection still names its clarification as the open one.
+ * `native-selection.ts` records a successful pick without opening a new
+ * model operation, so the replay keeps offering the ORIGINAL clarify
+ * operation long after its id closed; row age alone can never tell the two
+ * apart, only `pending_clarification_id` can. */
+export interface ClarifyAuthority {
+  /** Whether a card carrying this clarification id may send a pick NOW. */
+  readonly mayPick: (clarificationId: number | undefined) => boolean;
+}
+
+/** Bare card surfaces (stories, isolated tests) carry no transcript verdict:
+ * they keep the historical live behaviour. */
+const UNWIRED_AUTHORITY: ClarifyAuthority = { mayPick: () => true };
+
+const ClarifyAuthorityContext = createContext<ClarifyAuthority>(UNWIRED_AUTHORITY);
+
+export function ClarifyAuthorityProvider({ authority, children }: Readonly<{ authority: ClarifyAuthority; children: ReactNode }>) {
+  return <ClarifyAuthorityContext.Provider value={authority}>{children}</ClarifyAuthorityContext.Provider>;
+}
+
+export function useClarifyAuthority(): ClarifyAuthority {
+  return useContext(ClarifyAuthorityContext);
+}
 
 const ClarifyPickContext = createContext<ClarifyPickTurn>(DISABLED_PICK);
 
@@ -74,12 +100,33 @@ function usePickTurnState(sessionKey?: string) {
   return { status, setStatus, lastPick, setLastPick };
 }
 
+/** The settle watcher reads only the TRANSPORT: an HTTP 200 turn whose
+ * envelope declares the selection itself a failure (`success: false`, the
+ * server's own business verdict) settles "idle" there — while the id is
+ * still open server-side. A turn the transport carried but the business
+ * rejected is a failed pick: the card re-arms through the shared `failed`
+ * state, and no success machinery may treat it as resolved. */
+function settleBusiness(status: RecomputeStatus, messages: readonly ChatUIMessage[], index: number, setStatus: SetSelectionStatus): void {
+  if (status === "idle" && !selectionSucceededIn(messages, index)) setStatus("failed");
+}
+
+function useBusinessOutcome(status: RecomputeStatus, chat: ChatSession, setStatus: SetSelectionStatus): void {
+  const windowIndex = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (status === "busy") { windowIndex.current ??= chat.messages.length; return; }
+    if (windowIndex.current === undefined) return;
+    settleBusiness(status, chat.messages, windowIndex.current, setStatus);
+    windowIndex.current = undefined;
+  }, [status, chat.messages, setStatus]);
+}
+
 /** The live pick turn; owned by ChatPage, shared through the provider. */
 export function useClarifyPickState(chat: ChatSession, sessionKey?: string): ClarifyPickTurn {
   const { status, setStatus, lastPick, setLastPick } = usePickTurnState(sessionKey);
   const pick = usePick(chat, setStatus, setLastPick);
   const resend = useResend(chat, lastPick, setStatus);
   useSelectionSettle(status, chat, setStatus);
+  useBusinessOutcome(status, chat, setStatus);
   const sendable = !isTurnActive(chat.status);
   return useMemo(() => ({ enabled: true, sendable, status, lastPick, pick, resend }), [sendable, status, lastPick, pick, resend]);
 }

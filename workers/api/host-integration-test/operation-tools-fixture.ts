@@ -8,10 +8,15 @@ export function operationToolsNetwork(translate: boolean, nearby = false) {
       const body = await request.json<{ tools?: unknown[] }>();
       if (!body.tools?.length) return completion({ content: "Official translated title" }, "stop");
       mainRequests += 1;
-      if (mainRequests > 1) return completion({ tool_calls: [call(0, "respond", { kind: "greeting", message: "Finished" })] });
+      if (mainRequests > 1) return completion({ tool_calls: [call(0, "respond", { kind: translate ? "search" : "greeting", message: "Finished" })] });
       const calls = [call(0, "search_bangumi", { bangumi_id: "123" })];
       if (nearby) calls.push(call(1, "search_nearby", {}));
-      if (translate) calls.push(call(1, "translate_anime_title", { title: "Original title", target_language: "en" }));
+      if (translate) {
+        calls.push(call(1, "translate_anime_title", { title: "Original title", target_language: "en" }));
+        // A tool the agent never registered: pi persists its pre-execution error result, which is exactly
+        // the history projection's error shape this turn must carry (#2004).
+        calls.push(call(2, "definitely_not_a_tool", {}));
+      }
       return completion({ tool_calls: calls });
     } };
 }

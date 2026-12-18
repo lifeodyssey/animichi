@@ -2,12 +2,13 @@ import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { EntryScan, ListReadOptions, Storage, StorageBranchScan, UsageScan, Value, ValueList, Write } from "@earendil-works/pi-agent-core/harness/session";
 import type { KeyLiterals } from "../egress/key-literals.ts";
 import { FrameRedaction } from "./frame-redaction.ts";
-import { redactEntry, redactValue } from "./stored-record-redaction.ts";
+import { redactEntry, redactValue, REFLECTED_VALUE_NAMESPACES, REVIEWED_VALUE_NAMESPACES } from "./stored-record-redaction.ts";
 
 /**
  * The store the session harness commits through: what reaches the database never holds a bound BYOK key, and what pi
  * reads back from it holds the redacted text. The keys are read at every commit, so a key is redacted from its binding
- * at admission until settlement releases it. Without a bound key, the writes are stored as committed.
+ * at admission until settlement releases it. Without a bound key, reviewed content writes are stored as committed,
+ * reflected values still have credential shapes scrubbed, and unrecognized namespaces still fail closed.
  */
 export class KeyRedactingStorage implements Storage {
   readonly #storage: Storage;
@@ -21,13 +22,21 @@ export class KeyRedactingStorage implements Storage {
 
   commit(writes: Write[], context: Context) {
     const literals = this.#literals();
-    return this.#storage.commit(literals.isEmpty ? writes : writes.map((write) => this.#redact(write, literals)), context);
+    const redacted = writes.map((write) => this.#redact(write, literals));
+    return this.#storage.commit(redacted.every((write, index) => write === writes[index]) ? writes : redacted, context);
   }
 
   #redact(write: Write, literals: KeyLiterals): Write {
-    if (write.kind === "entry") return { ...write, entry: redactEntry(write.entry, literals) };
-    if (write.kind === "list") return this.#frames.list(write, literals);
-    return write.kind === "value" && write.op === "set" ? { ...write, value: redactValue(write.namespace, write.value, literals) } : write;
+    if (write.kind === "entry") return literals.isEmpty ? write : { ...write, entry: redactEntry(write.entry, literals) };
+    if (write.kind === "list") return literals.isEmpty ? write : this.#frames.list(write, literals);
+    return this.#redactValue(write, literals);
+  }
+
+  #redactValue(write: Write, literals: KeyLiterals): Write {
+    if (write.kind !== "value" || write.op !== "set") return write;
+    if (literals.isEmpty && REVIEWED_VALUE_NAMESPACES.has(write.namespace) && !REFLECTED_VALUE_NAMESPACES.has(write.namespace)) return write;
+    const value = redactValue(write.namespace, write.value, literals);
+    return value === write.value ? write : { ...write, value };
   }
 
   getEntries(ids: string[], context: Context) { return this.#storage.getEntries(ids, context); }

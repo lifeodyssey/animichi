@@ -817,7 +817,7 @@ its login: humans sign in against an
 identity policy, automation presents a **service token**, and both are decided by Cloudflare
 before a request reaches the Worker.
 
-`infra/src/staging-access.ts` declares the token, the application and both policies on the
+`infra/src/staging-access.ts` declares both tokens, the application and both policies on the
 staging stack, and reads — never declares — the account's identity provider:
 
 - one `ZeroTrustAccessApplication` (`type: "self_hosted"`, `sessionDuration: "24h"`,
@@ -826,7 +826,7 @@ staging stack, and reads — never declares — the account's identity provider:
   origins. All three, because CD's smoke probe deliberately uses the workers.dev origins —
   GitHub-runner IPs get a managed challenge at the zone front door — and a staging surface CI
   can reach that Access cannot see is the hole (#539) this closes;
-- a `non_identity` (**Service Auth**) policy including the service token, first in precedence.
+- a `non_identity` (**Service Auth**) policy including both service tokens, first in precedence.
   Service Auth is the only decision that answers a service token; under a plain `allow` the CD
   probe is redirected to an identity provider and reads the login page as a broken deploy;
 - an `allow` policy with one include rule per address in the `stagingAccessAllowedEmails` stack
@@ -850,25 +850,27 @@ staging stack, and reads — never declares — the account's identity provider:
   apply now fails saying the account reports no `onetimepin` provider, check that permission on
   the Cloudflare API token before creating anything**; if it genuinely has none, create the
   One-time PIN login method once under Zero Trust → Settings → Authentication;
-- the `animichi-staging-ci` `ZeroTrustAccessServiceToken` (duration `8760h`) and two stack
-  outputs:
+- separate `ZeroTrustAccessServiceToken` resources for CI and the service principal (duration
+  `8760h` each). Existing callers use the token named `animichi-staging-ci` in Cloudflare.
+  Its two CI stack outputs and their staging ESC mappings are listed below.
 
 | Stack output | ESC key in `lifeodyssey/animichi/staging` | Request header |
 |---|---|---|
 | `stagingAccessClientId` | `CF_ACCESS_CLIENT_ID` (`environmentVariables`) | `CF-Access-Client-Id` |
 | `stagingAccessClientSecret` | `CF_ACCESS_CLIENT_SECRET` (`environmentVariables`) | `CF-Access-Client-Secret` |
 
-**That token expires after one year** and nothing alerts on it — the deadline, the two renewal
-paths and who is (not) warned are in `secrets.md`, "It expires. Nothing tells you."
+Staging ESC imports the two CI outputs through its `pulumi-stacks` provider. Renaming either
+output silently empties its ESC key. The Cloudflare token `animichi-staging-service-principal`
+provides `stagingServicePrincipalClientId` and `stagingServicePrincipalClientSecret`. After
+deployment the owner maps this pair separately in staging ESC, leaving the CI mappings intact.
+`infra/topology-staging-access.test.ts` pins all four names.
 
-The ESC environment imports the two outputs through its `pulumi-stacks` provider, so no value is
-copied by hand. Renaming either output empties the ESC key silently —
-`infra/topology-staging-access.test.ts` pins both names for exactly that reason. Production has
-none of this: it has a real login, and `infra/topology-prod.test.ts` pins that no application,
-policy or token is built there.
+Each token expires independently after one year. See [the secrets inventory](./secrets.md)
+for expiry checks and renewal. `infra/topology-prod.test.ts` confirms production has no
+Access application, policies, tokens or credentials.
 
-Every automated caller sends the pair when both variables are set, and refuses when exactly one
-is: the CD smoke probe (`.github/scripts/staging-smoke-check.sh`), the CD probe of catalog's first
+The following callers send the CI pair when both variables are set and refuse when exactly one
+is set. They include the CD smoke probe (`.github/scripts/staging-smoke-check.sh`), the CD probe of catalog's first
 database request (`.github/scripts/catalog-first-request.sh`, which runs only in CD and so also
 refuses when neither is set), the Playwright suite
 (`e2e/playwright.config.ts`, `use.extraHTTPHeaders`), the staging lanes

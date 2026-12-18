@@ -63,13 +63,16 @@ void test("routing order does not matter: chat then byok shares one identity's w
   assert.equal(res.status, 429, "BYOK after chat must count against the same identity");
 });
 
-void test("a users MUTATION is not bypassed by a trailing slash", async () => {
+void test("a users mutation is not bypassed by a trailing slash", async () => {
   const app = authedApp();
-  const e = env(fakeGuard(NOW).namespace);
+  const guard = fakeGuard(NOW);
+  const e = env(guard.namespace);
   const post = { method: "POST", headers: { Authorization: "Bearer jwt" } };
   assert.equal((await app.request("/v1/users/saved-routes", post, e, stubCtx)).status, 200);
+  const spent = guard.calls.length;
   const res = await app.request("/v1/users/saved-routes/", post, e, stubCtx);
-  assert.equal(res.status, 429, "a users mutation with a trailing slash must not bypass the window");
+  assert.equal(res.status, 404, "a trailing slash is not a users route");
+  assert.equal(guard.calls.length, spent, "and it must not even reach the limiter");
 });
 
 void test("a users mutation is not bypassed by the GET read path's order", async () => {

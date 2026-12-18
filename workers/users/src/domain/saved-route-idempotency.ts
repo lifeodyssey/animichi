@@ -19,6 +19,18 @@ export const SAVED_ROUTE_OP = "saveSavedRoute" as const;
 /** Idempotency liveness window for an in_flight claim (AC4 timeout-after-commit). */
 export const IDEMPOTENCY_EXECUTION_TIMEOUT_MS = 10_000;
 
+/**
+ * Mint the uuid one claim or takeover owns. The ledger row carries it in
+ * `attempt_id`, and the atomic commit's ledger UPDATE matches it — a claim
+ * holder that stalls past the liveness window, loses its row to a takeover and
+ * then wakes to commit matches zero rows, so its transaction rolls back with
+ * no route written. Minted per claim, never per request: every takeover must
+ * supersede the attempt it replaced.
+ */
+export function mintAttemptId(): string {
+  return crypto.randomUUID();
+}
+
 /** Retention window a committed key is honored for before it is reclaimable. */
 export const IDEMPOTENCY_RETENTION_MS = 24 * 60 * 60 * 1000;
 

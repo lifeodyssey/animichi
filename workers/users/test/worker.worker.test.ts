@@ -1,4 +1,4 @@
-import { IDEMPOTENCY_KEY_HEADER, IDEMPOTENCY_KEY_MAX_LENGTH, SavedRoute } from "@animichi/contract";
+import { IDEMPOTENCY_KEY_HEADER, IDEMPOTENCY_KEY_MAX_LENGTH, SavedRoute, USERS_ERROR_DEFS } from "@animichi/contract";
 import { describe, expect, it } from "vitest";
 import { createUsersApp } from "../src/index";
 import { identityHeaders, TEST_ENV } from "./identity-fixture";
@@ -28,10 +28,11 @@ describe("Users Worker saved-routes wire", () => {
     expect(await listed.json()).toMatchObject({ saved_routes: [{ title: "Tokyo" }] });
   });
 
-  it("no longer exposes a session list endpoint (SESSION-1 #959)", async () => {
+  it("no longer exposes a session list endpoint and answers a structured 404 (SESSION-1 #959)", async () => {
     const { app, headers } = setup();
     const response = await app.request("/v1/users/sessions?limit=1", { headers }, TEST_ENV);
     expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: { code: "not_found", message: "No route matches this request." } });
   });
 
   it.each([
@@ -74,12 +75,36 @@ describe("Users Worker error serialization", () => {
     });
   });
 
-  it("returns 503 when the database is unconfigured", async () => {
+});
+
+describe("Users Worker admission and idempotency boundaries", () => {
+  it("returns a defined 503 when the database is unconfigured", async () => {
     const { app } = setup();
     const response = await app.request("/v1/users/saved-routes", {
       headers: identityHeaders("user-a"),
     }, { ENVIRONMENT: "test" });
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: "users database not configured" });
+    expect(await response.json()).toEqual({
+      defined: true, code: "USERS_UNAVAILABLE", status: USERS_ERROR_DEFS.USERS_UNAVAILABLE.status,
+      message: USERS_ERROR_DEFS.USERS_UNAVAILABLE.message, data: {},
+    });
+  });
+
+  it("ignores an over-long Idempotency-Key on a read and on a delete", async () => {
+    const { app, headers } = setup();
+    const withKey = { ...headers, [IDEMPOTENCY_KEY_HEADER]: "k".repeat(IDEMPOTENCY_KEY_MAX_LENGTH + 1) };
+    const created = await save(app, headers, { title: "Tokyo", point_ids: ["p1"] });
+    const savedRoute = SavedRoute.parse(await created.json());
+    expect((await app.request("/v1/users/saved-routes", { headers: withKey }, TEST_ENV)).status).toBe(200);
+    const deleted = await app.request(`/v1/users/saved-routes/${savedRoute.id}`, { method: "DELETE", headers: withKey }, TEST_ENV);
+    expect(deleted.status).toBe(200);
+  });
+
+  it("does not treat an undeclared POST as the save operation for the Idempotency-Key check", async () => {
+    const { app, headers } = setup();
+    const withKey = { ...headers, [IDEMPOTENCY_KEY_HEADER]: "k".repeat(IDEMPOTENCY_KEY_MAX_LENGTH + 1) };
+    const response = await app.request("/v1/users/saved-routes/not-a-route", { method: "POST", headers: withKey }, TEST_ENV);
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual({ error: { code: "not_found", message: "No route matches this request." } });
   });
 });

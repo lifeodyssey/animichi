@@ -44,8 +44,14 @@ let source: Promise<AuthSessionSource> | undefined;
  * the signed-out branch and Rollup drops the `./neon-auth-client` import as dead
  * code — the SDK is absent from the server graph rather than merely unreached.
  */
+export async function loadDevMockAuthSource(): Promise<AuthSessionSource> {
+  const mock = await import("../../mocks/auth-source");
+  return mock.mockAuthSource;
+}
+
 function loadSource(): Promise<AuthSessionSource> {
   if (import.meta.env.SSR) return Promise.resolve(signedOutSession);
+  if (__ANIMICHI_DEV_MOCK__) return loadDevMockAuthSource();
   return import("./neon-auth-client");
 }
 

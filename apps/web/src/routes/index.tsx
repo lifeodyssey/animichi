@@ -53,7 +53,7 @@ export function HomeView() {
 
 /** The doorway, and the arrivals it decides alone. It builds no saved-route
  * read: a disabled `useQuery` still creates its cache entry, and
- * `routerWithQueryClient` subscribes to every entry the server pass adds. */
+ * the query SSR integration subscribes to every entry the server pass adds. */
 function DoorwayHome({ status }: { readonly status: AuthStatus }) {
   useChatHandoff(useChatEntry(), shouldEnterChatOnArrival(status, SAVED_ROUTES_UNREAD));
   useSplashRelease(shouldReleaseSplash(status, SAVED_ROUTES_UNREAD));

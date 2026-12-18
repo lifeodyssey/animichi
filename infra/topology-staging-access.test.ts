@@ -35,16 +35,14 @@ function policyNamed(name: string): Built {
   return hit;
 }
 
-test("staging mints the one Access service token CI presents at the front door", () => {
-  // The Cloudflare-side `name` is what an operator matches in the Zero Trust
-  // dashboard when revoking, and the resource name is what Pulumi matches in
-  // state — renaming either is a delete-and-recreate that silently invalidates
-  // every caller's headers, so both are pinned.
-  const token = only(built, SERVICE_TOKEN);
-  assert.equal(token.name, "staging-ci");
-  assert.equal(token.inputs.name, "animichi-staging-ci");
-  assert.equal(token.inputs.accountId, "acct");
-  assert.equal(token.inputs.duration, "8760h");
+test("staging keeps the CI token and mints a separate service principal token", () => {
+  const tokens = ofType(built, SERVICE_TOKEN);
+  assert.deepEqual(tokens.map((token) => token.name).sort(), ["staging-ci", "staging-service-principal"]);
+  for (const token of tokens) {
+    assert.equal(token.inputs.name, `animichi-${token.name}`);
+    assert.equal(token.inputs.accountId, "acct");
+    assert.equal(token.inputs.duration, "8760h");
+  }
 });
 
 test("the application secures the zone hostname AND both workers.dev origins", () => {
@@ -112,24 +110,25 @@ test("the application offers that provider, and only that provider", () => {
   assert.deepEqual(only(built, APPLICATION).inputs.allowedIdps, [ACCOUNT_ONE_TIME_PIN.id]);
 });
 
-test("automation is admitted by the service token, under Service Auth", () => {
+test("Service Auth admits exactly the CI and service principal tokens", () => {
   // `non_identity` is the only decision that answers a service token. Under
   // `allow` the CD smoke probe is redirected to an identity provider and reads
   // the login page as a broken deploy (issue #1369).
   const policy = policyNamed("staging-ci-service-auth");
   assert.equal(policy.inputs.decision, "non_identity");
   assert.equal(policy.inputs.accountId, "acct");
-  const includes = policy.inputs.includes as { serviceToken?: { tokenId: string } }[];
-  assert.deepEqual(includes.map((rule) => rule.serviceToken?.tokenId), ["staging-ci-id"]);
+  assert.deepEqual(policy.inputs.includes, [
+    { serviceToken: { tokenId: "staging-ci-id" } },
+    { serviceToken: { tokenId: "staging-service-principal-id" } },
+  ]);
 });
 
 test("the humans in stack config are admitted, one include rule each", () => {
   const policy = policyNamed("staging-owner-sign-in");
   assert.equal(policy.inputs.decision, "allow");
-  const includes = unseal(policy.inputs.includes).value as { email?: { email: string } }[];
-  assert.deepEqual(includes.map((rule) => rule.email?.email), [
-    "owner@example.test",
-    "second@example.test",
+  assert.deepEqual(unseal(policy.inputs.includes).value, [
+    { email: { email: "owner@example.test" } },
+    { email: { email: "second@example.test" } },
   ]);
 });
 
@@ -167,24 +166,24 @@ test("both policies are attached to the application, Service Auth evaluated firs
   ]);
 });
 
-test("the token's two halves are exported under the names ESC imports", async () => {
-  // Pulumi ESC's `pulumi-stacks` provider reads stack outputs BY NAME, and a
-  // name it cannot resolve imports as empty rather than failing. So a rename
-  // here would leave `CF_ACCESS_CLIENT_ID` / `CF_ACCESS_CLIENT_SECRET` blank in
-  // `lifeodyssey/animichi/staging` and every automated caller locked out with no
-  // red anywhere. These two names are the wiring contract.
-  const program = (await import("./index.ts")) as Record<string, unknown>;
-  assert.ok(program.stagingAccessClientId, "ESC imports stagingAccessClientId");
-  assert.ok(program.stagingAccessClientSecret, "ESC imports stagingAccessClientSecret");
+async function assertTokenOutputs(
+  token: string, id: pulumi.Output<string> | undefined, secret: pulumi.Output<string> | undefined,
+) {
+  assert.ok(id && secret);
+  assert.equal(await pulumi.isSecret(id), false);
+  assert.equal(await pulumi.isSecret(secret), true);
+  assert.equal(await new Promise((resolve) => id.apply(resolve)), `${token}-client`);
+  assert.equal(await new Promise((resolve) => secret.apply(resolve)), `${token}-secret`);
+}
+
+test("the CI token keeps the output names ESC imports", async () => {
+  const program = await import("./index.ts");
+  await assertTokenOutputs("staging-ci", program.stagingAccessClientId, program.stagingAccessClientSecret);
 });
 
-test("the client secret is sealed before it reaches state, and the id is not", async () => {
-  // This repository is public and an unsealed value comes back in the clear from
-  // any operator `pulumi stack export`. The id is the control — if `isSecret`
-  // reported everything sealed, the first assertion would pass on any code.
-  const program = (await import("./index.ts")) as Record<string, unknown>;
-  const secret = program.stagingAccessClientSecret as pulumi.Output<string>;
-  const id = program.stagingAccessClientId as pulumi.Output<string>;
-  assert.equal(await pulumi.isSecret(secret), true);
-  assert.equal(await pulumi.isSecret(id), false);
+test("the service principal exports its own client ID and sealed secret", async () => {
+  const program = await import("./index.ts");
+  await assertTokenOutputs(
+    "staging-service-principal", program.stagingServicePrincipalClientId, program.stagingServicePrincipalClientSecret,
+  );
 });

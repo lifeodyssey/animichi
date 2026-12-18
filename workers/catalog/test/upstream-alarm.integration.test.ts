@@ -12,7 +12,7 @@ import { PENDING_DRAIN_BATCH_CAP, PENDING_DRAIN_CRON } from "../src/cron-config"
 import { listDoneBangumiIds, listDrainableBangumiIds, listStaleBangumiIds } from "../src/ingest/cron-queries";
 import { catalogIngestBangumi } from "../src/ingest/ingest-bangumi";
 import { IngestErrorCode } from "../src/ingest/ingest-failure";
-import { JobStore } from "../src/ingest/jobs";
+import { seedPendingJobs } from "./fixtures/job-claim";
 import type { UpstreamReport } from "../src/ingest/upstream-alarm";
 import type { FetchLike } from "../src/ingest/sources";
 import { createScheduledHandler, type CronDependencies } from "../src/scheduled/ingest-schedule";
@@ -96,8 +96,7 @@ const dependencies: CronDependencies = {
 };
 
 async function parkWorks(count: number): Promise<void> {
-  const store = new JobStore(query);
-  for (let n = 0; n < count; n++) await store.ensurePending(String(470000 + n));
+  await seedPendingJobs(pool, Array.from({ length: count }, (_, index) => String(470000 + index)));
 }
 
 /** Run the staging drain pass after pass, as the hourly cron would, until nothing is drainable. */

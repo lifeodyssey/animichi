@@ -9,13 +9,13 @@ import type { ModelAdmissionRequest } from "../admission/types.ts";
 
 type OperationTools = Pick<PilgrimageToolContext, "locale" | "origin" | "translation">;
 const operationTools = createContextKey<OperationTools>("native operation tool settings");
-const inputSchema = z.object({ locale: z.enum(["ja", "zh", "en"]), origin: LatLng.optional() }).strict();
+export const operationInputSchema = z.object({ locale: z.enum(["ja", "zh", "en"]), origin: LatLng.optional() }).strict();
 const inputAddress = (operationId: string) => value<unknown>("animichi.operation.input", operationId);
 
 /** A public native application scalar, committed before accept; no credential enters durable storage. */
 export async function persistOperationInput(session: Session, operationId: string, request: ModelAdmissionRequest, context: Context) {
   const input = { locale: request.locale, ...(request.origin ? { origin: request.origin } : {}) };
-  await session.setValue(inputAddress(operationId), inputSchema.parse(input), context);
+  await session.setValue(inputAddress(operationId), operationInputSchema.parse(input), context);
 }
 
 export function requireOperationTools(context: Context): OperationTools {
@@ -28,7 +28,7 @@ export function requireOperationTools(context: Context): OperationTools {
 export async function operationToolsContext(resources: NativeSessionResources, credentials: OperationCredentials, session: Session, operationId: string, context: Context) {
   const row = await resources.db.orm.public.AgentAdmission.where({ sessionId: session.metadata.id, operationId }).first();
   if (!row) throw new Error("The native operation admission is unavailable");
-  const input = inputSchema.parse((await session.getValue(inputAddress(operationId), context))?.value);
+  const input = operationInputSchema.parse((await session.getValue(inputAddress(operationId), context))?.value);
   const caller = credentials.get(operationId);
   const translation = row.payer === "byok"
     ? caller && { models: caller.models, model: caller.model, payer: "byok" as const }

@@ -1,10 +1,12 @@
+import { USERS_ERROR_DEFS } from "@animichi/contract";
 import { describe, expect, it } from "vitest";
 import { createUsersApp } from "../src/index";
 import { identityHeaders, TEST_ENV } from "./identity-fixture";
 import { fakeUsersPrisma } from "./fake-users-prisma";
 
 const unauthorized = {
-  error: { code: "unauthorized", message: "Valid credentials required." },
+  defined: true, code: "UNAUTHORIZED", status: USERS_ERROR_DEFS.UNAUTHORIZED.status,
+  message: USERS_ERROR_DEFS.UNAUTHORIZED.message, data: {},
 };
 
 async function request(headers: Record<string, string> = {}, env = TEST_ENV): Promise<Response> {
@@ -40,10 +42,13 @@ describe("Users Worker internal-identity boundary (AUTH-2 #950)", () => {
     expect(await response.json()).toMatchObject({ status: "ok", service: "users" });
   });
 
-  it("returns 503 when the database is unconfigured", async () => {
+  it("returns a defined 503 when the database is unconfigured", async () => {
     const response = await request(identityHeaders("user-a"), { ENVIRONMENT: "test" });
     expect(response.status).toBe(503);
-    expect(await response.json()).toEqual({ error: "users database not configured" });
+    expect(await response.json()).toEqual({
+      defined: true, code: "USERS_UNAVAILABLE", status: USERS_ERROR_DEFS.USERS_UNAVAILABLE.status,
+      message: USERS_ERROR_DEFS.USERS_UNAVAILABLE.message, data: {},
+    });
   });
 });
 

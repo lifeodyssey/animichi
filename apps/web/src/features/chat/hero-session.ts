@@ -1,5 +1,5 @@
 import { useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useChatEntry } from "./conversation-address";
 import { gatedTurnEntry } from "./lib/turn-gate";
 import type { ChatSearch } from "./search";
@@ -71,29 +71,36 @@ function heroResendQuery(hero: HeroSession, chat: ChatSession): string | undefin
   return hero.entry.q;
 }
 
-/** The 404 resend: once per mount, behind the same health gate as the first send. */
-export function useHeroResend(hero: HeroSession, chat: ChatSession, healthy: boolean, send: (text: string) => void): void {
-  const resent = useRef(false);
+/** The 404 resend: once per mount, behind the same health gate as the first send.
+ * Returns whether this mount actually resent — the only path whose completion
+ * earns a history re-read. */
+function useResendOnce(hero: HeroSession, chat: ChatSession, healthy: boolean, send: (text: string) => void, resent: boolean, setResent: (done: boolean) => void): void {
   useEffect(() => {
     const query = heroResendQuery(hero, chat);
-    if (resent.current || !healthy || query === undefined) return;
-    resent.current = true;
+    if (resent || !healthy || query === undefined) return;
+    setResent(true);
     chat.clearError();
     send(query);
-  }, [hero, chat, healthy, send]);
+  }, [hero, chat, healthy, send, resent, setResent]);
+}
+
+export function useHeroResend(hero: HeroSession, chat: ChatSession, healthy: boolean, send: (text: string) => void): boolean {
+  const [resent, setResent] = useState(false);
+  useResendOnce(hero, chat, healthy, send, resent, setResent);
+  return resent;
 }
 
 /** The remount whose first POST never landed gets a 404 from history as well,
  * and the resend clears only the chat error. Once the resent turn has settled
  * the session exists, so pull history in: the A3 gate unlocks and the notice
- * clears. Once per mount — a resumed session with a genuine 404 and no resend
- * keeps its empty chat, so its error stays honest. */
-export function useHeroHistoryRefetch(hero: HeroSession, chat: ChatSession, history: ConversationHistory): void {
+ * clears. Once per mount, and ONLY behind a resend this mount actually fired —
+ * a plain session restore streaming its snapshot never earns a second read. */
+export function useHeroHistoryRefetch(hero: HeroSession, chat: ChatSession, history: ConversationHistory, resent: boolean): void {
   const refetched = useRef(false);
   useEffect(() => {
-    if (refetched.current || hero.minted || history.status !== "error") return;
+    if (refetched.current || !resent || hero.minted || history.status !== "error") return;
     if (chat.status !== "ready" || chat.messages.length === 0) return;
     refetched.current = true;
     history.retry();
-  }, [hero, chat, history]);
+  }, [hero, chat, history, resent]);
 }

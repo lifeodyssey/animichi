@@ -8,13 +8,16 @@ import { guardedSession, guardedStore, isFrameAppend, promptThrough, replayedStr
 
 /**
  * KeyRedactingStorage changes nothing it does not have to. With no key bound, the store receives the harness's own
- * writes. With a bound key that is never echoed, every record is stored as committed and the streamed frames replay
- * to the same answer. Ids and discriminators are kept as committed, so a cold host restores the lane and drives on.
+ * writes. With a bound key that is never echoed and no credential shapes, every record is stored as committed and the
+ * streamed frames replay to the same answer. Ids and discriminators are kept as committed, so a cold host restores the
+ * lane and drives on.
  */
 
 const KEY = "caller-echo-key-7f3a";
-/** Text holding no bound key, which a shape-based scrub would still rewrite; the store keeps it exactly. */
-const UNBOUND_TEXT = "Use sk-notakey00000000 with Bearer notatoken0000";
+/** Text holding credential shapes but no bound key; with no key bound the store keeps it exactly. */
+const SHAPE_TEXT = "Use sk-notakey00000000 with Bearer notatoken0000";
+/** Text holding no bound key and no credential shape; the store keeps it exactly. */
+const UNBOUND_TEXT = "Use an ordinary sentence with no credential shapes";
 
 const noteParameters = Type.Object({ body: Type.String() });
 const note: AgentHarnessTool<object, typeof noteParameters> = { name: "note", label: "Note", description: "Notes a text.",
@@ -29,13 +32,13 @@ const isRecordWrite = (write: Write) => !isFrameAppend(write);
 
 void test("with no key bound, the store receives the very writes the harness commits", async () => {
   const { store, committed, session } = await guardedStore([]);
-  await promptThrough(session, UNBOUND_TEXT, [answering(UNBOUND_TEXT)], [note]);
+  await promptThrough(session, SHAPE_TEXT, [answering(SHAPE_TEXT)], [note]);
   const sent = committed.getCommitAttempts();
   assert.ok(sent.length > 0);
   assert.deepEqual(store.received.getCommitAttempts().map((writes, index) => writes === sent[index]), sent.map(() => true));
 });
 
-void test("with a bound key that is never echoed, every record is stored as committed and the frames replay to the same answer", async () => {
+void test("with a bound key that is never echoed, plain records are stored as committed and the frames replay to the same answer", async () => {
   const { store, committed, session } = await guardedStore([KEY]);
   await promptThrough(session, UNBOUND_TEXT, [answering(UNBOUND_TEXT)], [note]);
   const sent = committed.getCommitAttempts().flat();

@@ -8,8 +8,6 @@ import { ErrorBanner } from "./ErrorBanner";
 import { SelectionTray } from "./SelectionTray";
 import { TurnFailure } from "./ErrorStates/TurnFailure";
 import type { TurnFailureView } from "./ErrorStates/TurnFailure";
-import { HistoryList } from "./HistoryList";
-import { MessageList } from "./MessageList";
 import { WaitingRitual } from "./WaitingRitual";
 import type { ChatEntryState } from "../entry-state";
 import type { ChatDict } from "../i18n";
@@ -18,7 +16,6 @@ import type { RecomputeTurn } from "../selection/use-recompute-turn";
 import type { DeparturePromptState } from "../use-departure-prompt";
 import type { ConversationHistory } from "../use-conversation-history";
 import type { ChatSession } from "../use-chat-session";
-import { businessEventCount, useTurnTiming } from "../use-turn-timing";
 
 /** The direction-E page frame: ChatPage assembles the seven regions it owns —
  * the mobile bar, the sidebar, the panel header, the notices, the body, the
@@ -55,7 +52,6 @@ const BODY_COLUMN_CLASS = `${CHAT_COLUMN_CLASS} flex flex-1 flex-col gap-3`;
 const NOTICES_CLASS = `${CHAT_COLUMN_CLASS} flex flex-col gap-3 not-empty:pt-4`;
 /* The history-loading note: the quiet small-text language of the waiting
  * ritual's subtitle (`.chat-waiting__subtitle`), spoken in utilities. */
-const HISTORY_LOADING_CLASS = "text-[13px] text-muted-fg";
 const DOCK_CLASS = "min-h-0 overflow-y-auto";
 
 function useScrollAnchor(itemCount: number) {
@@ -69,18 +65,13 @@ function useScrollAnchor(itemCount: number) {
 type ChatNoticesProps = Readonly<{
   entry: ChatEntryState;
   onRetry: () => void;
-  history: ConversationHistory;
   dict: ChatDict;
 }>;
 
-/** Owns the page-level banners: the A5 retry and the history error. */
-export function ChatNotices({ entry, onRetry, history, dict }: ChatNoticesProps) {
-  return (
-    <>
-      {entry === "A5" ? <ErrorBanner dict={dict} onRetry={onRetry} /> : null}
-      {history.status === "error" ? <ErrorBanner dict={dict} onRetry={history.retry} message={dict.historyError} /> : null}
-    </>
-  );
+/** Owns the page-level banner: the A5 retry. The history error renders inline
+ * inside the conversation list, where its retry keeps the restored rows. */
+export function ChatNotices({ entry, onRetry, dict }: ChatNoticesProps) {
+  return entry === "A5" ? <ErrorBanner dict={dict} onRetry={onRetry} /> : null;
 }
 
 type ChatIntroProps = Readonly<{
@@ -95,12 +86,11 @@ function showColdStart(chat: ChatSession, history: ConversationHistory, entry: C
   return chat.messages.length === 0 && history.entries.length === 0 && entry !== "A3";
 }
 
-/** Owns the pre-turn region: the history summary and the cold-start invite. */
+/** Owns the pre-turn region: the cold-start invite. The conversation itself —
+ * history rows merged with the live stream — renders in the one list below. */
 export function ChatIntro({ entry, chat, history, dict, onSend }: ChatIntroProps) {
   return (
     <>
-      {history.status === "loading" ? <p className={HISTORY_LOADING_CLASS} role="status" aria-busy="true">{dict.preparing}</p> : null}
-      <HistoryList entries={history.entries} dict={dict} />
       {showColdStart(chat, history, entry) ? <ColdStart dict={dict} onChip={onSend} disabled={entry === "A5"} /> : null}
     </>
   );
@@ -113,12 +103,11 @@ type TurnStreamProps = Readonly<{
   locale: Locale;
 }>;
 
-/** Owns the live-turn region: messages, the failure strip, the waiting ritual. */
+/** Owns the live-turn region's trailing pieces: the failure strip and the
+ * waiting ritual. The messages themselves render inside ConversationList. */
 export function TurnStream({ chat, dict, failure, locale }: TurnStreamProps) {
-  const settledDurationMs = useTurnTiming(chat.status, businessEventCount(chat.messages));
   return (
     <>
-      <MessageList messages={chat.messages} dict={dict} status={chat.status} settledDurationMs={settledDurationMs} />
       <TurnFailure view={failure} dict={dict} locale={locale} />
       <WaitingRitual status={chat.status} dict={dict} messages={chat.messages} />
     </>

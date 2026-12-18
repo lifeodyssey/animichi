@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { diffOpenApi } from "../src/openapi-diff.js";
+import { diffOpenApi } from "../scripts/openapi/openapi-diff.js";
 import type { WireSchema } from "../src/operation-set.js";
 import { body, breakingKinds, doc, op } from "./openapi-diff-builders.js";
 
