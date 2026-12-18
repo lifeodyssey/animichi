@@ -23,7 +23,7 @@ function send(path: string, method: "GET" | "POST" | "DELETE", body?: unknown, h
   return fetch(`${API}${path}`, {
     method,
     headers: { "content-type": "application/json", ...headers },
-    body: body === undefined ? undefined : JSON.stringify(body),
+    body: JSON.stringify(body),
   });
 }
 

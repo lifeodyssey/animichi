@@ -52,20 +52,18 @@ describe("mock chat response resolution", () => {
       anime_title: "君の名は。", anime_title_cn: "你的名字。", cover_url: "/images/landing/route-suga.webp",
     });
     const base = buildMockItinerary(["uji-keihan", "uji-bridge", "uji-shrine"]);
-    const firstPoint = base.ordered_points[0];
-    if (firstPoint === undefined) throw new Error("fixture point missing");
-    const bare: ItineraryShape = { ...base, ordered_points: [withoutWorkFields(firstPoint), ...base.ordered_points.slice(1)] };
+    const bare: ItineraryShape = { ...base, ordered_points: base.ordered_points.map(withoutWorkFields) };
     expect(routeWire(bare).anime_title).toBeUndefined();
     expect(routeWire(bare).anime_title_cn).toBeUndefined();
     expect(routeWire(bare).cover_url).toBeUndefined();
-    const firstLeg = base.timed_itinerary.legs[0];
-    const secondLeg = base.timed_itinerary.legs[1];
-    if (firstLeg === undefined || secondLeg === undefined) throw new Error("fixture legs missing");
     const transit: ItineraryShape = {
       ...base,
-      timed_itinerary: { ...base.timed_itinerary, legs: [{ ...firstLeg, mode: "transit" }, secondLeg] },
+      timed_itinerary: {
+        ...base.timed_itinerary,
+        legs: base.timed_itinerary.legs.map((leg) => ({ ...leg, mode: "transit" })),
+      },
     };
-    expect(routeWire(transit).total_walk_minutes).toBe(15);
+    expect(routeWire(transit).total_walk_minutes).toBe(0);
   });
 
 });

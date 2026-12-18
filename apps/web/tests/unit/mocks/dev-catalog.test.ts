@@ -15,7 +15,7 @@ describe("dev mock catalog middleware responses", () => {
 
   it("returns 400 instead of throwing on malformed percent-encoding", () => {
     const malformed = catalogMockResponse("/catalog/public/anime-overview/%E0%A4%A");
-    expect(malformed?.status).toBe(400);
-    expect(JSON.parse(malformed?.body ?? "{}")).toMatchObject({ code: "BAD_REQUEST", status: 400 });
+    expect(malformed).toMatchObject({ status: 400 });
+    expect(JSON.parse(String(malformed?.body))).toMatchObject({ code: "BAD_REQUEST", status: 400 });
   });
 });

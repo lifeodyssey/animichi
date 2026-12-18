@@ -15,6 +15,7 @@ import { MOCK_AUTH_STORAGE_KEY } from "../../../src/mocks/data";
 import { loadDevMockAuthSource } from "../../../src/lib/auth/neon-auth";
 
 afterEach(() => {
+  vi.unstubAllGlobals();
   sessionStorage.clear();
   window.history.replaceState({}, "", "/");
   vi.restoreAllMocks();
@@ -61,7 +62,7 @@ describe("mock auth source", () => {
     await expect(mockAuthSource.sendMagicLink({ email: "dev@example.com", callbackURL: "/" })).resolves.toBe("sent");
     const signedIn = await mockAuthSource.redeemAuthToken();
     expect("token" in signedIn).toBe(true);
-    const encoded = (signedIn as { token: string }).token.split(".")[1] ?? "";
+    const encoded = (signedIn as { token: string }).token.split(".").slice(1, 2).join("");
     const payload: unknown = JSON.parse(atob(encoded.padEnd(44, "=")));
     expect(payload).toMatchObject({ exp: 4102444800, sub: "dev-mock-user" });
     await expect(mockAuthSource.fetchAuthToken()).resolves.toContain(".");
@@ -75,10 +76,6 @@ describe("mock auth source", () => {
 describe("mock auth source server fallback", () => {
   it("resolves signed-in on the server when window is unavailable", () => {
     vi.stubGlobal("window", undefined);
-    try {
-      expect(currentMockAuthMode()).toBe("signed-in");
-    } finally {
-      vi.unstubAllGlobals();
-    }
+    expect(currentMockAuthMode()).toBe("signed-in");
   });
 });

@@ -53,10 +53,10 @@ describe("mock chat search streaming", () => {
 describe("mock chat route and selection streaming", () => {
   it("streams a route turn with walking-only minutes", async () => {
     server.use(...createMockHandlers());
-    const itinerary = itineraryOf(settled(await (await post(query("巡礼ルートを作って"))).text())) ?? {};
+    const itinerary = itineraryOf(settled(await (await post(query("巡礼ルートを作って"))).text()));
     expect(itinerary).toMatchObject({ anime_title: "響け！ユーフォニアム", point_count: 4, total_walk_minutes: 45 });
-    expect(itinerary.timed_itinerary?.total_minutes).toBe(125);
-    expect(itinerary.timed_itinerary?.stops).toHaveLength(4);
+    expect(itinerary?.timed_itinerary).toMatchObject({ total_minutes: 125 });
+    expect(itinerary?.timed_itinerary?.stops).toHaveLength(4);
   });
 
   it("answers Your Name routes and picks with that work only", async () => {

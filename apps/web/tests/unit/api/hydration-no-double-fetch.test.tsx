@@ -55,7 +55,7 @@ function renderSavedRoutes(client: QueryClient): void {
 
 function SavedRoutesValue() {
   const state = useMyRoutes();
-  return <p>{state.routes[0]?.title ?? "no route"}</p>;
+  return <p>{state.routes[0]?.title}</p>;
 }
 
 describe("useMyRoutes over a hand-dehydrated cache", () => {

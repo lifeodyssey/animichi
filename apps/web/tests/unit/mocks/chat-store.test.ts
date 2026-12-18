@@ -71,7 +71,9 @@ describe("mock chat store persistence", () => {
     expect(extended[2]?.role).toBe("assistant");
     saveMockChatTurn({ sessionId: "s2", operationId: "op-3", query: "", envelope: envelope("Fresh title"), seed: emptySeed });
     saveMockChatTurn({ sessionId: "s3", operationId: "op-4", query: "named", envelope: envelope("Resolved title"), seed: emptySeed });
-    const stored = JSON.parse(globalThis.sessionStorage.getItem(MOCK_CHAT_STORE_KEY) ?? "{}") as {
+    const raw = globalThis.sessionStorage.getItem(MOCK_CHAT_STORE_KEY);
+    expect(raw).not.toBeNull();
+    const stored = JSON.parse(String(raw)) as {
       sessions: Record<string, { title: string; first_query: string; messages: unknown[] }>;
     };
     expect(stored.sessions.s1).toMatchObject({ title: "first question", first_query: "first question" });
