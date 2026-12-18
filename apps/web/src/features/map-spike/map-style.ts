@@ -96,7 +96,18 @@ const animichiLight: Flavor = {
   },
 };
 
-export const createMapStyle = (mode: SourceMode, tilePath: string = TILE_PMTILES_URL): StyleSpecification => {
+/** Dev mock mode has no tile server: a plain ground lets MapLibre go ready
+ * with the same overlay markers and zero failed tile requests. */
+export function createOfflineMapStyle(): StyleSpecification {
+  return {
+    version: 8,
+    name: "animichi-map-offline",
+    sources: {},
+    layers: [{ id: "background", type: "background", paint: { "background-color": MAP_SPIKE_BACKGROUND } }],
+  };
+}
+
+function styledSpec(mode: SourceMode, tilePath: string): StyleSpecification {
   return {
     version: 8,
     name: "animichi-map-spike",
@@ -105,4 +116,8 @@ export const createMapStyle = (mode: SourceMode, tilePath: string = TILE_PMTILES
     sources: { [SOURCE_ID]: mode === "worker" ? workerSource() : pmtilesSource(tilePath) },
     layers: layers(SOURCE_ID, animichiLight, { lang: "ja" }),
   };
+}
+
+export const createMapStyle = (mode: SourceMode, tilePath: string = TILE_PMTILES_URL): StyleSpecification => {
+  return __ANIMICHI_DEV_MOCK__ ? createOfflineMapStyle() : styledSpec(mode, tilePath);
 };

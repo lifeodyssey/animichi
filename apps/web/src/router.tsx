@@ -1,6 +1,6 @@
 import { createRouter } from "@tanstack/react-router";
 import type { QueryClient } from "@tanstack/react-query";
-import { routerWithQueryClient } from "@tanstack/react-router-with-query";
+import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 import { makeQueryClient } from "./api/query-client";
 import { routeTree } from "./routeTree.gen";
 import { currentCspNonce } from "./server/csp";
@@ -29,7 +29,8 @@ function routerOptions(queryClient: QueryClient) {
 export function getRouter() {
   const queryClient = makeQueryClient();
   const router = createRouter(routerOptions(queryClient));
-  return routerWithQueryClient(router, queryClient);
+  setupRouterSsrQueryIntegration({ router, queryClient });
+  return router;
 }
 
 declare module "@tanstack/react-router" {

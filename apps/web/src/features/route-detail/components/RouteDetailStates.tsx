@@ -3,10 +3,13 @@ import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { Link, useParams, useRouter } from "@tanstack/react-router";
 import { Button } from "animal-island-ui-tailwind/button";
 import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
 import { isUnauthorized } from "../../../api/unauthorized";
 import { LocaleProvider, useLocale } from "../../../i18n/LocaleProvider";
 import type { Locale } from "../../../i18n/locales";
 import { PageLocaleProvider, useNamedLocale } from "../../../i18n/page-locale";
+import { mockSignedInUrl } from "../../../lib/auth/dev-mock-auth-url";
+import { MOCK_MODE_ENABLED } from "../../../lib/auth/mock-mode-flag";
 import { LoginModal } from "../../auth/ui/LoginModal";
 import { useForgetSignedInReads } from "../hooks";
 import { routeDetailCopyFor, type RouteDetailCopy } from "../lib/copy";
@@ -103,35 +106,48 @@ const SIGN_IN_CTA = "[--animal-bg-color:var(--color-primary)] [--animal-text-col
 /** The shared hero's display size is a landing-page size; a sentence this long reads at a page-title size. */
 const SIGN_IN_TITLE = "[font-size:1.75rem] [line-height:1.3] min-[720px]:[font-size:2.25rem]";
 
-function SignInActions({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readonly onSignIn: () => void }) {
+function SignInActionRow({ copy, action }: Readonly<{ copy: RouteDetailCopy; action: ReactNode }>) {
   return (
     <p className="m-0 flex items-center justify-center gap-4">
-      <Button htmlType="button" type="primary" className={SIGN_IN_CTA} onClick={onSignIn}>{copy.signInCta}</Button>
+      {action}
       <Link className="home-link" to="/">{copy.errorHome}</Link>
     </p>
   );
 }
 
-function SignInPage({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readonly onSignIn: () => void }) {
+function SignInActions({ copy, onSignIn }: { readonly copy: RouteDetailCopy; readonly onSignIn: () => void }) {
+  const button = <Button htmlType="button" type="primary" className={SIGN_IN_CTA} onClick={onSignIn}>{copy.signInCta}</Button>;
+  return <SignInActionRow copy={copy} action={button} />;
+}
+
+function MockSignInActions({ copy, routeId, hl }: Readonly<{ copy: RouteDetailCopy } & SignInRequiredProps>) {
+  const link = <a className="animal-btn animal-btn-primary animal-btn-middle no-underline" href={mockSignedInUrl(routeReturnTarget(routeId, hl))} data-dev-mock-signin="true">{copy.signInCta}</a>;
+  return <SignInActionRow copy={copy} action={link} />;
+}
+
+function SignInPage({ copy, children }: Readonly<{ copy: RouteDetailCopy; children: ReactNode }>) {
   return (
     <main className="app-shell hero compact" aria-labelledby="route-sign-in-title">
       <p className="eyebrow">Animichi</p>
       <h1 id="route-sign-in-title" className={SIGN_IN_TITLE}>{copy.signInTitle}</h1>
-      <SignInActions copy={copy} onSignIn={onSignIn} />
+      {children}
     </main>
   );
+}
+
+/** Dev-mock wrapper: the saved-route wall offers a real mock sign-in jump. */
+function DevMockSignInBody(props: SignInRequiredProps) {
+  const copy = routeDetailCopyFor(useLocale());
+  return <SignInPage copy={copy}><MockSignInActions copy={copy} {...props} /></SignInPage>;
 }
 
 /** The page and its login dialog read one language, the provider's. */
 function SignInFlow({ routeId, hl }: SignInRequiredProps) {
   const [open, setOpen] = useState(false);
   useForgetSignedInReads();
-  return (
-    <>
-      <SignInPage copy={routeDetailCopyFor(useLocale())} onSignIn={() => { setOpen(true); }} />
-      <LoginModal open={open} onClose={() => { setOpen(false); }} returnTarget={routeReturnTarget(routeId, hl)} />
-    </>
-  );
+  const copy = routeDetailCopyFor(useLocale());
+  const action = <SignInActions copy={copy} onSignIn={() => { setOpen(true); }} />;
+  return <><SignInPage copy={copy}>{action}</SignInPage><LoginModal open={open} onClose={() => { setOpen(false); }} returnTarget={routeReturnTarget(routeId, hl)} /></>;
 }
 
 /**
@@ -143,7 +159,7 @@ function SignInFlow({ routeId, hl }: SignInRequiredProps) {
 export function RouteSignInRequired(props: SignInRequiredProps) {
   return (
     <LocaleProvider pinned={props.hl}>
-      <SignInFlow {...props} />
+      {MOCK_MODE_ENABLED ? <DevMockSignInBody {...props} /> : <SignInFlow {...props} />}
     </LocaleProvider>
   );
 }

@@ -16,6 +16,8 @@ export function registerAnimeSw(nav: SwNavigator): void {
 
 export function useRegisterAnimeSw(): void {
   useEffect(() => {
+    // The offline dev mock owns the service worker scope; /sw.js would replace MSW.
+    if (__ANIMICHI_DEV_MOCK__) return;
     registerAnimeSw(globalThis.navigator);
   }, []);
 }

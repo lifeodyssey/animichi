@@ -39,7 +39,11 @@ const CHAT_DRAFT_STORAGE_RELATIVE = "features/chat/lib/draft-storage.ts";
  * consumed by the settings destination. Tab-scoped by design, so it is a
  * storage module, not a component reaching for the API. */
 const SAVE_FAILURE_NOTICE_RELATIVE = "lib/auth/save-failure-notice.ts";
-const STORAGE_MODULES = [BYOK_STORAGE_RELATIVE, CHAT_DRAFT_STORAGE_RELATIVE, SAVE_FAILURE_NOTICE_RELATIVE];
+/** Dev-only MSW mock auth mode; non-production and gated behind the mock flag. */
+const DEV_MOCK_AUTH_STORAGE_RELATIVE = "lib/auth/dev-mock-auth-storage.ts";
+/** Dev-only MSW conversation and saved-route fixtures; non-production and gated behind the mock flag. */
+const DEV_MOCK_SESSION_STORAGE_RELATIVE = "lib/dev-mock-session-storage.ts";
+const STORAGE_MODULES = [BYOK_STORAGE_RELATIVE, CHAT_DRAFT_STORAGE_RELATIVE, SAVE_FAILURE_NOTICE_RELATIVE, DEV_MOCK_AUTH_STORAGE_RELATIVE, DEV_MOCK_SESSION_STORAGE_RELATIVE];
 const SOURCE_EXTENSIONS = [".ts", ".tsx"];
 
 function isSourceFile(name: string): boolean {

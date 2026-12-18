@@ -1,7 +1,7 @@
 /** @vitest-environment jsdom */
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatEntryGate } from "../../../src/features/chat/ChatEntryGate";
+import { ChatEntryGate, MockSignedOutEntry } from "../../../src/features/chat/ChatEntryGate";
 import { chatDictFor } from "../../../src/features/chat/i18n";
 import { LocaleProvider } from "../../../src/i18n/LocaleProvider";
 import { clearTurnstileToken, currentTurnstileToken } from "../../../src/lib/turnstile/token-store";
@@ -42,6 +42,22 @@ describe("the /chat entry gate", () => {
     view();
     expect(screen.getByRole("status")).toBeTruthy();
     expect(screen.queryByText("chat mounted")).toBeNull();
+  });
+
+  it("offers a one-click mock sign-in link in the dev-only signed-out entry", () => {
+    window.history.replaceState({}, "", "/chat?session=s-1");
+    render(<MockSignedOutEntry loginLabel="Log in" />);
+    const link = screen.getByRole("link", { name: "Log in" });
+    expect(link.getAttribute("href")).toBe("/chat?session=s-1&mockAuth=signed-in");
+    expect(link.getAttribute("data-dev-mock-signin")).toBe("true");
+    window.history.replaceState({}, "", "/");
+  });
+
+  it("keeps the non-mock missing-site-key fallback as retry-only", () => {
+    vi.stubGlobal(RUNTIME_CONFIG_GLOBAL_KEY, { ...DEFAULT_RUNTIME_CONFIG, turnstileSiteKey: undefined });
+    view();
+    expect(screen.getByRole("button", { name: dict.retry })).toBeTruthy();
+    expect(document.querySelector("[data-dev-mock-signin]")).toBeNull();
   });
 
   it("lets an authenticated visitor enter without loading Turnstile", () => {
