@@ -180,12 +180,18 @@ function captureNativeIdentity(ref: SessionRef, response: Response, turn: Posted
   if (turn) { turn.operationId = operationId; ref.current.ownOperations.add(operationId); }
 }
 
+/** Statuses the spec forbids a response body on. Chromium sometimes hands
+ * such answers a non-null but empty stream, and rewrapping one —
+ * `new Response(stream, { status: 204 })` — throws `TypeError: Response with
+ * null body status cannot have body`, so the wrapper is never applied to them. */
+const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
+
 /** Observe network activity without decoding, buffering or rewriting the SDK stream.
  * `flush` is the stream's own end: the bytes are all read and the response is closed,
  * which is exactly when a watched operation's output is complete. */
-function observedResponse(response: Response, activity: () => void, ended: () => void): Response {
+export function observedResponse(response: Response, activity: () => void, ended: () => void): Response {
   activity();
-  if (!response.ok || !response.body) return response;
+  if (!response.ok || !response.body || NULL_BODY_STATUSES.has(response.status)) return response;
   const body = response.body.pipeThrough(new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) { activity(); controller.enqueue(chunk); },
     flush() { ended(); },
