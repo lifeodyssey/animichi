@@ -10,6 +10,7 @@ import type { OpeningTextRaceLive } from "./_route-watch";
 import { ask, candidateButtons, cardStates, observedStates, olderCard } from "./_clarify-page-live";
 import { chatNavigationProduction, chatSearch } from "./_chat-page";
 import { setLanguages } from "../_i18n";
+import { newestCard, revealTab, serveStreamReplays } from "./_clarify-remount-fixture";
 
 /**
  * The exact rewind the opening prose enables: the follow-up operation's
@@ -23,30 +24,8 @@ import { setLanguages } from "../_i18n";
  * click posts an id the server already superseded.
  */
 
-function newestCard(): HTMLButtonElement {
-  const card = candidateButtons().at(-1);
-  if (card === undefined) throw new Error("no newest card rendered");
-  return card;
-}
-
 beforeEach(() => { setLanguages(["ja"]); });
 afterEach(() => { document.body.innerHTML = ""; });
-
-/** The tab-return the production client's focus manager revalidates on. */
-function revealTab() {
-  fireEvent(window, new Event("visibilitychange"));
-}
-
-/** The production gateway's reconnect: a bare GET resolves to the lane's
- * current or most recent operation, answering 204 only while nothing exists. */
-function serveStreamReplays(live: OpeningTextRaceLive) {
-  server.use(http.get(/\/stream(?:\?.*)?$/u, async ({ request }) => {
-    const operation = new URL(request.url).searchParams.get("operation_id") ?? await live.latestOperation();
-    if (operation === undefined) return new HttpResponse(null, { status: 204 });
-    const response = await live.response(operation);
-    return new HttpResponse(response.body, { status: response.status, headers: response.headers });
-  }));
-}
 
 interface HeldReads {
   readonly reads: number;
