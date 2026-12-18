@@ -79,11 +79,15 @@ function requestIntent(turn: TurnBody): StreamIntent {
   return ROUTE_PATTERN.test(turn.query) ? "plan_route" : "search_bangumi";
 }
 
+function storedHistory(sessionId: string): readonly string[] {
+  return mockChatMessages(sessionId, seedChatStore).map((message) => message.content).reverse();
+}
+
 function buildStreamRequest(request: Request, turn: TurnBody): StreamRequest {
   const sessionId = request.headers.get("x-session-id") ?? MOCK_CONVERSATION_ID;
   const turnId = request.headers.get("x-turn-id") ?? globalThis.crypto.randomUUID();
   return {
-    query: turn.query, history: turn.history, intent: requestIntent(turn),
+    query: turn.query, history: [...turn.history, ...storedHistory(sessionId)], intent: requestIntent(turn),
     pointIds: turn.selected, sessionId, operationId: `op-${turnId}`,
   };
 }
