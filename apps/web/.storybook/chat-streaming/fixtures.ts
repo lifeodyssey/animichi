@@ -1,4 +1,5 @@
 import type { UIMessage } from "ai";
+import type { ChatUIMessage } from "../../src/features/chat/use-chat-session";
 import type { Locale } from "../../src/i18n/locales";
 import { clarifyPart } from "../chat-cards/fixtures";
 
@@ -29,40 +30,40 @@ const COPY = {
   },
 } as const;
 
-function textMessage(id: string, role: UIMessage["role"], text: string): UIMessage {
+function textMessage(id: string, role: UIMessage["role"], text: string): ChatUIMessage {
   return { id, role, parts: [{ type: "text", text }] };
 }
 
 type ToolState = "input-available" | "output-available" | "output-error";
-function tool(id: string, type: string, state: ToolState): UIMessage["parts"][number] {
+function tool(id: string, type: string, state: ToolState): ChatUIMessage["parts"][number] {
   const input = { title: "響け！ユーフォニアム" };
   if (state === "output-error") return { type: `tool-${type}`, toolCallId: id, state, input, errorText: "Search unavailable" };
   if (state === "input-available") return { type: `tool-${type}`, toolCallId: id, state, input };
   return { type: `tool-${type}`, toolCallId: id, state, input, output: {} };
 }
 
-export function textMessages(locale: Locale): readonly UIMessage[] {
+export function textMessages(locale: Locale): readonly ChatUIMessage[] {
   return [textMessage("u1", "user", COPY[locale].ask), textMessage("a1", "assistant", COPY[locale].answer)];
 }
 
-export function toolMessages(locale: Locale, state: ToolState = "output-available"): readonly UIMessage[] {
+export function toolMessages(locale: Locale, state: ToolState = "output-available"): readonly ChatUIMessage[] {
   const parts = [tool("t1", "resolve_anime", "output-available"), tool("t2", "search_bangumi", state)];
   if (state === "output-available") parts.push({ type: "text", text: COPY[locale].answer });
   if (state === "output-error") parts.push({ type: "text", text: COPY[locale].failed });
   return [textMessage("u1", "user", COPY[locale].ask), { id: "a1", role: "assistant", parts }];
 }
 
-export function retriedMessages(locale: Locale): readonly UIMessage[] {
+export function retriedMessages(locale: Locale): readonly ChatUIMessage[] {
   const failed = { type: "tool-search_bangumi", toolCallId: "t1", state: "output-error", input: {}, errorText: "Search unavailable" };
   const retried = { type: "tool-search_bangumi", toolCallId: "t2", state: "output-available", input: {}, output: {} };
-  return [textMessage("u1", "user", COPY[locale].ask), { id: "a1", role: "assistant", parts: [failed, retried, { type: "text", text: COPY[locale].answer }] as UIMessage["parts"] }];
+  return [textMessage("u1", "user", COPY[locale].ask), { id: "a1", role: "assistant", parts: [failed, retried, { type: "text", text: COPY[locale].answer }] as ChatUIMessage["parts"] }];
 }
 
-export function conversationMessages(locale: Locale): readonly UIMessage[] {
+export function conversationMessages(locale: Locale): readonly ChatUIMessage[] {
   return [...toolMessages(locale), textMessage("u2", "user", COPY[locale].followup), textMessage("a2", "assistant", COPY[locale].reply)];
 }
 
-export function clarifyMessages(locale: Locale): readonly UIMessage[] {
-  const parts: UIMessage["parts"] = [{ type: "text", text: COPY[locale].clarify }, { type: "data-response", data: clarifyPart }];
+export function clarifyMessages(locale: Locale): readonly ChatUIMessage[] {
+  const parts: ChatUIMessage["parts"] = [{ type: "text", text: COPY[locale].clarify }, { type: "data-response", data: clarifyPart }];
   return [textMessage("u1", "user", COPY[locale].ask), { id: "a1", role: "assistant", parts }];
 }

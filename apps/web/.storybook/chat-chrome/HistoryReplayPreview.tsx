@@ -1,10 +1,10 @@
 import { useState } from "react";
-import { HistoryList } from "../../src/features/chat/components/HistoryList";
-import type { HistoryListProps } from "../../src/features/chat/components/HistoryList";
+import { ConversationList } from "../../src/features/chat/components/ConversationList";
+import type { ConversationListProps } from "../../src/features/chat/components/ConversationList";
 
-/** Explicit outcomes only: retry enters waiting; draft continuation is an Actions callback. */
-export function HistoryReplayPreview(props: HistoryListProps) {
-  const [status, setStatus] = useState(props.status);
+/** Explicit outcomes only: retry enters waiting. */
+export function HistoryReplayPreview(props: Omit<ConversationListProps, "messages">) {
+  const [status, setStatus] = useState(props.historyStatus);
   const onRetry = () => { props.onRetry?.(); setStatus("loading"); };
-  return <div style={{ width: "min(620px, calc(100vw - 80px))", maxWidth: "100%" }}><HistoryList {...props} status={status} onRetry={props.onRetry ? onRetry : undefined} /></div>;
+  return <div style={{ width: "min(620px, calc(100vw - 80px))", maxWidth: "100%" }}><ConversationList {...props} messages={[]} status="ready" historyStatus={status} onRetry={props.onRetry ? onRetry : undefined} /></div>;
 }

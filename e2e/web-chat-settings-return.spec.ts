@@ -3,6 +3,7 @@ import { chatDictFor } from "../apps/web/src/features/chat/i18n";
 import { dictFor } from "../apps/web/src/i18n/dictionaries";
 import { expect, test } from "./fixtures/anonymous-visitor";
 import { SSE_HEADERS, chatStreamRecording, patchSessionId } from "./fixtures/chat-stream";
+import { messagesRoute } from "./fixtures/conversation-routes";
 import { solveTurnstileEntry } from "./helpers/turnstile";
 
 /**
@@ -32,7 +33,7 @@ async function stubConversation(page: Page, replays: string[]): Promise<void> {
   await page.route("**/v1/chat", (route) =>
     route.fulfill({ status: 200, headers: SSE_HEADERS, body: patchSessionId(chatStreamRecording("search"), SESSION_ID) }),
   );
-  await page.route(`**/v1/conversations/${SESSION_ID}/messages`, (route) => {
+  await page.route(messagesRoute(SESSION_ID), (route) => {
     replays.push(route.request().url());
     return route.fulfill({ json: { messages: conversation, revision: 1, next_offset: null } });
   });

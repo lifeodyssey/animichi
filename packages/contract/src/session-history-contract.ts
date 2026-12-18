@@ -32,6 +32,17 @@ import { z } from "zod";
 export const SessionHistoryMessage = z.object({
   role: z.string(),
   operation_id: z.string().optional(),
+  /**
+   * The custom entry's identity for rows a deterministic commitment
+   * recorded — above all `animichi.selection` rows, which never carry an
+   * operation id. It is the same id the settled selection's stream uses for
+   * its `start.messageId` (`workers/api/src/agent/views/selection-response.ts`),
+   * so a reconnecting client can tell the streamed card and the transcript
+   * row are ONE commitment instead of two. Model-turn rows never emit it:
+   * their identity is the operation id, and an id per transcript row is not
+   * an identity the stream shares.
+   */
+  entry_id: z.string().optional(),
   content: z.string(),
   response_data: z.object({
     intent: z.string().nullish(),
@@ -192,6 +203,15 @@ export const GetSessionHistoryResponse = z.object({
   messages: z.array(SessionHistoryMessage),
   revision: z.number().int().nonnegative(),
   next_offset: z.number().int().nonnegative().nullable(),
+  /**
+   * The server's own verdict on which clarification is still open: the id
+   * (`clarification_id`) of the pending clarification on this session's
+   * branch, projected from committed entries — `null` once its candidate was
+   * picked or another answer closed it. Clients must judge every clarify
+   * card's interactivity against this alone; payloads recorded before the
+   * field existed omit it, and a client reading them cannot know, so their
+   * clarify rows stay read-only. */
+  pending_clarification_id: z.number().int().nullable().optional(),
   run: SessionRunStatus.nullable().optional(),
   steps: z.array(SessionHistoryStep).nullable().optional(),
   /**

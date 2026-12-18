@@ -1,5 +1,7 @@
 import { historySteps } from "./history-steps.ts";
 import { historyOperations } from "./history-operations.ts";
+import { projectPilgrimage } from "@animichi/agent/tools";
+import { ZodError } from "zod";
 import type { GetSessionHistoryResponse, SessionHistoryMessage, SessionRunStatus } from "@animichi/contract/session-history-contract";
 import { NeonStorage } from "@animichi/pi-session-neon";
 import { branchTip, laneState, operationResult, type Entry, type LaneState, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
@@ -52,6 +54,18 @@ export async function readHistoryStorage(storage: Storage | Session, page: Histo
   return historyPageOf(storage, { entries, operations, state, page, context, admittedIds, reasons, run });
 }
 
+/** A selection record written against an older shape may no longer parse:
+ * browsing degrades the verdict to `null` — read-only — rather than failing
+ * the whole transcript read. Every other projection failure still throws:
+ * an unknown verdict is safe only when the record itself cannot be read. */
+function pendingClarificationOf(entries: readonly Entry[]): number | null {
+  try { return projectPilgrimage(entries).clarification?.id ?? null; }
+  catch (error) {
+    if (error instanceof ZodError) return null;
+    throw error;
+  }
+}
+
 async function historyPageOf(storage: Storage | Session, input: HistoryPageInput): Promise<GetSessionHistoryResponse> {
   const { entries, operations, state, page, context, admittedIds, reasons, run } = input;
   const { byEntry, unfinished } = operations;
@@ -59,7 +73,8 @@ async function historyPageOf(storage: Storage | Session, input: HistoryPageInput
   const calls = await historyCalls(storage, entries, byEntry, context, scrub);
   const runWithReason = run && withAdmissionReason(run, reasons);
   const runs = historyRuns(operations, state, admittedIds).map((item) => withAdmissionReason(item, reasons));
-  return { ...transcriptPage(entries, byEntry, unfinished, page), run: runWithReason, tool_results: toolResults, calls, runs };
+  const pendingClarificationId = pendingClarificationOf(entries);
+  return { ...transcriptPage(entries, byEntry, unfinished, page), pending_clarification_id: pendingClarificationId, run: runWithReason, tool_results: toolResults, calls, runs };
 }
 
 function transcriptPage(entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, unfinished: ReadonlySet<string>, page: HistoryPage) {

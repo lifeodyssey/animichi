@@ -20,9 +20,9 @@ function sseBody(text: string, close: boolean): ReadableStream<Uint8Array> {
 
 export function sseResponse(
   text: string,
-  { close = true }: Readonly<{ close?: boolean }> = {},
+  { close = true, extraHeaders }: Readonly<{ close?: boolean; extraHeaders?: Record<string, string> }> = {},
 ): HttpResponse<ReadableStream<Uint8Array>> {
-  return new HttpResponse(sseBody(text, close), { headers: SSE_HEADERS });
+  return new HttpResponse(sseBody(text, close), { headers: { ...SSE_HEADERS, ...extraHeaders } });
 }
 
 export function flushTail(controller: ReadableStreamDefaultController<Uint8Array>, tail: string): void {

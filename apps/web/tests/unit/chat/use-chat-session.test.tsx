@@ -73,13 +73,17 @@ describe("session id round-trip", () => {
     expect(seen).toEqual(["s-9"]);
   });
 
-  it("offers a new conversation an id of its own, then follows the session_id the host streamed", async () => {
+  it("offers a new conversation an id of its own, which the host echoes and every later turn keeps", async () => {
+    /* #1901: the page mints the id before it sends, and production echoes
+     * exactly that id — the fixture no longer invents one of its own because
+     * the real host never does. */
     const seen: (string | null)[] = [];
-    server.use(chatStreamHandler("search", { sessionId: "srv-1", spy: (request) => seen.push(request.headers.get("x-session-id")) }));
+    server.use(chatStreamHandler("search", { spy: (request) => seen.push(request.headers.get("x-session-id")) }));
     const view = renderSession();
     await sendAndSettle(view, "ユーフォ");
     await sendAndSettle(view, "続きも教えて");
-    expect(seen).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), "srv-1"]);
+    expect(seen[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(seen[1]).toBe(seen[0]);
   });
 });
 

@@ -19,6 +19,7 @@ import type { ChatDict } from "./i18n";
 import type { ChatSearch } from "./search";
 import { SpotSelectionProvider, useSpotSelectionState } from "./selection/use-spot-selection";
 import { ClarifyPickProvider, useClarifyPickState } from "./selection/use-clarify-pick";
+import { useClarifyResolution, useResolveSucceededPicks } from "./selection/use-clarify-resolution";
 import type { ClarifyPickTurn } from "./selection/use-clarify-pick";
 import { useRecomputeTurn } from "./selection/use-recompute-turn";
 import type { RecomputeTurn } from "./selection/use-recompute-turn";
@@ -31,10 +32,13 @@ import { useAutoSend } from "./use-auto-send";
 import { useDeparturePrompt } from "./use-departure-prompt";
 import type { DeparturePromptState } from "./use-departure-prompt";
 import { useBackendHealth } from "./use-backend-health";
+import { useOwnClarificationPublish, useRunningRestoreRefetch, useStreamVerdictRefresh } from "./use-chat-verdict-sync";
 import type { BackendHealth } from "./use-backend-health";
 import type { ChatSession } from "./use-chat-session";
 import { useChatSession } from "./use-chat-session";
-import { savedQuestion, snapshotOperationId, useConversationHistory, withoutOperation, withoutSnapshotAssistant } from "./use-conversation-history";
+import { ConversationList } from "./components/ConversationList";
+import { businessEventCount, useTurnTiming } from "./use-turn-timing";
+import { savedQuestion, useConversationHistory, withoutOperation } from "./use-conversation-history";
 import type { ConversationHistory } from "./use-conversation-history";
 import { maskRecomputeFailure, useTurnFailure } from "./use-turn-failure";
 import type { TurnFailureGate } from "./use-turn-failure";
@@ -104,10 +108,11 @@ function useChatState(hero: HeroSession) {
   return { config, health, chat, history: shownHistory(history, chat) };
 }
 
-/** The saved conversation, less what the live half of the page already shows. */
+/** The saved conversation, less the operation this page asked again: stream
+ * coverage itself is merged by ConversationList against every displayed
+ * operation, not only the newest one. */
 function shownHistory(history: ConversationHistory, chat: ChatSession): ConversationHistory {
-  const unanswered = withoutSnapshotAssistant(history, snapshotOperationId(chat.messages, chat.operationIdOf()));
-  return withoutOperation(unanswered, chat.replacedOperationIdOf());
+  return withoutOperation(history, chat.replacedOperationIdOf());
 }
 
 /** A failed pick's resend, in the shape the recovery flow consumes. */
@@ -117,14 +122,24 @@ function useFailedPick(clarifyPick: ClarifyPickTurn) {
 }
 
 /** Tray state: the recompute + clarify-pick turns, their masked failure, and the spot store. */
-function useTrayState(chat: ChatSession, gate: TurnFailureGate, sessionKey: string | undefined, saved: string | undefined) {
+function useTrayResolution(clarifyPick: ClarifyPickTurn, baseUrl: string, chat: ChatSession, entrySession: string | undefined) {
+  /* The resolution is keyed by the LIVE session id — a fresh draft answers
+   * its first clarify offer only after the host has assigned one, so keying
+   * by the entry search would record it under nothing at all. */
+  const resolution = useClarifyResolution(baseUrl, chat.sessionIdOf() ?? entrySession);
+  useResolveSucceededPicks(clarifyPick, chat.messages, resolution.markResolved);
+  return resolution;
+}
+
+function useTrayState(chat: ChatSession, gate: TurnFailureGate, sessionKey: string | undefined, saved: string | undefined, baseUrl: string) {
   const clarifyPick = useClarifyPickState(chat, sessionKey);
   const turn = useTurnFailure(chat, gate, { failedPick: useFailedPick(clarifyPick), saved });
   const recompute = useRecomputeTurn(chat, sessionKey);
   const failure = maskRecomputeFailure(recompute, turn.view);
   const selection = useSpotSelectionState(sessionKey);
+  const resolution = useTrayResolution(clarifyPick, baseUrl, chat, sessionKey);
   const locked = turn.quota.locked;
-  return { recompute: lockedRecompute(recompute, locked), clarifyPick: lockedClarifyPick(clarifyPick, locked), failure, selection, quota: turn.quota };
+  return { recompute: lockedRecompute(recompute, locked), clarifyPick: lockedClarifyPick(clarifyPick, locked), failure, selection, quota: turn.quota, resolution };
 }
 
 /** Locale-bound page copy plus the departure surface that shares it. */
@@ -135,26 +150,33 @@ function usePageSurfaces(actions: ChatActions) {
   return { dict, departure, locale };
 }
 
-function useGuardedTray(chat: ChatSession, auth: ReturnType<typeof useAuthStatus>, hero: HeroSession, history: ConversationHistory) {
-  return useTrayState(chat, { challenged: false, auth }, hero.entry.session, savedQuestion(history, chat.operationIdOf()));
+function useGuardedTray(chat: ChatSession, auth: ReturnType<typeof useAuthStatus>, hero: HeroSession, history: ConversationHistory, baseUrl: string) {
+  return useTrayState(chat, { challenged: false, auth }, hero.entry.session, savedQuestion(history, chat.operationIdOf()), baseUrl);
 }
 
 /** The hero entry's two sends: the first fire and the reconnect-404 resend share one send. */
-function useHeroSends(hero: HeroSession, chat: ChatSession, health: BackendHealth) {
+function useHeroSends(hero: HeroSession, chat: ChatSession, health: BackendHealth): boolean {
   const heroSend = useHeroSend(chat, hero);
   useAutoSendFromQuery(hero, health, heroSend);
-  useHeroResend(hero, chat, health.healthy, heroSend);
+  return useHeroResend(hero, chat, health.healthy, heroSend);
+}
+
+function useChatWiring(hero: HeroSession, chat: ChatSession, health: BackendHealth, history: ConversationHistory, baseUrl: string): void {
+  const resent = useHeroSends(hero, chat, health);
+  useHeroHistoryRefetch(hero, chat, history, resent);
+  useRunningRestoreRefetch(chat, history);
+  useStreamVerdictRefresh(chat, history);
+  useOwnClarificationPublish(chat, baseUrl, chat.sessionIdOf() ?? hero.entry.session);
 }
 
 function useChatPage(hero: HeroSession) {
   const { config, health, chat, history } = useChatState(hero);
   const auth = useAuthStatus();
-  const tray = useGuardedTray(chat, auth, hero, history);
+  const tray = useGuardedTray(chat, auth, hero, history, config.baseUrl);
   const actions = useLockedActions(useTurnActions(chat), tray.quota.locked);
   const surfaces = usePageSurfaces(actions);
-  useHeroSends(hero, chat, health);
-  useHeroHistoryRefetch(hero, chat, history);
-  return { config, health, chat, history, actions, auth, ...surfaces, ...tray };
+  useChatWiring(hero, chat, health, history, config.baseUrl);
+  return { config, health, chat, history, actions, auth, settledDurationMs: useTurnTiming(chat.status, businessEventCount(chat.messages)), ...surfaces, ...tray };
 }
 
 type PageState = ReturnType<typeof useChatPage>;
@@ -175,14 +197,15 @@ function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: Conve
 
 /** Plain page-level assembly (not a component): the `.chat-body` order spans
  * three regions whose state union exceeds the component prop ceiling. */
-function chatBody(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, dict: ChatDict, onSend: (text: string) => void, failure: TurnFailureView | undefined, locale: Locale): ReactNode {
-  return (
-    <>
-      <ChatIntro entry={entry} chat={chat} history={history} dict={dict} onSend={onSend} />
-      <TurnStream chat={chat} dict={dict} failure={failure} locale={locale} />
-      <ScrollAnchor count={history.entries.length + chat.messages.length} />
-    </>
-  );
+function chatBody(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, dict: ChatDict, onSend: (text: string) => void, failure: TurnFailureView | undefined, locale: Locale, settledDurationMs: number | undefined, resolvedIds: ReadonlySet<number>): ReactNode {
+  return <>
+    <ChatIntro entry={entry} chat={chat} history={history} dict={dict} onSend={onSend} />
+    <ConversationList entries={history.entries} messages={chat.messages} dict={dict} status={chat.status}
+      pendingClarificationId={history.pendingClarificationId} resolvedIds={resolvedIds} isOwnOperation={chat.isOwnOperation}
+      historyStatus={history.status} settledDurationMs={settledDurationMs} onRetry={history.retry} />
+    <TurnStream chat={chat} dict={dict} failure={failure} locale={locale} />
+    <ScrollAnchor count={history.entries.length + chat.messages.length} />
+  </>;
 }
 
 /** Plain page-level assembly: the dock surfaces above the composer. */
@@ -206,9 +229,9 @@ function shellProps(search: ChatSearch, page: PageState, entry: ChatEntryState, 
     appbar: <ChatAppBar dict={page.dict} status={page.auth} />,
     sidebar: <ChatSidebar dict={page.dict} status={page.auth} baseUrl={page.config.baseUrl} activeSessionId={search.session} />,
     header: <ChatHeader dict={page.dict} title={journeyTitle(page.history.entries, page.chat.messages)} />,
-    notices: <ChatNotices entry={entry} onRetry={page.health.retry} history={page.history} dict={page.dict} />,
+    notices: <ChatNotices entry={entry} onRetry={page.health.retry} dict={page.dict} />,
   };
-  return { ...chrome, body: chatBody(entry, page.chat, page.history, page.dict, page.departure.onSend, page.failure, page.locale), dock: chatDock(page.departure, page.dict, page.chat, page.recompute), composer: chatComposer(page.dict, page.quota, page.departure.onSend, gate) };
+  return { ...chrome, body: chatBody(entry, page.chat, page.history, page.dict, page.departure.onSend, page.failure, page.locale, page.settledDurationMs, page.resolution.resolvedIds), dock: chatDock(page.departure, page.dict, page.chat, page.recompute), composer: chatComposer(page.dict, page.quota, page.departure.onSend, gate) };
 }
 
 function ChatPageView({ hero, page }: Readonly<{ hero: HeroSession; page: PageState }>) {

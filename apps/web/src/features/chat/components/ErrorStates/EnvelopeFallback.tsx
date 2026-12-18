@@ -7,7 +7,7 @@ import { ProgressGlyph } from "../ProgressGlyph";
 import { FallbackSearchEntry } from "./FallbackSearchEntry";
 import { FallbackMessage } from "./FallbackMessage";
 
-type Props = Readonly<{ state: ChatErrorState; dict: ChatDict }>;
+type Props = Readonly<{ state: ChatErrorState; dict: ChatDict; retryable?: boolean }>;
 type DictProps = Readonly<{ dict: ChatDict }>;
 const SURFACE = "grid w-full max-w-[452px] gap-5 py-1 text-fg";
 const RETRY = chatActionClass({ className: "justify-self-start [padding:10px_16px]! [--animal-bg-color:var(--color-paper)] [--animal-text-color:var(--color-fg)] [--animal-border-color:var(--color-border-soft)]" });
@@ -40,17 +40,19 @@ function apologyCopy(state: "D5" | "D6", dict: ChatDict) {
   return { message: copy.d6Message, hint: copy.d6Hint, retry: copy.d6Retry };
 }
 
-function ApologyFallback({ state, dict }: Readonly<{ state: "D5" | "D6"; dict: ChatDict }>) {
+function ApologyFallback({ state, dict, retryable = true }: Readonly<{ state: "D5" | "D6"; dict: ChatDict; retryable?: boolean }>) {
   const actions = useChatActions(), copy = apologyCopy(state, dict);
   return <article className={SURFACE} data-fallback={state}>
     <div role="alert"><FallbackMessage kind={state === "D5" ? "clock" : "reply"} title={copy.message} hint={copy.hint} /></div>
-    <Button htmlType="button" type="default" className={RETRY} disabled={actions.disabled} onClick={actions.regenerate} icon={<ProgressGlyph kind="retried" />}>{copy.retry}</Button>
+    {retryable ? <Button htmlType="button" type="default" className={RETRY} disabled={actions.disabled} onClick={actions.regenerate} icon={<ProgressGlyph kind="retried" />}>{copy.retry}</Button> : null}
   </article>;
 }
 
-/** Settled failures expose dictionary copy only, never wire error details. */
-export function EnvelopeFallback({ state, dict }: Props) {
+/** Settled failures expose dictionary copy only, never wire error details.
+ * A historical turn's card renders without `regenerate`: the global retry
+ * truncates the LIVE conversation's last message, which this old turn is not. */
+export function EnvelopeFallback({ state, dict, retryable }: Props) {
   if (state === "D1") return <RecognitionFallback dict={dict} />;
   if (state === "D2") return <NoSpotsFallback dict={dict} />;
-  return <ApologyFallback state={state === "D5" ? "D5" : "D6"} dict={dict} />;
+  return <ApologyFallback state={state === "D5" ? "D5" : "D6"} dict={dict} retryable={retryable} />;
 }
