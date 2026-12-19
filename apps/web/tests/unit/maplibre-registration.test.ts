@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import type { StyleSpecification } from "maplibre-gl";
 
 const maplibre = vi.hoisted(() => {
@@ -29,6 +29,11 @@ import { mountMapLibre } from "../../src/features/maplibre/maplibre-adapter";
 
 const STYLE = { version: 8, sources: {}, layers: [] } satisfies StyleSpecification;
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.clearAllMocks();
+});
+
 // v6 resolves its tile worker from a runtime `import.meta.url` expression that no
 // bundler can emit, so an unset worker URL 404s and every sourced map stalls.
 it("points MapLibre at the bundled tile worker before building a map", async () => {
@@ -45,4 +50,13 @@ it("registers the shared PMTiles protocol only once across repeated mounts", asy
   first.destroy();
   second.destroy();
   expect(maplibre.removeProtocol).not.toHaveBeenCalled();
+});
+
+it("refuses to mount and skips maplibre/pmtiles loading under SSR", async () => {
+  vi.stubEnv("SSR", true);
+  await expect(
+    mountMapLibre({ container: document.createElement("div"), onError: vi.fn(), registerPmtiles: true, style: STYLE }),
+  ).rejects.toThrow("MapLibre can only mount in a browser");
+  expect(maplibre.setWorkerUrl).not.toHaveBeenCalled();
+  expect(maplibre.addProtocol).not.toHaveBeenCalled();
 });

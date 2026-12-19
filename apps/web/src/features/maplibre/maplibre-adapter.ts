@@ -1,5 +1,4 @@
 import type { Map as MapLibreMap, MapOptions, StyleSpecification } from "maplibre-gl";
-import bundledWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url";
 
 export type MapLibreModule = typeof import("maplibre-gl");
 
@@ -34,11 +33,26 @@ export type MapLibreHandle = Readonly<{
 // statically analysable, so Vite never emits the asset and every sourced map
 // stalls on a 404 worker. Point MapLibre at the copy Vite does emit; `?worker&url`
 // rather than `?url` so the worker's `maplibre-gl-shared.mjs` sibling ships too.
-const bindBundledWorker = (gl: MapLibreModule): void => {
-  gl.setWorkerUrl(bundledWorkerUrl);
+// `import.meta.env.SSR` is a build-time constant so Rollup drops all browser-only
+// maplibre-gl and CSS imports from server chunks.
+const loadBrowserMapLibre = async (): Promise<MapLibreModule> => {
+  if (import.meta.env.SSR) throw new Error("MapLibre can only mount in a browser");
+  const [gl, { default: workerUrl }] = await Promise.all([
+    import("maplibre-gl"),
+    import("maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url"),
+    import("maplibre-gl/dist/maplibre-gl.css"),
+  ]);
+  gl.setWorkerUrl(workerUrl);
+  return gl;
 };
 
 let pmtilesRegistration: Promise<void> | undefined;
+
+const installPmtiles = async (gl: MapLibreModule): Promise<void> => {
+  if (import.meta.env.SSR) return;
+  const { Protocol } = await import("pmtiles");
+  gl.addProtocol("pmtiles", new Protocol({ metadata: true }).tile);
+};
 
 // Cache the in-flight promise, not a boolean: a flag set before the dynamic
 // import resolves lets a concurrent mount build a map while the protocol is
@@ -46,10 +60,8 @@ let pmtilesRegistration: Promise<void> | undefined;
 // registration for the rest of the session. Awaiting the shared promise
 // serialises callers; clearing it on failure keeps the next mount retryable.
 const registerPmtilesProtocol = (gl: MapLibreModule): Promise<void> => {
-  pmtilesRegistration ??= (async () => {
-    const { Protocol } = await import("pmtiles");
-    gl.addProtocol("pmtiles", new Protocol({ metadata: true }).tile);
-  })().catch((error: unknown) => {
+  if (import.meta.env.SSR) return Promise.resolve();
+  pmtilesRegistration ??= installPmtiles(gl).catch((error: unknown) => {
     pmtilesRegistration = undefined;
     throw error;
   });
@@ -220,9 +232,9 @@ const createMap = (gl: MapLibreModule, options: MapLibreMountOptions): MapLibreM
 };
 
 export const mountMapLibre = async (options: MapLibreMountOptions): Promise<MapLibreHandle> => {
+  if (import.meta.env.SSR) throw new Error("MapLibre can only mount in a browser");
   browserOnly();
-  const gl = await import("maplibre-gl");
-  bindBundledWorker(gl);
+  const gl = await loadBrowserMapLibre();
   if (options.registerPmtiles) await registerPmtilesProtocol(gl);
   const map = createMap(gl, options);
   return new MapLifecycle({ ...options, gl, map });
