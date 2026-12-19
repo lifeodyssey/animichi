@@ -5,10 +5,10 @@
  * durable shard (and, for a visitor's turn, the budget latch); `native` asks the
  * coarse damper alone; `none` asks neither. How each class answers a limiter
  * outage is pinned in `gateway-entry-limiter-outage.test.ts`. A visitor's HEAD
- * of a conversation read is metered as its GET is: no limiter is asked and the
- * budget latch is not read. A HEAD to a users contract path is metered as its
- * GET is, and an OPTIONS to either contract path is answered before identity or
- * any limiter.
+ * of a conversation read is metered as its GET is: the coarse damper is asked
+ * and the budget latch is not read. A HEAD to a users contract path is metered
+ * as its GET is, and an OPTIONS to either contract path is answered before
+ * identity or any limiter.
  *
  * Routing and rate classification read one table: each entry of the route
  * table (`src/gateway/route-table.ts`) carries its rate class, so a request is
@@ -20,7 +20,7 @@
  * undecodable letter, any other path under `/v1/byok/`, the public catalog and
  * adoption for other methods), the siblings of that `/v1/byok/` prefix, and
  * retired and unknown `/v1` paths. `/v1/turnstile/verify` is routed with the
- * unmanaged class, so it is served unmetered.
+ * native class, so unauthenticated verification is metered by the coarse damper.
  *
  * test-type: characterization
  */
@@ -47,14 +47,14 @@ const ROUTE_ID = "00000000-0000-4000-8000-00000000000a";
 const CLASSIFIED: readonly Classified[] = [
   ["GET", "/healthz", "anyone", "none", 200, []],
   ["GET", "/tiles/styles/basemap.json", "anyone", "none", 200, ["tiles tiles/styles/basemap.json"]],
-  ["GET", "/img/docs/archive/a.png", "anyone", "none", 200, ["docs archive/a.png"]],
-  ["GET", "/img/a.jpg?plan=h160", "anyone", "none", 200, ["origin https://image.anitabi.cn/a.jpg?plan=h160"]],
+  ["GET", "/img/docs/archive/a.png", "anyone", "native", 200, ["coarse public-read", "docs archive/a.png"]],
+  ["GET", "/img/a.jpg?plan=h160", "anyone", "native", 200, ["coarse public-read", "origin https://image.anitabi.cn/a.jpg?plan=h160"]],
   ["GET", "/catalog/public/anime-overview/3302", "anyone", "native", 200,
     ["coarse public-read", "catalog GET /catalog/public/anime-overview/3302"]],
   ["GET", "/catalog/public/popular", "a reader at 203.0.113.7", "native", 200,
     ["coarse ip:203.0.113.7", "catalog GET /catalog/public/popular"]],
-  ["GET", USERS, "a verified caller", "none", 200, ["auth u1", `users GET ${USERS} as u1/human`]],
-  ["HEAD", USERS, "a verified caller", "none", 200, ["auth u1", `users GET ${USERS} as u1/human`]],
+  ["GET", USERS, "a verified caller", "native", 200, ["auth u1", "coarse authed:u1", `users GET ${USERS} as u1/human`]],
+  ["HEAD", USERS, "a verified caller", "native", 200, ["auth u1", "coarse authed:u1", `users GET ${USERS} as u1/human`]],
   ["OPTIONS", USERS, "a verified caller", "none", 204, []],
   ["OPTIONS", `${USERS}/${ROUTE_ID}`, "a verified caller", "none", 204, []],
   ["POST", USERS, "a verified caller", "durable", 200, [...WRITE, `users POST ${USERS} as u1/human`]],
@@ -66,20 +66,24 @@ const CLASSIFIED: readonly Classified[] = [
   ["OPTIONS", "/v1/users/unknown", "a verified caller", "none", 404, []],
   ["POST", "/v1/sessions/adopt", "a verified caller", "durable", 200, WRITE],
   ["POST", "/v1/turnstile/verify", "a verified caller", "none", 204, ["auth u1"]],
-  ["POST", "/v1/turnstile/verify", "a visitor with a solved token", "none", 204, ["auth absent", "turnstile solved-token"]],
+  ["POST", "/v1/turnstile/verify", "a visitor with a solved token", "native", 204, ["auth absent", "coarse public-read", "turnstile solved-token"]],
   // An empty body is refused after the limiter has been charged: the body is read only past both gates.
   ["POST", "/v1/itinerary", "a verified caller", "durable", 400, WRITE],
   ["POST", "/v1/chat", "a verified caller", "durable", 200, [...WRITE, "tier chat u1 human -"]],
   ["POST", "/v1/byok/probe", "a verified caller", "durable", 200, [...WRITE, "tier probe u1 human -"]],
-  ["GET", "/v1/conversations", "a verified caller", "none", 200, ["auth u1", "tier list u1 human -"]],
-  ["GET", "/v1/conversations/s-42/messages", "a verified caller", "none", 200, ["auth u1", "tier transcript u1 human s-42"]],
-  ["GET", "/v1/conversations/s-42/stream", "a verified caller", "none", 200, ["auth u1", "tier stream u1 human s-42"]],
+  ["GET", "/v1/conversations", "a verified caller", "native", 200, ["auth u1", "coarse authed:u1", "tier list u1 human -"]],
+  ["GET", "/v1/conversations/s-42/messages", "a verified caller", "native", 200, ["auth u1", "coarse authed:u1", "tier transcript u1 human s-42"]],
+  ["GET", "/v1/conversations/s-42/stream", "a verified caller", "native", 200, ["auth u1", "coarse authed:u1", "tier stream u1 human s-42"]],
   ["POST", "/v1/chat", "an admitted visitor", "durable", 200,
     ["auth absent", `coarse ${VISITOR}`, `rate:${VISITOR} POST /rate-limit`, "budget GET /budget", `tier chat ${VISITOR} anonymous -`]],
-  ["GET", "/v1/conversations/s-42/messages", "an admitted visitor", "none", 200, ["auth absent", `tier transcript ${VISITOR} anonymous s-42`]],
-  ["GET", "/v1/conversations/s-42/stream", "an admitted visitor", "none", 200, ["auth absent", `tier stream ${VISITOR} anonymous s-42`]],
-  ["HEAD", "/v1/conversations/s-42/messages", "an admitted visitor", "none", 200, ["auth absent", `tier transcript ${VISITOR} anonymous s-42`]],
-  ["HEAD", "/v1/conversations/s-42/stream", "an admitted visitor", "none", 200, ["auth absent", `tier stream ${VISITOR} anonymous s-42`]],
+  ["GET", "/v1/conversations/s-42/messages", "an admitted visitor", "native", 200,
+    ["auth absent", `coarse ${VISITOR}`, `tier transcript ${VISITOR} anonymous s-42`]],
+  ["GET", "/v1/conversations/s-42/stream", "an admitted visitor", "native", 200,
+    ["auth absent", `coarse ${VISITOR}`, `tier stream ${VISITOR} anonymous s-42`]],
+  ["HEAD", "/v1/conversations/s-42/messages", "an admitted visitor", "native", 200,
+    ["auth absent", `coarse ${VISITOR}`, `tier transcript ${VISITOR} anonymous s-42`]],
+  ["HEAD", "/v1/conversations/s-42/stream", "an admitted visitor", "native", 200,
+    ["auth absent", `coarse ${VISITOR}`, `tier stream ${VISITOR} anonymous s-42`]],
   ["POST", "/v1/unknown", "a verified caller", "none", 404, []],
   ["POST", "/v1/byok/anything-future", "a verified caller", "none", 404, []],
   ["POST", "/v1/byoke/probe", "a verified caller", "none", 404, []],

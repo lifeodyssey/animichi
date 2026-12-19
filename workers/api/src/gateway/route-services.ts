@@ -40,7 +40,9 @@ export function tilesResponse({ env, request, ctx }: RouteCall): Promise<Respons
   return handleTiles(request, env.MAP_TILES, ctx);
 }
 
-export function imageResponse({ env, request, ctx }: RouteCall): Promise<Response> {
+export async function imageResponse({ env, request, ctx, route }: RouteCall): Promise<Response> {
+  const guarded = await guardPolicy(env, route.rate, publicReadKey(request), authRateLimitConfigFrom(env));
+  if (guarded !== null) return guarded;
   return handleImageProxy(request, ctx, env.DOCS_ASSETS);
 }
 
@@ -60,7 +62,7 @@ export async function usersResponse({ env, request, ctx, gates, route }: RouteCa
   const auth = await gates.authenticate(request, env, ctx);
   if (!auth.ok) return authenticationRejection(route.requestClass, auth);
   // User-account mutations are an exact durable fail-closed write class
-  // (AC2/AC4) and GET reads are unmanaged and never metered: the table gives the
+  // (AC2/AC4) and GET reads ride the coarse native limiter: the table gives the
   // users read and the users writes an entry each, and this meters by its cell.
   const guarded = await guardPolicy(env, route.rate, authenticatedRateLimitKey(auth.userId), authRateLimitConfigFrom(env));
   if (guarded !== null) return guarded;
@@ -92,5 +94,7 @@ export async function turnstileVerifyResponse({ env, request, ctx, gates, route 
   // Only an ABSENT credential may reach the anonymous entry (#441/#452); a
   // rejected one and one we could not check are both answered here.
   if (auth.reason !== "absent") return authenticationRejection(route.requestClass, auth);
+  const guarded = await guardPolicy(env, route.rate, publicReadKey(request), authRateLimitConfigFrom(env));
+  if (guarded !== null) return guarded;
   return verifyAnonymousEntry(env, request, gates.turnstileGate);
 }

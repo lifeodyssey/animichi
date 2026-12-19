@@ -29,14 +29,14 @@ const KEYED: readonly Keyed[] = [
   ["a store-bound key", { ANON_ID_SECRET: store("fixed-test-hmac-key-0000000000000000") }, "GET",
     "/v1/conversations/s-42/messages", ADMITTED, 200,
     JSON.stringify({ handler: "transcript", user: VISITOR, type: "anonymous", session: "s-42" }),
-    ["auth absent", `tier transcript ${VISITOR} anonymous s-42`]],
+    ["auth absent", `coarse ${VISITOR}`, `tier transcript ${VISITOR} anonymous s-42`]],
   ["an empty key", { ANON_ID_SECRET: "" }, "POST", "/v1/chat", SOLVED, 401, UNAUTHORIZED, ["auth absent"]],
   ["an empty store value", { ANON_ID_SECRET: store("") }, "POST", "/v1/chat", SOLVED, 401, UNAUTHORIZED, ["auth absent"]],
   ["an unanswering store, anonymous access off", { ANON_ACCESS_ENABLED: "false", ANON_ID_SECRET: UNANSWERING }, "POST",
     "/v1/chat", SOLVED, 401, UNAUTHORIZED, ["auth absent"]],
   ["an unanswering store", { ANON_ID_SECRET: UNANSWERING }, "POST", "/v1/chat", SOLVED, 500, INTERNAL_ERROR, ["auth absent"]],
   ["an unanswering store, on verification", { ANON_ID_SECRET: UNANSWERING }, "POST", "/v1/turnstile/verify", SOLVED, 500,
-    INTERNAL_ERROR, ["auth absent"]],
+    INTERNAL_ERROR, ["auth absent", "coarse public-read"]],
 ];
 
 for (const [key, vars, method, path, headers, status, body, log] of KEYED) {

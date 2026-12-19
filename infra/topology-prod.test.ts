@@ -115,7 +115,7 @@ test("DNSSEC is enabled on the zone", () => {
   assert.equal(only(built, ZONE_DNSSEC).inputs.zoneId, "zone");
 });
 
-test("the API rate limit dampens /v1 bursts across the zone", () => {
+test("the API rate limit dampens /v1 and /img bursts across the zone", () => {
   const ruleset = ofType(built, RULESET).find((r) => r.name === "animichi-api-rate-limit");
   assert.ok(ruleset, "rate limit ruleset missing");
   assert.equal(ruleset.inputs.phase, "http_ratelimit");
@@ -126,11 +126,13 @@ test("the API rate limit dampens /v1 bursts across the zone", () => {
   assert.equal(ratelimit.period, 10);
   assert.equal(ratelimit.requestsPerPeriod, 60);
   assert.equal(ratelimit.mitigationTimeout, 10);
-  // Zone-scoped per PR #776: on this zone only the apex serves `/v1/*` (www
-  // 301-redirects in http_request_dynamic_redirect, before http_ratelimit),
-  // so a bare path match equals the apex match with no config coupling.
+  // Zone-scoped per PR #776: on this zone only the apex serves `/v1/*` and
+  // `/img/*` (www 301-redirects in http_request_dynamic_redirect, before
+  // http_ratelimit), so a bare path match equals the apex match with no config
+  // coupling.
   assert.doesNotMatch(String(rule.expression), /http\.host/, "must not match a host");
   assert.match(String(rule.expression), /starts_with\(http\.request\.uri\.path, "\/v1\/"\)/);
+  assert.match(String(rule.expression), /starts_with\(http\.request\.uri\.path, "\/img\/"\)/);
 });
 
 test("HSTS is on with a deliberate no-preload policy", () => {
