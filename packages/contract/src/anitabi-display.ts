@@ -37,6 +37,14 @@ export function parseAnitabiImagePlan(raw: string | null | undefined): AnitabiIm
   return null;
 }
 
+/** Return the trimmed `http:` or `https:` URL, or `null` for disallowed schemes or malformed input. */
+export function parseHttpUrl(raw: string | null | undefined): string | null {
+  const candidate = raw?.trim();
+  if (!candidate || !URL.canParse(candidate)) return null;
+  const { protocol } = new URL(candidate);
+  return protocol === "https:" || protocol === "http:" ? candidate : null;
+}
+
 /** Attach an explicit size plan. The type forbids omitting it. */
 export function withAnitabiImagePlan(url: string, plan: AnitabiImagePlan): string {
   return url.startsWith("/") ? relativeWithPlan(url, plan) : absoluteWithPlan(url, plan);

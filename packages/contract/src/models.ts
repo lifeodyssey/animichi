@@ -9,7 +9,13 @@
  */
 
 import { z } from "zod";
+import { parseHttpUrl } from "./anitabi-display.js";
 import { MAX_CANDIDATES } from "./constants.js";
+
+const HttpUrl = z.string().refine(
+  (value) => parseHttpUrl(value) !== null,
+  { message: "must be an http: or https: URL" },
+);
 
 export const Latitude = z.number().min(-90).max(90);
 export const Longitude = z.number().min(-180).max(180);
@@ -45,7 +51,7 @@ export const Point = z.object({  id: z.string(),
   title_cn: z.string().optional(),
   distance_m: z.number().optional(),
   origin: z.string().optional(),
-  origin_url: z.string().optional(),
+  origin_url: HttpUrl.optional(),
   cover_url: z.string().optional(),
   city: z.string().optional(),
 });
@@ -77,7 +83,7 @@ export const AnimeScene = z.object({
   lng: Longitude,
   city: z.string().optional(),
   origin: z.string().optional(),
-  origin_url: z.string().optional(),
+  origin_url: HttpUrl.optional(),
 });
 export type AnimeScene = z.infer<typeof AnimeScene>;
 

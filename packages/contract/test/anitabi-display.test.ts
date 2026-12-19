@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { Point } from "../src/models.ts";
+import { AnimeScene, Point } from "../src/models.ts";
 import {
   ANITABI_ATTRIBUTION,
   ANITABI_LICENSE_URL,
@@ -7,6 +7,7 @@ import {
   ANITABI_THUMBNAIL_PLAN,
   ANITABI_USER_AGENT,
   parseAnitabiImagePlan,
+  parseHttpUrl,
   withAnitabiImagePlan,
 } from "../src/anitabi-display.ts";
 
@@ -64,4 +65,64 @@ describe("Anitabi image plans", () => {
     expect(withAnitabiImagePlan("/img/bangumi/1/p.jpg", ANITABI_THUMBNAIL_PLAN))
       .toBe("/img/bangumi/1/p.jpg?plan=h160");
   });
+});
+
+describe("parseHttpUrl scheme allowlist", () => {
+  it.each([
+    ["https://example.invalid/a?b=1", "https://example.invalid/a?b=1"],
+    ["http://example.invalid/a", "http://example.invalid/a"],
+    ["HTTPS://EXAMPLE.INVALID/a", "HTTPS://EXAMPLE.INVALID/a"],
+    ["  https://example.invalid/trimmed  ", "https://example.invalid/trimmed"],
+  ])("accepts valid http/https URL %s", (input, expected) => {
+    expect(parseHttpUrl(input)).toBe(expected);
+  });
+
+  it.each([
+    undefined,
+    null,
+    "",
+    "   ",
+    "data:text/html,probe",
+    "javascript:void(0)",
+    "file:///etc/passwd",
+    "/relative/path",
+    "not a url",
+  ])("returns null for disallowed or malformed URL %s", (input) => {
+    expect(parseHttpUrl(input)).toBeNull();
+  });
+});
+
+describe("Point and AnimeScene origin_url contract validation", () => {
+  const BASE_POINT = {
+    id: "p1",
+    name: "宇治橋",
+    bangumi_id: "10380",
+    screenshot_url: "https://image.anitabi.cn/p.jpg",
+    latitude: 34.89,
+    longitude: 135.8,
+  };
+  const BASE_SCENE = {
+    id: "p1",
+    name: "宇治橋",
+    screenshot_url: "https://image.anitabi.cn/p.jpg",
+    shot_count: 2,
+    lat: 34.89,
+    lng: 135.8,
+  };
+
+  it.each(["https://example.invalid/watch", "http://example.invalid/watch"])(
+    "accepts valid origin_url %s on Point and AnimeScene",
+    (origin_url) => {
+      expect(Point.safeParse({ ...BASE_POINT, origin_url }).success).toBe(true);
+      expect(AnimeScene.safeParse({ ...BASE_SCENE, origin_url }).success).toBe(true);
+    },
+  );
+
+  it.each(["data:text/html,probe", "javascript:void(0)", "not-a-url"])(
+    "rejects disallowed origin_url %s on Point and AnimeScene",
+    (origin_url) => {
+      expect(Point.safeParse({ ...BASE_POINT, origin_url }).success).toBe(false);
+      expect(AnimeScene.safeParse({ ...BASE_SCENE, origin_url }).success).toBe(false);
+    },
+  );
 });
