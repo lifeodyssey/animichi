@@ -659,6 +659,13 @@ button, input, select, textarea, [role="button"] {
   padding: 12px 20px;
   clip-path: none;
 }
+#main-content:focus:not(:focus-visible) {
+  outline: none;
+}
+#main-content:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: -2px;
+}
 
 /* Design spec `cardPop`: a card lands slightly under size and settles. ONE
  * definition for every card family — `.anime-card`, `.route-card`,

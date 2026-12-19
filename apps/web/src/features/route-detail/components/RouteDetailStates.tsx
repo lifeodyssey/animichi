@@ -10,6 +10,7 @@ import type { Locale } from "../../../i18n/locales";
 import { PageLocaleProvider, useNamedLocale } from "../../../i18n/page-locale";
 import { mockSignedInUrl } from "../../../lib/auth/dev-mock-auth-url";
 import { MOCK_MODE_ENABLED } from "../../../lib/auth/mock-mode-flag";
+import { MainContent } from "../../../lib/MainContent";
 import { LoginModal } from "../../auth/ui/LoginModal";
 import { useForgetSignedInReads } from "../hooks";
 import { routeDetailCopyFor, type RouteDetailCopy } from "../lib/copy";
@@ -52,10 +53,10 @@ function RouteLoadFailed() {
   const handleRetry = useRetry();
   const copy = routeDetailCopyFor(useLocale());
   return (
-    <main className="app-shell hero compact" aria-labelledby="route-error-title">
+    <MainContent className="app-shell hero compact" aria-labelledby="route-error-title">
       <RouteErrorHeading copy={copy} />
       <RouteErrorActions copy={copy} onRetry={handleRetry} />
-    </main>
+    </MainContent>
   );
 }
 
@@ -75,10 +76,10 @@ export function RouteDetailErrorState({ error }: { readonly error?: unknown }) {
 function RouteSkeleton() {
   const { loadingLabel } = routeDetailCopyFor(useLocale());
   return (
-    <main role="status" aria-label={loadingLabel} className="route-detail">
+    <MainContent role="status" aria-label={loadingLabel} className="route-detail">
       <div className="route-skeleton route-skeleton--hero" />
       <div className="route-skeleton route-skeleton--panel" />
-    </main>
+    </MainContent>
   );
 }
 
@@ -127,11 +128,11 @@ function MockSignInActions({ copy, routeId, hl }: Readonly<{ copy: RouteDetailCo
 
 function SignInPage({ copy, children }: Readonly<{ copy: RouteDetailCopy; children: ReactNode }>) {
   return (
-    <main className="app-shell hero compact" aria-labelledby="route-sign-in-title">
+    <MainContent className="app-shell hero compact" aria-labelledby="route-sign-in-title">
       <p className="eyebrow">Animichi</p>
       <h1 id="route-sign-in-title" className={SIGN_IN_TITLE}>{copy.signInTitle}</h1>
       {children}
-    </main>
+    </MainContent>
   );
 }
 

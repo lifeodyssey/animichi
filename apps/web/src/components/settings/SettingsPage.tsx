@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import type { AuthStatus } from "../../lib/auth/session";
+import { MainContent } from "../../lib/MainContent";
 import type { ChatDict } from "../../features/chat/i18n";
 import { ByokSettings } from "../../features/chat/components/ByokSettings";
 import { useDict } from "../../i18n/LocaleProvider";
@@ -82,7 +83,7 @@ function SettingsContent(props: Props) {
   return (
     <div className="settings-page__layout">
       <SettingsNav />
-      <div className="settings-page__content"><PreferencesSection />{__ANIMICHI_DEV_MOCK__ ? <DevMockSettings auth={props.auth} /> : null}<ApiKeySection {...props} /><LegalLinks /></div>
+      <MainContent className="settings-page__content"><PreferencesSection />{__ANIMICHI_DEV_MOCK__ ? <DevMockSettings auth={props.auth} /> : null}<ApiKeySection {...props} /><LegalLinks /></MainContent>
     </div>
   );
 }
@@ -90,9 +91,9 @@ function SettingsContent(props: Props) {
 /** Dedicated, URL-addressable settings surface; never a modal or drawer. */
 export function SettingsPage(props: Props) {
   return (
-    <main className="settings-page">
+    <div className="settings-page">
       <SettingsHeader session={props.session} />
       <SettingsContent {...props} />
-    </main>
+    </div>
   );
 }

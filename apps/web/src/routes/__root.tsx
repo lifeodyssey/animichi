@@ -15,6 +15,7 @@ import { THEME_BOOTSTRAP_SCRIPT } from "../components/theme-bootstrap";
 import { cfWebAnalyticsScripts } from "../features/seo/analytics";
 import { SPLASH_SCRIPTING_MARK_SCRIPT } from "../features/splash/splash-release";
 import { currentRuntimeConfig, RUNTIME_CONFIG_GLOBAL_KEY } from "../lib/runtime-config/provider";
+import { MAIN_CONTENT_ID } from "../lib/MainContent";
 import { useFieldVitals } from "../features/telemetry/lib/use-field-vitals";
 import { SITE_ICON_LINKS, SITE_META } from "../features/seo/head";
 import { SITE_DESCRIPTION, SITE_TITLE } from "../features/seo/site";
@@ -159,7 +160,7 @@ export function skipLabel(lang: Locale): string {
 
 export function SkipLink({ lang }: { readonly lang: Locale }) {
   return (
-    <a className="skip-link" href="#main-content">{skipLabel(lang)}</a>
+    <a className="skip-link" href={`#${MAIN_CONTENT_ID}`}>{skipLabel(lang)}</a>
   );
 }
 
@@ -185,7 +186,7 @@ function RootDocument({ children }: RootDocumentProps) {
   return (
     <html lang={lang} suppressHydrationWarning>
       <head><HeadContent /><ThemeColorMeta /></head>
-      <body><Splash hold={isIndexMatch(matches)} /><SkipLink lang={useDocumentLang(lang)} /><RuntimeConfigSeed /><div id="main-content" tabIndex={-1}>{children}</div><Scripts /></body>
+      <body><Splash hold={isIndexMatch(matches)} /><SkipLink lang={useDocumentLang(lang)} /><RuntimeConfigSeed />{children}<Scripts /></body>
     </html>
   );
 }

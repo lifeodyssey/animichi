@@ -4,6 +4,7 @@ import type { ReactNode, RefObject } from "react";
 import { useLocale } from "../../i18n/LocaleProvider";
 import { mockSignedInUrl } from "../../lib/auth/dev-mock-auth-url";
 import { useAuthStatus } from "../../lib/auth/session";
+import { MainContent } from "../../lib/MainContent";
 import { clearTurnstileToken, rememberTurnstileToken } from "../../lib/turnstile/token-store";
 import { currentChatConfig } from "./config";
 import { TurnstileGate, configuredTurnstileSiteKey, resetTurnstileWidget } from "./components/TurnstileGate";
@@ -76,7 +77,7 @@ function RetryOnly({ label, failed, retry }: Readonly<{ label: string; failed: s
 }
 
 function PendingGate({ label }: Readonly<{ label: string }>) {
-  return <div className="turnstile-entry" role="status" aria-live="polite"><p>{label}</p></div>;
+  return <MainContent className="turnstile-entry" role="status" aria-live="polite"><p>{label}</p></MainContent>;
 }
 
 function useEntryConfig() {
@@ -104,17 +105,17 @@ export function MockSignedOutEntry({ loginLabel }: Readonly<{ loginLabel: string
 }
 
 function MissingSiteKeyGate({ dict }: Readonly<{ dict: ChatDict }>) {
-  if (__ANIMICHI_DEV_MOCK__) return <div className="turnstile-entry"><MockSignedOutEntry loginLabel={dict.appbar.login} /></div>;
-  return <div className="turnstile-entry"><RetryOnly {...dict.turnstile} /></div>;
+  if (__ANIMICHI_DEV_MOCK__) return <MainContent className="turnstile-entry"><MockSignedOutEntry loginLabel={dict.appbar.login} /></MainContent>;
+  return <MainContent className="turnstile-entry"><RetryOnly {...dict.turnstile} /></MainContent>;
 }
 
 function GateOverlay({ dict, siteKey, phase, retry, solve }: Omit<AnonymousProps, "children">) {
   const active = phase !== "passed";
   if (siteKey === undefined) return <MissingSiteKeyGate dict={dict} />;
-  return <div className="turnstile-entry" data-active={String(active)} aria-busy={phase === "verifying"}>
+  return <MainContent className="turnstile-entry" data-active={String(active)} aria-busy={phase === "verifying"}>
     <TurnstileGate dict={dict} siteKey={siteKey} failed={phase === "failed"}
       onRetry={retry} onToken={solve} onInvalid={retry} />
-  </div>;
+  </MainContent>;
 }
 
 function AnonymousEntry(props: AnonymousProps) {

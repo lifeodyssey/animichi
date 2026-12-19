@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { useDict } from "../../i18n/LocaleProvider";
+import { MainContent } from "../../lib/MainContent";
 import { LegalProse } from "./LegalProse";
 
 const TITLE_ID = "legal-title";
@@ -31,7 +32,8 @@ export function LegalSections({ children }: { readonly children: ReactNode }) {
 }
 
 function BackHome() {
-  return <div className="mb-10.5 flex items-center justify-between gap-4"><Link className={BACK_LINK} to="/">← {useDict().legal.back_home}</Link></div>;
+  const label = useDict().legal.back_home;
+  return <nav className="mb-10.5 flex items-center justify-between gap-4" aria-label={label}><Link className={BACK_LINK} to="/">← {label}</Link></nav>;
 }
 
 function LegalVersion({ version }: { readonly version: string }) {
@@ -44,9 +46,11 @@ function LegalHeader({ title, updated, version, intro }: LegalHeaderProps) {
 
 /** The page the privacy policy and the terms of service are both set on. */
 export function LegalDocument({ children, ...header }: LegalDocumentProps) {
-  return <main className="mx-auto w-[min(860px,calc(100%_-_32px))] pt-8 pb-18" aria-labelledby={TITLE_ID}>
+  return <div className="mx-auto w-[min(860px,calc(100%_-_32px))] pt-8 pb-18">
     <BackHome />
-    <LegalHeader {...header} />
-    {children}
-  </main>;
+    <MainContent className="mx-auto" aria-labelledby={TITLE_ID}>
+      <LegalHeader {...header} />
+      {children}
+    </MainContent>
+  </div>;
 }

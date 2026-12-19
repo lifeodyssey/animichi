@@ -1,4 +1,5 @@
 import type { Ref } from "react";
+import { MainContent } from "../../lib/MainContent";
 import { IllustrationBasemap } from "./IllustrationBasemap";
 import type { SourceMode } from "./source-mode";
 
@@ -27,11 +28,11 @@ function MapSpikeHeader({ status, sourceMode }: Omit<MapSpikeProps, "mapContaine
 }
 
 export function MapSpike({ mapContainerRef, status, sourceMode }: MapSpikeProps) {
-  return (<main className="map-spike" aria-labelledby="map-spike-title">
+  return (<MainContent className="map-spike" aria-labelledby="map-spike-title">
     <MapSpikeHeader status={status} sourceMode={sourceMode} />
     <div className="map-spike__stage" data-status={status}>
       <IllustrationBasemap />
       <div ref={mapContainerRef} className="map-spike__gl" aria-hidden={status !== "ready"} />
     </div>
-  </main>);
+  </MainContent>);
 }

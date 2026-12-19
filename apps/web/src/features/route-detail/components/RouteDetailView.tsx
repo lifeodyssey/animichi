@@ -1,6 +1,7 @@
 import "../../../styles/route-detail.css";
 import type { ReactNode } from "react";
 import type { Locale } from "../../../i18n/locales";
+import { MainContent } from "../../../lib/MainContent";
 import { routeDetailCopyFor } from "../lib/copy";
 import type { RouteDetailCopy } from "../lib/copy";
 import {
@@ -55,9 +56,9 @@ function GoldBarSlot({ detail, state, copy }: RouteStateProps) {
 export function RouteDetailView({ detail, locale, now, children }: RouteDetailViewProps) {
   const copy = routeDetailCopyFor(locale);
   const state = deriveRouteDataState(detail, now);
-  return (<main className="route-detail">
+  return (<MainContent className="route-detail">
     <GoldBarSlot detail={detail} state={state} copy={copy} />
     <Hero detail={detail} state={state} copy={copy} />
     {isRouteEmpty(detail) ? <EmptySpots copy={copy} /> : <section className="route-card route-panel">{children}</section>}
-  </main>);
+  </MainContent>);
 }

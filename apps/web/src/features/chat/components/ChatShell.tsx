@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import type { ReactNode } from "react";
 import type { Locale } from "../../../i18n/locales";
+import { MainContent } from "../../../lib/MainContent";
 import { CHAT_COLUMN_CLASS } from "./chat-column";
 import { ColdStart } from "./ColdStart";
 import { DeparturePrompt } from "./DeparturePrompt";
@@ -125,7 +126,7 @@ export function ScrollAnchor({ count }: Readonly<{ count: number }>) {
  * carries the header, the conversation, the dock surfaces, and the composer. */
 export function ChatShell({ appbar, sidebar, header, notices, body, dock, composer }: ChatShellProps) {
   return (
-    <main className={SHELL_CLASS}>{appbar}{sidebar}<section className={PANEL_CLASS}>{header}<div className={INSET_CLASS}><div className={NOTICES_CLASS}>{notices}</div></div><div className={BODY_CLASS}><div className={BODY_COLUMN_CLASS}>{body}</div></div><div className={DOCK_CLASS}>{dock}</div>{composer}</section></main>
+    <div className={SHELL_CLASS}>{appbar}{sidebar}<MainContent className={PANEL_CLASS}>{header}<div className={INSET_CLASS}><div className={NOTICES_CLASS}>{notices}</div></div><div className={BODY_CLASS}><div className={BODY_COLUMN_CLASS}>{body}</div></div><div className={DOCK_CLASS}>{dock}</div>{composer}</MainContent></div>
   );
 }
 

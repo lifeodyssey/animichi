@@ -3,6 +3,7 @@ import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { Link, useRouter, useSearch } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { DEFAULT_LOCALE, isLocale, type Locale } from "../../i18n/locales";
+import { MainContent } from "../../lib/MainContent";
 import { animeCopyFor, type AnimeCopy } from "./copy";
 
 /**
@@ -54,19 +55,19 @@ export function AnimeErrorState() {
   const handleRetry = useRetry();
   const copy = animeCopyFor(useErrorLocale());
   return (
-    <main className="app-shell hero compact anime-error" aria-labelledby="anime-error-title">
+    <MainContent className="app-shell hero compact anime-error" aria-labelledby="anime-error-title">
       <AnimeErrorHeading copy={copy} />
       <AnimeErrorActions copy={copy} onRetry={handleRetry} />
-    </main>
+    </MainContent>
   );
 }
 
 export function AnimePendingState() {
   return (
-    <main role="status" aria-label="Loading" className="anime-page">
+    <MainContent role="status" aria-label="Loading" className="anime-page">
       <div className="anime-skeleton h-24" />
       <div className="anime-skeleton h-40" />
       <div className="anime-skeleton h-64" />
-    </main>
+    </MainContent>
   );
 }

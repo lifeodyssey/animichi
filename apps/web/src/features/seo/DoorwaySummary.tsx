@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { CSSProperties, ChangeEvent } from "react";
 import { useDict } from "../../i18n/LocaleProvider";
 import type { Dict } from "../../i18n/dictionaries";
+import { MainContent } from "../../lib/MainContent";
 import { LoginModal } from "../auth/ui/LoginModal";
 
 /**
@@ -205,7 +206,9 @@ const MAIN_CLASS = "grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-cente
 function LandingSections({ dict }: Readonly<{ dict: Dict }>) {
   return (
     <>
-      <HeroGrid dict={dict} />
+      <MainContent className="grid w-full max-w-7xl items-center">
+        <HeroGrid dict={dict} />
+      </MainContent>
       <LandingFooter landing={dict.landing} />
     </>
   );
@@ -219,9 +222,9 @@ function LandingSections({ dict }: Readonly<{ dict: Dict }>) {
 export function DoorwaySummary() {
   const dict = useDict();
   return (
-    <main className={MAIN_CLASS}>
+    <div className={MAIN_CLASS}>
       <TopBar landing={dict.landing} />
       <LandingSections dict={dict} />
-    </main>
+    </div>
   );
 }

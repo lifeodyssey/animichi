@@ -3,6 +3,7 @@ import { useDict } from "../../i18n/LocaleProvider";
 import type { Dict } from "../../i18n/dictionaries";
 import type { DeferredReplayOutcome } from "../../features/chat/save/complete-deferred-save";
 import { establishAuthSession } from "../../lib/auth/auth-session";
+import { MainContent } from "../../lib/MainContent";
 import { useAuthCallback } from "./use-auth-callback";
 import type { AuthCallbackSession, AuthCallbackState } from "./use-auth-callback";
 
@@ -100,5 +101,5 @@ export function AuthCallback(
 ) {
   const session = useAuthCallback(establish, replay, adopt, expectsAdoption);
   useDoneEffect(session.state, onDone, hasReturnIntent);
-  return <CallbackBody session={session} />;
+  return <MainContent><CallbackBody session={session} /></MainContent>;
 }

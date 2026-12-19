@@ -1,6 +1,7 @@
 import "../../styles/anime.css";
 import type { AnimeOverview } from "@animichi/contract";
 import type { Locale } from "../../i18n/locales";
+import { MainContent } from "../../lib/MainContent";
 import { CirclesSection } from "./CirclesSection";
 import { FactSummaryBlock } from "./FactSummaryBlock";
 import { ScenesSection } from "./ScenesSection";
@@ -34,23 +35,23 @@ function AnimeHero({ overview, copy }: ViewProps) {
 
 function AnimeEmpty({ overview, copy }: ViewProps) {
   return (
-    <main className="anime-page">
+    <MainContent className="anime-page">
       <AnimeHero overview={overview} copy={copy} />
       <section className="anime-card anime-empty">
         <p className="anime-empty__body">{copy.empty}</p>
       </section>
-    </main>
+    </MainContent>
   );
 }
 
 function AnimeFull({ overview, copy }: ViewProps) {
   return (
-    <main className="anime-page">
+    <MainContent className="anime-page">
       <AnimeHero overview={overview} copy={copy} />
       <FactSummaryBlock summary={buildFactSummary(overview)} copy={copy} />
       <ScenesSection scenes={rankScenes(overview.scenes)} copy={copy} />
       <CirclesSection circles={overview.circles} copy={copy} />
-    </main>
+    </MainContent>
   );
 }
 

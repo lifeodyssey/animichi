@@ -1,4 +1,5 @@
 import { MyRoutes } from "../../features/my-routes/components/MyRoutes";
+import { MainContent } from "../../lib/MainContent";
 import { PopularRanking } from "./PopularRanking";
 import { SearchBox } from "./SearchBox";
 
@@ -11,10 +12,10 @@ interface AppHomeProps {
  * no route yet needs it most, so it rides the my-routes block's own frame. */
 export function AppHome({ onSearch }: AppHomeProps) {
   return (
-    <main className="mx-auto grid max-w-2xl gap-6 px-4 py-8">
+    <MainContent className="mx-auto grid max-w-2xl gap-6 px-4 py-8">
       <SearchBox onSubmit={onSearch} />
       <MyRoutes />
       <PopularRanking />
-    </main>
+    </MainContent>
   );
 }

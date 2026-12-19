@@ -1,5 +1,6 @@
 import type { StyleSpecification } from "maplibre-gl";
 import { createFileRoute } from "@tanstack/react-router";
+import { MainContent } from "../../lib/MainContent";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { attachMapLibre } from "../../features/maplibre/maplibre-adapter";
@@ -97,12 +98,12 @@ interface CanaryViewProps {
 
 function CanaryView({ containerRef, mode, mounted, onUnmount, status }: CanaryViewProps) {
   return (
-    <main aria-label="MapLibre canary" data-mode={mode} data-status={status}>
+    <MainContent aria-label="MapLibre canary" data-mode={mode} data-status={status}>
       <h1>MapLibre canary</h1>
       <p role="status" aria-live="polite">Status: {status}</p>
       <UnmountButton mounted={mounted} onUnmount={onUnmount} />
       <CanaryContainer containerRef={containerRef} />
-    </main>
+    </MainContent>
   );
 }
 

@@ -42,7 +42,7 @@ describe("PrivacyPolicy", () => {
   it("spaces the page off the shared scale rather than one-off pixel margins", () => {
     renderWithLocale(<PrivacyPolicy />);
     expect(screen.getByRole("complementary").className).toContain("mt-9.5");
-    expect(screen.getByRole("main").innerHTML).toContain("mb-10.5");
+    expect(screen.getByRole("navigation").className).toContain("mb-10.5");
     expect(screen.getByRole("main").innerHTML).not.toMatch(/\bm[bt]-\[/u);
   });
 
