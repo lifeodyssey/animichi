@@ -4,13 +4,19 @@ What every credential the delivery lane and the runtime depend on is for, who co
 what breaks if it is rotated. Started 2026-07-29 after setting `ANON_ID_SECRET` blind — the value
 went in with no record anywhere of what it does.
 
-No workflow reads a GitHub secret any more. On 2026-11-23 the owner had 39 of the 44 secrets in
-the three GitHub secret stores — repository, `staging`, `production` — deleted: a read-only
-`gh secret list` had returned 20 repository secrets, 13 on `staging` and 11 on `production` on
-2026-09-23, and returned 4, none and 1 on 2026-11-23. Those five GitHub copies of four names are
-the vendor runtime keys, kept until the owner confirms the production ESC environment holds them
-("What GitHub still holds", below). Every consumer reads from the homes this file describes; the
-five GitHub copies are read by nothing.
+No workflow reads a GitHub secret any more, and **no GitHub secret exists any more**. On
+2026-11-23 the owner had 39 of the 44 secrets in the three GitHub secret stores — repository,
+`staging`, `production` — deleted: a read-only `gh secret list` had returned 20 repository secrets,
+13 on `staging` and 11 on `production` on 2026-09-23, and returned 4, none and 1 on 2026-11-23.
+The remaining five copies of four vendor runtime keys (`GOOGLE_MAPS_API_KEY`, `MIMO_API_KEY`,
+`ZEN_GO_API_KEY` in the repository store, `LOGFIRE_TOKEN` in the repository and `production` stores)
+were read by nothing — a workflow and live source scan of `origin/main` finds zero
+`secrets.<NAME>` references to them, zero real `secrets.X` references anywhere under `.github/`
+(`workflow-credentials.test.rb` keeps it so), and no `secrets: inherit` — and the owner deleted
+them on 2026-12-19. A read-only `gh secret list` against the repository, `staging` and
+`production` stores on 2026-12-19 returns empty in all three. Every credential the delivery
+lane and the runtime depend on is held by the
+OIDC + Pulumi ESC homes this file describes.
 
 Companion to [`deployment.md`](./deployment.md), which covers non-secret runtime config
 (`LOG_LEVEL` and the rest of the runtime vars that never touch a GitHub secret). **Values never
@@ -54,14 +60,14 @@ Where the four kinds of credential live now:
 | Egress deploy (`FLY_API_TOKEN`, a Fly token limited to the egress app, and `ANITABI_EGRESS_EXPECTED_IPV4`, the address it must hold) | Pulumi ESC, under `environmentVariables` in `lifeodyssey/animichi/egress`, owner-set ([`anitabi-egress.md`](./anitabi-egress.md), "What the owner sets up once") | `egress-deploy.yml`, the same way. The token expires; an expired one fails the next deploy and nothing that is running |
 | Staging Access (`CF_ACCESS_CLIENT_ID`, `CF_ACCESS_CLIENT_SECRET`) | Pulumi ESC, under `environmentVariables` of the staging environment only — but nobody sets the value: the environment imports two stack outputs through its `pulumi-stacks` provider | `pulumi/esc-action` in `cd.yml`'s `smoke` job; `esc env open` locally. Full section below, because these two were never GitHub secrets and so are outside the tables' scope |
 
-One owner step outside the repository is still open: pinning the Pulumi Cloud issuer policy from
-`sub: repo:lifeodyssey/animichi:*` to exactly the two environment subjects
-`repo:lifeodyssey/animichi:environment:staging` and `…:environment:production` — the environments
-`cd.yml`'s `stage` and `promote-production` jobs bind; `production-topology.yml`'s `apply-topology`
-job and `egress-deploy.yml`'s `deploy` job bind `production` too, so they add no subject — with both GitHub environments' deployment
-branches restricted to `main` (`docs/adr/0006-platform-over-handwritten-ci.md`, "Identity and
-authorisation boundary"). The step is tracked as #1367, whose card takes the policy text as its
-acceptance evidence.
+The owner pinned the Pulumi Cloud issuer policy on 2026-12-08, tightening it from
+`sub: repo:lifeodyssey/animichi:*` to exactly the environment subjects the deployment jobs bind
+(#1367; the security-review thread on #2178 that tracked the pin was resolved the same day, the
+run's own words: "The trust rule is now tightened"). Both GitHub environments'
+deployment-branch policies are restricted to `main` alone — confirmed by a read-only
+`gh api repos/lifeodyssey/animichi/environments/{staging,production}/deployment-branch-policies`
+on 2026-12-19, each returning exactly `main`
+(`docs/adr/0006-platform-over-handwritten-ci.md`, "Identity and authorisation boundary").
 
 `CLOUDFLARE_ACCOUNT_ID` left this file entirely: it is an account identifier, not a credential. The
 repository variable `vars.CLOUDFLARE_ACCOUNT_ID` was created 2026-09-08 and is what the workflows
@@ -72,24 +78,20 @@ reference to its ESC value; the nightly eval that read it under `environmentVari
 with the Python agent (#1607). Provision the reference explicitly; adding the stack import alone
 does not create it.
 
-### What GitHub still holds (2026-11-23)
+### What GitHub holds (2026-12-19): nothing
 
 The 2026-11-23 deletion took every copy the **GitHub copies** column of "Referenced by nothing"
 below marks `deleted 2026-11-23`, plus the GitHub copies of `CLOUDFLARE_API_TOKEN` and
 `CLOUDFLARE_ACCOUNT_ID` (the workflows read them from ESC and from a repository variable),
 `DEEPSEEK_API_KEY` (the MiMo-only runtime requires no DeepSeek key) and `LOGFIRE_TOKEN`'s
-`staging` copy. A read-only `gh secret list` that day found five GitHub copies
-of four names in the repository, `staging` and `production` stores:
-
-| Secret | Store |
-|---|---|
-| `GOOGLE_MAPS_API_KEY` · `MIMO_API_KEY` · `ZEN_GO_API_KEY` | repository |
-| `LOGFIRE_TOKEN` | repository · `production` |
-
-They are the vendor runtime keys of chain 1 below, and their authority is the Pulumi ESC
-environments. The staging environment is proven to hold them: the staging deploy refuses an empty
-one, and it is green. The production environment has never been exercised, so these GitHub copies
-stay until the owner confirms it holds them.
+`staging` copy. The five copies that day still left — `GOOGLE_MAPS_API_KEY`, `MIMO_API_KEY` and
+`ZEN_GO_API_KEY` in the repository store, `LOGFIRE_TOKEN` in the repository and `production` stores —
+were the vendor runtime keys of chain 1 below, read by nothing and kept only until the owner
+confirmed the production ESC environment holds them. The owner deleted them on 2026-12-19;
+a read-only `gh secret list` against the repository, `staging` and `production` stores the same
+day returns empty in all three. The keys'
+authority is the Pulumi ESC environments. The staging environment is proven to hold them: the
+staging deploy refuses an empty one, and it is green.
 
 ## Three consumption chains
 
