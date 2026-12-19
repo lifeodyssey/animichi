@@ -96,10 +96,10 @@ function chatHandlers(scope: string, ref: SessionRef) {
   };
 }
 
-function createScopedChat(chatUrl: string, scope: string, ref: SessionRef, notify: () => void): Chat<ChatUIMessage> {
+function createScopedChat(chatUrl: string, scope: string, ref: SessionRef, notifyStreamEnd: () => void): Chat<ChatUIMessage> {
   return new Chat<ChatUIMessage>({
     id: scope,
-    transport: createSessionTransport(chatUrl, ref, notify),
+    transport: createSessionTransport(chatUrl, ref, notifyStreamEnd),
     dataPartSchemas,
     ...chatHandlers(scope, ref),
   });
@@ -117,16 +117,16 @@ function switchScopedChat(
   chatUrl: string,
   scope: string,
   ref: SessionRef,
-  notify: () => void,
+  notifyStreamEnd: () => void,
 ): ScopedChat {
   void previous?.chat.stop();
-  return { scope, chat: createScopedChat(chatUrl, scope, ref, notify) };
+  return { scope, chat: createScopedChat(chatUrl, scope, ref, notifyStreamEnd) };
 }
 
-function useScopedChat(chatUrl: string, scope: string, ref: SessionRef, notify: () => void): Chat<ChatUIMessage> {
+function useScopedChat(chatUrl: string, scope: string, ref: SessionRef, notifyStreamEnd: () => void): Chat<ChatUIMessage> {
   const holder = useRef<ScopedChat | null>(null);
   if (holder.current === null || holder.current.scope !== scope) {
-    holder.current = switchScopedChat(holder.current, chatUrl, scope, ref, notify);
+    holder.current = switchScopedChat(holder.current, chatUrl, scope, ref, notifyStreamEnd);
   }
   return holder.current.chat;
 }
@@ -158,10 +158,11 @@ function useRejectionReaders(ref: SessionRef) {
   };
 }
 
-function useTrackerReaders(ref: SessionRef) {
+function useTrackerReaders(ref: SessionRef, streamEndCount: number) {
   const sessionIdOf = useCallback(() => ref.current.id, [ref]);
   const sessionOfferOf = useCallback(() => offerOf(ref), [ref]);
-  return { streamActivity: ref.current.streamActivity, sessionIdOf, sessionOfferOf, ...useOperationReaders(ref), ...useRejectionReaders(ref) };
+  const streamActivityOf = useCallback(() => ref.current.streamActivity, [ref]);
+  return { streamEndCount, streamActivityOf, sessionIdOf, sessionOfferOf, ...useOperationReaders(ref), ...useRejectionReaders(ref) };
 }
 
 /** What the retry reads of the turns this page has posted and replaced. */
@@ -200,19 +201,19 @@ function useSendSelectedPoints({ sendMessage, setMessages }: SendHelpers) {
 }
 
 export function useChatSession(chatUrl: string, sessionId?: string, resume = false) {
-  const [, notify] = useReducer((value: number) => value + 1, 0);
+  const [streamEndCount, notifyStreamEnd] = useReducer((value: number) => value + 1, 0);
   const scope = scopeOf(sessionId);
   const ref = useSessionTracker(sessionId, scope);
-  const chat = useScopedChat(chatUrl, scope, ref, notify);
+  const chat = useScopedChat(chatUrl, scope, ref, notifyStreamEnd);
   useEffect(() => () => { void chat.stop(); }, [chat]);
-  return useChatSessionHelpers(chat, ref, resume);
+  return useChatSessionHelpers(chat, ref, resume, streamEndCount);
 }
 
-function useChatSessionHelpers(chat: Chat<ChatUIMessage>, ref: SessionRef, resume: boolean) {
+function useChatSessionHelpers(chat: Chat<ChatUIMessage>, ref: SessionRef, resume: boolean, streamEndCount: number) {
   const helpers = useChat<ChatUIMessage>({ chat, resume });
   useFallbackAttribution(helpers, ref);
   const selection = useSelectionSends(helpers), retry = { ...useTurnReading(helpers), ...useTurnResend(helpers, ref) };
-  return { ...helpers, ...selection, ...retry, ...useTrackerReaders(ref), ...useTurnReaders(ref) };
+  return { ...helpers, ...selection, ...retry, ...useTrackerReaders(ref, streamEndCount), ...useTurnReaders(ref) };
 }
 
 /** Attribute the turn's assistant message when the server stamped nothing.

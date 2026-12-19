@@ -21,25 +21,26 @@ import { publishPendingClarification } from "./use-conversation-history";
  * response headers: a re-read fired that early consumes the one latch with
  * a verdict that cannot have moved yet. A completed replay whose snapshot
  * was already final never earns this read, and neither does any other turn. */
-function shouldRefetch(chat: ChatSession, history: ConversationHistory, latch: string, latched: string | undefined): boolean {
+function shouldRefetch(streamEnded: ChatSession["streamEnded"], history: ConversationHistory, latch: string, latched: string | undefined): boolean {
   if (latched === latch || history.run?.status !== "running") return false;
-  return chat.streamEnded(history.run.run_id);
+  return streamEnded(history.run.run_id);
 }
 
-function stepRestoreRefetch(chat: ChatSession, history: ConversationHistory, latched: { current: string | undefined }): void {
+function stepRestoreRefetch(streamEnded: ChatSession["streamEnded"], history: ConversationHistory, latched: { current: string | undefined }): void {
   if (history.status !== "success" || history.run === null) return;
   const latch = `${String(history.revision)}:${history.run.run_id}`;
-  if (!shouldRefetch(chat, history, latch, latched.current)) return;
+  if (!shouldRefetch(streamEnded, history, latch, latched.current)) return;
   latched.current = latch;
   history.retry();
 }
 
 export function useRunningRestoreRefetch(chat: ChatSession, history: ConversationHistory): void {
   const latched = useRef<string | undefined>(undefined);
-  const streamActivity = chat.streamActivity;
+  const { streamEnded, streamEndCount } = chat;
   useEffect(() => {
-    stepRestoreRefetch(chat, history, latched);
-  }, [chat, streamActivity, history]);
+    void streamEndCount;
+    stepRestoreRefetch(streamEnded, history, latched);
+  }, [streamEnded, streamEndCount, history]);
 }
 
 /** The snapshot already knows this operation's outcome — a structured answer
@@ -101,17 +102,23 @@ function ownTurnWarrant(chat: ChatSession, history: ConversationHistory, operati
   return `own:${operationId}`;
 }
 
+function stepVerdictRefresh(chat: ChatSession, history: ConversationHistory, latched: Set<string>): void {
+  const warrant = refreshWarrant(chat, history, chat.operationIdOf());
+  if (warrant === undefined || latched.has(warrant)) return;
+  latched.add(warrant);
+  history.retry();
+}
+
 /** One verdict re-read per stream-end warrant, latched so a converging cache
  * never retriggers it and no two ends of the same operation re-read twice. */
 export function useStreamVerdictRefresh(chat: ChatSession, history: ConversationHistory): void {
-  const latched = useRef(new Set<string>());
-  const streamActivity = chat.streamActivity;
+  const latched = useRef(new Set<string>()), chatRef = useRef(chat);
+  chatRef.current = chat;
+  const { status, streamEndCount } = chat;
   useEffect(() => {
-    const warrant = refreshWarrant(chat, history, chat.operationIdOf());
-    if (warrant === undefined || latched.current.has(warrant)) return;
-    latched.current.add(warrant);
-    history.retry();
-  }, [chat, streamActivity, history]);
+    void streamEndCount;
+    if (!isTurnActive(status)) stepVerdictRefresh(chatRef.current, history, latched.current);
+  }, [status, streamEndCount, history]);
 }
 
 /** Publish the page's own newest clarification into the history cache the

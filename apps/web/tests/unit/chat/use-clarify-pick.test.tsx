@@ -93,6 +93,14 @@ describe("useClarifyPickState", () => {
     expect(result.current.status).toBe("idle");
   });
 
+  it("keeps pick and provider value identity stable across unrelated chat object recreations", () => {
+    const chat = chatStub("streaming");
+    const { result, rerender } = renderPickTurn(chat);
+    const firstTurn = result.current;
+    rerender({ chat: { ...chat, messages: [{ id: "m-1", role: "assistant", parts: [] }] } });
+    expect(result.current).toBe(firstTurn);
+    expect(result.current.pick).toBe(firstTurn.pick);
+  });
 });
 
 describe("useClarifyPickState resend", () => {

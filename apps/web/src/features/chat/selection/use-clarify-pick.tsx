@@ -68,18 +68,14 @@ const ClarifyPickContext = createContext<ClarifyPickTurn>(DISABLED_PICK);
 
 type SetPick = (pick: CandidatePick) => void;
 
-function firePick(chat: ChatSession, setStatus: SetSelectionStatus, setLastPick: SetPick, pick: CandidatePick) {
-  if (isTurnActive(chat.status)) return;
-  setLastPick(pick);
-  setStatus("busy");
-  chat.sendCandidatePick(pick);
-}
-
 function usePick(chat: ChatSession, setStatus: SetSelectionStatus, setLastPick: SetPick) {
-  return useCallback(
-    (pick: CandidatePick) => { firePick(chat, setStatus, setLastPick, pick); },
-    [chat, setStatus, setLastPick],
-  );
+  const { sendCandidatePick, status } = chat;
+  return useCallback((pick: CandidatePick) => {
+    if (isTurnActive(status)) return;
+    setLastPick(pick);
+    setStatus("busy");
+    sendCandidatePick(pick);
+  }, [sendCandidatePick, status, setStatus, setLastPick]);
 }
 
 function useResend(chat: ChatSession, lastPick: CandidatePick | undefined, setStatus: SetSelectionStatus) {

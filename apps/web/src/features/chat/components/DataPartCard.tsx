@@ -1,4 +1,5 @@
 import type { ChatDataPart } from "@animichi/contract";
+import { useMemo } from "react";
 import type { ReactNode } from "react";
 import { classifyFailure } from "../lib/error-classifier";
 import type { ChatErrorState } from "../lib/error-classifier";
@@ -75,7 +76,7 @@ function SettledCard({ part, dict, state, superseded, retryable }: SettledProps)
  * intents, whose fallback shows immediately (an error never wears a skeleton).
  */
 export function DataPartCard({ data, dict, superseded, pending = true, retryable }: CardProps) {
-  const part = parseChatDataPart(data);
+  const part = useMemo(() => parseChatDataPart(data), [data]);
   if (!part) return <FallbackCard dict={dict} />;
   const state = classifyFailure({ kind: "envelope", part });
   if (isIntentOnly(part) && state === undefined) {

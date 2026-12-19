@@ -1,4 +1,5 @@
 import type { ChatDataPart } from "@animichi/contract";
+import { useMemo } from "react";
 import { toSearchSpots } from "../lib/spot-clusters";
 import type { ChatDict } from "../i18n";
 import { SearchResult } from "./SearchResult";
@@ -43,13 +44,12 @@ export type SpotRow = Readonly<{
 
 /** C3a/C3b search shape (issue #261 S1.4): spot cards + static map / bubbles. */
 export function SearchCard({ part, dict }: IntentCardProps) {
-  const results = resultsOf(part);
-  return (
-    <div className="grid gap-4">
-      {results?.title ? <h3 className="text-xl font-extrabold leading-snug text-fg">{results.title}</h3> : null}
-      <SearchResult spots={toSearchSpots(results?.rows ?? [])} dict={dict} />
-    </div>
-  );
+  const results = resultsOf(part), rows = results?.rows;
+  const spots = useMemo(() => toSearchSpots(rows ?? []), [rows]);
+  return <div className="grid gap-4">
+    {results?.title ? <h3 className="text-xl font-extrabold leading-snug text-fg">{results.title}</h3> : null}
+    <SearchResult spots={spots} dict={dict} />
+  </div>;
 }
 
 export function ProseCard(_props: IntentCardProps) {
