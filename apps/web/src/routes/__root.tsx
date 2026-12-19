@@ -46,13 +46,24 @@ type RootDocumentProps = Readonly<{
 }>;
 
 
+/** Escape characters that can break out of an inline `<script>` or break JS
+ * string literals (e.g. `</script>`, `<!--`, U+2028/U+2029). */
+function escapeJsonForScript(json: string): string {
+  return json
+    .replaceAll("<", "\\u003c")
+    .replaceAll(">", "\\u003e")
+    .replaceAll("&", "\\u0026")
+    .replaceAll("\u2028", "\\u2028")
+    .replaceAll("\u2029", "\\u2029");
+}
+
 /** Inline script that seeds the versioned runtime config global once (#1013).
  * Uses `?? ` so an earlier-set value (deploy injection or the E2E seam) wins
  * over the SSR default — the ONE artifact never re-bakes env after the browser
  * provides it. */
 export function runtimeConfigInlineScript(config: ReturnType<typeof currentRuntimeConfig>): string {
-  const key = JSON.stringify(RUNTIME_CONFIG_GLOBAL_KEY);
-  const payload = JSON.stringify(config);
+  const key = escapeJsonForScript(JSON.stringify(RUNTIME_CONFIG_GLOBAL_KEY));
+  const payload = escapeJsonForScript(JSON.stringify(config));
   return 'window[' + key + '] ??= ' + payload + ';';
 }
 

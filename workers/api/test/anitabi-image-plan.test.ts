@@ -31,7 +31,7 @@ void test("the origin request uses the shared Anitabi user agent", async (t) => 
   const agents: string[] = [];
   const origin: typeof fetch = (_input, init) => {
     agents.push(new Headers(init?.headers).get("User-Agent") ?? "");
-    return Promise.resolve(new Response("jpeg-bytes", { status: 200 }));
+    return Promise.resolve(new Response("jpeg-bytes", { status: 200, headers: { "Content-Type": "image/jpeg" } }));
   };
   const response = await withCacheDouble(noHitCache(() => Promise.resolve()), () =>
     withImageOrigin(t, origin, () => edgeAppRequest("/img/p.jpg?plan=h360", {})));

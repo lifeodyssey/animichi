@@ -67,8 +67,8 @@ const CONTESTS: readonly Contest[] = [
     body: TURNSTILE_REQUIRED, log: ["auth absent", "turnstile -"] },
   { who: "an admitted visitor's turn", method: "POST", path: "/v1/chat", headers: ADMITTED, vars: {}, status: 429,
     body: RATE_LIMITED_60, log: ["auth absent", `coarse ${VISITOR}`] },
-  { who: "verification, which no limiter meters", method: "POST", path: "/v1/turnstile/verify", headers: SOLVED, vars: {},
-    status: 204, body: "", log: ["auth absent", "turnstile solved-token"] },
+  { who: "verification, which the coarse damper meters", method: "POST", path: "/v1/turnstile/verify", headers: SOLVED, vars: {},
+    status: 429, body: RATE_LIMITED_60, log: ["coarse turnstile:public-read"] },
   { who: "a preflight to the turn", method: "OPTIONS", path: "/v1/chat", headers: PREFLIGHT, vars: {}, status: 404,
     body: NOT_FOUND, log: [] },
   { who: "a preflight to the index", method: "OPTIONS", path: "/v1/conversations", headers: PREFLIGHT, vars: {}, status: 404,
@@ -99,10 +99,10 @@ const CONTESTS: readonly Contest[] = [
     headers: { "CF-Connecting-IP": "203.0.113.7" }, vars: {}, status: 429, body: RATE_LIMITED_60, log: ["coarse ip:203.0.113.7"] },
   { who: "a verified turn", method: "POST", path: "/v1/chat", headers: HUMAN, vars: {}, status: 429, body: RATE_LIMITED_60,
     log: ["auth u1", "coarse authed:u1"] },
-  { who: "a verified index read, which no limiter meters", method: "GET", path: "/v1/conversations", headers: HUMAN, vars: {},
-    status: 200, body: '{"handler":"list","user":"u1","type":"human","session":"-"}', log: ["auth u1", "tier list u1 human -"] },
-  { who: "a verified users read, which no limiter meters", method: "GET", path: "/v1/users/saved-routes", headers: HUMAN, vars: {},
-    status: 200, body: "users GET /v1/users/saved-routes", log: ["auth u1", "users GET /v1/users/saved-routes as u1/human"] },
+  { who: "a verified index read, which the coarse damper meters", method: "GET", path: "/v1/conversations", headers: HUMAN, vars: {},
+    status: 429, body: RATE_LIMITED_60, log: ["auth u1", "coarse authed:u1"] },
+  { who: "a verified users read, which the coarse damper meters", method: "GET", path: "/v1/users/saved-routes", headers: HUMAN, vars: {},
+    status: 429, body: RATE_LIMITED_60, log: ["auth u1", "coarse authed:u1"] },
 ];
 
 for (const contest of CONTESTS) {

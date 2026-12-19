@@ -5,3 +5,9 @@ export function publicReadKey(request: Request): string {
   const ip = request.headers.get("CF-Connecting-IP");
   return ip && ip.length > 0 ? `ip:${ip}` : "public-read";
 }
+
+/** Scope a public read key to a specific surface (e.g. `img` or `turnstile`) so
+ * bursts on one surface cannot exhaust another surface's coarse rate-limit bucket. */
+export function scopedPublicReadKey(scope: string, request: Request): string {
+  return `${scope}:${publicReadKey(request)}`;
+}

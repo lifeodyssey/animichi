@@ -9,7 +9,7 @@ import { authenticatedRateLimitKey, authRateLimitConfigFrom } from "../protect/r
 import { guardPolicy } from "../protect/burst-guard.ts";
 import { forwardPublicCatalog, forwardUsers } from "./forward.ts";
 import { authenticationRejection, gatewayRejection, methodNotAllowed } from "./responses.ts";
-import { publicReadKey } from "./read-key.ts";
+import { publicReadKey, scopedPublicReadKey } from "./read-key.ts";
 import { USERS_ALLOW } from "./users-allow.ts";
 import type { AgentTierGates } from "./agent-tier-route.ts";
 import type { RouteCall } from "./route-table.ts";
@@ -40,8 +40,9 @@ export function tilesResponse({ env, request, ctx }: RouteCall): Promise<Respons
   return handleTiles(request, env.MAP_TILES, ctx);
 }
 
-export function imageResponse({ env, request, ctx }: RouteCall): Promise<Response> {
-  return handleImageProxy(request, ctx, env.DOCS_ASSETS);
+export function imageResponse({ env, request, ctx, route }: RouteCall): Promise<Response> {
+  const guardMiss = () => guardPolicy(env, route.rate, scopedPublicReadKey("img", request), authRateLimitConfigFrom(env));
+  return handleImageProxy(request, ctx, env.DOCS_ASSETS, guardMiss);
 }
 
 export async function publicCatalogResponse({ env, request, route, timing }: RouteCall): Promise<Response> {
@@ -87,6 +88,8 @@ export async function adoptResponse({ env, request, ctx, gates, route }: RouteCa
 
 export async function turnstileVerifyResponse({ env, request, ctx, gates, route }: RouteCall): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed();
+  const guarded = await guardPolicy(env, route.rate, scopedPublicReadKey("turnstile", request), authRateLimitConfigFrom(env));
+  if (guarded !== null) return guarded;
   const auth = await gates.authenticate(request, env, ctx);
   if (auth.ok) return new Response(null, { status: 204 });
   // Only an ABSENT credential may reach the anonymous entry (#441/#452); a

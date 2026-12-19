@@ -9,6 +9,7 @@ import { routeGateway, routingPath, type GatewayApp, type GatewayEnv } from "./g
 import { createTurnstileGate, type TurnstileGate } from "./protect/turnstile.ts";
 import { neonAgentTurnTier, type AgentTurnTier } from "./gateway/agent-turn.ts";
 import { requestIdScope } from "./gateway/request-id.ts";
+import { securityHeaders } from "./gateway/security-headers.ts";
 import type { SessionAdoptionStore } from "./identity/session-adopt.ts";
 
 /** The main Worker app: a pure API and asset gateway. Every route it serves —
@@ -47,6 +48,7 @@ export function createWorkerApp(deps: WorkerDeps): GatewayApp {
   const app = new Hono<GatewayEnv>({ getPath: routingPath });
   // Outermost, so the request ID scopes every route below it, `onError` included.
   app.use("*", requestIdScope);
+  app.use("*", securityHeaders);
   routeGateway(app, resolveGates(deps));
   return app;
 }

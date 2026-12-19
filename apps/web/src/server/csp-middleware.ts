@@ -27,6 +27,8 @@ export const cspMiddleware = createMiddleware({ type: "request" }).server(async 
   const nonce = mintNonce();
   const result = await next({ context: { [CSP_NONCE_CONTEXT_KEY]: nonce } });
   result.response.headers.set("Content-Security-Policy", contentSecurityPolicy(nonce, configuredOrigins()));
+  result.response.headers.set("X-Content-Type-Options", "nosniff");
+  result.response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   return result;
 });
 
