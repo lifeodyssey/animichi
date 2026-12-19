@@ -3,6 +3,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import type { ReactNode, RefObject } from "react";
 import { useLocale } from "../../i18n/LocaleProvider";
 import { mockSignedInUrl } from "../../lib/auth/dev-mock-auth-url";
+import { MOCK_MODE_ENABLED } from "../../lib/auth/mock-mode-flag";
 import { useAuthStatus } from "../../lib/auth/session";
 import { MainContent } from "../../lib/MainContent";
 import { clearTurnstileToken, rememberTurnstileToken } from "../../lib/turnstile/token-store";
@@ -105,7 +106,7 @@ export function MockSignedOutEntry({ loginLabel }: Readonly<{ loginLabel: string
 }
 
 function MissingSiteKeyGate({ dict }: Readonly<{ dict: ChatDict }>) {
-  if (__ANIMICHI_DEV_MOCK__) return <MainContent className="turnstile-entry"><MockSignedOutEntry loginLabel={dict.appbar.login} /></MainContent>;
+  if (MOCK_MODE_ENABLED) return <MainContent className="turnstile-entry"><MockSignedOutEntry loginLabel={dict.appbar.login} /></MainContent>;
   return <MainContent className="turnstile-entry"><RetryOnly {...dict.turnstile} /></MainContent>;
 }
 

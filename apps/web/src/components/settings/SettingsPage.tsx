@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import type { AuthStatus } from "../../lib/auth/session";
+import { MOCK_MODE_ENABLED } from "../../lib/auth/mock-mode-flag";
 import { MainContent } from "../../lib/MainContent";
 import type { ChatDict } from "../../features/chat/i18n";
 import { ByokSettings } from "../../features/chat/components/ByokSettings";
@@ -83,7 +84,7 @@ function SettingsContent(props: Props) {
   return (
     <div className="settings-page__layout">
       <SettingsNav />
-      <MainContent className="settings-page__content"><PreferencesSection />{__ANIMICHI_DEV_MOCK__ ? <DevMockSettings auth={props.auth} /> : null}<ApiKeySection {...props} /><LegalLinks /></MainContent>
+      <MainContent className="settings-page__content"><PreferencesSection />{MOCK_MODE_ENABLED ? <DevMockSettings auth={props.auth} /> : null}<ApiKeySection {...props} /><LegalLinks /></MainContent>
     </div>
   );
 }
