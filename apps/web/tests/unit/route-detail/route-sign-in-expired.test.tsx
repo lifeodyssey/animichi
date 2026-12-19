@@ -48,5 +48,6 @@ describe("/routes/$routeId after the login expires", () => {
     await screen.findByRole("button", { name: "ログイン" });
     expect(router.options.context.queryClient.getQueryData(listSavedRoutesOptions().queryKey)).toBeUndefined();
     expect(router.options.context.queryClient.getQueryData(getSavedRouteOptions(SAVED_ROUTE_ID).queryKey)).toBeUndefined();
+    expect(router.options.context.queryClient.getQueryData(getSavedRouteOptions(COMPLETED_ROUTE_ID).queryKey)).toBeUndefined();
   });
 });

@@ -33,20 +33,44 @@ function queryItinerary(queryClient: QueryClient, pointIds: readonly string[]) {
   return queryClient.query({ ...planItineraryOptions(pointIds), staleTime: "static" });
 }
 
-async function loadRouteAndItinerary(queryClient: QueryClient, routeId: string): Promise<void> {
-  const cached = cachedOwnedRoute(queryClient, routeId);
-  if (cached !== undefined) {
-    await Promise.all([queryRoute(queryClient, routeId), queryItinerary(queryClient, cached.point_ids)]);
-    return;
-  }
-  const route = await queryRoute(queryClient, routeId);
-  await queryItinerary(queryClient, route.point_ids);
+function samePointIds(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((id, index) => id === b[index]);
 }
 
-function handleAccessError(error: unknown): boolean {
+function handleAccessError(error: unknown): void {
   if (isMissingRoute(error)) throw notFoundError();
-  if (isUnauthorized(error)) return false;
+  if (isUnauthorized(error)) return;
   throw error;
+}
+
+async function readOwnedRoute(promise: Promise<SavedRoute>): Promise<SavedRoute | undefined> {
+  try {
+    return await promise;
+  } catch (error) {
+    handleAccessError(error);
+    return undefined;
+  }
+}
+
+type PrefetchedItinerary = ReturnType<typeof startItineraryPrefetch>;
+
+function startItineraryPrefetch(queryClient: QueryClient, pointIds: readonly string[]) {
+  const promise = queryItinerary(queryClient, pointIds);
+  void promise.catch(() => undefined);
+  return { pointIds, promise };
+}
+
+function prefetchCachedItinerary(queryClient: QueryClient, routeId: string): PrefetchedItinerary | undefined {
+  const cached = cachedOwnedRoute(queryClient, routeId);
+  return cached === undefined ? undefined : startItineraryPrefetch(queryClient, cached.point_ids);
+}
+
+async function settleItinerary(queryClient: QueryClient, pointIds: readonly string[], prefetched: PrefetchedItinerary | undefined): Promise<void> {
+  if (prefetched !== undefined && samePointIds(pointIds, prefetched.pointIds)) {
+    await prefetched.promise;
+    return;
+  }
+  await queryItinerary(queryClient, pointIds);
 }
 
 /**
@@ -58,10 +82,10 @@ function handleAccessError(error: unknown): boolean {
 export async function signedInAndOwns(queryClient: QueryClient, routeId: string): Promise<boolean> {
   if (__ANIMICHI_DEV_MOCK__ && !(await getAuthToken())) return false;
   if (!GetSavedRouteInput.safeParse({ id: routeId }).success) throw notFoundError();
-  try {
-    await loadRouteAndItinerary(queryClient, routeId);
-    return true;
-  } catch (error) {
-    return handleAccessError(error);
-  }
+  const routePromise = queryRoute(queryClient, routeId);
+  const prefetched = prefetchCachedItinerary(queryClient, routeId);
+  const route = await readOwnedRoute(routePromise);
+  if (route === undefined) return false;
+  await settleItinerary(queryClient, route.point_ids, prefetched);
+  return true;
 }

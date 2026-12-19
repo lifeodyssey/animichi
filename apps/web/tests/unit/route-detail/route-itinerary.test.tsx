@@ -85,4 +85,11 @@ describe("/routes/$routeId language", () => {
     await openRoute();
     expect(await screen.findByText("出错了")).toBeTruthy();
   });
+
+  it("renders the error page rather than 404 when the route exists but itinerary planning returns 404", async () => {
+    server.use(http.post(ROUTE_PLANNING_URL, () => HttpResponse.json({ code: "NOT_FOUND", message: "missing" }, { status: 404 })));
+    await openRoute();
+    expect(await screen.findByText("エラーが発生しました")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "404" })).toBeNull();
+  });
 });

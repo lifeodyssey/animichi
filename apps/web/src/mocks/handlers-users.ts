@@ -72,7 +72,7 @@ function saveRouteHandler() {
   return ({ request }: { request: Request }): Promise<HttpResponse<JsonBodyType>> => handleSaveRoute(request);
 }
 
-function getRouteHandler() {
+function getSavedRouteResponse() {
   return ({ request, params }: { request: Request; params: { routeId?: string | readonly string[] } }): HttpResponse<JsonBodyType> => {
     const refused = unauthorizedFor(request);
     if (refused !== undefined) return refused;
@@ -95,7 +95,7 @@ function deleteRouteHandler() {
 export function userHandlers(origin: string) {
   return [
     http.get(`${origin}/v1/users/saved-routes`, listRoutes),
-    http.get(`${origin}/v1/users/saved-routes/:routeId`, getRouteHandler()),
+    http.get(`${origin}/v1/users/saved-routes/:routeId`, getSavedRouteResponse()),
     http.post(`${origin}/v1/users/saved-routes`, saveRouteHandler()),
     http.delete(`${origin}/v1/users/saved-routes/:routeId`, deleteRouteHandler()),
   ];

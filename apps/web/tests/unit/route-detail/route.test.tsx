@@ -3,23 +3,37 @@
  */
 import { RouterProvider } from "@tanstack/react-router";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { http } from "msw";
+import { http, HttpResponse } from "msw";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getSavedRouteOptions, listSavedRoutesOptions, liveRouteDetailPort, planItineraryOptions } from "../../../src/features/route-detail/hooks";
 import { getRouter } from "../../../src/router";
 import { setLanguages } from "../_i18n";
-import { routePlanningItineraryHandler } from "../../msw/route-planning-itinerary";
+import { plannedItineraryFixture, ROUTE_PLANNING_URL } from "../../msw/fixtures";
+import { routePlanningItineraryHandler, routePlanningItineraryWithOrder } from "../../msw/route-planning-itinerary";
 import { server } from "../../msw/node";
 import {
   COMPLETED_ROUTE_ID,
   EMPTY_ROUTE_ID,
   SAVED_ROUTE_ID,
+  USER_SAVED_ROUTE_URL,
   USER_SAVED_ROUTES_URL,
   userSavedRouteHandler,
   userSavedRouteNotOwnedHandler,
   userSavedRouteOutageHandler,
   userSavedRoutesHandler,
 } from "../../msw/user-routes";
+
+function makeDeferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((res) => { resolve = res; });
+  return { promise, resolve };
+}
+
+function seedSavedRouteList(router: ReturnType<typeof getRouter>, pointIds: readonly string[]) {
+  router.options.context.queryClient.setQueryData(listSavedRoutesOptions().queryKey, {
+    saved_routes: [{ id: SAVED_ROUTE_ID, title: "Suga Shrine loop", point_ids: [...pointIds], status: "saved", saved_at: null, updated_at: "2026-07-18T00:00:00.000Z" }],
+  });
+}
 
 afterEach(cleanup);
 beforeEach(() => {
@@ -35,7 +49,7 @@ async function openRoute(routeId: string, search: Readonly<{ hl?: "ja" | "zh" | 
   return router;
 }
 
-describe("/routes/$routeId loader", () => {
+describe("/routes/$routeId prefetch", () => {
   it("fetches only the requested route and prefetches its itinerary without listing all saved routes", async () => {
     const listCalled = vi.fn();
     server.use(http.get(USER_SAVED_ROUTES_URL, () => { listCalled(); return new Response(null, { status: 500 }); }));
@@ -49,16 +63,45 @@ describe("/routes/$routeId loader", () => {
   });
 
   it("parallelizes single-route and itinerary prefetch when the saved-routes list is already cached", async () => {
+    const [routeStarted, releaseRoute, itineraryStarted, releaseItinerary] = [makeDeferred(), makeDeferred(), makeDeferred(), makeDeferred()];
+    server.use(
+      http.get(USER_SAVED_ROUTE_URL, async () => {
+        routeStarted.resolve();
+        await releaseRoute.promise;
+        return HttpResponse.json({ id: SAVED_ROUTE_ID, title: "Suga Shrine loop", point_ids: ["p1", "p2", "p3"], status: "saved", saved_at: null, updated_at: "2026-07-18T00:00:00.000Z" });
+      }),
+      http.post(ROUTE_PLANNING_URL, async () => {
+        itineraryStarted.resolve();
+        await releaseItinerary.promise;
+        return HttpResponse.json(plannedItineraryFixture);
+      }),
+    );
     const router = getRouter();
     router.options.context.queryClient.setDefaultOptions({ queries: { retry: false } });
-    router.options.context.queryClient.setQueryData(listSavedRoutesOptions().queryKey, {
-      saved_routes: [{ id: SAVED_ROUTE_ID, title: "Suga Shrine loop", point_ids: ["p1", "p2", "p3"], status: "saved", saved_at: null, updated_at: "2026-07-18T00:00:00.000Z" }],
-    });
-    await router.navigate({ to: "/routes/$routeId", params: { routeId: SAVED_ROUTE_ID }, search: {} });
+    seedSavedRouteList(router, ["p1", "p2", "p3"]);
+    const nav = router.navigate({ to: "/routes/$routeId", params: { routeId: SAVED_ROUTE_ID }, search: {} });
+    await Promise.all([routeStarted.promise, itineraryStarted.promise]);
+    releaseRoute.resolve();
+    releaseItinerary.resolve();
+    await nav;
     render(<RouterProvider router={router} />);
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Suga Shrine loop");
     expect(router.options.context.queryClient.getQueryData(planItineraryOptions(["p1", "p2", "p3"]).queryKey)?.point_count).toBeGreaterThan(0);
   });
+
+  it("prefetches the fresh itinerary when cached saved-route point_ids are stale", async () => {
+    server.use(routePlanningItineraryWithOrder(["p1", "p2", "p3"]));
+    const router = getRouter();
+    router.options.context.queryClient.setDefaultOptions({ queries: { retry: false } });
+    seedSavedRouteList(router, ["p-stale"]);
+    await router.navigate({ to: "/routes/$routeId", params: { routeId: SAVED_ROUTE_ID }, search: {} });
+    render(<RouterProvider router={router} />);
+    expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Suga Shrine loop");
+    expect(router.options.context.queryClient.getQueryData(planItineraryOptions(["p1", "p2", "p3"]).queryKey)?.point_count).toBe(3);
+  });
+});
+
+describe("/routes/$routeId loader", () => {
 
   it("renders the matched route's title in the hero", async () => {
     await openRoute(SAVED_ROUTE_ID);
@@ -81,8 +124,11 @@ describe("/routes/$routeId loader", () => {
   });
 
   it("returns the branded 404 for a malformed non-uuid route id without calling the server", async () => {
+    const singleRouteCalled = vi.fn();
+    server.use(http.get(USER_SAVED_ROUTE_URL, () => { singleRouteCalled(); return new Response(null, { status: 500 }); }));
     await openRoute("not-a-uuid");
     expect(await screen.findByRole("heading", { name: "404" })).toBeTruthy();
+    expect(singleRouteCalled).not.toHaveBeenCalled();
   });
 
   it("returns the branded 404 when the route belongs to another user", async () => {
