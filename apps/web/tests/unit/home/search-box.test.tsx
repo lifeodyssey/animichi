@@ -33,4 +33,14 @@ describe("SearchBox", () => {
     fireEvent.keyDown(screen.getByRole("searchbox"), { key: "a" });
     expect(onSubmit).not.toHaveBeenCalled();
   });
+
+  it("ignores empty or whitespace-only submissions", () => {
+    const onSubmit = vi.fn();
+    renderWithLocale(<SearchBox onSubmit={onSubmit} />);
+    const input = screen.getByRole("searchbox");
+    fireEvent.change(input, { target: { value: "   " } });
+    fireEvent.click(screen.getByRole("button", { name: "ルートを作る" }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
 });
