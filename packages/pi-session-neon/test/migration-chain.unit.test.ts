@@ -32,28 +32,32 @@ void test("the package owns one contiguous migration chain ending at the contrac
     .filter((entry) => entry.isDirectory())
     .map((entry) => entry.name)
     .sort();
-  assert.equal(names.length, 5);
+  assert.equal(names.length, 6);
   const manifests = await Promise.all(names.map(async (name) => {
     const path = join(migrationRoot, name, "migration.json");
     return JSON.parse(await readFile(path, "utf8")) as MigrationManifest;
   }));
   const first = manifests[0];
-  const second = manifests[1];
-  const third = manifests[2];
-  const fourth = manifests[3];
-  const fifth = manifests[4];
   assert.ok(first);
-  assert.ok(second);
-  assert.ok(third);
-  assert.ok(fourth);
-  assert.ok(fifth);
   assert.equal(first.from, null);
   assert.match(first.to, /^[a-f0-9]{64}$/);
-  assert.equal(second.from, first.to);
-  assert.equal(third.from, second.to);
-  assert.equal(fourth.from, third.to);
-  assert.equal(fifth.from, fourth.to);
-  assert.equal(fifth.to, contractJson.storage.storageHash);
+  for (let index = 1; index < manifests.length; index += 1) {
+    assert.equal(manifests[index]?.from, manifests[index - 1]?.to);
+  }
+  assert.equal(manifests.at(-1)?.to, contractJson.storage.storageHash);
+});
+
+void test("the perf_query_indexes migration installs and proves the targeted query indexes", async () => {
+  const opsPath = join(migrationRoot, "20261219T1152_perf_query_indexes", "ops.json");
+  const operations = JSON.parse(await readFile(opsPath, "utf8")) as MigrationOperation[];
+  const installed = operations.find(({ id }) => id === "perf-query-indexes");
+  assert.ok(installed);
+  const sql = [...(installed.execute ?? []), ...installed.postcheck].map((step) => step.sql).join("\n");
+  assert.match(sql, /\(rating DESC NULLS LAST\)/);
+  assert.match(sql, /points_count > 0/);
+  assert.match(sql, /\(user_id, updated_at DESC, id DESC\)/);
+  const pendingSql = executedSql(operations);
+  assert.match(pendingSql, /agent_admissions_session_pending/);
 });
 
 void test("the baseline owns extension checks and no retired coordinate synchronizer", async () => {

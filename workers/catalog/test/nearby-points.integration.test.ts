@@ -1,6 +1,6 @@
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { nearbyGeoPort, nearbyDetailsPort, MAX_RESULTS } from "../src/adapters/outbound/nearby-points";
+import { nearbyGeoPort, MAX_RESULTS } from "../src/adapters/outbound/nearby-points";
 import { MAX_RADIUS_M, nearbyPoints } from "../src/application/nearby-points";
 import { acquireCatalogRuntime, catalogPrisma, type CatalogPrisma, type CatalogRuntime } from "../src/db/prisma";
 import { databaseDescribe, planeDatabaseUrl, truncateCatalogPool } from "./integration-db";
@@ -33,9 +33,9 @@ let pool: pg.Pool;
 let runtime: CatalogRuntime;
 let prisma: CatalogPrisma;
 
-/** The use case over the real adapters, through one request's Prisma seam. */
+/** The use case over the real adapter, through one request's Prisma seam. */
 function around(lat: number, lng: number, radius_m: number) {
-  return nearbyPoints(nearbyGeoPort(prisma), nearbyDetailsPort(prisma), { lat, lng, radius_m });
+  return nearbyPoints(nearbyGeoPort(prisma), { lat, lng, radius_m });
 }
 
 /**
@@ -158,7 +158,7 @@ databaseDescribe("the nearby path's rows and failures (#1628)", () => {
     const spentPrisma = catalogPrisma(spent);
     await spent[Symbol.asyncDispose]();
     const failure = await nearbyPoints(
-      nearbyGeoPort(spentPrisma), nearbyDetailsPort(spentPrisma), {
+      nearbyGeoPort(spentPrisma), {
         lat: WASHINOMIYA_ORIGIN.lat, lng: WASHINOMIYA_ORIGIN.lng, radius_m: 1_000,
       },
     ).then(() => null, (error: unknown) => error);

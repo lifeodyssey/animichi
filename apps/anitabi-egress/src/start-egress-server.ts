@@ -175,8 +175,9 @@ function connectTimedOut(): Error {
   return new Error("the ceiling store's connection was not established within its timeout");
 }
 
-/** A `net.Socket`, reduced to the four things the store's injected seam uses. */
+/** A `net.Socket`, reduced to the operations the store's injected seam uses. */
 function storeSocket(socket: Socket): StoreSocket {
+  socket.unref();
   return {
     write: (data) => socket.write(data),
     destroy: () => socket.destroy(),

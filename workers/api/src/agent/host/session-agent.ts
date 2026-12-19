@@ -20,6 +20,7 @@ import { bootstrapNativeSession } from "./native-bootstrap.ts";
 import { installPlatformCompaction } from "./platform-compaction.ts";
 import { watchableReplay } from "./watchable-replay.ts";
 import { ConfiguredOperations } from "./configured-operations.ts";
+import { reconcilePendingSelections, recoverBeforeModelTurn, recoverBeforeSelection } from "./pre-turn-recovery.ts";
 import type { SessionDomain } from "./session-domain.ts";
 import type { ByokCredentialParts } from "../byok/byok-credential.ts";
 import type { Env } from "../../env.ts";
@@ -127,8 +128,8 @@ export class SessionAgent extends Agent<Env> {
 
   async #submit(request: ModelAdmissionRequest, options: AdmissionOptions, credential: ByokCredentialParts | undefined, session: Session, lane: AgentLane, context: Context) {
     const { operations } = this.#requireDomain();
-    if (await this.#reconcileSelections(lane, context)) return { kind: "blocked", operationId: null } as const;
-    await this.#reconcileBeforeAdmission(session, lane, context);
+    const { blocked } = await recoverBeforeModelTurn(this.#recoveryPorts(session, lane, context));
+    if (blocked) return { kind: "blocked", operationId: null } as const;
     const outcome = await operations.admit(session, lane, context, request, options, credential);
     if (outcome.operationId && outcome.kind !== "rejected") await this.scheduleOperationWake(outcome.operationId);
     return outcome;
@@ -163,29 +164,37 @@ export class SessionAgent extends Agent<Env> {
   async submitSelection(request: SelectionSubmission): Promise<Response> {
     if (request.sessionId !== this.name) return selectionResponse({ kind: "forbidden" }, this.name);
     return this.withSession(async (session, lane, context) => {
-      await this.#reconcileBeforeAdmission(session, lane, context);
-      await this.#reconcileSelections(lane, context);
+      const db = this.#requireDomain().business;
+      await recoverBeforeSelection(this.#recoveryPorts(session, lane, context));
       await this.schedule(0, "wakeSession", { requestKey: request.clientMessageId }, { idempotent: true });
-      const outcome = await submitSelection(this.#requireDomain().business, lane, context, request, createCatalogClient((input) => this.env.CATALOG.fetch(input)));
+      const outcome = await submitSelection(db, lane, context, request, createCatalogClient((input) => this.env.CATALOG.fetch(input)));
       return selectionResponse(outcome, this.name);
     });
   }
 
-  async #reconcileSelections(lane: AgentLane, context: Context) {
+  #recoveryPorts(session: Session, lane: AgentLane, context: Context) {
     const db = this.#requireDomain().business;
-    const pending = await scanSelectionIntents(db, this.name);
-    for (const admission of pending) await reconcileSelectionIntent(db, lane, context, admission, createCatalogClient((input) => this.env.CATALOG.fetch(input)));
-    return (await scanSelectionIntents(db, this.name)).length > 0;
+    const catalog = () => createCatalogClient((input) => this.env.CATALOG.fetch(input));
+    return {
+      scanSelections: () => scanSelectionIntents(db, this.name),
+      scanAdmissions: () => scanAdmissionIntents(db, this.name),
+      scanUnsettled: () => scanUnsettledOperations(db, this.name),
+      reconcileSelection: (admission: Awaited<ReturnType<typeof scanSelectionIntents>>[number]) => reconcileSelectionIntent(db, lane, context, admission, catalog()),
+      reconcileAdmission: (admission: Awaited<ReturnType<typeof scanAdmissionIntents>>[number]) => this.#reconcileAdmission(lane, context, admission),
+      settleOperation: (obligation: Awaited<ReturnType<typeof scanUnsettledOperations>>[number]) => this.#settleOperation(session, lane, obligation.operationId, context),
+    };
   }
 
-  async #reconcileBeforeAdmission(session: Session, lane: AgentLane, context: Context) {
+  async #reconcileSelections(lane: AgentLane, context: Context) {
     const db = this.#requireDomain().business;
-    const admissions = await scanAdmissionIntents(db, this.name);
-    for (const admission of admissions) {
-      if (admission.operationId === null) throw new Error("A model admission has no operation ID");
-      await reconcileModelAdmission(db, lane, context, { sessionId: this.name, operationId: admission.operationId }, Date.now());
-    }
-    await this.#settleDiscovered(session, lane, context);
+    const scan = () => scanSelectionIntents(db, this.name);
+    return reconcilePendingSelections(await scan(), scan, (admission) =>
+      reconcileSelectionIntent(db, lane, context, admission, createCatalogClient((input) => this.env.CATALOG.fetch(input))));
+  }
+
+  async #reconcileAdmission(lane: AgentLane, context: Context, admission: Awaited<ReturnType<typeof scanAdmissionIntents>>[number]) {
+    if (admission.operationId === null) throw new Error("A model admission has no operation ID");
+    await reconcileModelAdmission(this.#requireDomain().business, lane, context, { sessionId: this.name, operationId: admission.operationId }, Date.now());
   }
 
   async #advanceOperation(session: Session, lane: AgentLane, operationId: string, context: Context) {

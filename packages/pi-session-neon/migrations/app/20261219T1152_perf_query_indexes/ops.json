@@ -1,0 +1,79 @@
+[
+  {
+    "id": "index.agent_admissions.agent_admissions_session_pending_e3e4c605",
+    "label": "Create index \"agent_admissions_session_pending_e3e4c605\" on \"agent_admissions\"",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "agent_admissions_session_pending_e3e4c605",
+        "table": "agent_admissions"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure index \"agent_admissions_session_pending_e3e4c605\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"agent_admissions_session_pending_e3e4c605\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"agent_admissions_session_pending_e3e4c605\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "create index \"agent_admissions_session_pending_e3e4c605\"",
+        "sql": "CREATE INDEX \"agent_admissions_session_pending_e3e4c605\" ON \"public\".\"agent_admissions\" (\"session_id\", \"kind\", \"id\") WHERE (state IN ('pending', 'accepted'))",
+        "params": []
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify index \"agent_admissions_session_pending_e3e4c605\" exists on \"agent_admissions\" with the planned definition",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_class\" AS \"c\" INNER JOIN \"pg_index\" AS \"i\" ON \"i\".\"indexrelid\" = \"c\".\"oid\" INNER JOIN \"pg_am\" AS \"m\" ON \"m\".\"oid\" = \"c\".\"relam\" WHERE (\"c\".\"oid\" = to_regclass($1) AND (\"c\".\"relkind\" = $2 OR \"c\".\"relkind\" = $3) AND \"i\".\"indrelid\" = to_regclass($4) AND NOT (\"i\".\"indisunique\") AND \"m\".\"amname\" = $5 AND (\"i\".\"indexprs\" IS NULL AND (SELECT coalesce(jsonb_agg(key_attribute.attname ORDER BY key_column.position), '[]'::jsonb) FROM unnest(\"i\".\"indkey\"::int2[]) WITH ORDINALITY AS key_column(attnum, position) JOIN pg_attribute key_attribute ON key_attribute.attrelid = \"i\".\"indrelid\" AND key_attribute.attnum = key_column.attnum) = ($6)::jsonb) AND \"i\".\"indpred\" IS NOT NULL)) AS \"result\"",
+        "params": [
+          "\"public\".\"agent_admissions_session_pending_e3e4c605\"",
+          "i",
+          "I",
+          "\"public\".\"agent_admissions\"",
+          "btree",
+          "[\"session_id\",\"kind\",\"id\"]"
+        ]
+      }
+    ]
+  },
+  {
+    "id": "perf-query-indexes",
+    "label": "Create descending and nulls-last query indexes on bangumi and saved_routes",
+    "operationClass": "additive",
+    "target": {
+      "id": "postgres"
+    },
+    "precheck": [],
+    "execute": [
+      {
+        "description": "create the popular bangumi partial descending nulls-last index",
+        "sql": "CREATE INDEX \"idx_bangumi_popular_e80ee398\"\n  ON \"public\".\"bangumi\" (rating DESC NULLS LAST)\n  WHERE (points_count > 0)"
+      },
+      {
+        "description": "create the owner-scoped saved_routes descending index",
+        "sql": "CREATE INDEX \"idx_saved_routes_user_updated\"\n  ON \"public\".\"saved_routes\" (user_id, updated_at DESC, id DESC)"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify idx_bangumi_popular_e80ee398 orders rating DESC NULLS LAST where points_count > 0",
+        "sql": "\n  SELECT indexdef LIKE '%(rating DESC NULLS LAST)%' AND indexdef LIKE '%points_count > 0%' AS result\n  FROM pg_indexes\n  WHERE schemaname = 'public' AND indexname = 'idx_bangumi_popular_e80ee398'"
+      },
+      {
+        "description": "verify idx_saved_routes_user_updated orders updated_at DESC, id DESC",
+        "sql": "\n  SELECT indexdef LIKE '%(user_id, updated_at DESC, id DESC)%' AS result\n  FROM pg_indexes\n  WHERE schemaname = 'public' AND indexname = 'idx_saved_routes_user_updated'"
+      }
+    ]
+  }
+]

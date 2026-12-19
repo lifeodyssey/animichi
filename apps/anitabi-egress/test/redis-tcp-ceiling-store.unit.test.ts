@@ -69,10 +69,10 @@ void describe("RedisTcpCeilingStore", () => {
     assert.deepEqual(dialled, [PRIVATE_URL], "the destination is the environment's, never a request's");
   });
 
-  void it("closes the connection it opened once the answer is in", async () => {
+  void it("keeps the connection open for reuse once the answer is in", async () => {
     const { store, socket } = storeOverSocket(["+OK\r\n:1\r\n"]);
     await store.admit(REQUEST);
-    assert.equal(socket.closed(), true);
+    assert.equal(socket.closed(), false);
   });
 
   void it("sends the address's own credential as AUTH, ahead of the window, in the same write", async () => {

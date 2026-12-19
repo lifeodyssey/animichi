@@ -3,9 +3,12 @@ import {
   AUTHORIZATION_HEADER, CATALOG_ITINERARY_PATH, REQUEST_ID_HEADER, USER_IDENTITY_HEADER, USER_TYPE_HEADER,
 } from "@animichi/contract/internal-binding";
 import type { RoutePlanningInput } from "@animichi/contract/route-planning";
+import { cacheWrite, type CacheWriteContext } from "../proxy/cache-write.ts";
 import { currentRequestId } from "./request-id.ts";
 
 const PUBLIC_CATALOG_HEADERS = ["Accept"] as const;
+const UNCACHEABLE_DIRECTIVES = new Set(["no-store", "no-cache", "private"]);
+const SENSITIVE_VARY_TOKENS = new Set(["*", "cookie", "authorization"]);
 
 /** Rebuild anonymous catalog headers from a minimal, non-sensitive allowlist,
  * plus this request's ID. */
@@ -33,9 +36,77 @@ function forwardedMethod(request: Request): string {
   return request.method === "HEAD" ? "GET" : request.method;
 }
 
-/** Forward an allowlisted anonymous read to the private CATALOG binding. */
-export function forwardPublicCatalog(env: Env, request: Request): Promise<Response> {
-  return env.CATALOG.fetch(new Request(request, { method: forwardedMethod(request), headers: publicCatalogHeaders(request) }));
+/** `caches.default` on workerd; `undefined` under plain Node test runners. */
+function defaultEdgeCache(): Cache | undefined {
+  return typeof caches === "undefined" ? undefined : caches.default;
+}
+
+/** Header-free GET cache key so per-user auth/cookies never leak into the cache. */
+function publicCatalogCacheKey(request: Request): Request {
+  return new Request(request.url, { method: "GET" });
+}
+
+function parseCacheControlDirectives(header: string): Map<string, string | null> {
+  const directives = new Map<string, string | null>();
+  for (const raw of header.split(",")) {
+    const trimmed = raw.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf("=");
+    const key = (eq === -1 ? trimmed : trimmed.slice(0, eq)).trim().toLowerCase();
+    directives.set(key, eq === -1 ? null : trimmed.slice(eq + 1).trim());
+  }
+  return directives;
+}
+
+function positiveSeconds(value: string | null | undefined): boolean {
+  if (!value) return false;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed > 0;
+}
+
+function hasSensitiveVary(headers: Headers): boolean {
+  const vary = headers.get("Vary");
+  if (!vary) return false;
+  return vary.split(",").some((token) => SENSITIVE_VARY_TOKENS.has(token.trim().toLowerCase()));
+}
+
+/** Only 200 public GET responses with explicit shared/freshness directives and no
+ * cookies or auth-dependent Vary are eligible for edge caching. */
+function isCacheablePublicResponse(response: Response): boolean {
+  if (response.status !== 200 || response.headers.has("Set-Cookie") || hasSensitiveVary(response.headers)) return false;
+  const cacheControl = response.headers.get("Cache-Control");
+  if (!cacheControl) return false;
+  const directives = parseCacheControlDirectives(cacheControl);
+  for (const forbidden of UNCACHEABLE_DIRECTIVES) if (directives.has(forbidden)) return false;
+  return directives.has("s-maxage") ? positiveSeconds(directives.get("s-maxage")) : positiveSeconds(directives.get("max-age"));
+}
+
+async function matchEdgeCache(cache: Cache, key: Request): Promise<Response | undefined> {
+  try {
+    return await cache.match(key);
+  } catch {
+    return undefined;
+  }
+}
+
+function storeEdgeCache(cache: Cache, key: Request, response: Response, ctx?: CacheWriteContext): void {
+  const write = cache.put(key, response.clone());
+  if (ctx) cacheWrite(ctx, write, "edge_catalog_cache_write_failed");
+  else void write.catch(() => undefined);
+}
+
+/** Forward an allowlisted anonymous read to the private CATALOG binding,
+ * caching safe, cacheable public GET responses in Cloudflare `caches.default`. */
+export async function forwardPublicCatalog(env: Env, request: Request, ctx?: CacheWriteContext): Promise<Response> {
+  const cache = request.method === "GET" ? defaultEdgeCache() : undefined;
+  const cacheKey = cache ? publicCatalogCacheKey(request) : undefined;
+  if (cache && cacheKey) {
+    const cached = await matchEdgeCache(cache, cacheKey);
+    if (cached) return cached;
+  }
+  const response = await env.CATALOG.fetch(new Request(request, { method: forwardedMethod(request), headers: publicCatalogHeaders(request) }));
+  if (cache && cacheKey && isCacheablePublicResponse(response)) storeEdgeCache(cache, cacheKey, response, ctx);
+  return response;
 }
 
 /** The worker-verified identity replaces the caller's own headers. */
