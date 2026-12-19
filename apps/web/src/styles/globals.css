@@ -51,6 +51,14 @@
   /* Modal mask scrim (the login dialog). */
   --color-overlay: rgb(0 0 0 / 45%);
   --color-focus: #ffcc00;
+  /* Dual-color focus ring pair (WCAG 2.2 SC 1.4.11 / W3C C40 + C45): keeps
+   * --color-focus aligned with --animal-focus-yellow while pairing it with a
+   * dark outer ring (#3d2b1c: 8.90:1 against #ffcc00, 11.05:1 on --color-bg,
+   * 12.07:1 on --color-card, 12.61:1 on --color-paper). */
+  --color-focus-ring: #3d2b1c;
+  --focus-ring-inner: var(--color-focus);
+  --focus-ring-outer: var(--color-focus-ring);
+  --focus-ring-shadow: 0 0 0 2px var(--focus-ring-inner);
   --color-success-fg: #6fba2c;
   --color-warning-fg: #f5c31c;
   --color-error-fg: #e05a5a;
@@ -192,6 +200,7 @@
   --color-border-soft: var(--color-border-soft);
   --color-overlay: var(--color-overlay);
   --color-focus: var(--color-focus);
+  --color-focus-ring: var(--color-focus-ring);
   --color-success-fg: var(--color-success-fg);
   --color-warning-fg: var(--color-warning-fg);
   --color-error-fg: var(--color-error-fg);
@@ -588,6 +597,12 @@ button, input, select, textarea, [role="button"] {
   --color-switch-off: #4c4132;
   --color-switch-off-border: #7d6d52;
   --shadow-switch-off: inset 0 2px 4px rgb(0 0 0 / 35%);
+  /* Night dual-color focus ring: dark inner halo separates #ffcc00 (10.07:1 to
+   * 11.40:1 on night surfaces) from bright brand buttons (--color-primary /
+   * --color-gold). */
+  --color-focus-ring: #201a12;
+  --focus-ring-inner: var(--color-focus-ring);
+  --focus-ring-outer: var(--color-focus);
 }
 
 [data-theme="night"] body {
@@ -621,6 +636,22 @@ button, input, select, textarea, [role="button"] {
   }
 }
 
+/* Shared dual-color focus indicator (W3C C40 + C45 + G195): combines a solid
+ * CSS outline (preserved in Forced Colors Mode) with a contrasting box-shadow
+ * halo so keyboard focus meets >= 3:1 contrast on light, dark, and photo
+ * surfaces alike. */
+@utility focus-ring {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring-shadow);
+}
+
+@utility focus-ring-press {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring-shadow), var(--shadow-press);
+}
+
 /* Doorway search box: the package input's inks miss AA on its own cream field
  * (#fffbe7) — the hardcoded base #8a7b66 reads 3.95:1 and the placeholder var
  * (--animal-text-color-disabled, #c4b89e) 1.9:1. The var remap follows the
@@ -629,6 +660,11 @@ button, input, select, textarea, [role="button"] {
  * typed text --color-fg 6.0:1, placeholder --color-muted-fg 5.6:1. */
 .animal-input-wrapper {
   --animal-text-color-disabled: var(--color-muted-fg);
+}
+.animal-input-wrapper:has(.animal-input-control:focus-visible) {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring-shadow), var(--animal-shadow-input, 0 3px 0 0 var(--shadow-3d));
 }
 .animal-input-control {
   color: var(--color-fg);
@@ -647,7 +683,7 @@ button, input, select, textarea, [role="button"] {
   overflow: hidden;
   white-space: nowrap;
   clip-path: inset(50%);
-  border: 2px solid var(--color-focus);
+  border: 2px solid var(--color-border);
   border-radius: 8px;
   background: var(--color-paper);
   color: var(--color-fg);
@@ -658,6 +694,9 @@ button, input, select, textarea, [role="button"] {
   height: auto;
   padding: 12px 20px;
   clip-path: none;
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring-shadow);
 }
 
 /* Design spec `cardPop`: a card lands slightly under size and settles. ONE

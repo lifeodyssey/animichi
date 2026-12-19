@@ -19,9 +19,9 @@ export function SearchBox({ onSubmit }: SearchBoxProps) {
   const home = useDict().home;
   const box = useSearchBox(onSubmit);
   return (
-    <div className="flex gap-2 rounded-2xl bg-[var(--color-card)] p-2 shadow-sm">
-      <input type="search" className="flex-1 rounded-xl bg-transparent px-3 py-2 text-[var(--color-fg)] outline-none" value={box.query} placeholder={home.search_placeholder} aria-label={home.search_placeholder} onChange={box.onChange} onKeyDown={box.onKeyDown} />
-      <button type="button" className="rounded-xl bg-[var(--color-primary)] px-4 py-2 font-bold text-[var(--color-primary-ink)]" onClick={box.submit}>{home.search_cta}</button>
+    <div className="flex gap-2 rounded-2xl bg-card p-2 shadow-sm">
+      <input type="search" className="flex-1 rounded-xl bg-transparent px-3 py-2 text-fg focus-visible:focus-ring" value={box.query} placeholder={home.search_placeholder} aria-label={home.search_placeholder} onChange={box.onChange} onKeyDown={box.onKeyDown} />
+      <button type="button" className="rounded-xl bg-primary px-4 py-2 font-bold text-primary-ink focus-visible:focus-ring" onClick={box.submit}>{home.search_cta}</button>
     </div>
   );
 }

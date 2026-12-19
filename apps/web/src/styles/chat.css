@@ -420,7 +420,9 @@
 }
 
 .turnstile-gate__retry:focus-visible {
-  outline: 2px solid var(--color-focus);
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring-shadow), 0 3px 0 var(--shadow-3d);
 }
 
 /* WCAG 2.2.2 Pause/Stop/Hide (+ 2.3.3): decorative looping motion yields to
