@@ -1,5 +1,7 @@
 import { usersContract } from "@animichi/contract";
 import { implement } from "@orpc/server";
+import { getSavedRoute as getSavedRouteAction } from "./application/get-saved-route";
+import type { SingleSavedRouteReader } from "./application/get-saved-route";
 import { listSavedRoutes as listSavedRoutesAction } from "./application/list-saved-routes";
 import { deleteSavedRoute as deleteSavedRouteAction } from "./application/delete-saved-route";
 import type { DeleteSavedRouteStore } from "./application/delete-saved-route";
@@ -25,7 +27,7 @@ const os = implement(usersContract)
   .$context<UsersContext>();
 
 /** Stateless Neon adapters bound to the per-request Prisma access. */
-const reader = (context: UsersContext): SavedRouteReader => new NeonSavedRouteRepo(context.prisma);
+const reader = (context: UsersContext): SavedRouteReader & SingleSavedRouteReader => new NeonSavedRouteRepo(context.prisma);
 const store = (context: UsersContext): SavedRouteStore => new NeonSavedRouteStore(context.prisma);
 const idemStore = (context: UsersContext): IdempotencyStore => new NeonIdempotencyStore(context.prisma);
 const atomicStore = (context: UsersContext): AtomicCommitStore => new NeonAtomicCommitStore(context.prisma);
@@ -48,6 +50,10 @@ const listSavedRoutes = os.listSavedRoutes.handler(async ({ context }) =>
   listSavedRoutesAction(reader(context), context.userId, { observer: listSavedRoutesObserver(context.requestId) }),
 );
 
+const getSavedRoute = os.getSavedRoute.handler(async ({ input, context }) =>
+  getSavedRouteAction(reader(context), context.userId, input),
+);
+
 /** A create (no id) under an Idempotency-Key is retry-safe; an update or a
  * key-less create uses the plain create-or-update action. */
 const saveSavedRoute = os.saveSavedRoute.handler(async ({ input, context }) => {
@@ -63,7 +69,7 @@ const deleteSavedRoute = os.deleteSavedRoute.handler(async ({ input, context }) 
 
 /** Users service oRPC implementation. */
 export const usersRouter = {
-  listSavedRoutes, saveSavedRoute, deleteSavedRoute,
+  listSavedRoutes, getSavedRoute, saveSavedRoute, deleteSavedRoute,
 };
 /** Users router type. */
 export type UsersRouter = typeof usersRouter;

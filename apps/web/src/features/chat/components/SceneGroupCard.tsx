@@ -37,7 +37,7 @@ type SceneShotProps = Readonly<{
 
 function SceneShot({ source, title, count, dict, handlers }: SceneShotProps) {
   return <button type="button" className="relative block w-full cursor-zoom-in focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-ground-ink" aria-haspopup="dialog" aria-label={`${dict.search.previewScene}: ${title}`} onClick={handlers.onPreview}>
-    <img src={withAnitabiImagePlan(source, ANITABI_THUMBNAIL_PLAN)} alt={title} decoding="async" onError={handlers.onError} className="aspect-video h-auto! w-full! object-cover" />
+    <img src={withAnitabiImagePlan(source, ANITABI_THUMBNAIL_PLAN)} alt={title} width={320} height={180} loading="lazy" decoding="async" onError={handlers.onError} className="aspect-video h-auto! w-full! object-cover" />
     <FrameCount count={count} dict={dict} />
   </button>;
 }

@@ -20,7 +20,7 @@ import type { HistoryEntry } from "../use-conversation-history";
  * 4. Otherwise the server's `pending_clarification_id` is the only judge:
  *    a successful pick closes the id in the projection while the replay
  *    keeps offering the original card, so age can never substitute. */
-type VerdictInput = Readonly<{
+export type VerdictInput = Readonly<{
   pendingClarificationId: number | null;
   trusted: boolean;
   fresh: boolean;
@@ -44,7 +44,7 @@ function mayPickOn(input: VerdictInput, clarificationId: number | undefined): bo
   return input.fresh || clarificationId === input.pendingClarificationId;
 }
 
-function rowAuthority(input: VerdictInput): ClarifyAuthority {
+export function createAuthority(input: VerdictInput): ClarifyAuthority {
   return { mayPick: (clarificationId) => mayPickOn(input, clarificationId) };
 }
 
@@ -118,5 +118,5 @@ export function isFreshRow(input: AuthorityInput): boolean {
 }
 
 export function authorityOf(input: AuthorityInput): ClarifyAuthority {
-  return rowAuthority({ ...input, fresh: isFreshRow(input) });
+  return createAuthority({ ...input, fresh: isFreshRow(input) });
 }

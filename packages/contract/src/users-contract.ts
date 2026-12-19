@@ -153,6 +153,11 @@ export const SaveSavedRouteInput = z.object({
 /** Inferred save-saved-route input. */
 export type SaveSavedRouteInput = z.infer<typeof SaveSavedRouteInput>;
 
+/** Input for reading one user-owned saved route. */
+export const GetSavedRouteInput = z.object({ id: z.uuid() });
+/** Inferred get-saved-route input. */
+export type GetSavedRouteInput = z.infer<typeof GetSavedRouteInput>;
+
 /** Input for deleting one user-owned saved route. */
 export const DeleteSavedRouteInput = z.object({ id: z.uuid() });
 /** Inferred delete-saved-route input. */
@@ -216,6 +221,18 @@ export const usersContract = {
     })
     .errors(pickUsersErrors(["UNAUTHORIZED", "USERS_UNAVAILABLE"]))
     .output(ListSavedRoutesResult),
+  getSavedRoute: oc
+    .route({
+      method: "GET",
+      path: "/v1/users/saved-routes/{id}",
+      summary: "Get one saved route by id",
+      spec: bearerReadSpec,
+    })
+    .input(GetSavedRouteInput)
+    .errors(pickUsersErrors([
+      "SAVED_ROUTE_NOT_FOUND", "SAVED_ROUTE_NOT_OWNED", "UNAUTHORIZED", "USERS_UNAVAILABLE",
+    ]))
+    .output(SavedRoute),
   saveSavedRoute: oc
     .route({
       method: "POST",

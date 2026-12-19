@@ -4,17 +4,17 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { listSavedRoutesOptions } from "../../../src/features/route-detail/hooks";
+import { getSavedRouteOptions, listSavedRoutesOptions } from "../../../src/features/route-detail/hooks";
 import { getRouter } from "../../../src/router";
 import { routePlanningItineraryHandler, routePlanningItineraryUnauthorizedHandler } from "../../msw/route-planning-itinerary";
 import { server } from "../../msw/node";
-import { COMPLETED_ROUTE_ID, SAVED_ROUTE_ID, userSavedRoutesHandler } from "../../msw/user-routes";
+import { COMPLETED_ROUTE_ID, SAVED_ROUTE_ID, userSavedRouteHandler } from "../../msw/user-routes";
 import { setLanguages } from "../_i18n";
 
 afterEach(cleanup);
 beforeEach(() => {
   setLanguages(["ja-JP"]);
-  server.use(userSavedRoutesHandler, routePlanningItineraryHandler);
+  server.use(userSavedRouteHandler, routePlanningItineraryHandler);
 });
 
 /** A visitor who has read their route list and opened one route, then whose login expires. */
@@ -43,9 +43,10 @@ describe("/routes/$routeId after the login expires", () => {
     expect(screen.queryByText("エラーが発生しました")).toBeNull();
   });
 
-  it("forgets the cached saved-routes list so a returning visitor reads it again", async () => {
+  it("forgets the cached saved-route reads so a returning visitor reads them again", async () => {
     const router = await expireAfterFirstRoute();
     await screen.findByRole("button", { name: "ログイン" });
     expect(router.options.context.queryClient.getQueryData(listSavedRoutesOptions().queryKey)).toBeUndefined();
+    expect(router.options.context.queryClient.getQueryData(getSavedRouteOptions(SAVED_ROUTE_ID).queryKey)).toBeUndefined();
   });
 });

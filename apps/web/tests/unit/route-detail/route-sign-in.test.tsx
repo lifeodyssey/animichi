@@ -6,7 +6,7 @@ import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getRouter } from "../../../src/router";
 import { server } from "../../msw/node";
-import { SAVED_ROUTE_ID, userSavedRoutesHandler, userSavedRoutesUnauthorizedHandler } from "../../msw/user-routes";
+import { SAVED_ROUTE_ID, userSavedRouteHandler, userSavedRouteUnauthorizedHandler } from "../../msw/user-routes";
 import { setLanguages } from "../_i18n";
 
 afterEach(cleanup);
@@ -29,7 +29,7 @@ async function openRoute() {
  */
 describe("/routes/$routeId by session", () => {
   it("asks the visitor to sign in to see the route and offers the login, not an error", async () => {
-    server.use(userSavedRoutesUnauthorizedHandler);
+    server.use(userSavedRouteUnauthorizedHandler);
     await openRoute();
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("ログインするとこのルートを見られます");
     expect(screen.getByRole("button", { name: "ログイン" })).toBeTruthy();
@@ -37,7 +37,7 @@ describe("/routes/$routeId by session", () => {
   });
 
   it("shows the route itself once the session exists", async () => {
-    server.use(userSavedRoutesHandler);
+    server.use(userSavedRouteHandler);
     await openRoute();
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Suga Shrine loop");
   });

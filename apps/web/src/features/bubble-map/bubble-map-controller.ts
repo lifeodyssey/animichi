@@ -1,8 +1,6 @@
-import "maplibre-gl/dist/maplibre-gl.css";
 import type { AnimeOverviewCircle, LatLng } from "@animichi/contract";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { attachMapLibre, mountMapLibre, type MapLibreHandle, type MapLibreMountOptions } from "../maplibre/maplibre-adapter";
-import { createMapStyle } from "../map-spike/map-style";
 import { closeUp, overview, type BasemapView } from "./basemap-camera";
 import type { PointPlacement } from "./bubble-geometry";
 
@@ -85,6 +83,11 @@ const closeReadingOptions = (options: MountBasemapOptions): Partial<MapLibreMoun
   return { bounds, fitBoundsOptions: fit, locale: { "AttributionControl.ToggleAttribution": options.closeReading.creditsLabel } };
 };
 
+const loadBasemapStyle = async () => {
+  const { createMapStyle } = await import("../map-spike/map-style");
+  return createMapStyle("pmtiles");
+};
+
 const mountOptions = (options: MountBasemapOptions): MapLibreMountOptions => ({
   ...closeReadingOptions(options),
   attributionControl: { compact: true },
@@ -93,7 +96,7 @@ const mountOptions = (options: MountBasemapOptions): MapLibreMountOptions => ({
   onError: () => { options.onStatus("fallback"); },
   onLoad: ({ map }: { map: MapLibreMap }) => onBasemapLoad(options, map),
   registerPmtiles: true,
-  style: createMapStyle("pmtiles"),
+  style: loadBasemapStyle,
 });
 
 export const mountBasemap = async (options: MountBasemapOptions): Promise<BubbleMapHandle> => {

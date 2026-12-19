@@ -72,6 +72,16 @@ function saveRouteHandler() {
   return ({ request }: { request: Request }): Promise<HttpResponse<JsonBodyType>> => handleSaveRoute(request);
 }
 
+function getRouteHandler() {
+  return ({ request, params }: { request: Request; params: { routeId?: string | readonly string[] } }): HttpResponse<JsonBodyType> => {
+    const refused = unauthorizedFor(request);
+    if (refused !== undefined) return refused;
+    const match = listMockSavedRoutes().find((route) => route.id === String(params.routeId));
+    if (match === undefined) return jsonError(404, "SAVED_ROUTE_NOT_FOUND", "saved route not found");
+    return HttpResponse.json(SavedRoute.parse(match), { headers: jsonHeaders });
+  };
+}
+
 function deleteRouteHandler() {
   return ({ request, params }: { request: Request; params: { routeId?: string | readonly string[] } }): HttpResponse<JsonBodyType> => {
     const refused = unauthorizedFor(request);
@@ -85,6 +95,7 @@ function deleteRouteHandler() {
 export function userHandlers(origin: string) {
   return [
     http.get(`${origin}/v1/users/saved-routes`, listRoutes),
+    http.get(`${origin}/v1/users/saved-routes/:routeId`, getRouteHandler()),
     http.post(`${origin}/v1/users/saved-routes`, saveRouteHandler()),
     http.delete(`${origin}/v1/users/saved-routes/:routeId`, deleteRouteHandler()),
   ];

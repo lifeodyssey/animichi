@@ -68,13 +68,13 @@ describe("additive changes pass", () => {
   it("adding a read endpoint to /v1 is approved without approval flags", () => {
     const candidate = clone(BASELINE);
     const added: WireOperation = {
-      summary: "Read one saved route",
+      summary: "Read saved route summary",
       responses: { "200": { description: "OK" } },
     };
-    candidate.paths["/v1/users/saved-routes/{id}"].get = added;
+    candidate.paths["/v1/users/saved-routes/{id}/summary"] = { get: added };
     const result = vetOpenApiDiff(BASELINE, candidate, { allowBreaking: false });
     expect(result.approved).toBe(true);
-    expect(result.additive.some((change) => change.message.includes("GET /v1/users/saved-routes/{id} was added"))).toBe(true);
+    expect(result.additive.some((change) => change.message.includes("GET /v1/users/saved-routes/{id}/summary was added"))).toBe(true);
   });
 
   it("adding an error response is additive and passes", () => {

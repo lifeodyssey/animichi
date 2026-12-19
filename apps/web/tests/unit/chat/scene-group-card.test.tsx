@@ -60,6 +60,9 @@ describe("scene group screenshot credit", () => {
       originUrl: "https://www.b-ch.com/ttl/index.php?ttl_c=1",
     }} />);
     const img = screen.getByRole("img", { name: "宇治橋" });
+    expect(img.getAttribute("loading")).toBe("lazy");
+    expect(img.getAttribute("width")).toBe("320");
+    expect(img.getAttribute("height")).toBe("180");
     const credit = screen.getByRole("link", { name: "バンダイチャンネル" });
     expect(img.closest("article")).toBe(credit.closest("article"));
     expect(credit.getAttribute("href")).toBe("https://www.b-ch.com/ttl/index.php?ttl_c=1");

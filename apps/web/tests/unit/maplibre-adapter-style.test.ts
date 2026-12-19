@@ -51,4 +51,16 @@ describe("MapLibre v5 style asset URLs", () => {
     expect(mounted.style.sprite).toBe(`${window.location.origin}/tiles/sprites/v4/light`);
     expect(mounted.style.glyphs).toBe(`${window.location.origin}/tiles/fonts/{fontstack}/{range}.pbf`);
   });
+
+  it("awaits a lazy style loader before constructing the map", async () => {
+    const loadStyle = vi.fn(() => Promise.resolve({
+      ...MAP_STYLE,
+      sprite: "/tiles/sprites/v4/light",
+    } satisfies StyleSpecification));
+    const handle = await mountMapLibre({ ...mountOptions(vi.fn(), vi.fn()), style: loadStyle });
+    expect(loadStyle).toHaveBeenCalledOnce();
+    const mounted = firstMap().options as { style: StyleSpecification };
+    expect(mounted.style.sprite).toBe(`${window.location.origin}/tiles/sprites/v4/light`);
+    handle.destroy();
+  });
 });

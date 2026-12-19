@@ -40,7 +40,9 @@ describe("C3a spot cards (AC: top-6 cards, cover + episode tag + checkbox)", () 
 
   it("shows the screenshot cover, episode tag, and a labelled checkbox on each card", () => {
     renderSingle([ujiRow(1, "/s1.webp"), ujiRow(2, "/s2.webp")]);
-    expect(document.querySelectorAll("img.chat-scene-thumb")).toHaveLength(2);
+    const thumbs = [...document.querySelectorAll("img.chat-scene-thumb")];
+    expect(thumbs).toHaveLength(2);
+    expect(thumbs.every((img) => img.getAttribute("loading") === "lazy" && img.getAttribute("width") === "320" && img.getAttribute("height") === "180")).toBe(true);
     expect(screen.getAllByText("第8話")).toHaveLength(2);
     expect(screen.getByRole("checkbox", { name: `${dict.search.select}: spot-1` })).toBeTruthy();
   });
