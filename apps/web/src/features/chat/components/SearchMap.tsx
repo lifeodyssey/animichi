@@ -46,12 +46,12 @@ function useStablePoints(points: readonly LatLng[]): readonly LatLng[] {
 
 export type BasemapOptions = Pick<MountBasemapOptions, "creditsLabel" | "closeReading">;
 
-export function useBasemap(points: readonly LatLng[], attach: AttachBasemap, options?: BasemapOptions): Basemap {
+export function useBasemap(points: readonly LatLng[], attach: AttachBasemap, options: BasemapOptions): Basemap {
   const ref = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<BasemapStatus>("loading");
   const [placements, setPlacements] = useState<readonly PointPlacement[]>([]);
   const stable = useStablePoints(points);
-  const { creditsLabel, closeReading } = options ?? {};
+  const { creditsLabel, closeReading } = options;
   useEffect(() => attachTo(ref.current, attach, { points: stable, onStatus: setStatus, onProject: setPlacements, creditsLabel, closeReading }), [stable, attach, creditsLabel, closeReading]);
   return { ref, status, placements };
 }
