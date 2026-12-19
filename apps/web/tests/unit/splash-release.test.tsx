@@ -6,6 +6,7 @@
  */
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
+import { runInNewContext } from "node:vm";
 import { render } from "@testing-library/react";
 import { renderToString } from "react-dom/server";
 import { describe, expect, it } from "vitest";
@@ -83,5 +84,20 @@ describe("splash hold cascade", () => {
    */
   it("keeps the scripting bail-out beyond the slowest measured chat paint", () => {
     expect(delayAfter(HOLD_RULE)).toBeGreaterThanOrEqual(20_000);
+  });
+
+  it("locks the initial viewport mark if the head script re-runs after a resize", () => {
+    const root = document.documentElement;
+    root.removeAttribute(SPLASH_SCRIPTING_ATTRIBUTE);
+    root.removeAttribute(SPLASH_MOBILE_HANDOFF_ATTRIBUTE);
+    let narrow = false;
+    const context = { document, window: { matchMedia: () => ({ matches: narrow }) } };
+    runInNewContext(SPLASH_SCRIPTING_MARK_SCRIPT, context);
+    expect(root.hasAttribute(SPLASH_SCRIPTING_ATTRIBUTE)).toBe(true);
+    expect(root.hasAttribute(SPLASH_MOBILE_HANDOFF_ATTRIBUTE)).toBe(false);
+    narrow = true;
+    runInNewContext(SPLASH_SCRIPTING_MARK_SCRIPT, context);
+    expect(root.hasAttribute(SPLASH_MOBILE_HANDOFF_ATTRIBUTE)).toBe(false);
+    root.removeAttribute(SPLASH_SCRIPTING_ATTRIBUTE);
   });
 });
