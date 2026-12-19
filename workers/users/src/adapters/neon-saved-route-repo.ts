@@ -27,6 +27,7 @@ import type {
 } from "@animichi/contract";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { DeleteOwnedOutcome, DeleteSavedRouteStore } from "../application/delete-saved-route";
+import type { GetOwnedOutcome, SingleSavedRouteReader } from "../application/get-saved-route";
 import type { SavedRouteReader } from "../application/list-saved-routes";
 import type { SavedRouteStore } from "../application/save-saved-route";
 import type { RowOf, UsersPlanExecutor, UsersPrisma, UsersStatementBuilder } from "../db/prisma";
@@ -77,6 +78,15 @@ function listOwnedPlan(builder: UsersStatementBuilder, userId: string) {
     .where((fields, fns) => fns.eq(fields.user_id, userId))
     .orderBy("updated_at", { direction: "desc" })
     .orderBy("id", { direction: "desc" })
+    .build();
+}
+
+/** Owner-scoped SELECT of one saved route by id. */
+function getOwnedPlan(builder: UsersStatementBuilder, userId: string, savedRouteId: string) {
+  return builder.public.saved_routes
+    .select(...SAVED_ROUTE_COLUMNS)
+    .where((fields, fns) => fns.eq(fields.id, savedRouteId))
+    .where((fields, fns) => fns.eq(fields.user_id, userId))
     .build();
 }
 
@@ -162,12 +172,19 @@ export async function firstRow<Row>(
 }
 
 /** The caller's own saved routes, row-normalized, in the order the port promises. */
-export class NeonSavedRouteRepo implements SavedRouteReader {
+export class NeonSavedRouteRepo implements SavedRouteReader, SingleSavedRouteReader {
   constructor(private readonly prisma: UsersPrisma) {}
 
   async listOwned(userId: string): Promise<SavedRoute[]> {
     const rows = await this.prisma.executor.query(listOwnedPlan(this.prisma.builder, userId));
     return rows.map(toSavedRoute);
+  }
+
+  async getOwned(userId: string, savedRouteId: string): Promise<GetOwnedOutcome> {
+    const row = await firstRow(this.prisma.executor, getOwnedPlan(this.prisma.builder, userId, savedRouteId));
+    if (row !== undefined) return { kind: "found", route: toSavedRoute(row) };
+    const held = await this.prisma.executor.query(existsPlan(this.prisma.builder, savedRouteId));
+    return held.length > 0 ? { kind: "not_owned" } : { kind: "missing" };
   }
 }
 

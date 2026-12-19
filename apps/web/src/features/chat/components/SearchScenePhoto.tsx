@@ -28,5 +28,5 @@ type PhotoProps = Readonly<{ src?: string; name: string; onError: () => void }>;
 
 export function SearchScenePhoto({ src, name, onError }: PhotoProps) {
   if (!src) return null;
-  return <img className="chat-scene-thumb aspect-video h-auto! w-full! rounded-xl! object-cover" src={withAnitabiImagePlan(src, ANITABI_THUMBNAIL_PLAN)} alt={name} decoding="async" onError={onError} />;
+  return <img className="chat-scene-thumb aspect-video h-auto! w-full! rounded-xl! object-cover" src={withAnitabiImagePlan(src, ANITABI_THUMBNAIL_PLAN)} alt={name} width={320} height={180} loading="lazy" decoding="async" onError={onError} />;
 }

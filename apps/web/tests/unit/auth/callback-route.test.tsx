@@ -4,9 +4,11 @@
 import { RouterProvider } from "@tanstack/react-router";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getSavedRouteOptions, listSavedRoutesOptions } from "../../../src/features/route-detail/hooks";
 import { getRouter } from "../../../src/router";
 import { setLanguages } from "../_i18n";
 import { dictFor } from "../../../src/i18n/dictionaries";
+import { SAVED_ROUTE_ID } from "../../msw/user-routes";
 
 /**
  * The desktop test viewport remains on `/`; only mobile hands off to chat.
@@ -17,6 +19,7 @@ const SETTLED_HOME = "/";
 
 const { establishAuthSession } = vi.hoisted(() => ({ establishAuthSession: vi.fn() }));
 vi.mock("../../../src/lib/auth/auth-session", () => ({
+  authHeaders: () => Promise.resolve({}),
   establishAuthSession,
   getAuthToken: () => Promise.resolve(undefined),
 }));
@@ -77,6 +80,21 @@ describe("/auth/callback route", () => {
     });
   });
 
+});
+
+describe("/auth/callback route — cache invalidation", () => {
+  it("clears cached saved-route reads before navigating so an account switch cannot serve a prior owner's route", async () => {
+    establishAuthSession.mockResolvedValue("jwt-callback");
+    const router = getRouter();
+    const cachedRoute = { id: SAVED_ROUTE_ID, title: "Prior owner", point_ids: ["p1"], status: "saved" as const, saved_at: null, updated_at: "2026-07-18T00:00:00.000Z" };
+    router.options.context.queryClient.setQueryData(listSavedRoutesOptions().queryKey, { saved_routes: [cachedRoute] });
+    router.options.context.queryClient.setQueryData(getSavedRouteOptions(SAVED_ROUTE_ID).queryKey, cachedRoute);
+    await router.navigate({ to: "/auth/callback" });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => { expect(router.state.location.pathname).toBe(SETTLED_HOME); });
+    expect(router.options.context.queryClient.getQueryData(listSavedRoutesOptions().queryKey)).toBeUndefined();
+    expect(router.options.context.queryClient.getQueryData(getSavedRouteOptions(SAVED_ROUTE_ID).queryKey)).toBeUndefined();
+  });
 });
 
 describe("/auth/callback route — Neon session verifier", () => {

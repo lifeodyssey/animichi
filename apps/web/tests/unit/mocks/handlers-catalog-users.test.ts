@@ -68,6 +68,7 @@ describe("mock saved-route handlers", () => {
     server.use(...createMockHandlers());
     for (const [path, method, body] of [
       ["/v1/users/saved-routes", "GET", undefined],
+      [`/v1/users/saved-routes/${SEED_ID}`, "GET", undefined],
       ["/v1/users/saved-routes", "POST", { title: "x", point_ids: [], status: "saved" }],
       [`/v1/users/saved-routes/${SEED_ID}`, "DELETE", undefined],
     ] as const) {
@@ -113,6 +114,9 @@ describe("mock saved-route CRUD", () => {
     expect(after.saved_routes.some((route) => route.id === fresh.id)).toBe(true);
     expect(after.saved_routes.some((route) => route.id === second.id)).toBe(true);
     expect(after.saved_routes.find((route) => route.id === SEED_ID)?.title).toBe("更新したルート");
+    const single = SavedRoute.parse(await (await signed(`/v1/users/saved-routes/${SEED_ID}`, "GET")).json());
+    expect(single.title).toBe("更新したルート");
+    expect((await signed("/v1/users/saved-routes/44444444-4444-4444-8444-444444444444", "GET")).status).toBe(404);
     expect((await signed(`/v1/users/saved-routes/${fresh.id}`, "DELETE")).status).toBe(200);
     expect((await signed(`/v1/users/saved-routes/${fresh.id}`, "DELETE")).status).toBe(404);
     expect((await signed("/v1/users/saved-routes", "POST", { id: "44444444-4444-4444-8444-444444444444", title: "なし", point_ids: [], status: "saved" })).status).toBe(404);

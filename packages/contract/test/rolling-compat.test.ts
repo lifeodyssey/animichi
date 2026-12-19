@@ -45,6 +45,7 @@ const currentOps = sortOperations(operationsFromOpenApi(current));
 const previousOps = sortOperations(operationsFromOpenApi(nMinusOne));
 const currentKeys = new Set(currentOps.map(operationKey));
 const previousKeys = new Set(previousOps.map(operationKey));
+const sharedKeys = [...currentKeys].filter((key) => previousKeys.has(key));
 
 /** Map every operation key to its wire view, for cross-version lookups. */
 function operationMap(document: ApiDocument): Map<string, WireOperation> {
@@ -76,11 +77,10 @@ function clientWireShape(operation: WireOperation | undefined): unknown {
 }
 
 describe("rolling N/N-1 operation set", () => {
-  it("N-1 serves every operation N serves (strict superset)", () => {
-    for (const operation of currentOps) {
-      expect(previousKeys.has(operationKey(operation))).toBe(true);
-    }
-    expect(previousOps.length).toBe(currentOps.length + 5);
+  it("N-1 serves every shared operation and N adds only GET /v1/users/saved-routes/{id}", () => {
+    const added = currentOps.filter((operation) => !previousKeys.has(operationKey(operation)));
+    expect(added).toEqual([{ method: "GET", path: "/v1/users/saved-routes/{id}" }]);
+    expect(previousOps.length).toBe(sharedKeys.length + 5);
   });
 
   it("the only difference is the retired phantom check-in/share surface", () => {
@@ -102,11 +102,10 @@ describe("rolling N/N-1 operation set", () => {
   });
 
   it("every shared operation keeps its exact route in both versions", () => {
-    for (const path of Object.keys(current.paths)) {
-      expect(nMinusOne.paths[path]).toBeDefined();
-      for (const method of methodsOn(current, path)) {
-        expect(methodsOn(nMinusOne, path)).toContain(method);
-      }
+    for (const key of sharedKeys) {
+      const [method, path] = key.split(" ");
+      expect(nMinusOne.paths[path ?? ""]).toBeDefined();
+      expect(methodsOn(nMinusOne, path ?? "")).toContain((method ?? "").toLowerCase());
     }
   });
 
@@ -136,13 +135,14 @@ describe("rolling N/N-1 wire compatibility", () => {
       "POST /v1/users/saved-routes gained 401 error response",
       "POST /v1/users/saved-routes gained 409 error response",
       "POST /v1/users/saved-routes gained 503 error response",
+      "GET /v1/users/saved-routes/{id} was added",
     ]);
   });
 
   it("every shared operation keeps its client-facing wire shape in both versions", () => {
     const previousByKey = operationMap(nMinusOne);
     const currentByKey = operationMap(current);
-    for (const key of currentKeys) {
+    for (const key of sharedKeys) {
       expect(clientWireShape(previousByKey.get(key))).toEqual(clientWireShape(currentByKey.get(key)));
     }
   });
@@ -180,6 +180,8 @@ describe("version-invariant binding protocol", () => {
     const currentByKey = operationMap(current);
     for (const key of currentKeys) {
       expect(currentByKey.get(key)?.security).toBeDefined();
+    }
+    for (const key of sharedKeys) {
       expect(previousByKey.get(key)?.security).toEqual(currentByKey.get(key)?.security);
     }
   });

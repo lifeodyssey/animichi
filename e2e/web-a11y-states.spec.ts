@@ -66,19 +66,15 @@ test.describe("AC4 empty states (no animation dependence)", () => {
   });
 
   test("route-detail empty route shows understandable prose", async ({ page, anonymousVisitor }) => {
-    await page.route("**/v1/users/saved-routes", (route) =>
+    await page.route("**/v1/users/saved-routes/22222222-2222-4222-8222-222222222222", (route) =>
       route.fulfill({
         json: {
-          saved_routes: [
-            {
-              id: "22222222-2222-4222-8222-222222222222",
-              title: "Blank draft",
-              point_ids: [],
-              status: "saved",
-              saved_at: null,
-              updated_at: "2026-07-18T00:00:00.000Z",
-            },
-          ],
+          id: "22222222-2222-4222-8222-222222222222",
+          title: "Blank draft",
+          point_ids: [],
+          status: "saved",
+          saved_at: null,
+          updated_at: "2026-07-18T00:00:00.000Z",
         },
       }),
     );

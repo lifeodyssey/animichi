@@ -2,7 +2,7 @@ import { QueryClientContext, useSuspenseQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
 import type { Itinerary, SavedRoute } from "@animichi/contract";
 import { routePlanning, users } from "../../api/orpc";
-import { projectRouteDetail, selectSavedRoute } from "./load-route-detail";
+import { projectRouteDetail } from "./load-route-detail";
 import type { RouteDetail } from "./lib/data-state";
 
 /** Query options for the caller's saved routes, shared by the route-detail
@@ -11,6 +11,13 @@ import type { RouteDetail } from "./lib/data-state";
  * no double fetch). */
 export function listSavedRoutesOptions() {
   return users().listSavedRoutes.queryOptions();
+}
+
+/** Query options for reading one saved route by id, shared by the route-detail
+ * loader (`queryClient.ensureQueryData` prefetch + existence check) and the
+ * suspense hook (the cached read, so no double fetch). */
+export function getSavedRouteOptions(routeId: string) {
+  return users().getSavedRoute.queryOptions({ input: { id: routeId } });
 }
 
 /** Query options for planning the itinerary over a route's points. */
@@ -22,20 +29,24 @@ export function useSavedRoutes() {
   return useSuspenseQuery(listSavedRoutesOptions());
 }
 
-/** Suspense hook for one route's detail: owned list -> selection -> itinerary. */
+export function useSavedRoute(routeId: string) {
+  return useSuspenseQuery(getSavedRouteOptions(routeId));
+}
+
+/** Suspense hook for one route's detail: single owned route -> itinerary. */
 export function useRouteDetail(routeId: string): RouteDetail {
-  const { data } = useSavedRoutes();
-  const route = selectSavedRoute(data.saved_routes, routeId);
+  const { data: route } = useSavedRoute(routeId);
   const { data: itinerary } = useSuspenseQuery(planItineraryOptions(route.point_ids));
   return projectRouteDetail(route, itinerary);
 }
 
 /** A visitor the gateway no longer knows must read their routes again after the login: the
- * cached list and plans were fetched under the session that is gone. */
+ * cached routes and plans were fetched under the session that is gone. */
 export function useForgetSignedInReads(): void {
   const client = useContext(QueryClientContext);
   useEffect(() => {
     client?.removeQueries({ queryKey: users().listSavedRoutes.key() });
+    client?.removeQueries({ queryKey: users().getSavedRoute.key() });
     client?.removeQueries({ queryKey: routePlanning().planItinerary.key() });
   }, [client]);
 }

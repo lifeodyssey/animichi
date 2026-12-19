@@ -10,7 +10,7 @@ import { LOCALE_STORAGE_KEY } from "../../../src/lib/i18n/locale-storage";
 import { ROUTE_PLANNING_URL } from "../../msw/fixtures";
 import { server } from "../../msw/node";
 import { routePlanningItineraryHandler, routePlanningItineraryOutageHandler } from "../../msw/route-planning-itinerary";
-import { SAVED_ROUTE_ID, userSavedRoutesHandler } from "../../msw/user-routes";
+import { SAVED_ROUTE_ID, userSavedRouteHandler } from "../../msw/user-routes";
 import { setLanguages } from "../_i18n";
 import { makeItinerary } from "./make-route-detail";
 
@@ -18,7 +18,7 @@ vi.mock("../../../src/features/bubble-map/bubble-map-controller", async () => ({
 
 beforeEach(() => {
   setLanguages(["ja-JP"]);
-  server.use(userSavedRoutesHandler, routePlanningItineraryHandler);
+  server.use(userSavedRouteHandler, routePlanningItineraryHandler);
 });
 afterEach(() => {
   cleanup();
@@ -84,5 +84,12 @@ describe("/routes/$routeId language", () => {
     server.use(routePlanningItineraryOutageHandler);
     await openRoute();
     expect(await screen.findByText("出错了")).toBeTruthy();
+  });
+
+  it("renders the error page rather than 404 when the route exists but itinerary planning returns 404", async () => {
+    server.use(http.post(ROUTE_PLANNING_URL, () => HttpResponse.json({ code: "NOT_FOUND", message: "missing" }, { status: 404 })));
+    await openRoute();
+    expect(await screen.findByText("エラーが発生しました")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "404" })).toBeNull();
   });
 });

@@ -17,8 +17,13 @@ test.use({
 
 const ROUTE_ID = "22222222-2222-4222-8222-222222222222";
 const ROUTE_PATH = `/routes/${ROUTE_ID}`;
-const SAVED_ROUTES = {
-  saved_routes: [{ id: ROUTE_ID, title: "Uji loop", point_ids: ["p1"], status: "saved", saved_at: "2026-12-01T00:00:00.000Z", updated_at: "2026-12-01T00:00:00.000Z" }],
+const SAVED_ROUTE = {
+  id: ROUTE_ID,
+  title: "Uji loop",
+  point_ids: ["p1"],
+  status: "saved",
+  saved_at: "2026-12-01T00:00:00.000Z",
+  updated_at: "2026-12-01T00:00:00.000Z",
 };
 const ITINERARY = {
   ordered_points: [{ id: "p1", name: "Stop 1", bangumi_id: "12345", screenshot_url: "https://cdn.test/p1.jpg", latitude: 34.88, longitude: 135.8 }],
@@ -32,13 +37,13 @@ const WINDOW_HEIGHT = 800;
 const MIDDLE_TOLERANCE_PX = 40;
 
 async function openSignedIn(page: Page): Promise<void> {
-  await page.route("**/v1/users/saved-routes", (route) => route.fulfill({ json: SAVED_ROUTES }));
+  await page.route(`**/v1/users/saved-routes/${ROUTE_ID}`, (route) => route.fulfill({ json: SAVED_ROUTE }));
   await page.route("**/v1/itinerary", (route) => route.fulfill({ json: ITINERARY }));
   await page.goto(`${ROUTE_PATH}?hl=ja`);
 }
 
 async function openSignedOut(page: Page): Promise<void> {
-  await page.route("**/v1/users/saved-routes", (route) =>
+  await page.route(`**/v1/users/saved-routes/${ROUTE_ID}`, (route) =>
     route.fulfill({ status: 401, json: { error: { code: "unauthorized", message: "Valid credentials required." } } }),
   );
   await page.goto(`${ROUTE_PATH}?hl=ja`);

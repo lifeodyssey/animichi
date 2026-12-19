@@ -8,6 +8,8 @@ export type MapLibreMountContext = Readonly<{
   map: MapLibreMap;
 }>;
 
+export type MapLibreStyleInput = StyleSpecification | (() => Promise<StyleSpecification>);
+
 export type MapLibreMountOptions = Readonly<{
   attributionControl?: MapOptions["attributionControl"];
   bounds?: MapOptions["bounds"];
@@ -20,7 +22,7 @@ export type MapLibreMountOptions = Readonly<{
   onLoad?: (context: MapLibreMountContext) => (() => void) | undefined;
   onReady?: () => void;
   registerPmtiles?: boolean;
-  style: StyleSpecification;
+  style: MapLibreStyleInput;
   zoom?: MapOptions["zoom"];
 }>;
 
@@ -69,9 +71,9 @@ const resolveStyleAssetUrls = (style: StyleSpecification): StyleSpecification =>
   ...(style.glyphs ? { glyphs: absolutize(style.glyphs) } : {}),
 });
 
-const mapOptions = (options: MapLibreMountOptions): MapOptions => ({
+const mapOptions = (options: MapLibreMountOptions, style: StyleSpecification): MapOptions => ({
   container: options.container,
-  style: resolveStyleAssetUrls(options.style),
+  style: resolveStyleAssetUrls(style),
   ...cameraOptions(options),
   ...(options.interactive === undefined ? {} : { interactive: options.interactive }),
   ...(options.locale === undefined ? {} : { locale: options.locale }),
@@ -215,16 +217,23 @@ class MapLifecycle implements MapLibreHandle {
   };
 }
 
-const createMap = (gl: MapLibreModule, options: MapLibreMountOptions): MapLibreMap => {
-  return new gl.Map(mapOptions(options));
+const resolveStyle = (style: MapLibreStyleInput): Promise<StyleSpecification> => {
+  return typeof style === "function" ? style() : Promise.resolve(style);
 };
+
+const createMap = (gl: MapLibreModule, options: MapLibreMountOptions, style: StyleSpecification): MapLibreMap => {
+  return new gl.Map(mapOptions(options, style));
+};
+
+const loadMapResources = (style: MapLibreStyleInput) =>
+  Promise.all([import("maplibre-gl"), import("maplibre-gl/dist/maplibre-gl.css"), resolveStyle(style)]);
 
 export const mountMapLibre = async (options: MapLibreMountOptions): Promise<MapLibreHandle> => {
   browserOnly();
-  const gl = await import("maplibre-gl");
+  const [gl, , style] = await loadMapResources(options.style);
   bindBundledWorker(gl);
   if (options.registerPmtiles) await registerPmtilesProtocol(gl);
-  const map = createMap(gl, options);
+  const map = createMap(gl, options, style);
   return new MapLifecycle({ ...options, gl, map });
 };
 

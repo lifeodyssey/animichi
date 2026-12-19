@@ -1,4 +1,3 @@
-import "maplibre-gl/dist/maplibre-gl.css";
 import type { Map as MapLibreMap, Marker } from "maplibre-gl";
 import { attachMapLibre, mountMapLibre, type MapLibreHandle, type MapLibreModule } from "../maplibre/maplibre-adapter";
 import { createMapStyle } from "./map-style";

@@ -1,5 +1,6 @@
+import { QueryClientContext } from "@tanstack/react-query";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { useCallback } from "react";
+import { useCallback, useContext } from "react";
 import { AuthCallback } from "../../components/auth/AuthCallback";
 import { returnTargetNamesSession } from "../../features/chat/ChatReturnTarget";
 import { LocaleProvider } from "../../i18n/LocaleProvider";
@@ -39,11 +40,13 @@ export const Route = createFileRoute("/auth/callback")({
 
 function useGoToTarget(next: string | undefined): (notice?: "save-failed") => void {
   const navigate = useNavigate();
+  const queryClient = useContext(QueryClientContext);
   const target = sanitizeReturnTarget(next);
   return useCallback((notice) => {
+    queryClient?.clear();
     if (notice === "save-failed") armSaveFailureNotice();
     void navigate({ href: target });
-  }, [navigate, target]);
+  }, [navigate, queryClient, target]);
 }
 
 function AuthCallbackRoute() {
