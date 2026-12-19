@@ -116,7 +116,3 @@ export function isFreshRow(input: AuthorityInput): boolean {
   const ids = rowClarifyIds(input.row);
   return ids.length === 0 || ids.every((id) => !input.supersededOwnIds.has(id));
 }
-
-export function authorityOf(input: AuthorityInput): ClarifyAuthority {
-  return createAuthority({ ...input, fresh: isFreshRow(input) });
-}

@@ -73,7 +73,8 @@ export async function stubPictures(page: Page): Promise<void> {
 
 export async function openSavedRoute(page: Page, { places, route, search = "" }: SavedRouteVisit): Promise<void> {
   await stubPictures(page);
-  await page.route("**/v1/users/saved-routes", (request) => request.fulfill({ json: { saved_routes: [savedRoute(route)] } }));
+  const saved = savedRoute(route);
+  await page.route(`**/v1/users/saved-routes/${saved.id}`, (request) => request.fulfill({ json: saved }));
   await page.route("**/v1/itinerary", (request) => request.fulfill({ json: plannedItinerary(places) }));
   await page.goto(`${ROUTE_PATH}${search}`);
 }
