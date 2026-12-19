@@ -1,4 +1,5 @@
 import { type JsonLdScriptTag, jsonLdScripts } from "../../lib/json-ld";
+import { detectLocale, type Locale } from "../../i18n/locales";
 import { buildHomeJsonLd } from "./home-structured-data";
 import {
   APPLE_ICON_PATH,
@@ -64,4 +65,50 @@ export function homeHead(): HomeHead {
     links: [{ rel: "canonical", href: HOME_URL }, ...homeAlternates()],
     scripts: jsonLdScripts(buildHomeJsonLd()),
   };
+}
+
+export type RouteHeadKey =
+  | "chat"
+  | "settings"
+  | "privacy"
+  | "terms"
+  | "authCallback"
+  | "savedRoute";
+
+export interface RouteHeadTitleMeta {
+  readonly title: string;
+}
+
+export interface RouteHead {
+  readonly meta: RouteHeadTitleMeta[];
+}
+
+export interface BuildRouteHeadOptions {
+  readonly locale?: Locale;
+  readonly title?: string;
+}
+
+const ROUTE_TITLES: Record<RouteHeadKey, Record<Locale, string>> = {
+  chat: { ja: "チャット", zh: "聊天", en: "Chat" },
+  settings: { ja: "設定", zh: "设置", en: "Settings" },
+  privacy: { ja: "プライバシーポリシー", zh: "隐私协议", en: "Privacy policy" },
+  terms: { ja: "利用規約", zh: "服务条款", en: "Terms of service" },
+  authCallback: { ja: "ログイン", zh: "登录", en: "Sign in" },
+  savedRoute: { ja: "保存済みルート", zh: "已保存路线", en: "Saved route" },
+};
+
+function resolveRouteTitle(route: RouteHeadKey, locale: Locale, customTitle?: string): string {
+  const trimmed = customTitle?.trim();
+  if (trimmed !== undefined && trimmed.length > 0) return trimmed;
+  return ROUTE_TITLES[route][locale];
+}
+
+/**
+ * Shared localized `<title>` builder for child routes (WCAG 2.2 SC 2.4.2).
+ * Emits `{ title }` only so ROOT_META social and viewport tags stay intact.
+ */
+export function buildRouteHead(route: RouteHeadKey, options?: BuildRouteHeadOptions): RouteHead {
+  const locale = options?.locale ?? detectLocale();
+  const pageTitle = resolveRouteTitle(route, locale, options?.title);
+  return { meta: [{ title: `${pageTitle} | ${SITE_NAME}` }] };
 }

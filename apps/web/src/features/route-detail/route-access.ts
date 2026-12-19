@@ -9,26 +9,31 @@ function notFoundError(): Error {
   return Object.assign(new Error("unknown route id"), notFound());
 }
 
-async function assertRouteExists(queryClient: QueryClient, routeId: string): Promise<void> {
+export type RouteAccess =
+  | { readonly signedIn: true; readonly routeTitle: string }
+  | { readonly signedIn: false; readonly routeTitle?: undefined };
+
+async function findOwnedRouteTitle(queryClient: QueryClient, routeId: string): Promise<string> {
   const { saved_routes } = await queryClient.query({ ...listSavedRoutesOptions(), staleTime: "static" });
-  if (!saved_routes.some((route) => route.id === routeId)) throw notFoundError();
+  const match = saved_routes.find((route) => route.id === routeId);
+  if (!match) throw notFoundError();
+  return match.title;
 }
 
 /**
- * Whether the visitor may read this route. A route is its owner's: the saved-routes
- * read is refused for a visitor with no signed-in session, and that is the page's
- * sign-in state, not an error. An unknown id is the router's 404 and any other
- * failure reaches the error page.
+ * Whether the visitor may read this route, plus its title when owned. A route
+ * is its owner's: the saved-routes read is refused for a visitor with no
+ * signed-in session, and that is the page's sign-in state, not an error. An
+ * unknown id is the router's 404 and any other failure reaches the error page.
  */
-export async function signedInAndOwns(queryClient: QueryClient, routeId: string): Promise<boolean> {
+export async function signedInAndOwns(queryClient: QueryClient, routeId: string): Promise<RouteAccess> {
   // Dev mock only: signed-out tabs answer locally so no offline request fails
   // in the browser console; the handler still returns the contract 401.
-  if (__ANIMICHI_DEV_MOCK__ && !(await getAuthToken())) return false;
+  if (__ANIMICHI_DEV_MOCK__ && !(await getAuthToken())) return { signedIn: false };
   try {
-    await assertRouteExists(queryClient, routeId);
-    return true;
+    return { signedIn: true, routeTitle: await findOwnedRouteTitle(queryClient, routeId) };
   } catch (error) {
-    if (isUnauthorized(error)) return false;
+    if (isUnauthorized(error)) return { signedIn: false };
     throw error;
   }
 }

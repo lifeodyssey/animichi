@@ -3,6 +3,7 @@ import { useMemo } from "react";
 import { SettingsPage } from "../components/settings/SettingsPage";
 import { currentChatConfig } from "../features/chat/config";
 import { chatDictFor } from "../features/chat/i18n";
+import { buildRouteHead } from "../features/seo/head";
 import { stringParam } from "../lib/search-params";
 import { LocaleProvider, useLocale } from "../i18n/LocaleProvider";
 import { useAuthStatus } from "../lib/auth/session";
@@ -13,7 +14,11 @@ function parseSettingsSearch(input: Record<string, unknown>): { readonly session
   return { session: stringParam(input.session) };
 }
 
-export const Route = createFileRoute("/settings")({ validateSearch: parseSettingsSearch, component: SettingsRoute });
+export const Route = createFileRoute("/settings")({
+  validateSearch: parseSettingsSearch,
+  head: () => buildRouteHead("settings"),
+  component: SettingsRoute,
+});
 
 function SettingsContent() {
   const locale = useLocale();

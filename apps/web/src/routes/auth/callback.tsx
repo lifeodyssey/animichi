@@ -2,6 +2,7 @@ import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useCallback } from "react";
 import { AuthCallback } from "../../components/auth/AuthCallback";
 import { returnTargetNamesSession } from "../../features/chat/ChatReturnTarget";
+import { buildRouteHead } from "../../features/seo/head";
 import { LocaleProvider } from "../../i18n/LocaleProvider";
 import { carriesSetupIntent, sanitizeReturnTarget } from "../../lib/auth/return-target";
 import { armSaveFailureNotice } from "../../lib/auth/save-failure-notice";
@@ -34,6 +35,7 @@ function parseCallbackSearch(input: Record<string, unknown>): CallbackSearch {
 
 export const Route = createFileRoute("/auth/callback")({
   validateSearch: parseCallbackSearch,
+  head: () => buildRouteHead("authCallback"),
   component: AuthCallbackRoute,
 });
 
