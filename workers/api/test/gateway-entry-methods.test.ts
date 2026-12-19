@@ -42,7 +42,7 @@ const DOCS_VARIANT = "/img/Docs/archive/a.png";
 const POPULAR = "/catalog/public/popular";
 const OVERVIEW = "/catalog/public/anime-overview/3302";
 const USERS = "/v1/users/saved-routes";
-const ORIGIN_READ = ["coarse public-read", "origin https://image.anitabi.cn/a.jpg?plan=h160"];
+const ORIGIN_READ = ["coarse img:public-read", "origin https://image.anitabi.cn/a.jpg?plan=h160"];
 
 const NEIGHBOURS: readonly Neighbour[] = [
   ["HEAD", "/healthz", 200, "", []],

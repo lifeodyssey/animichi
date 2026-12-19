@@ -36,7 +36,7 @@ const KEYED: readonly Keyed[] = [
     "/v1/chat", SOLVED, 401, UNAUTHORIZED, ["auth absent"]],
   ["an unanswering store", { ANON_ID_SECRET: UNANSWERING }, "POST", "/v1/chat", SOLVED, 500, INTERNAL_ERROR, ["auth absent"]],
   ["an unanswering store, on verification", { ANON_ID_SECRET: UNANSWERING }, "POST", "/v1/turnstile/verify", SOLVED, 500,
-    INTERNAL_ERROR, ["coarse public-read", "auth absent"]],
+    INTERNAL_ERROR, ["coarse turnstile:public-read", "auth absent"]],
 ];
 
 for (const [key, vars, method, path, headers, status, body, log] of KEYED) {

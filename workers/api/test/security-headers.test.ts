@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { entrySeam, HUMAN } from "./doubles/entry-seam.ts";
+import { entrySeam, HUMAN, SOLVED } from "./doubles/entry-seam.ts";
 import { LIMITED } from "./doubles/entry-seam-limiters.ts";
 
 const CASES: readonly (readonly [label: string, method: string, path: string, headers: Record<string, string>, status: number])[] = [
@@ -20,7 +20,7 @@ for (const [label, method, path, headers, expectedStatus] of CASES) {
   });
 }
 
-void test("rate-limits POST /v1/turnstile/verify via coarse RATE_LIMITER keyed by client IP", async (t) => {
+void test("rate-limits POST /v1/turnstile/verify via coarse RATE_LIMITER under turnstile-scoped IP key", async (t) => {
   const seam = entrySeam(t, LIMITED);
   const res = await seam.send(
     "POST",
@@ -31,5 +31,14 @@ void test("rate-limits POST /v1/turnstile/verify via coarse RATE_LIMITER keyed b
   assert.equal(res.status, 429);
   assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
   assert.equal(res.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin");
-  assert.deepEqual(seam.log, ["coarse ip:203.0.113.42"]);
+  assert.deepEqual(seam.log, ["coarse turnstile:ip:203.0.113.42"]);
+});
+
+void test("isolates /img/*, POST /v1/turnstile/verify, and public catalog coarse rate-limit buckets", async (t) => {
+  const seam = entrySeam(t, { coarse: 1, durable: Number.POSITIVE_INFINITY });
+  const ip = { "CF-Connecting-IP": "203.0.113.99" };
+  assert.equal((await seam.send("GET", "/img/2024/uji.jpg?plan=h160", ip)).status, 200);
+  assert.equal((await seam.send("GET", "/img/2024/uji.jpg?plan=h160", ip)).status, 429);
+  assert.equal((await seam.send("GET", "/catalog/public/popular", ip)).status, 200);
+  assert.equal((await seam.send("POST", "/v1/turnstile/verify", { ...ip, ...SOLVED })).status, 204);
 });

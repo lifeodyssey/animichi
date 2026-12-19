@@ -68,7 +68,7 @@ const CONTESTS: readonly Contest[] = [
   { who: "an admitted visitor's turn", method: "POST", path: "/v1/chat", headers: ADMITTED, vars: {}, status: 429,
     body: RATE_LIMITED_60, log: ["auth absent", `coarse ${VISITOR}`] },
   { who: "verification, which the coarse damper meters", method: "POST", path: "/v1/turnstile/verify", headers: SOLVED, vars: {},
-    status: 429, body: RATE_LIMITED_60, log: ["coarse public-read"] },
+    status: 429, body: RATE_LIMITED_60, log: ["coarse turnstile:public-read"] },
   { who: "a preflight to the turn", method: "OPTIONS", path: "/v1/chat", headers: PREFLIGHT, vars: {}, status: 404,
     body: NOT_FOUND, log: [] },
   { who: "a preflight to the index", method: "OPTIONS", path: "/v1/conversations", headers: PREFLIGHT, vars: {}, status: 404,

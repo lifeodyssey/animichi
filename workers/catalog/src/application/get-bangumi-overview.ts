@@ -6,6 +6,7 @@
  * SQL lives only in the outbound adapter (overview-points.ts).
  */
 
+import { parseHttpUrl } from "@animichi/contract/anitabi-display";
 import { clusterByLocation, type LocationCluster } from "../domain/clustering/cluster";
 import { optional } from "./optional";
 import type { AnimeOverview, AnimeOverviewCircle, AnimeSampleItinerary, AnimeScene } from "../types";
@@ -99,7 +100,7 @@ function buildScenes(rows: OverviewPointRow[]): AnimeScene[] {
 function toScene(cluster: LocationCluster<OverviewPointRow>): AnimeScene {
   const rep = representative(cluster);
   const base = sceneBase(rep, cluster.photoCount);
-  return { ...base, ...optional({ city: namedCity(rep.city), origin: rep.origin, origin_url: rep.origin_url }) };
+  return { ...base, ...optional({ city: namedCity(rep.city), origin: rep.origin, origin_url: parseHttpUrl(rep.origin_url) }) };
 }
 
 function namedCity(city: string | null): string | null {

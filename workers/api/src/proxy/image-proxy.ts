@@ -190,6 +190,29 @@ function refusedMethod(): Response {
   return methodNotAllowed(ASSET_ARM_METHODS);
 }
 
+function hardenedCachedResponse(cached: Response): Response | null {
+  const contentType = normalizedContentType(cached.headers.get("Content-Type"));
+  if (!ALLOWED_IMAGE_TYPES.has(contentType)) {
+    discardBody(cached);
+    return null;
+  }
+  const headers = new Headers(cached.headers);
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Content-Security-Policy", IMAGE_SANDBOX_CSP);
+  return new Response(cached.body, { status: cached.status, statusText: cached.statusText, headers });
+}
+
+async function fetchAndCacheImage(
+  cache: Cache, cacheKey: Request, imagePath: string, plan: AnitabiImagePlan,
+  ctx: WorkerExecutionContext, guardMiss?: ImageMissGuard,
+): Promise<Response> {
+  const limited = guardMiss ? await guardMiss() : null;
+  if (limited !== null) return limited;
+  const response = await fetchValidatedImage(imagePath, plan);
+  if (response.ok) cacheWrite(ctx, cache.put(cacheKey, response.clone()), "edge_image_cache_write_failed");
+  return response;
+}
+
 /** The Anitabi origin arm: its method gate, plan validation, edge cache,
  * cache-miss rate limiter, and hardened origin fetch. */
 async function proxiedImageResponse(
@@ -202,10 +225,6 @@ async function proxiedImageResponse(
   const cacheKey = new Request(request.url, request);
   const cache: Cache = caches.default;
   const cached: Response | undefined = await cache.match(cacheKey);
-  if (cached) return cached;
-  const limited = guardMiss ? await guardMiss() : null;
-  if (limited !== null) return limited;
-  const response = await fetchValidatedImage(imagePath, plan);
-  if (response.ok) cacheWrite(ctx, cache.put(cacheKey, response.clone()), "edge_image_cache_write_failed");
-  return response;
+  const hit = cached ? hardenedCachedResponse(cached) : null;
+  return hit ?? fetchAndCacheImage(cache, cacheKey, imagePath, plan, ctx, guardMiss);
 }

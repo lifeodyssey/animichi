@@ -74,7 +74,7 @@ void test("without a token, the literal pass verifies its visitor as a solved ch
   assert.equal(response.status, 204);
   assert.equal(await response.text(), "");
   assert.deepEqual(response.headers.getSetCookie(), []);
-  assert.deepEqual(seam.log, ["coarse public-read", "auth absent"]);
+  assert.deepEqual(seam.log, ["coarse turnstile:public-read", "auth absent"]);
 });
 
 void test("with a token, a visitor holding the literal pass is still checked and gets a new pass", async (t) => {
@@ -83,14 +83,14 @@ void test("with a token, a visitor holding the literal pass is still checked and
   const response = await seam.send("POST", VERIFY, { ...ADMITTED, ...SOLVED });
   assert.equal(response.status, 204);
   assert.deepEqual(response.headers.getSetCookie(), [NEXT_PASS_SET_COOKIE]);
-  assert.deepEqual(seam.log, ["coarse public-read", "auth absent", "turnstile solved-token"]);
+  assert.deepEqual(seam.log, ["coarse turnstile:public-read", "auth absent", "turnstile solved-token"]);
 });
 
 void test("the literal pass verifies no other visitor", async (t) => {
   const seam = entrySeam(t);
   const response = await seam.send("POST", VERIFY, { Cookie: `${OTHER_AID}; ${PASS}` });
   assert.equal(response.status, 403);
-  assert.deepEqual(seam.log, ["coarse public-read", "auth absent", "turnstile -"]);
+  assert.deepEqual(seam.log, ["coarse turnstile:public-read", "auth absent", "turnstile -"]);
 });
 
 void test("the literal pass verifies nobody five minutes after it was minted", async (t) => {
@@ -98,7 +98,7 @@ void test("the literal pass verifies nobody five minutes after it was minted", a
   t.mock.timers.setTime(NOW + 300_000);
   const response = await seam.send("POST", VERIFY, ADMITTED);
   assert.equal(response.status, 403);
-  assert.deepEqual(seam.log, ["coarse public-read", "auth absent", "turnstile -"]);
+  assert.deepEqual(seam.log, ["coarse turnstile:public-read", "auth absent", "turnstile -"]);
 });
 
 type Written = readonly [answer: string, method: string, path: string, headers: Readonly<Record<string, string>>,

@@ -23,6 +23,7 @@
  * verified the object's SHA-256 against the manifest, so what arrives here is
  * bytes this Worker's own export wrote, not caller input.
  */
+import { parseHttpUrl } from "@animichi/contract/anitabi-display";
 import { geographyPoint } from "@animichi/prisma-geography";
 import { asJsonValue } from "../db/json";
 import type { ImportKind } from "./import-snapshot";
@@ -91,7 +92,7 @@ function pointColumns(row: SnapshotPoint) {
     id: row.id, bangumi_id: row.bangumiId, name: row.name, name_cn: row.nameCn,
     location: geographyPoint(row.longitude, row.latitude), latitude: row.latitude, longitude: row.longitude,
     image: row.image, episode: row.episode, time_seconds: row.timeSeconds, scene_desc: row.sceneDesc,
-    origin: row.origin, origin_url: row.originUrl, city: row.city,
+    origin: row.origin, origin_url: parseHttpUrl(row.originUrl), city: row.city,
   };
 }
 
