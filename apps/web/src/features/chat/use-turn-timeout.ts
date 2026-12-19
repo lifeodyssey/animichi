@@ -14,19 +14,41 @@ function isActiveTurn(status: ChatStatus): boolean {
   return status === "submitted" || status === "streaming";
 }
 
-function armWatchdog(stopRef: RefObject<() => void>, setTimedOut: (value: boolean) => void): () => void {
-  setTimedOut(false);
-  const id = setTimeout(() => { setTimedOut(true); stopRef.current(); }, TURN_TIMEOUT_MS);
-  return () => { clearTimeout(id); };
+interface WatchdogRefs {
+  readonly stop: RefObject<() => void>;
+  readonly activity: RefObject<(() => number) | undefined>;
 }
 
-/** Heartbeat bytes renew this idle watchdog; stopping releases only the client view. */
-export function useTurnTimeout(status: ChatStatus, stop: () => void, activity = 0): TurnTimeout {
+function lastActiveAt(since: number, activity: (() => number) | undefined): number {
+  return Math.max(since, activity?.() ?? 0);
+}
+
+interface WatchdogState {
+  since: number;
+  timerId: ReturnType<typeof setTimeout> | undefined;
+}
+
+function tickWatchdog(state: WatchdogState, refs: WatchdogRefs, setTimedOut: (value: boolean) => void): void {
+  const latest = lastActiveAt(state.since, refs.activity.current);
+  const remaining = TURN_TIMEOUT_MS - (Date.now() - latest);
+  if (remaining > 0) { state.since = latest; state.timerId = setTimeout(() => { tickWatchdog(state, refs, setTimedOut); }, remaining); return; }
+  setTimedOut(true); refs.stop.current();
+}
+
+function armWatchdog(refs: WatchdogRefs, setTimedOut: (value: boolean) => void): () => void {
+  setTimedOut(false);
+  const state: WatchdogState = { since: Date.now(), timerId: undefined };
+  state.timerId = setTimeout(() => { tickWatchdog(state, refs, setTimedOut); }, TURN_TIMEOUT_MS);
+  return () => { clearTimeout(state.timerId); };
+}
+
+/** Heartbeat bytes renew this idle watchdog without re-rendering or re-arming per chunk. */
+export function useTurnTimeout(status: ChatStatus, stop: () => void, lastActivityOf?: () => number): TurnTimeout {
   const [timedOut, setTimedOut] = useState(false);
-  const stopRef = useRef(stop);
-  stopRef.current = stop;
+  const stopRef = useRef(stop), activityRef = useRef(lastActivityOf);
+  stopRef.current = stop; activityRef.current = lastActivityOf;
   const active = isActiveTurn(status);
-  useEffect(() => (active ? armWatchdog(stopRef, setTimedOut) : undefined), [active, activity]);
+  useEffect(() => (active ? armWatchdog({ stop: stopRef, activity: activityRef }, setTimedOut) : undefined), [active]);
   const reset = useCallback(() => { setTimedOut(false); }, []);
   return { timedOut, reset };
 }

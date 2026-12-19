@@ -56,9 +56,11 @@ function recordResolution(client: object, sessionId: string, clarificationId: nu
   store.listeners.forEach((listener) => { listener(); });
 }
 
+const EMPTY_RESOLUTIONS: ReadonlySet<number> = new Set();
+
 function resolutionsOf(client: object, sessionId: string | undefined): ReadonlySet<number> {
-  if (sessionId === undefined) return new Set();
-  return storesByClient.get(client)?.sessions.get(sessionId) ?? new Set();
+  if (sessionId === undefined) return EMPTY_RESOLUTIONS;
+  return storesByClient.get(client)?.sessions.get(sessionId) ?? EMPTY_RESOLUTIONS;
 }
 
 /** The exact key `useConversationHistory` reads under, so the write lands in

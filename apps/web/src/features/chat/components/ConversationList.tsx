@@ -1,5 +1,5 @@
 import type { ChatStatus } from "ai";
-import { useMemo, useRef } from "react";
+import { memo, useMemo, useRef } from "react";
 import { routeDocumentKey, supersededFlags } from "../lib/supersession";
 import { mergeConversation } from "../lib/conversation-merge";
 import type { ConversationRow } from "../lib/conversation-merge";
@@ -7,7 +7,7 @@ import { classifyFailure } from "../lib/error-classifier";
 import { isIntentOnly } from "../data-parts";
 import type { ChatDict } from "../i18n";
 import { historyReplayCopy } from "../history-replay-copy";
-import { authorityOf, coversOperation, ownClarifyVerdict, streamRowOperation } from "./clarify-authority";
+import { coversOperation, isFreshRow, ownClarifyVerdict, rowAuthority, streamRowOperation } from "./clarify-authority";
 import type { AuthorityInput } from "./clarify-authority";
 import type { ConversationHistoryStatus, HistoryEntry } from "../use-conversation-history";
 import type { ChatUIMessage } from "../use-chat-session";
@@ -35,14 +35,15 @@ type HistoryRowProps = Readonly<{ entry: HistoryEntry; dict: ChatDict; supersede
 
 /** An answer with a structured record replays the same card the stream showed,
  * settled. The transcript text rides the card when the card shows that very
- * message; any other content keeps its bubble — degraded branches included. */
-function HistoryRow({ entry, dict, superseded, authority }: HistoryRowProps) {
+ * message; any other content keeps its bubble — degraded branches included.
+ * Memoized so streaming chunks in an active turn never re-render settled rows. */
+const HistoryRow = memo(function HistoryRow({ entry, dict, superseded, authority }: HistoryRowProps) {
   const ridesCard = entry.responseData !== undefined && cardShowsMessage(entry.responseData) && entry.responseData.message === entry.content;
   return <MessageTurn role={entry.role}>
     {entry.content.trim() && !ridesCard ? <MessageText text={entry.content} /> : null}
     {entry.responseData === undefined ? null : <ClarifyAuthorityProvider authority={authority}><DataPartCard data={entry.responseData} dict={dict} superseded={superseded} pending={false} retryable={false} /></ClarifyAuthorityProvider>}
   </MessageTurn>;
-}
+});
 
 type RowSlots = Readonly<{ key: string; data: unknown }>[];
 
@@ -176,24 +177,48 @@ interface RowListProps {
   readonly isOwnOperation: (operationId: string) => boolean;
 }
 
-function rowAuthorityInput(row: ConversationRow, props: RowListProps, verdict: ReturnType<typeof ownClarifyVerdict>, killId: number | undefined): AuthorityInput {
+type OwnVerdict = ReturnType<typeof ownClarifyVerdict>;
+interface HeldVerdict { readonly key: string; readonly verdict: OwnVerdict }
+
+function verdictKey(verdict: OwnVerdict): string {
+  return `${String(verdict.latest ?? "")}:${verdict.latestOperation ?? ""}:${[...verdict.superseded].join(",")}`;
+}
+
+function useStableVerdict(rows: readonly ConversationRow[], isOwnOperation: (operationId: string) => boolean): OwnVerdict {
+  const next = ownClarifyVerdict(rows, isOwnOperation);
+  const key = verdictKey(next);
+  const held = useRef<HeldVerdict | null>(null);
+  if (held.current === null || held.current.key !== key) held.current = { key, verdict: next };
+  return held.current.verdict;
+}
+
+function useRowAuthorities(props: Omit<RowListProps, "rows">, supersededOwnIds: ReadonlySet<number>, killId: number | undefined) {
+  const { pendingClarificationId, trusted, resolvedIds } = props;
+  return useMemo(() => {
+    const base = { pendingClarificationId, trusted, resolvedIds, supersededOwnIds, killId };
+    return { settled: rowAuthority({ ...base, fresh: false }), fresh: rowAuthority({ ...base, fresh: true }) };
+  }, [pendingClarificationId, trusted, resolvedIds, supersededOwnIds, killId]);
+}
+
+function rowAuthorityInput(row: ConversationRow, props: RowListProps, verdict: OwnVerdict, killId: number | undefined): AuthorityInput {
   return { row, pendingClarificationId: props.pendingClarificationId, trusted: props.trusted, resolvedIds: props.resolvedIds, isOwnOperation: props.isOwnOperation,
     latestOwnId: verdict.latest, supersededOwnIds: verdict.superseded, killId,
     covered: props.trusted && row.kind === "stream" && coversOperation(props.entries, streamRowOperation(row)) };
 }
 
-function RowList({ rows, ...props }: RowListProps) {
-  if (rows.length === 0) return null;
-  const verdict = ownClarifyVerdict(rows, props.isOwnOperation);
-  /* The kill verdict is active exactly while no trusted snapshot has caught
-   * up with the operation that produced the newest own offer: once history
-   * covers it, the server's own `pending_clarification_id` is the authority
-   * again and nothing needs the client-side guard. */
+function killIdFor(props: Omit<RowListProps, "rows">, verdict: OwnVerdict): number | undefined {
   const coveredLatest = props.trusted && coversOperation(props.entries, verdict.latestOperation);
-  const killId = verdict.latest !== undefined && !coveredLatest ? verdict.latest : undefined;
+  return verdict.latest !== undefined && !coveredLatest ? verdict.latest : undefined;
+}
+
+function RowList({ rows, ...props }: RowListProps) {
+  const verdict = useStableVerdict(rows, props.isOwnOperation);
+  const killId = killIdFor(props, verdict);
+  const authorities = useRowAuthorities(props, verdict.superseded, killId);
+  if (rows.length === 0) return null;
   return <ol key={props.sessionId} className={`chat-conversation ${MESSAGE_LIST_CLASS}`}>
     {rows.map((row) => <RowView key={row.key} row={row} dict={props.dict} supersededKeys={props.supersededKeys} status={props.status} lastId={props.lastId} settledDurationMs={props.settledDurationMs}
-      authority={authorityOf(rowAuthorityInput(row, { rows, ...props }, verdict, killId))} />)}
+      authority={isFreshRow(rowAuthorityInput(row, { rows, ...props }, verdict, killId)) ? authorities.fresh : authorities.settled} />)}
   </ol>;
 }
 
@@ -229,7 +254,7 @@ function ListSection({ shown, messages, historyStatus, onRetry, ...rowProps }: L
 }
 
 export function ConversationList({ entries, messages, dict, status, pendingClarificationId, resolvedIds, isOwnOperation, historyStatus, settledDurationMs, sessionId, onRetry }: ConversationListProps) {
-  const shown = historyStatus === "idle" ? [] : (entries ?? []);
+  const shown = historyStatus === "idle" ? EMPTY_ENTRIES : (entries ?? EMPTY_ENTRIES);
   const merged = useMergedConversation(shown, messages);
   if (isBareList(shown, merged.rows, historyStatus)) return null;
   return <ListSection shown={shown} messages={messages} historyStatus={historyStatus} onRetry={onRetry}
@@ -239,5 +264,6 @@ export function ConversationList({ entries, messages, dict, status, pendingClari
     resolvedIds={resolvedIds ?? EMPTY_RESOLUTIONS} isOwnOperation={isOwnOperation ?? NEVER_OWNED} />;
 }
 
+const EMPTY_ENTRIES: readonly HistoryEntry[] = [];
 const EMPTY_RESOLUTIONS: ReadonlySet<number> = new Set();
 const NEVER_OWNED = (): boolean => false;

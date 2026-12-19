@@ -130,7 +130,7 @@ function resetsAtMsOf(state: ChatErrorState, quota: QuotaLock, resetsAtMs: numbe
 
 /** Compose the D4-D18 view: watchdog + classification + per-state recovery. */
 export function useTurnFailure(chat: ChatSession, gate: TurnFailureGate, sources?: RetrySources): TurnFailure {
-  const timeout = useTurnTimeout(chat.status, () => void chat.stop(), chat.streamActivity);
+  const timeout = useTurnTimeout(chat.status, () => void chat.stop(), chat.streamActivityOf);
   const recovery = useStreamRecovery(chat, sources);
   const classified = turnFailureState(chat, timeout.timedOut, gate.challenged);
   const quota = quotaLockOf(chat, classified, gate.auth);

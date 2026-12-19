@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useMemo } from "react";
 import type { SearchSpot } from "../lib/spot-clusters";
 import { topSpots } from "../lib/spot-clusters";
 import { episodeTag } from "../search-copy";
@@ -48,7 +48,7 @@ function SpotCard({ spot, dict }: SpotProps) {
 
 export function SpotCardGrid({ spots, dict }: GridProps) {
   const galleryId = useId();
-  const visible = topSpots(spots);
+  const visible = useMemo(() => topSpots(spots), [spots]);
   if (visible.length === 0) return null;
   return <section className="@container grid gap-5" aria-labelledby={galleryId + "-title"}><GalleryHeader dict={dict} galleryId={galleryId} />
     <ul id={galleryId} className="chat-spot-grid grid grid-cols-1 items-start gap-3 p-0 @min-[28rem]:has-[>li:nth-child(n+2)_img]:grid-cols-2 [list-style:none]">{visible.map((spot) => <SpotCard key={spot.id} spot={spot} dict={dict} />)}</ul>

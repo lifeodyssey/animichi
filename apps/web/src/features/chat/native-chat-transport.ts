@@ -94,33 +94,31 @@ function recordRejection(ref: SessionRef, response: Response, rejection: Rejecti
 }
 
 /** Record each chat response's status and rejection detail so failures classify. */
-function createTrackingFetch(ref: SessionRef, notify: () => void): typeof globalThis.fetch {
+function createTrackingFetch(ref: SessionRef, notifyStreamEnd: () => void): typeof globalThis.fetch {
   return async (input, init) => {
     const sent = { scope: ref.current.scope, turn: init?.method === "POST" ? ref.current.turn : undefined };
     clearRejection(ref);
-    return trackedResponse(ref, sent, await globalThis.fetch(input, init), notify);
+    return trackedResponse(ref, sent, await globalThis.fetch(input, init), notifyStreamEnd);
   };
 }
 
 type SentRequest = Readonly<{ scope: string; turn: PostedTurn | undefined }>;
 
-function trackStreamEnd(ref: SessionRef, scope: string, notify: () => void): (operation: string | null) => void {
+function trackStreamEnd(ref: SessionRef, scope: string, notifyStreamEnd: () => void): (operation: string | null) => void {
   return (operation) => {
     if (ref.current.scope !== scope || operation === null) return;
     ref.current.streamEnds.add(operation);
-    ref.current.streamActivity = Date.now(); notify();
+    ref.current.streamActivity = Date.now(); notifyStreamEnd();
   };
 }
 
-async function trackedResponse(ref: SessionRef, { scope, turn }: SentRequest, response: Response, notify: () => void) {
+async function trackedResponse(ref: SessionRef, { scope, turn }: SentRequest, response: Response, notifyStreamEnd: () => void) {
   const rejection = await readRejection(response);
   if (ref.current.scope !== scope) return response;
   recordRejection(ref, response, rejection);
   captureNativeIdentity(ref, response, turn); markPostStream(ref, turn, response);
-  const activity = () => {
-    if (ref.current.scope === scope) { ref.current.streamActivity = Date.now(); notify(); }
-  };
-  return observedResponse(response, activity, () => { trackStreamEnd(ref, scope, notify)(response.headers.get("x-operation-id")); });
+  const activity = () => { if (ref.current.scope === scope) ref.current.streamActivity = Date.now(); };
+  return observedResponse(response, activity, () => { trackStreamEnd(ref, scope, notifyStreamEnd)(response.headers.get("x-operation-id")); });
 }
 
 /** Mark the stream answering this page's own POST: the one stream whose
@@ -160,10 +158,10 @@ async function prepareTurnRequest(ref: SessionRef, turn: OutgoingTurn) {
   };
 }
 
-export function createSessionTransport(chatUrl: string, ref: SessionRef, notify: () => void): DefaultChatTransport<ChatUIMessage> {
+export function createSessionTransport(chatUrl: string, ref: SessionRef, notifyStreamEnd: () => void): DefaultChatTransport<ChatUIMessage> {
   return new DefaultChatTransport({
     api: chatUrl,
-    fetch: createTrackingFetch(ref, notify),
+    fetch: createTrackingFetch(ref, notifyStreamEnd),
     prepareReconnectToStreamRequest: ({ requestMetadata }) => reconnectRequest(chatUrl, ref, requestMetadata),
     prepareSendMessagesRequest: (turn) => prepareTurnRequest(ref, turn),
   });

@@ -1,5 +1,5 @@
 import { Button } from "animal-island-ui-tailwind/button";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { MAX_MAP_PINS, searchMapView } from "../lib/spot-clusters";
 import type { SearchSpot, SpotCluster } from "../lib/spot-clusters";
 import { attachBasemap } from "../../bubble-map/bubble-map-controller";
@@ -89,7 +89,7 @@ type SearchResultProps = Readonly<{ spots: readonly SearchSpot[]; dict: ChatDict
  * renders the bubble overview, and selecting a bubble drills into C3a.
  */
 export function SearchResult({ spots, dict, attach = attachBasemap }: SearchResultProps) {
-  const view = searchMapView(spots);
+  const view = useMemo(() => searchMapView(spots), [spots]);
   const nav = useDrillNav(spots);
   if (view.kind === "empty") return <EmptyMapState spots={spots} dict={dict} />;
   if (view.kind === "single") return <SingleClusterView cluster={view.cluster} dict={dict} attach={attach} />;
