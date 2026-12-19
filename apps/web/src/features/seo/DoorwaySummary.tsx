@@ -133,19 +133,27 @@ function SeamArrows() {
 function SeamHandle({ value, onChange, label }: Readonly<{ value: number; onChange: (event: ChangeEvent<HTMLInputElement>) => void; label: string }>) {
   return (
     <>
+      <input type="range" min={0} max={100} value={value} onChange={onChange} aria-label={label} className="peer absolute inset-0 z-10 size-full cursor-ew-resize opacity-0" />
       <div className="pointer-events-none absolute inset-y-0 left-[var(--reveal)] w-0.5 -translate-x-1/2 bg-paper" />
-      <div className="pointer-events-none absolute top-1/2 left-[var(--reveal)] grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-primary bg-paper shadow-[var(--shadow-press)]"><SeamArrows /></div>
-      <input type="range" min={0} max={100} value={value} onChange={onChange} aria-label={label} className="absolute inset-0 size-full cursor-ew-resize opacity-0" />
+      <div className="pointer-events-none absolute top-1/2 left-[var(--reveal)] grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-primary bg-paper shadow-[var(--shadow-press)] peer-focus-visible:focus-ring-press"><SeamArrows /></div>
     </>
+  );
+}
+
+function ComparePanes({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+  return (
+    <div className="relative overflow-hidden rounded-lg">
+      <ComparePane src={COMPARE.real} alt={landing.comparison_real_alt} label={landing.comparison_real} clipped={false} />
+      <ComparePane src={COMPARE.anime} alt={landing.comparison_anime_alt} label={landing.comparison_anime} clipped />
+    </div>
   );
 }
 
 function CompareSlider({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   const [reveal, onChange] = useReveal();
   return (
-    <div className="relative overflow-hidden rounded-lg" style={{ "--reveal": `${String(reveal)}%` } as CSSProperties}>
-      <ComparePane src={COMPARE.real} alt={landing.comparison_real_alt} label={landing.comparison_real} clipped={false} />
-      <ComparePane src={COMPARE.anime} alt={landing.comparison_anime_alt} label={landing.comparison_anime} clipped />
+    <div className="relative" style={{ "--reveal": `${String(reveal)}%` } as CSSProperties}>
+      <ComparePanes landing={landing} />
       <SeamHandle value={reveal} onChange={onChange} label={landing.comparison_aria} />
     </div>
   );

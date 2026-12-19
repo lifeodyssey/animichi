@@ -51,9 +51,12 @@
 }
 
 .settings-page__back:focus-visible,
-.settings-page__nav a:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 3px;
+.settings-page__nav a:focus-visible,
+.settings-page .animal-switch:focus-visible,
+.settings-page .animal-select-trigger:focus-visible {
+  outline: 2px solid var(--focus-ring-outer);
+  outline-offset: 2px;
+  box-shadow: var(--focus-ring-shadow);
 }
 
 .settings-page__header h1 {
