@@ -2,11 +2,13 @@ import { createFileRoute } from "@tanstack/react-router";
 import { ChatPage } from "../features/chat/ChatPage";
 import { ChatEntryGate } from "../features/chat/ChatEntryGate";
 import { parseChatSearch } from "../features/chat/search";
+import { buildRouteHead } from "../features/seo/head";
 import { useSplashRelease } from "../features/splash/splash-release";
 import { LocaleProvider } from "../i18n/LocaleProvider";
 
 export const Route = createFileRoute("/chat")({
   validateSearch: parseChatSearch,
+  head: () => buildRouteHead("chat"),
   component: ChatRoute,
 });
 

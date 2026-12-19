@@ -34,11 +34,13 @@ describe("/routes/$routeId by session", () => {
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("ログインするとこのルートを見られます");
     expect(screen.getByRole("button", { name: "ログイン" })).toBeTruthy();
     expect(screen.queryByText("エラーが発生しました")).toBeNull();
+    expect(document.title).toBe("保存済みルート | Animichi");
   });
 
   it("shows the route itself once the session exists", async () => {
     server.use(userSavedRoutesHandler);
     await openRoute();
     expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Suga Shrine loop");
+    expect(document.title).toBe("Suga Shrine loop | Animichi");
   });
 });

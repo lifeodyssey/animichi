@@ -4,6 +4,7 @@ import { RouteDetailView } from "../../features/route-detail/components/RouteDet
 import { RouteDetailErrorState, RouteDetailPendingState, RouteSignInRequired } from "../../features/route-detail/components/RouteDetailStates";
 import { signedInAndOwns } from "../../features/route-detail/route-access";
 import { useDayClock, useRouteDetail } from "../../features/route-detail/hooks";
+import { buildRouteHead } from "../../features/seo/head";
 import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
 import { LOCALES, type Locale } from "../../i18n/locales";
 
@@ -20,11 +21,16 @@ export const Route = createFileRoute("/routes/$routeId")({
   validateSearch: parseSearch,
   loaderDeps: ({ search }) => ({ hl: search.hl }),
   loader: async ({ params, deps, context }) => {
-    const signedIn = await signedInAndOwns(context.queryClient, params.routeId);
+    const access = await signedInAndOwns(context.queryClient, params.routeId);
     // `now` is sampled in the loader, not at render, so "today" holds still
     // across re-renders; `useDayClock` advances it at local midnight.
-    return { locale: deps.hl, now: new Date().toISOString(), signedIn };
+    return { locale: deps.hl, now: new Date().toISOString(), ...access };
   },
+  head: ({ loaderData }) =>
+    buildRouteHead("savedRoute", {
+      locale: loaderData?.locale,
+      title: loaderData?.routeTitle,
+    }),
   errorComponent: RouteDetailErrorState,
   pendingComponent: RouteDetailPendingState,
   component: RouteDetailRoute,
