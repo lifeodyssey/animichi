@@ -42,8 +42,6 @@
   },
   "home": {
     "signed_in": "Signed in",
-    "search_title": "Where to next?",
-    "examples_label": "Try an example",
     "search_placeholder": "Enter an anime, station, or city",
     "search_cta": "Build a route",
     "new_pilgrimage": "New pilgrimage",

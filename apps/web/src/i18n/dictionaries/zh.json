@@ -42,8 +42,6 @@
   },
   "home": {
     "signed_in": "已登录",
-    "search_title": "想去哪里巡礼？",
-    "examples_label": "热门搜索示例",
     "search_placeholder": "输入作品名、车站或城市",
     "search_cta": "生成路线",
     "new_pilgrimage": "新的巡礼",

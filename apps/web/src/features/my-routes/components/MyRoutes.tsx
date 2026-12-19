@@ -17,7 +17,7 @@ const RETRY_ROW = "mt-3 block [--animal-bg-color:var(--color-primary)] [--animal
 function RoutesHeading({ home }: { readonly home: Dict["home"] }) {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <h2 className="m-0 text-lg font-extrabold text-fg" id="my-routes-title">{home.my_routes_title}</h2>
+      <h2 className="m-0 text-lg font-bold text-fg" id="my-routes-title">{home.my_routes_title}</h2>
       <NewPilgrimageEntry />
     </div>
   );
@@ -27,7 +27,7 @@ function RoutesHeading({ home }: { readonly home: Dict["home"] }) {
  * chat do not blink in and out with the read. */
 function MyRoutesSection({ home, children }: { readonly home: Dict["home"]; readonly children: ReactNode }) {
   return (
-    <section aria-labelledby="my-routes-title" className="home-card">
+    <section aria-labelledby="my-routes-title" className="grid gap-3">
       <RoutesHeading home={home} />
       {children}
     </section>
@@ -36,9 +36,9 @@ function MyRoutesSection({ home, children }: { readonly home: Dict["home"]; read
 
 function RoutesUnavailable({ home, retry }: { readonly home: Dict["home"]; readonly retry: () => void }) {
   return (
-    <div className="rounded-2xl border-2 border-error-fg/30 bg-error-bg p-4" role="alert">
-      <p className="m-0 font-bold text-error-strong">{home.my_routes_error}</p>
-      <span className={RETRY_ROW}><button className={`${RETRY} min-h-[44px]`} type="button" onClick={retry}>{home.my_routes_retry}</button></span>
+    <div className="rounded-2xl bg-error-bg p-4" role="alert">
+      <p className="m-0 text-error-strong">{home.my_routes_error}</p>
+      <span className={RETRY_ROW}><button className={`${RETRY} home-focus min-h-[44px]`} type="button" onClick={retry}>{home.my_routes_retry}</button></span>
     </div>
   );
 }
@@ -47,7 +47,7 @@ function RoutesUnavailable({ home, retry }: { readonly home: Dict["home"]; reado
  * corner, and the card's rounding trims it. */
 function RoutesEmpty({ home }: { readonly home: Dict["home"] }) {
   return (
-    <div className="home-paper flex items-center gap-3 overflow-hidden pl-4">
+    <div className="flex items-center gap-3 overflow-hidden rounded-2xl bg-card pl-4">
       <p className="m-0 flex-1 py-4 text-fg">{home.my_routes_empty}</p>
       <img alt="" className="mt-2 h-20 w-auto shrink-0 self-end" height={149} src="/images/mascot/fox-peek-192.webp" width={153} />
     </div>

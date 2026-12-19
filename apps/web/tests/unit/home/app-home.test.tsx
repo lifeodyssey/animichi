@@ -42,18 +42,13 @@ describe("AppHome composition", () => {
     expect(screen.queryByText("続きから")).toBeNull();
   });
 
-  it("renders the top bar with signed-in indicator, language switcher, and settings link", () => {
+  it("renders the top bar with brand, signed-in indicator, language switcher, and settings link", () => {
     renderHome(<AppHome onSearch={vi.fn()} />);
+    expect(screen.getByText("聖地")).toBeTruthy();
+    expect(screen.getByText("巡礼")).toBeTruthy();
     expect(screen.getByText("ログイン中")).toBeTruthy();
     expect(screen.getByRole("group", { name: "言語" })).toBeTruthy();
     expect(screen.getByRole("link", { name: "設定" }).getAttribute("href")).toBe("/settings");
-  });
-
-  it("submits a quick example query chip into onSearch", () => {
-    const onSearch = vi.fn();
-    renderHome(<AppHome onSearch={onSearch} />);
-    fireEvent.click(screen.getByRole("button", { name: "君の名は。" }));
-    expect(onSearch).toHaveBeenCalledWith("君の名は。");
   });
 });
 

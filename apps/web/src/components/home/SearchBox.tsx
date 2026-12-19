@@ -1,5 +1,5 @@
 import type { ChangeEvent, KeyboardEvent } from "react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useDict } from "../../i18n/LocaleProvider";
 
 interface SearchBoxProps {
@@ -8,21 +8,22 @@ interface SearchBoxProps {
 
 function useSearchBox(onSubmit: (query: string) => void) {
   const [query, setQuery] = useState("");
-  const submit = () => { const trimmed = query.trim(); if (trimmed) onSubmit(trimmed); };
+  const inputRef = useRef<HTMLInputElement>(null);
+  const submit = () => { const trimmed = query.trim(); if (trimmed) onSubmit(trimmed); else inputRef.current?.focus(); };
   const onChange = (event: ChangeEvent<HTMLInputElement>) => { setQuery(event.target.value); };
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => { if (event.key === "Enter") submit(); };
-  return { query, submit, onChange, onKeyDown };
+  return { query, inputRef, submit, onChange, onKeyDown };
 }
 
-/** App Home search box: Animal Island input + gold primary CTA that submits
- * non-empty queries into `/chat` (spec S5.5, reuses S1.1 A2). */
+/** App Home search box: submits non-empty queries into `/chat` (spec S5.5,
+ * reuses S1.1 A2), focusing the input gracefully on empty submit. */
 export function SearchBox({ onSubmit }: SearchBoxProps) {
   const home = useDict().home;
   const box = useSearchBox(onSubmit);
   return (
-    <div className="home-search">
-      <span className="animal-input-wrapper animal-input-large flex-1 focus-within:ring-2 focus-within:ring-focus"><input type="search" className="animal-input-control" value={box.query} placeholder={home.search_placeholder} aria-label={home.search_placeholder} onChange={box.onChange} onKeyDown={box.onKeyDown} /></span>
-      <span className="home-gold-cta"><button type="button" className="animal-btn animal-btn-primary animal-btn-large home-focus min-h-[44px] w-full sm:w-auto" onClick={box.submit}>{home.search_cta}</button></span>
+    <div className="flex items-center gap-2 rounded-2xl border border-border-soft bg-card p-2 shadow-sm focus-within:ring-2 focus-within:ring-focus">
+      <input ref={box.inputRef} type="search" className="min-h-[44px] min-w-0 flex-1 rounded-xl bg-transparent px-3 py-2 text-fg outline-none" value={box.query} placeholder={home.search_placeholder} aria-label={home.search_placeholder} onChange={box.onChange} onKeyDown={box.onKeyDown} />
+      <button type="button" className="home-focus min-h-[44px] shrink-0 cursor-pointer rounded-xl bg-primary px-4 py-2 font-bold text-primary-ink hover:bg-primary-hover" onClick={box.submit}>{home.search_cta}</button>
     </div>
   );
 }

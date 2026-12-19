@@ -3,7 +3,7 @@ import { useDict } from "../../../i18n/LocaleProvider";
 
 /** The library's own pill and its 3D press; nothing here re-states a colour or
  * a radius the design tokens already carry. */
-const CTA = "animal-btn animal-btn-primary animal-btn-middle min-h-[44px] no-underline";
+const CTA = "animal-btn animal-btn-primary animal-btn-middle home-focus min-h-[44px] no-underline";
 
 /** The gold ground rides the wrapper, the way `DoorwaySummary.tsx` retints the
  * library's own pill: only the two custom properties change, never the press. */

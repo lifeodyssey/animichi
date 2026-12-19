@@ -6,7 +6,7 @@ import { nextDestination, nextStepCopyKey, stageCopyKey } from "../lib/route-sta
 
 /** The library's own pill, so the stage's step presses like every other
  * control on the page. */
-const CTA = "animal-btn animal-btn-primary animal-btn-middle min-h-[44px] no-underline";
+const CTA = "animal-btn animal-btn-primary animal-btn-middle home-focus min-h-[44px] no-underline";
 
 /** Teal, the page's interaction colour, one step below the gold call to action:
  * the two custom properties are the whole retint, the press shadow is the
@@ -30,7 +30,7 @@ const TAG = "rounded-full px-2 py-0.5 text-xs font-bold";
  *
  * Exported because the read-in-flight placeholder is this card's silhouette:
  * both draw the same frame, so the list does not reflow when the read lands. */
-export const ROUTE_CARD_FRAME = "home-paper flex gap-3 px-4 py-3.5 [flex-direction:column] [align-items:flex-start] sm:[flex-direction:row] sm:[align-items:center]";
+export const ROUTE_CARD_FRAME = "flex gap-3 rounded-2xl bg-card px-4 py-3 [flex-direction:column] [align-items:flex-start] sm:[flex-direction:row] sm:[align-items:center]";
 
 function StageTag({ status, home }: { readonly status: SavedRouteStatus; readonly home: Dict["home"] }) {
   return <span className={`${TAG} ${STAGE_TINT[status]}`}>{home[stageCopyKey(status)]}</span>;
@@ -50,7 +50,7 @@ function RouteMeta({ route, home }: { readonly route: SavedRoute; readonly home:
 
 function RouteSummary({ route, home }: { readonly route: SavedRoute; readonly home: Dict["home"] }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 flex-1">
       <h3 className="m-0 text-base font-bold text-fg">{route.title}</h3>
       <RouteMeta home={home} route={route} />
     </div>

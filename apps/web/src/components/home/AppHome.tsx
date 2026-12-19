@@ -11,65 +11,44 @@ interface AppHomeProps {
   readonly onSearch: (query: string) => void;
 }
 
+const SETTINGS_LINK = "home-focus inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full border border-border bg-card px-3 text-sm font-bold text-fg no-underline hover:bg-muted";
+
 function SettingsLink({ label }: Readonly<{ label: string }>) {
   return (
-    <Link to="/settings" className="animal-btn animal-btn-default animal-btn-middle home-focus home-settings" aria-label={label} title={label}>
-      <svg aria-hidden="true" className="size-5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
+    <Link to="/settings" className={SETTINGS_LINK} aria-label={label} title={label}>
+      <svg aria-hidden="true" className="size-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round"><path d="M4 7h9m4 0h3M4 17h3m4 0h9" /><circle cx="15" cy="7" r="2" /><circle cx="9" cy="17" r="2" /></svg>
       <span className="[display:none] sm:[display:inline]">{label}</span>
     </Link>
   );
 }
 
-function HeaderActions({ dict }: Readonly<{ dict: Dict }>) {
+function SignedInBadge({ label }: Readonly<{ label: string }>) {
   return (
-    <div className="flex flex-wrap items-center gap-2.5">
-      <span className="home-pill"><span aria-hidden="true" className="size-2.5 rounded-full bg-success-fg" />{dict.home.signed_in}</span>
-      <LocaleSwitcher />
-      <SettingsLink label={dict.settings.title} />
-    </div>
+    <span className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border border-border-soft bg-card px-3 text-xs font-bold text-fg">
+      <span aria-hidden="true" className="size-2 rounded-full bg-success-fg" />
+      {label}
+    </span>
   );
 }
 
 function AppHomeHeader({ dict }: Readonly<{ dict: Dict }>) {
   return (
-    <header className="flex w-full flex-wrap items-center justify-between gap-3 py-5">
-      <BrandLockup landing={dict.landing} />
-      <HeaderActions dict={dict} />
+    <header className="flex flex-wrap items-center justify-between gap-3">
+      <BrandLockup landing={dict.landing} tone="surface" />
+      <div className="flex flex-wrap items-center gap-2"><SignedInBadge label={dict.home.signed_in} /><LocaleSwitcher /><SettingsLink label={dict.settings.title} /></div>
     </header>
   );
 }
 
-function chipColor(index: number): string {
-  const slot = index % 3;
-  if (slot === 0) return "bg-nook-yellow";
-  return slot === 1 ? "bg-nook-teal" : "bg-nook-pink";
-}
-
-function QuickExamples({ examples, label, onSelect }: Readonly<{ examples: readonly string[]; label: string; onSelect: (query: string) => void }>) {
-  return (
-    <div className="flex flex-wrap items-center gap-2.5" role="group" aria-label={label}>
-      {examples.map((query, i) => <button key={query} type="button" onClick={() => { onSelect(query); }} className={`home-chip px-4 py-2 text-sm ${chipColor(i)}`}>{query}</button>)}
-    </div>
-  );
-}
-
-function SearchCard({ dict, onSearch }: Readonly<{ dict: Dict; onSearch: (query: string) => void }>) {
-  return (
-    <section aria-labelledby="home-search-title" className="home-card gap-4 shadow-[var(--shadow-press-lg)] sm:p-6">
-      <h1 id="home-search-title" className="m-0 font-body text-2xl font-black leading-tight text-fg sm:text-3xl">{dict.home.search_title}</h1>
-      <SearchBox onSubmit={onSearch} />
-      <QuickExamples examples={dict.landing.examples} label={dict.home.examples_label} onSelect={onSearch} />
-    </section>
-  );
-}
-
-/** Authenticated App Home: Animal Island top bar + search card + マイ巡礼 +
- * 人気ランキング (spec S5.5). */
+/** Authenticated App Home: lightweight top bar + search + マイ巡礼 (whose title
+ * row carries 新しい巡礼) + 人気ランキング (spec S5.5). The chat entry is not
+ * conditional: a caller with no route yet needs it most, so it rides the
+ * my-routes block's own frame. */
 export function AppHome({ onSearch }: AppHomeProps) {
   const dict = useDict();
   return (
-    <main className="home-ground px-4 pb-12 sm:px-6">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-6"><AppHomeHeader dict={dict} /><SearchCard dict={dict} onSearch={onSearch} /><MyRoutes /><PopularRanking /></div>
+    <main className="mx-auto grid max-w-2xl gap-6 px-4 py-8">
+      <AppHomeHeader dict={dict} /><SearchBox onSubmit={onSearch} /><MyRoutes /><PopularRanking />
     </main>
   );
 }

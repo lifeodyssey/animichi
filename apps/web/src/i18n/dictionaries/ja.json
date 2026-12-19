@@ -42,8 +42,6 @@
   },
   "home": {
     "signed_in": "ログイン中",
-    "search_title": "どこへ巡礼する？",
-    "examples_label": "人気の検索例",
     "search_placeholder": "アニメ・駅・都市を入力",
     "search_cta": "ルートを作る",
     "new_pilgrimage": "新しい巡礼",

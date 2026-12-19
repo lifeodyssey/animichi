@@ -93,7 +93,7 @@ function HomeSearch({ home }: Readonly<{ home: Dict["home"] }>) {
  * (`ChatAppBar.tsx:53`): `?q=` opens a NEW conversation, and only a cold start
  * can guarantee that — a client navigation cannot reset a live scope. */
 function ChipLink({ query, color }: Readonly<{ query: string; color: string }>) {
-  return <a href={`/chat?q=${encodeURIComponent(query)}`} className={`home-chip px-6 py-2.5 text-lg ${color}`}>{query}</a>;
+  return <a href={`/chat?q=${encodeURIComponent(query)}`} className={`home-focus rounded-full px-6 py-3 text-lg font-bold text-nook-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-1 active:shadow-none motion-reduce:transition-none ${color}`}>{query}</a>;
 }
 
 function ExampleChips({ examples }: Readonly<{ examples: readonly string[] }>) {
@@ -201,7 +201,7 @@ function HeroGrid({ dict }: Readonly<{ dict: Dict }>) {
   );
 }
 
-const MAIN_CLASS = "home-ground grid grid-rows-[auto_1fr_auto] justify-items-center px-6 pb-6";
+const MAIN_CLASS = "grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-center overflow-x-clip px-6 pb-6 text-ground-ink [background-color:var(--color-ground)] [background-image:var(--leaf-tile-image)] [background-size:clamp(90px,18vw,260px)] night:[--animal-bg-color-content:var(--color-card)] night:[--animal-text-color-body:var(--color-fg)]";
 
 function LandingSections({ dict }: Readonly<{ dict: Dict }>) {
   return (

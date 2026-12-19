@@ -1,47 +1,68 @@
 import type { PopularBangumi } from "@animichi/contract";
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 import { usePopularRanking } from "../../api/hooks/use-popular";
 import type { Dict } from "../../i18n/dictionaries";
 import { useDict, useLocale } from "../../i18n/LocaleProvider";
 import type { Locale } from "../../i18n/locales";
 import { Skeleton } from "../../lib/Skeleton";
 
-const RANK_BADGES = ["bg-gold text-gold-ink", "bg-primary text-primary-ink", "bg-nook-pink text-nook-ink"] as const;
 const PLACEHOLDER_ROWS = 3;
+const LINK_CLASS = "home-rank-link home-focus";
 
 function rowTitle(row: PopularBangumi, locale: Locale): string {
   return locale === "zh" ? (row.title_cn ?? row.title) : row.title;
 }
 
-function RankBadge({ rank }: Readonly<{ rank: number }>) {
-  return <span aria-hidden="true" className={`home-rank-badge ${RANK_BADGES[rank - 1] ?? "bg-muted text-fg-ink"}`}>{rank}</span>;
-}
-
 function RankItem({ row, rank, locale, home }: Readonly<{ row: PopularBangumi; rank: number; locale: Locale; home: Dict["home"] }>) {
-  return <li><Link className="home-paper home-focus home-rank-link" to="/anime/$bangumiId" params={{ bangumiId: row.bangumi_id }}><RankBadge rank={rank} /><span className="min-w-0 flex-1 truncate font-bold text-fg">{rowTitle(row, locale)}</span><span className="home-spot-pill">{row.points_count} {home.popular_spots}</span></Link></li>;
+  return (
+    <li><Link className={LINK_CLASS} to="/anime/$bangumiId" params={{ bangumiId: row.bangumi_id }}>
+      <span aria-hidden="true" className="w-5 shrink-0 text-center text-sm font-bold text-muted-fg">{rank}</span>
+      <span className="min-w-0 flex-1 truncate font-bold text-fg">{rowTitle(row, locale)}</span>
+      <span className="shrink-0 text-sm text-muted-fg">{row.points_count} {home.popular_spots}</span><span aria-hidden="true" className="shrink-0 text-muted-fg">›</span>
+    </Link></li>
+  );
 }
 
 function RankList({ rows, home }: Readonly<{ rows: readonly PopularBangumi[]; home: Dict["home"] }>) {
   const locale = useLocale();
-  return <ol className="m-0 grid list-none gap-2.5 p-0">{rows.map((row, index) => <RankItem key={row.bangumi_id} row={row} rank={index + 1} locale={locale} home={home} />)}</ol>;
+  return <ol className="m-0 list-none p-0">{rows.map((row, index) => <RankItem key={row.bangumi_id} row={row} rank={index + 1} locale={locale} home={home} />)}</ol>;
 }
 
-function RankingSection({ home, children }: Readonly<{ home: Dict["home"]; children: ReactNode }>) {
-  return <section aria-labelledby="popular-title" className="home-card"><h2 className="m-0 text-lg font-extrabold text-fg" id="popular-title">{home.popular_title}</h2>{children}</section>;
+function RankingHeading({ home }: Readonly<{ home: Dict["home"] }>) {
+  return <h2 className="m-0 text-lg font-bold text-fg" id="popular-title">{home.popular_title}</h2>;
 }
 
 function RankingSkeletonRow() {
-  return <li aria-hidden="true" className="home-paper home-rank-link"><Skeleton className="size-8 shrink-0 rounded-full" /><Skeleton className="h-5 flex-1 rounded-md" /><Skeleton className="h-6 w-20 shrink-0 rounded-full" /></li>;
+  return <li aria-hidden="true" className="flex min-h-[44px] items-center gap-3 px-3 py-2"><Skeleton className="h-4 w-5 shrink-0 rounded" /><Skeleton className="h-5 flex-1 rounded-md" /><Skeleton className="h-4 w-16 shrink-0 rounded" /></li>;
 }
 
 function RankingLoading({ home }: Readonly<{ home: Dict["home"] }>) {
-  return <div role="status"><span className="sr-only">{home.popular_title}…</span><ul aria-hidden="true" className="m-0 grid list-none gap-2.5 p-0">{Array.from({ length: PLACEHOLDER_ROWS }, (_unused, index) => <RankingSkeletonRow key={index} />)}</ul></div>;
+  return (
+    <section aria-labelledby="popular-title" className="grid gap-2 rounded-2xl bg-card p-4">
+      <RankingHeading home={home} />
+      <div role="status"><span className="sr-only">{home.popular_title}…</span><ul aria-hidden="true" className="m-0 list-none p-0">{Array.from({ length: PLACEHOLDER_ROWS }, (_unused, index) => <RankingSkeletonRow key={index} />)}</ul></div>
+    </section>
+  );
 }
 
-function RankingContent({ rows, home }: Readonly<{ rows: readonly PopularBangumi[]; home: Dict["home"] }>) {
-  if (rows.length === 0) return <p className="home-paper m-0 px-4 py-4 text-muted-fg">{home.popular_empty}</p>;
-  return <RankList home={home} rows={rows} />;
+/** No titles is not a failure: the heading and its line stand on the page's own
+ * ground instead of a card that reads like content that failed to load. */
+function EmptyRanking({ home }: Readonly<{ home: Dict["home"] }>) {
+  return (
+    <section aria-labelledby="popular-title" className="grid gap-2">
+      <RankingHeading home={home} />
+      <p className="m-0 text-muted-fg">{home.popular_empty}</p>
+    </section>
+  );
+}
+
+function RankedTitles({ rows, home }: Readonly<{ rows: readonly PopularBangumi[]; home: Dict["home"] }>) {
+  return (
+    <section aria-labelledby="popular-title" className="grid gap-2 rounded-2xl bg-card p-4">
+      <RankingHeading home={home} />
+      <RankList rows={rows} home={home} />
+    </section>
+  );
 }
 
 /** "人気ランキング": popular titles from the existing catalog endpoint; an empty
@@ -49,7 +70,7 @@ function RankingContent({ rows, home }: Readonly<{ rows: readonly PopularBangumi
 export function PopularRanking() {
   const home = useDict().home;
   const query = usePopularRanking();
-  if (query.isPending) return <RankingSection home={home}><RankingLoading home={home} /></RankingSection>;
+  if (query.isPending) return <RankingLoading home={home} />;
   const rows = query.isSuccess ? query.data.bangumi : [];
-  return <RankingSection home={home}><RankingContent home={home} rows={rows} /></RankingSection>;
+  return rows.length === 0 ? <EmptyRanking home={home} /> : <RankedTitles home={home} rows={rows} />;
 }
