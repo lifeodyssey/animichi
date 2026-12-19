@@ -28,9 +28,11 @@ export const MOBILE_CHAT_BREAKPOINT_PX = 640;
 
 export const MOBILE_CHAT_QUERY = `(max-width: ${String(MOBILE_CHAT_BREAKPOINT_PX)}px)`;
 
-/** Pre-hydration marks keep the initial viewport decision stable. */
+/** Pre-hydration marks keep the initial viewport decision stable even if
+ * TanStack Router re-executes head scripts during client hydration after a
+ * viewport resize. */
 export const SPLASH_SCRIPTING_MARK_SCRIPT =
-  `document.documentElement.setAttribute("${SPLASH_SCRIPTING_ATTRIBUTE}","");if(window.matchMedia&&window.matchMedia(${JSON.stringify(MOBILE_CHAT_QUERY)}).matches)document.documentElement.setAttribute("${SPLASH_MOBILE_HANDOFF_ATTRIBUTE}","");`;
+  `if(!document.documentElement.hasAttribute("${SPLASH_SCRIPTING_ATTRIBUTE}")){document.documentElement.setAttribute("${SPLASH_SCRIPTING_ATTRIBUTE}","");if(window.matchMedia&&window.matchMedia(${JSON.stringify(MOBILE_CHAT_QUERY)}).matches)document.documentElement.setAttribute("${SPLASH_MOBILE_HANDOFF_ATTRIBUTE}","");}`;
 
 /**
  * Called by the route the splash is covering for; releasing it is its job.

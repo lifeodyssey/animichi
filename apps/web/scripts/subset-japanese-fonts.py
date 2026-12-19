@@ -2,7 +2,9 @@
 """Split monolithic Japanese Zen Maru Gothic WOFF2 files into unicode-range slices.
 
 Usage:
-    uv run --with fonttools --with brotli python apps/web/scripts/subset-japanese-fonts.py
+    python3 apps/web/scripts/subset-japanese-fonts.py
+
+Requires Python 3 with `fonttools` and `brotli` installed.
 
 By default this script reads the vendored slice manifest at
 `apps/web/scripts/zen-maru-gothic-slices.json`, locates the monolithic source
