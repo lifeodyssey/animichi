@@ -331,6 +331,36 @@ for a value the service already holds — and the stack's create would fail rath
 The caller's copy is `pulumiConfig.animichi-neon-secrets:INGEST_SIGNING_KEY` in
 `lifeodyssey/animichi/staging` or `…/prod` (`fn::secret`), applied by Pulumi, never by CI.
 
+## Production's first catalog seed (owner decision, 2026-12-19)
+
+The owner's ruling on the open launch question — whether production's first fill is the
+scheduled upstream ingest or a snapshot import — is the import. On production's first release
+the catalog is seeded by **exporting the snapshot staging has already ingested, enriched and
+validated, and importing that copy into the production database**: zero requests to
+`api.anitabi.cn` for the fill itself. After the seed, freshness comes from the scheduled
+low-frequency sync that already exists — production's crons (`workers/catalog/wrangler.toml`:
+04:00 seed, 06:00 daily discover, hourly :17 TTL refresh) reaching the upstream only through
+this service, inside the 100-requests-per-60-minutes ceiling and the per-day work caps
+(`workers/catalog/src/cron-config.ts`).
+
+What exists today, and the one gap this decision exposes:
+
+- **The import pipeline exists** (`workers/catalog/src/import/import-snapshot.ts`): it loads a
+  snapshot's manifest and objects, validates schema compatibility, object hashes, row counts and
+  provenance, and only then activates the candidate atomically in one transaction; an invalid
+  import activates nothing. What is imported is therefore already the validated dataset — that
+  property is structural, not a launch-day promise.
+- **Every entry point into it is staging-sided.** `guardCron`
+  (`workers/catalog/src/import/schedule.ts`) no-ops the import cron outside staging, the
+  production wrangler triggers carry no import cron, and the admin command routes
+  (`POST /catalog/admin/full-ingest`, `/catalog/admin/canary`) run the upstream-ingest pipeline
+  only. Nothing in the repository today runs an import against production.
+- **So the launch-day import itself needs a path that does not exist yet** — a production-facing
+  way to run `importSnapshot` against the exported staging snapshot — plus the operational
+  detail of where the export is read from. That work item and its execution are part of the
+  production launch preparation, not of this document; this section records the decision they
+  implement, and the decision stands independently of which path is built.
+
 ## If ingest starts failing
 
 Work in this order; the first two are free and rule out most of it.

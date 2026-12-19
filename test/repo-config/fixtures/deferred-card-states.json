@@ -4,11 +4,6 @@
   "note": "Read by open-card-deferrals.test.rb, which cannot ask GitHub anything: this file is the repository's committed claim about the cards its live documents still park work on. The command above refreshes the states of the cards already listed; the contract names any card it does not list, so a new deferral tells you which number to add.",
   "cards": [
     {
-      "number": 1367,
-      "state": "OPEN",
-      "title": "ops(delivery): move every job onto oidc and esc, zero github secrets"
-    },
-    {
       "number": 1370,
       "state": "OPEN",
       "title": "feat(edge): move edge runtime secrets into secrets store"
