@@ -151,6 +151,7 @@ class PersistentConnection {
 
   send(commands: readonly Command[], deadline: AdmissionDeadline): Promise<Reply[]> {
     if (this.closed) return Promise.reject(new CeilingStoreError("hang-up", "the ceiling store closed the connection before answering"));
+    if (deadline.expired()) return Promise.reject(timeoutError());
     return new Promise<Reply[]>((resolve, reject) => {
       this.active = new ReplyReader(commands.length, deadline, resolve, reject);
       this.socket.write(encodeCommands(commands));
@@ -186,13 +187,11 @@ class ReplyReader {
 
   constructor(
     private readonly owed: number,
-    deadline: AdmissionDeadline,
+    private readonly deadline: AdmissionDeadline,
     private readonly resolve: (replies: Reply[]) => void,
     private readonly reject: (cause: Error) => void,
   ) {
-    this.stopTimer = deadline.onExpire(() => {
-      this.fail("timeout", "the ceiling store did not answer within its timeout");
-    });
+    this.stopTimer = deadline.onExpire(() => { this.failTimeout(); });
   }
 
   /** Bytes off the wire, in whatever pieces they arrive: whole replies are counted, the last one grants. */
@@ -217,9 +216,12 @@ class ReplyReader {
   }
 
   private grant(): void {
-    this.settle(() => {
-      this.resolve(this.replies);
-    });
+    if (this.deadline.expired()) { this.failTimeout(); return; }
+    this.settle(() => { this.resolve(this.replies); });
+  }
+
+  private failTimeout(): void {
+    this.settle(() => { this.reject(timeoutError()); });
   }
 
   private fail(code: CeilingStoreFailureCode, message: string): void {

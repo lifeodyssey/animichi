@@ -157,3 +157,28 @@ void describe("RedisTcpCeilingStore bounded queue deadline", () => {
     assert.equal(sock.closed(), true);
   });
 });
+
+void describe("RedisTcpCeilingStore overdue clock deadline", () => {
+  void it("rejects overdue queued admissions without writing when the clock passes the deadline before timers fire", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    let now = 1_000;
+    context.mock.method(performance, "now", () => now);
+    const sockets: ControlledSocket[] = [];
+    const store = new RedisTcpCeilingStore({
+      url: PRIVATE_URL, newMember: () => MEMBER,
+      connect: () => {
+        const sock = controlledSocket();
+        sockets.push(sock);
+        return Promise.resolve(sock.socket);
+      },
+    });
+    const first = assert.rejects(store.admit(REQUEST), /did not answer within its timeout/);
+    const queued = assert.rejects(store.admit(REQUEST), /did not answer within its timeout/);
+    await new Promise((resolve) => setImmediate(resolve));
+    now += STORE_TIMEOUT_MS;
+    sockets[0]?.emitData("+OK\r\n:1\r\n");
+    await Promise.all([first, queued]);
+    assert.equal(sockets.length, 1);
+    assert.equal(sockets[0]?.written.length, 1);
+  });
+});

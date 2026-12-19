@@ -10,7 +10,7 @@ export function raceWithDeadline<T>(work: Promise<T>, deadline: AdmissionDeadlin
   return new Promise<T>((resolve, reject) => {
     const stop = deadline.onExpire(() => { reject(timeoutError()); });
     void work.then(
-      (value) => { stop(); resolve(value); },
+      (value) => { stop(); if (deadline.expired()) reject(timeoutError()); else resolve(value); },
       (error: unknown) => { stop(); reject(error instanceof Error ? error : new Error(String(error))); },
     );
   });
@@ -19,17 +19,19 @@ export function raceWithDeadline<T>(work: Promise<T>, deadline: AdmissionDeadlin
 /** One overall deadline timer spanning queue wait, dial, and reply. */
 export class AdmissionDeadline {
   private fired = false;
+  private readonly deadlineAt: number;
   private readonly listeners = new Set<() => void>();
   private readonly timer: ReturnType<typeof setTimeout>;
 
   constructor(ms: number) {
+    this.deadlineAt = performance.now() + ms;
     this.timer = setTimeout(() => { this.expire(); }, ms);
   }
 
-  expired(): boolean { return this.fired; }
+  expired(): boolean { return this.fired || performance.now() >= this.deadlineAt; }
 
   onExpire(fn: () => void): () => void {
-    if (this.fired) { fn(); return () => undefined; }
+    if (this.expired()) { fn(); return () => undefined; }
     this.listeners.add(fn);
     return () => { this.listeners.delete(fn); };
   }
