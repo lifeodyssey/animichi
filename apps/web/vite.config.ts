@@ -54,16 +54,25 @@ export default defineConfig(({ command }) => {
     plugins: [
       tailwindcss(),
       tanstackStart({
-        // `@neondatabase/auth` mints a BroadcastChannel tab id with `crypto.randomUUID()`
-        // at module scope. workerd evaluates every module top level outside an I/O context,
-        // so the SDK merely reaching the server graph makes the Worker answer 500 to every
-        // request, static assets included. Wrangler's esbuild pass used to hide that by inlining dynamic imports
-        // into lazy initialisers; main CD promotes Nitro's prebuilt chunks with `--no-bundle`,
-        // which does not. Auth is a browser concern here, so the build fails rather than
-        // ships a dead Worker — and the violation names the import chain that reintroduced it.
+        // Block browser-only SDKs from entering the server module graph:
+        // - `@neondatabase/auth` mints a BroadcastChannel tab id with `crypto.randomUUID()`
+        //   at module scope, which workerd rejects outside an I/O context (500 on every request).
+        // - `maplibre-gl` and `pmtiles` are browser-only WebGL/tile packages (~1.1 MB raw) that
+        //   bloat the Cloudflare Worker bundle if reachable during SSR.
+        // Main CD promotes Nitro's prebuilt chunks with `--no-bundle`, so any accidental import
+        // ships verbatim; failing the build names the offending import chain immediately.
         importProtection: {
           behavior: "error",
-          server: { specifiers: ["@neondatabase/auth", /^@neondatabase\/auth\//u] },
+          server: {
+            specifiers: [
+              "@neondatabase/auth",
+              /^@neondatabase\/auth\//u,
+              "maplibre-gl",
+              /^maplibre-gl\//u,
+              "pmtiles",
+              /^pmtiles\//u,
+            ],
+          },
         },
       }),
       // compatibilityDate >= 2024-09-19 selects nitropack's modern assets-binding cloudflare-module preset (not legacy Workers Sites).

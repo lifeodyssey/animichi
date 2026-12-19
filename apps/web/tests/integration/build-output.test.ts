@@ -122,4 +122,11 @@ describe("build output", () => {
     expect(graph.length).toBeGreaterThan(0);
     expect(graph.filter((module) => module.includes("@neondatabase/auth/dist/"))).toEqual([]);
   });
+
+  it("keeps browser-only maplibre-gl and pmtiles out of the server graph", () => {
+    const graph = serverGraphModules();
+
+    expect(graph.length).toBeGreaterThan(0);
+    expect(graph.filter((module) => /(?:^|\/)(?:maplibre-gl|pmtiles)\//u.test(module))).toEqual([]);
+  });
 });
