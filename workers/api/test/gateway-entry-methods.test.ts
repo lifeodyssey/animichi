@@ -42,7 +42,7 @@ const DOCS_VARIANT = "/img/Docs/archive/a.png";
 const POPULAR = "/catalog/public/popular";
 const OVERVIEW = "/catalog/public/anime-overview/3302";
 const USERS = "/v1/users/saved-routes";
-const ORIGIN_READ = ["origin https://image.anitabi.cn/a.jpg?plan=h160"];
+const ORIGIN_READ = ["coarse public-read", "origin https://image.anitabi.cn/a.jpg?plan=h160"];
 
 const NEIGHBOURS: readonly Neighbour[] = [
   ["HEAD", "/healthz", 200, "", []],
@@ -84,7 +84,7 @@ const NEIGHBOURS: readonly Neighbour[] = [
   ["PATCH", OVERVIEW, 404, NOT_FOUND, []],
   ["DELETE", OVERVIEW, 404, NOT_FOUND, []],
   ["OPTIONS", OVERVIEW, 404, NOT_FOUND, []],
-  ["HEAD", USERS, 200, "", ["auth u1", `users GET ${USERS} as u1/human`]],
+  ["HEAD", USERS, 200, "", ["auth u1", "coarse authed:u1", `users GET ${USERS} as u1/human`]],
   ["PUT", USERS, 404, NOT_FOUND, []],
   ["PATCH", USERS, 404, NOT_FOUND, []],
   ["DELETE", USERS, 404, NOT_FOUND, []],
@@ -116,19 +116,19 @@ const NEIGHBOURS: readonly Neighbour[] = [
   ["PATCH", "/v1/byok/probe", 404, NOT_FOUND, []],
   ["DELETE", "/v1/byok/probe", 404, NOT_FOUND, []],
   ["OPTIONS", "/v1/byok/probe", 404, NOT_FOUND, []],
-  ["HEAD", "/v1/conversations", 200, "", ["auth u1", "tier list u1 human -"]],
+  ["HEAD", "/v1/conversations", 200, "", ["auth u1", "coarse authed:u1", "tier list u1 human -"]],
   ["POST", "/v1/conversations", 404, NOT_FOUND, []],
   ["PUT", "/v1/conversations", 404, NOT_FOUND, []],
   ["PATCH", "/v1/conversations", 404, NOT_FOUND, []],
   ["DELETE", "/v1/conversations", 404, NOT_FOUND, []],
   ["OPTIONS", "/v1/conversations", 404, NOT_FOUND, []],
-  ["HEAD", "/v1/conversations/s-42/messages", 200, "", ["auth u1", "tier transcript u1 human s-42"]],
+  ["HEAD", "/v1/conversations/s-42/messages", 200, "", ["auth u1", "coarse authed:u1", "tier transcript u1 human s-42"]],
   ["POST", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
   ["PUT", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
   ["PATCH", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
   ["DELETE", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
   ["OPTIONS", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
-  ["HEAD", "/v1/conversations/s-42/stream", 200, "", ["auth u1", "tier stream u1 human s-42"]],
+  ["HEAD", "/v1/conversations/s-42/stream", 200, "", ["auth u1", "coarse authed:u1", "tier stream u1 human s-42"]],
   ["POST", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],
   ["PUT", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],
   ["PATCH", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],

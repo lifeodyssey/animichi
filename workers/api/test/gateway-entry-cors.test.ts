@@ -57,7 +57,7 @@ const DOCS_PREFLIGHT: HeaderSet = [["access-control-allow-headers", "Range"], ["
   ["access-control-allow-origin", "*"], ["access-control-expose-headers", "Accept-Ranges, Content-Length, Content-Range, ETag"],
   ["cache-control", "public, max-age=604800, s-maxage=2592000"], ["vary", "Origin"]];
 const IMAGE: HeaderSet = [["access-control-allow-origin", "*"], ["cache-control", "public, max-age=604800, s-maxage=2592000"],
-  ["content-type", "image/jpeg"]];
+  ["content-security-policy", "default-src 'none'; sandbox"], ["content-type", "image/jpeg"]];
 const JSON_ONLY: HeaderSet = [["content-type", "application/json"]];
 /** The methods `usersContract` (`packages/contract/src/users-contract.ts`) declares under `/v1/users/`
  * — GET and POST on `saved-routes`, DELETE on `saved-routes/{id}` — in declaration order, with the
@@ -102,12 +102,21 @@ const ANSWERED: readonly Answered[] = [
   ["a preflight to the readiness probe", "OPTIONS", "/healthz", { ...ALLOWED, ...ASK_GET }, 404, JSON_ONLY],
 ];
 
+const SECURITY_HEADERS: HeaderSet = [
+  ["referrer-policy", "strict-origin-when-cross-origin"],
+  ["x-content-type-options", "nosniff"],
+];
+
+function withSecurityHeaders(set: HeaderSet): HeaderSet {
+  return [...set, ...SECURITY_HEADERS].sort(([a], [b]) => a.localeCompare(b));
+}
+
 for (const [answer, method, path, headers, status, set] of ANSWERED) {
   void test(`${answer} answers ${String(status)} with exactly this header set, its request ID aside`, async (t) => {
     const seam = entrySeam(t);
     const response = await seam.send(method, path, headers);
     assert.equal(response.status, status);
     assert.ok(response.headers.has("X-Request-Id"));
-    assert.deepEqual([...response.headers].filter(([name]) => name !== "x-request-id"), set);
+    assert.deepEqual([...response.headers].filter(([name]) => name !== "x-request-id"), withSecurityHeaders(set));
   });
 }

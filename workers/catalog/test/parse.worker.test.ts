@@ -33,6 +33,25 @@ describe("parseAnitabiPoints origin mapping", () => {
     expect(row?.origin).toBeNull();
     expect(row?.origin_url).toBeNull();
   });
+
+  it.each([
+    "javascript:alert(1)",
+    "JAVASCRIPT:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:msgbox(1)",
+    "file:///etc/passwd",
+    "//evil.example/path",
+    "not a url",
+  ])("drops non-http(s) or malformed originURL (%s) to null", (unsafeUrl) => {
+    const [row] = parseAnitabiPoints("10380", [{ ...BASE, origin: "Untrusted", originURL: unsafeUrl }]);
+    expect(row?.origin).toBe("Untrusted");
+    expect(row?.origin_url).toBeNull();
+  });
+
+  it("accepts http:// origin_url values", () => {
+    const [row] = parseAnitabiPoints("10380", [{ ...BASE, origin: "Legacy", origin_url: "http://example.com/scene" }]);
+    expect(row?.origin_url).toBe("http://example.com/scene");
+  });
 });
 
 describe("parseAnitabiPoints position handling", () => {

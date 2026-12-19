@@ -19,6 +19,7 @@ import { allowsInlineScript, sourceList } from "../csp-evaluator";
 
 interface Served {
   readonly policy: string;
+  readonly headers: Headers;
   readonly nonce: string | undefined;
   readonly status: number;
 }
@@ -61,7 +62,12 @@ async function served(status = 200): Promise<Served> {
   const result = (await server({ request: HOME, pathname: "/", context: undefined, handlerType: "router", next })) as {
     response: Response;
   };
-  return { policy: result.response.headers.get("Content-Security-Policy") ?? "", nonce, status: result.response.status };
+  return {
+    policy: result.response.headers.get("Content-Security-Policy") ?? "",
+    headers: result.response.headers,
+    nonce,
+    status: result.response.status,
+  };
 }
 
 function nonceSource(policy: string): string | undefined {
@@ -143,5 +149,17 @@ describe("the app's own bootstrap still runs under the policy (AC3)", () => {
     const { policy } = await served();
     expect(sourceList(policy, "script-src")).toContain(new URL(CF_WEB_ANALYTICS_SRC).origin);
     expect(sourceList(policy, "connect-src")).toContain("https://cloudflareinsights.com");
+  });
+});
+
+describe("standard browser security headers on web responses", () => {
+  it("sets X-Content-Type-Options and Referrer-Policy on 200 and 404 responses", async () => {
+    const ok = await served(200);
+    expect(ok.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(ok.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
+
+    const notFound = await served(404);
+    expect(notFound.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(notFound.headers.get("Referrer-Policy")).toBe("strict-origin-when-cross-origin");
   });
 });

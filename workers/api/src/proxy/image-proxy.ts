@@ -74,47 +74,100 @@ export function isDocsNameVariant(path: string): boolean {
   return decoded.toLowerCase() === DOCS_NAMESPACE && segment !== DOCS_NAMESPACE;
 }
 
+const UPSTREAM_TIMEOUT_MS = 10_000;
+const ALLOWED_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/avif",
+  "image/gif",
+]);
+const IMAGE_SANDBOX_CSP = "default-src 'none'; sandbox";
+
+export type ImageMissGuard = () => Promise<Response | null>;
+
 function refusedFullResolution(): Response {
   return gatewayRejection("image_plan_required", 400, "Public image requests must include a documented size plan.");
 }
 
-async function fetchImage(imagePath: string, plan: AnitabiImagePlan): Promise<Response> {
-  const url = withAnitabiImagePlan(`https://image.anitabi.cn/${imagePath}`, plan);
-  return fetch(url, { headers: { "User-Agent": ANITABI_USER_AGENT } });
+function normalizedContentType(headerValue: string | null): string {
+  return (headerValue ?? "").split(";", 1)[0]?.trim().toLowerCase() ?? "";
 }
 
-function upstreamError(upstream: Response): Response {
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers: { "Content-Type": upstream.headers.get("Content-Type") ?? "image/jpeg" },
+function isRedirectResponse(upstream: Response): boolean {
+  const responseType: string = upstream.type;
+  return responseType === "opaqueredirect" || (upstream.status >= 300 && upstream.status < 400);
+}
+
+function isTimeoutError(error: unknown): boolean {
+  return error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
+}
+
+function discardBody(response: Response): void {
+  void response.body?.cancel();
+}
+
+async function fetchImage(imagePath: string, plan: AnitabiImagePlan): Promise<Response> {
+  const url = withAnitabiImagePlan(`https://image.anitabi.cn/${imagePath}`, plan);
+  return fetch(url, {
+    headers: { "User-Agent": ANITABI_USER_AGENT },
+    redirect: "manual",
+    signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
   });
 }
 
-function cacheableResponse(upstream: Response): Response {
+function upstreamFailure(upstream: Response): Response {
+  discardBody(upstream);
+  if (isRedirectResponse(upstream)) {
+    return gatewayRejection("image_upstream_redirect", 502, "Upstream image redirect rejected.");
+  }
+  return gatewayRejection("image_upstream_error", 502, "Upstream image request failed.");
+}
+
+function cacheableResponse(upstream: Response, contentType: string): Response {
   const headers = new Headers(upstream.headers);
+  headers.set("Content-Type", contentType);
   headers.set("Cache-Control", IMAGE_CACHE_CONTROL);
   headers.set("Access-Control-Allow-Origin", "*");
+  headers.set("X-Content-Type-Options", "nosniff");
+  headers.set("Content-Security-Policy", IMAGE_SANDBOX_CSP);
   headers.delete("Set-Cookie");
   return new Response(upstream.body, { status: 200, headers });
 }
 
-async function imageResponse(imagePath: string, request: Request): Promise<Response> {
-  const plan = parseAnitabiImagePlan(new URL(request.url).searchParams.get("plan"));
-  if (plan === null) return refusedFullResolution();
-  const upstream = await fetchImage(imagePath, plan);
-  return upstream.ok ? cacheableResponse(upstream) : upstreamError(upstream);
+function validatedUpstreamResponse(upstream: Response): Response {
+  if (!upstream.ok || isRedirectResponse(upstream)) return upstreamFailure(upstream);
+  const contentType = normalizedContentType(upstream.headers.get("Content-Type"));
+  if (!ALLOWED_IMAGE_TYPES.has(contentType)) {
+    discardBody(upstream);
+    return gatewayRejection("image_content_type_invalid", 502, "Upstream returned an unsupported image content type.");
+  }
+  return cacheableResponse(upstream, contentType);
+}
+
+async function fetchValidatedImage(imagePath: string, plan: AnitabiImagePlan): Promise<Response> {
+  try {
+    return validatedUpstreamResponse(await fetchImage(imagePath, plan));
+  } catch (error) {
+    if (isTimeoutError(error)) return gatewayRejection("image_upstream_timeout", 504, "Upstream image request timed out.");
+    return gatewayRejection("image_upstream_error", 502, "Upstream image request failed.");
+  }
 }
 
 /** Which source owns this path: the private docs-asset bucket, or the Anitabi
  * origin. A path inside the reserved namespace that is not an approved asset is
  * refused here — it is never a reason to consult the origin. */
 function sourceResponse(
-  request: Request, imagePath: string, docsAssets: R2ObjectBucket | undefined, ctx: WorkerExecutionContext,
+  request: Request,
+  imagePath: string,
+  docsAssets: R2ObjectBucket | undefined,
+  ctx: WorkerExecutionContext,
+  guardMiss?: ImageMissGuard,
 ): Promise<Response> {
   const docs = resolveDocsAsset(imagePath);
   if (docs.kind === "refused") return Promise.resolve(refusedPath());
   if (docs.kind === "asset") return docsAssetResponse(request, docs.asset, docsAssets, ctx);
-  return proxiedImageResponse(request, imagePath, ctx);
+  return proxiedImageResponse(request, imagePath, ctx, guardMiss);
 }
 
 /** Image proxy + cache. `/img/<path>` is served from one of two sources: an
@@ -122,10 +175,13 @@ function sourceResponse(
  * or `image.anitabi.cn` (ported from entry.js), which answers GET, HEAD and
  * OPTIONS only. */
 export async function handleImageProxy(
-  request: Request, ctx: WorkerExecutionContext, docsAssets?: R2ObjectBucket,
+  request: Request,
+  ctx: WorkerExecutionContext,
+  docsAssets?: R2ObjectBucket,
+  guardMiss?: ImageMissGuard,
 ): Promise<Response> {
   const imagePath = imagePathOf(request);
-  return imagePath === null ? refusedPath() : sourceResponse(request, imagePath, docsAssets, ctx);
+  return imagePath === null ? refusedPath() : sourceResponse(request, imagePath, docsAssets, ctx, guardMiss);
 }
 
 /** What the origin arm answers a method it does not serve: the shared 405,
@@ -134,17 +190,22 @@ function refusedMethod(): Response {
   return methodNotAllowed(ASSET_ARM_METHODS);
 }
 
-/** The Anitabi origin arm: its method gate, the asset arms' own, in front of
- * its cache, and its cache in front of the origin. An OPTIONS is answered with
- * the preflight the private asset arms answer, and never reaches the origin. */
-async function proxiedImageResponse(request: Request, imagePath: string, ctx: WorkerExecutionContext): Promise<Response> {
+/** The Anitabi origin arm: its method gate, plan validation, edge cache,
+ * cache-miss rate limiter, and hardened origin fetch. */
+async function proxiedImageResponse(
+  request: Request, imagePath: string, ctx: WorkerExecutionContext, guardMiss?: ImageMissGuard,
+): Promise<Response> {
   const gated = methodGate(request, IMAGE_CACHE_CONTROL, refusedMethod);
   if (gated) return gated;
+  const plan = parseAnitabiImagePlan(new URL(request.url).searchParams.get("plan"));
+  if (plan === null) return refusedFullResolution();
   const cacheKey = new Request(request.url, request);
   const cache: Cache = caches.default;
   const cached: Response | undefined = await cache.match(cacheKey);
   if (cached) return cached;
-  const response = await imageResponse(imagePath, request);
+  const limited = guardMiss ? await guardMiss() : null;
+  if (limited !== null) return limited;
+  const response = await fetchValidatedImage(imagePath, plan);
   if (response.ok) cacheWrite(ctx, cache.put(cacheKey, response.clone()), "edge_image_cache_write_failed");
   return response;
 }

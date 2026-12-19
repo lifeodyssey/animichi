@@ -42,6 +42,23 @@ describe("LandmarkShot pairing", () => {
     render(<LandmarkShot image={IMAGE} credit={{}} />);
     expect(screen.getByText("Anitabi")).toBeTruthy();
   });
+
+  it.each([
+    "javascript:alert(1)",
+    "data:text/html,<script>alert(1)</script>",
+    "vbscript:msgbox(1)",
+    "//evil.example/x",
+    "not-a-url",
+  ])("renders plain text without a link when originUrl is unsafe (%s)", (originUrl) => {
+    render(<LandmarkShot image={IMAGE} credit={{ origin: "Source", originUrl }} />);
+    expect(screen.getByText("Source")).toBeTruthy();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+
+  it("renders a link for http:// originUrl values", () => {
+    render(<LandmarkShot image={IMAGE} credit={{ origin: "Legacy", originUrl: "http://example.com/a" }} />);
+    expect(screen.getByRole("link", { name: "Legacy" }).getAttribute("href")).toBe("http://example.com/a");
+  });
 });
 
 function idleObserver() {

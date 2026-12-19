@@ -9,7 +9,13 @@
  */
 
 import { z } from "zod";
+import { isHttpUrl } from "./anitabi-display.js";
 import { MAX_CANDIDATES } from "./constants.js";
+
+/** A URL restricted to `http:` or `https:` schemes (rejects `javascript:`, `data:`, etc.). */
+export const HttpUrl = z.string().refine(isHttpUrl, {
+  message: "URL must use http: or https: scheme",
+});
 
 export const Latitude = z.number().min(-90).max(90);
 export const Longitude = z.number().min(-180).max(180);
@@ -32,7 +38,8 @@ export type Pacing = z.infer<typeof Pacing>;
  * A single pilgrimage point row.
  * Mirrors PilgrimagePointModel in runtime_models.py.
  */
-export const Point = z.object({  id: z.string(),
+export const Point = z.object({
+  id: z.string(),
   name: z.string(),
   name_cn: z.string().optional(),
   bangumi_id: z.string(),
@@ -45,7 +52,7 @@ export const Point = z.object({  id: z.string(),
   title_cn: z.string().optional(),
   distance_m: z.number().optional(),
   origin: z.string().optional(),
-  origin_url: z.string().optional(),
+  origin_url: HttpUrl.optional(),
   cover_url: z.string().optional(),
   city: z.string().optional(),
 });
@@ -77,7 +84,7 @@ export const AnimeScene = z.object({
   lng: Longitude,
   city: z.string().optional(),
   origin: z.string().optional(),
-  origin_url: z.string().optional(),
+  origin_url: HttpUrl.optional(),
 });
 export type AnimeScene = z.infer<typeof AnimeScene>;
 

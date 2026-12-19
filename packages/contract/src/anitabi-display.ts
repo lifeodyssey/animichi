@@ -53,3 +53,20 @@ function absoluteWithPlan(url: string, plan: AnitabiImagePlan): string {
   parsed.searchParams.set("plan", plan);
   return parsed.toString();
 }
+
+/** Whether `value` is a syntactically valid `http:` or `https:` URL. */
+export function isHttpUrl(value: string): boolean {
+  try {
+    const { protocol } = new URL(value);
+    return protocol === "http:" || protocol === "https:";
+  } catch {
+    return false;
+  }
+}
+
+/** Return trimmed `value` when it is a valid `http:` or `https:` URL, else `null`. */
+export function parseHttpUrl(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  const trimmed = value.trim();
+  return isHttpUrl(trimmed) ? trimmed : null;
+}

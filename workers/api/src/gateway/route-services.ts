@@ -40,8 +40,9 @@ export function tilesResponse({ env, request, ctx }: RouteCall): Promise<Respons
   return handleTiles(request, env.MAP_TILES, ctx);
 }
 
-export function imageResponse({ env, request, ctx }: RouteCall): Promise<Response> {
-  return handleImageProxy(request, ctx, env.DOCS_ASSETS);
+export function imageResponse({ env, request, ctx, route }: RouteCall): Promise<Response> {
+  const guardMiss = () => guardPolicy(env, route.rate, publicReadKey(request), authRateLimitConfigFrom(env));
+  return handleImageProxy(request, ctx, env.DOCS_ASSETS, guardMiss);
 }
 
 export async function publicCatalogResponse({ env, request, route, timing }: RouteCall): Promise<Response> {
@@ -87,6 +88,8 @@ export async function adoptResponse({ env, request, ctx, gates, route }: RouteCa
 
 export async function turnstileVerifyResponse({ env, request, ctx, gates, route }: RouteCall): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed();
+  const guarded = await guardPolicy(env, route.rate, publicReadKey(request), authRateLimitConfigFrom(env));
+  if (guarded !== null) return guarded;
   const auth = await gates.authenticate(request, env, ctx);
   if (auth.ok) return new Response(null, { status: 204 });
   // Only an ABSENT credential may reach the anonymous entry (#441/#452); a

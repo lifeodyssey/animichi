@@ -19,14 +19,15 @@ import assert from "node:assert/strict";
 import type { WorkerDeps } from "../src/app.ts";
 import type { Env } from "../src/env.ts";
 import { entrySeam, SOLVED } from "./doubles/entry-seam.ts";
-import { LIMITED, UNLIMITED, type LimiterPlan } from "./doubles/entry-seam-limiters.ts";
-import { BUDGET_EXHAUSTED, RATE_LIMIT_UNAVAILABLE, RATE_LIMITED_60, TURNSTILE_REQUIRED } from "./doubles/entry-envelopes.ts";
+import { UNLIMITED, type LimiterPlan } from "./doubles/entry-seam-limiters.ts";
+import { BUDGET_EXHAUSTED, RATE_LIMIT_UNAVAILABLE, RATE_LIMITED_17, TURNSTILE_REQUIRED } from "./doubles/entry-envelopes.ts";
 
 /** The line written for a visitor minted when the uuid source answers 01234567-89ab-cdef-0123-456789abcdef. */
 const ISSUED_SET_COOKIE =
   "aid=0123456789abcdef0123456789abcdef.80d26bb16b9d931cfd330fea2c8338f4941eebd9c3d3cafe0e52c04602744a23; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax";
 const READ_BACK = '{"handler":"transcript","user":"anon_0123456789abcdef0123456789abcdef","type":"anonymous","session":"s-42"}';
 const TRANSCRIPT = "/v1/conversations/s-42/messages";
+const SHARD_DENIES: LimiterPlan = { coarse: Number.POSITIVE_INFINITY, durable: 0 };
 const SHARD_DOWN: LimiterPlan = { coarse: Number.POSITIVE_INFINITY, durable: "down" };
 
 /** Durable shards that allow the visitor's rate check and read the day as latched. */
@@ -72,7 +73,7 @@ const REFUSALS: readonly Refusal[] = [
   // A brand-new identity cannot reach this 429 in production: both of its limiter buckets are keyed by the
   // identity and start empty. The double denies every key to reach the branch; the outage below is the
   // limiter refusal a first request really meets.
-  refusal("the limiter", "/v1/chat", SOLVED, 429, RATE_LIMITED_60, { plan: LIMITED }),
+  refusal("the limiter", "/v1/chat", SOLVED, 429, RATE_LIMITED_17, { plan: SHARD_DENIES }),
   refusal("a limiter outage", "/v1/chat", SOLVED, 503, RATE_LIMIT_UNAVAILABLE, { plan: SHARD_DOWN }),
   refusal("the day's budget latch", "/v1/chat", SOLVED, 403, BUDGET_EXHAUSTED, { vars: { EDGE_GUARD: latchedDay() } }),
   refusal("the agent tier's budget verdict", "/v1/chat", SOLVED, 403, BUDGET_EXHAUSTED, { seams: { agentTurns: budgetVerdictTier() } }),
