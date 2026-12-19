@@ -33,11 +33,17 @@ function makeMediaQuery(
   return { query: { builder: sql, executor } as unknown as CatalogPrisma, writes };
 }
 
-function stubOrigin(status: number, contentType: string | null, bytes = new Uint8Array([1, 2, 3])): ImageFetchLike {
+function stubOrigin(
+  status: number,
+  contentType: string | null,
+  body?: { cancel(): Promise<unknown> },
+): ImageFetchLike {
+  const bytes = new Uint8Array([1, 2, 3]);
   return () => Promise.resolve({
     ok: status >= 200 && status < 300,
     status,
     headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? contentType : null) },
+    body,
     arrayBuffer: () => Promise.resolve(bytes.buffer.slice(0)),
   });
 }
@@ -73,7 +79,9 @@ describe("serveImage raster Content-Type allowlist and security headers", () => 
     expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
     expect(store.get("points/p-ok")?.contentType).toBe(normalized);
   });
+});
 
+describe("serveImage cached R2 validation and upstream status handling", () => {
   it("attaches nosniff and CSP sandbox when serving a valid cached R2 object", async () => {
     const { query } = makeMediaQuery({ r2_key: "points/p-r2", tombstoned: false }, null);
     const { bucket, store } = makeImageBucketStub();
@@ -92,5 +100,30 @@ describe("serveImage raster Content-Type allowlist and security headers", () => 
     const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(500, null) }, "p-svg", ANITABI_THUMBNAIL_PLAN);
     expect(res.status).toBe(502);
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+  });
+
+  it("tombstones and cancels the body when origin responds 404", async () => {
+    let cancelled = false;
+    const body = { cancel: () => { cancelled = true; return Promise.resolve(); } };
+    const { query, writes } = makeMediaQuery(null, "https://image.anitabi.cn/missing.jpg");
+    const { bucket, store } = makeImageBucketStub();
+    const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(404, "text/html", body) }, "p-404", ANITABI_THUMBNAIL_PLAN);
+    expect(res.status).toBe(404);
+    expect(cancelled).toBe(true);
+    expect(store.size).toBe(0);
+    expect(writes).toHaveLength(1);
+  });
+
+  it("rejects non-2xx origin responses with 502 and swallows body cancel failures", async () => {
+    let cancelled = false;
+    const body = { cancel: () => { cancelled = true; return Promise.reject(new Error("closed")); } };
+    const { query, writes } = makeMediaQuery(null, "https://image.anitabi.cn/redirect.jpg");
+    const { bucket, store } = makeImageBucketStub();
+    const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(302, "image/jpeg", body) }, "p-302", ANITABI_THUMBNAIL_PLAN);
+    expect(res.status).toBe(502);
+    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(cancelled).toBe(true);
+    expect(store.size).toBe(0);
+    expect(writes).toHaveLength(0);
   });
 });
