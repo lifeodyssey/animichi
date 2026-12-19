@@ -71,6 +71,8 @@ const UNCACHEABLE_CASES: readonly { label: string; response: () => Response }[] 
   { label: "Set-Cookie header", response: () => Response.json({}, { headers: { "Cache-Control": PUBLIC_CACHE, "Set-Cookie": "a=b" } }) },
   { label: "Vary: Cookie", response: () => Response.json({}, { headers: { "Cache-Control": PUBLIC_CACHE, Vary: "Accept, Cookie" } }) },
   { label: "Vary: *", response: () => Response.json({}, { headers: { "Cache-Control": PUBLIC_CACHE, Vary: "*" } }) },
+  { label: "Vary: Accept", response: () => Response.json({}, { headers: { "Cache-Control": PUBLIC_CACHE, Vary: "Accept" } }) },
+  { label: "Vary: Accept-Encoding, Accept-Language", response: () => Response.json({}, { headers: { "Cache-Control": PUBLIC_CACHE, Vary: "Accept-Encoding, Accept-Language" } }) },
 ];
 
 for (const { label, response } of UNCACHEABLE_CASES) {
@@ -84,6 +86,47 @@ for (const { label, response } of UNCACHEABLE_CASES) {
     assert.equal(puts, 0);
   });
 }
+
+void test("caches a public catalog response when Vary names only Accept-Encoding", async () => {
+  const settled: Promise<unknown>[] = [];
+  const cache = storingCache();
+  const { env, calls } = catalogEnv(() => Response.json({ ok: true }, { headers: { "Cache-Control": PUBLIC_CACHE, Vary: "Accept-Encoding" } }));
+  await withCacheDouble(cache, () => forwardPublicCatalog(env, new Request(POPULAR_URL), collectingCtx(settled)));
+  await Promise.all(settled);
+  await withCacheDouble(cache, () => forwardPublicCatalog(env, new Request(POPULAR_URL), collectingCtx(settled)));
+  assert.equal(calls(), 1);
+});
+
+for (const directive of ["no-cache", "no-store"]) {
+  void test(`bypasses edge cache lookup and write when request sends Cache-Control: ${directive}`, async () => {
+    const settled: Promise<unknown>[] = [];
+    const cache = storingCache();
+    let seq = 0;
+    const { env, calls } = catalogEnv(() => Response.json({ seq: ++seq }, { headers: { "Cache-Control": PUBLIC_CACHE } }));
+    await withCacheDouble(cache, () => forwardPublicCatalog(env, new Request(POPULAR_URL), collectingCtx(settled)));
+    await Promise.all(settled);
+    const fresh = await withCacheDouble(cache, () => forwardPublicCatalog(env, new Request(POPULAR_URL, { headers: { "Cache-Control": directive } }), collectingCtx(settled)));
+    await Promise.all(settled);
+    const cached = await withCacheDouble(cache, () => forwardPublicCatalog(env, new Request(POPULAR_URL), collectingCtx(settled)));
+    assert.deepEqual(await fresh.json(), { seq: 2 });
+    assert.deepEqual(await cached.json(), { seq: 1 });
+    assert.equal(calls(), 2);
+  });
+}
+
+void test("bypasses edge cache for staging /catalog/public/popular so Server-Timing probe stays fresh", async () => {
+  const settled: Promise<unknown>[] = [];
+  const cache = storingCache();
+  let seq = 0;
+  const { env, calls } = catalogEnv(() => Response.json({ seq: ++seq }, { headers: { "Cache-Control": PUBLIC_CACHE, "Server-Timing": `db-query;dur=${String(seq)}.0` } }));
+  const stagingEnv = { ...env, APP_ENV: "staging" } as Env;
+  const cold = await withCacheDouble(cache, () => forwardPublicCatalog(stagingEnv, new Request(POPULAR_URL), collectingCtx(settled)));
+  await Promise.all(settled);
+  const warm = await withCacheDouble(cache, () => forwardPublicCatalog(stagingEnv, new Request(POPULAR_URL), collectingCtx(settled)));
+  assert.equal(calls(), 2);
+  assert.equal(cold.headers.get("Server-Timing"), "db-query;dur=1.0");
+  assert.equal(warm.headers.get("Server-Timing"), "db-query;dur=2.0");
+});
 
 void test("bypasses edge cache for HEAD requests", async () => {
   let matches = 0;

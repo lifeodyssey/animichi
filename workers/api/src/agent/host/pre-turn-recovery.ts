@@ -30,13 +30,17 @@ async function reconcilePendingAdmissions<TAdmission, TUnsettled>(
   for (const item of obligations) await ports.settleOperation(item);
 }
 
+function scanRecoveryState<TSelection, TAdmission, TUnsettled>(
+  ports: PreTurnRecoveryPorts<TSelection, TAdmission, TUnsettled>,
+): Promise<[readonly TSelection[], readonly TAdmission[], readonly TUnsettled[]]> {
+  return Promise.all([ports.scanSelections(), ports.scanAdmissions(), ports.scanUnsettled()]);
+}
+
 /** Pre-turn recovery for a model turn: scans in parallel, blocks if selections remain pending. */
 export async function recoverBeforeModelTurn<TSelection, TAdmission, TUnsettled>(
   ports: PreTurnRecoveryPorts<TSelection, TAdmission, TUnsettled>,
 ): Promise<{ blocked: boolean }> {
-  const [selections, admissions, unsettled] = await Promise.all([
-    ports.scanSelections(), ports.scanAdmissions(), ports.scanUnsettled(),
-  ]);
+  const [selections, admissions, unsettled] = await scanRecoveryState(ports);
   const blocked = await reconcilePendingSelections(selections, () => ports.scanSelections(), (item) => ports.reconcileSelection(item));
   if (blocked) return { blocked: true };
   await reconcilePendingAdmissions(admissions, unsettled, ports);
@@ -47,9 +51,7 @@ export async function recoverBeforeModelTurn<TSelection, TAdmission, TUnsettled>
 export async function recoverBeforeSelection<TSelection, TAdmission, TUnsettled>(
   ports: PreTurnRecoveryPorts<TSelection, TAdmission, TUnsettled>,
 ): Promise<void> {
-  const [admissions, unsettled, selections] = await Promise.all([
-    ports.scanAdmissions(), ports.scanUnsettled(), ports.scanSelections(),
-  ]);
+  const [selections, admissions, unsettled] = await scanRecoveryState(ports);
   await reconcilePendingAdmissions(admissions, unsettled, ports);
   await reconcilePendingSelections(selections, () => ports.scanSelections(), (item) => ports.reconcileSelection(item));
 }

@@ -44,12 +44,16 @@ async function readAdmissionMeta(readAdmissions?: () => PromiseLike<readonly His
   return { admittedIds, reasons: admissionReasons(admissions) };
 }
 
-export async function readHistoryStorage(storage: Storage | Session, page: HistoryPage, context: Context, readAdmissions?: () => PromiseLike<readonly HistoryAdmission[]>): Promise<GetSessionHistoryResponse> {
-  const [tip, laneValue, usageRows] = await Promise.all([
+function readHistoryHead(storage: Storage | Session, context: Context) {
+  return Promise.all([
     storage.getValue(branchTip("main"), context),
     storage.getValue(laneState("main"), context),
     readUsageRows(storage, context),
   ]);
+}
+
+export async function readHistoryStorage(storage: Storage | Session, page: HistoryPage, context: Context, readAdmissions?: () => PromiseLike<readonly HistoryAdmission[]>): Promise<GetSessionHistoryResponse> {
+  const [tip, laneValue, usageRows] = await readHistoryHead(storage, context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
   const state = laneValue?.value;
@@ -116,12 +120,7 @@ function pageEntries(entries: readonly Entry[], rows: readonly HistoryItem[], { 
   return entries.slice(positionOf(rows[offset]), positionOf(rows[offset + limit]));
 }
 
-async function historyRun(
-  storage: Storage | Session,
-  operations: HistoryOperations,
-  state: LaneState | undefined,
-  context: Context,
-): Promise<SessionRunStatus | null> {
+async function historyRun(storage: Storage | Session, operations: HistoryOperations, state: LaneState | undefined, context: Context): Promise<SessionRunStatus | null> {
   const id = state?.currentOperationId ?? state?.lastOperationId;
   if (!id) return null;
   const known = operations.results.find((item) => item.operationId === id);

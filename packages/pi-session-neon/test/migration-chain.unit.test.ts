@@ -58,6 +58,8 @@ void test("the perf_query_indexes migration installs and proves the targeted que
   assert.match(sql, /\(user_id, updated_at DESC, id DESC\)/);
   const pendingSql = executedSql(operations);
   assert.match(pendingSql, /agent_admissions_session_pending/);
+  assert.match(pendingSql, /\("session_id", "kind", "id"\)/);
+  assert.match(pendingSql, /state IN \('pending', 'accepted'\)/);
 });
 
 void test("the baseline owns extension checks and no retired coordinate synchronizer", async () => {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { RedisTcpCeilingStore, type StoreSocket } from "../src/redis-tcp-ceiling-store.ts";
+import { RedisTcpCeilingStore, STORE_TIMEOUT_MS, type StoreSocket } from "../src/redis-tcp-ceiling-store.ts";
 import { MEMBER, PRIVATE_URL, REQUEST } from "./store-over-socket.ts";
 
 interface ControlledSocket {
@@ -114,5 +114,46 @@ void describe("RedisTcpCeilingStore reconnect on close or failure", () => {
     assert.equal(sockets[0]?.closed(), true);
     assert.equal(await store.admit(REQUEST), "admitted");
     assert.equal(sockets.length, 2);
+  });
+});
+
+void describe("RedisTcpCeilingStore bounded queue deadline", () => {
+  void it("bounds queued admissions by STORE_TIMEOUT_MS behind a stalled call without running them after expiry", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const sockets: ControlledSocket[] = [];
+    const store = new RedisTcpCeilingStore({
+      url: PRIVATE_URL, newMember: () => MEMBER,
+      connect: () => {
+        const sock = controlledSocket();
+        sockets.push(sock);
+        return Promise.resolve(sock.socket);
+      },
+    });
+    const first = assert.rejects(store.admit(REQUEST), /did not answer within its timeout/);
+    const queued = assert.rejects(store.admit(REQUEST), /did not answer within its timeout/);
+    await new Promise((resolve) => setImmediate(resolve));
+    context.mock.timers.tick(STORE_TIMEOUT_MS);
+    await Promise.all([first, queued]);
+    assert.equal(sockets.length, 1);
+    assert.equal(sockets[0]?.written.length, 1);
+  });
+
+  void it("applies remaining STORE_TIMEOUT_MS budget across queue wait plus execution", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    const sock = controlledSocket();
+    const store = new RedisTcpCeilingStore({
+      url: PRIVATE_URL, newMember: () => MEMBER,
+      connect: () => Promise.resolve(sock.socket),
+    });
+    const first = store.admit(REQUEST);
+    const second = assert.rejects(store.admit(REQUEST), /did not answer within its timeout/);
+    await new Promise((resolve) => setImmediate(resolve));
+    context.mock.timers.tick(STORE_TIMEOUT_MS - 1_000);
+    sock.emitData("+OK\r\n:1\r\n");
+    assert.equal(await first, "admitted");
+    await new Promise((resolve) => setImmediate(resolve));
+    context.mock.timers.tick(1_000);
+    await second;
+    assert.equal(sock.closed(), true);
   });
 });

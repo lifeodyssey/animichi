@@ -15,6 +15,7 @@
  * (#1833) — never an admission.
  */
 import { randomUUID } from "node:crypto";
+import { AdmissionDeadline, raceWithDeadline, timeoutError } from "./admission-deadline.ts";
 import { ReplyBuffer, type Reply } from "./resp-replies.ts";
 import { STORE_CLOCK, windowCommand, type ScriptClock } from "./rolling-window-script.ts";
 import {
@@ -66,31 +67,43 @@ export class RedisTcpCeilingStore implements CeilingStore {
 
   constructor(private readonly options: RedisTcpCeilingStoreOptions) {}
 
-  /** Ask the window to admit one request, reusing the authenticated socket across calls. */
+  /** Ask the window to admit one request, bounding queue wait + I/O by STORE_TIMEOUT_MS. */
   admit(request: AdmissionRequest): Promise<Admission> {
-    const run = this.tail.then(() => this.runAdmit(request));
-    this.tail = run.then(() => undefined, () => undefined);
-    return run;
+    const deadline = new AdmissionDeadline(STORE_TIMEOUT_MS);
+    const slot = this.tail.then(() => this.runWhenReady(request, deadline));
+    this.tail = slot.then(() => undefined, () => undefined);
+    return raceWithDeadline(slot, deadline).finally(() => { deadline.clear(); });
   }
 
-  private async runAdmit(request: AdmissionRequest): Promise<Admission> {
-    const reused = this.connection?.isOpen() === true;
-    const conn = reused && this.connection ? this.connection : await this.openConnection();
+  private runWhenReady(request: AdmissionRequest, deadline: AdmissionDeadline): Promise<Admission> {
+    if (deadline.expired()) return Promise.reject(timeoutError());
+    return this.runAdmit(request, deadline);
+  }
+
+  private async runAdmit(request: AdmissionRequest, deadline: AdmissionDeadline): Promise<Admission> {
+    const { conn, reused } = await this.acquireConnection(deadline);
     const auth = reused ? [] : authCommands(this.options.url);
     const commands = [...auth, this.windowCommandFor(request)];
     try {
-      return admissionFrom(await conn.send(commands), auth.length, commands.length);
+      return admissionFrom(await conn.send(commands, deadline), auth.length, commands.length);
     } catch (error) {
       conn.destroy();
       throw error;
     }
   }
 
-  private async openConnection(): Promise<PersistentConnection> {
-    const socket = await this.options.connect(this.options.url);
-    const conn = new PersistentConnection(socket, (closed) => {
-      if (this.connection === closed) this.connection = null;
+  private async acquireConnection(deadline: AdmissionDeadline): Promise<{ conn: PersistentConnection; reused: boolean }> {
+    if (this.connection?.isOpen()) return { conn: this.connection, reused: true };
+    return { conn: await this.openConnection(deadline), reused: false };
+  }
+
+  private async openConnection(deadline: AdmissionDeadline): Promise<PersistentConnection> {
+    const dial = this.options.connect(this.options.url).then((socket) => {
+      if (deadline.expired()) { socket.destroy(); throw timeoutError(); }
+      return socket;
     });
+    const socket = await raceWithDeadline(dial, deadline);
+    const conn = new PersistentConnection(socket, (closed) => { if (this.connection === closed) this.connection = null; });
     this.connection = conn;
     return conn;
   }
@@ -136,10 +149,10 @@ class PersistentConnection {
     return !this.closed;
   }
 
-  send(commands: readonly Command[]): Promise<Reply[]> {
+  send(commands: readonly Command[], deadline: AdmissionDeadline): Promise<Reply[]> {
     if (this.closed) return Promise.reject(new CeilingStoreError("hang-up", "the ceiling store closed the connection before answering"));
     return new Promise<Reply[]>((resolve, reject) => {
-      this.active = new ReplyReader(commands.length, resolve, reject);
+      this.active = new ReplyReader(commands.length, deadline, resolve, reject);
       this.socket.write(encodeCommands(commands));
     }).finally(() => { this.active = null; });
   }
@@ -168,17 +181,18 @@ class PersistentConnection {
 class ReplyReader {
   private readonly buffered = new ReplyBuffer();
   private readonly replies: Reply[] = [];
-  private readonly timer: ReturnType<typeof setTimeout>;
+  private readonly stopTimer: () => void;
   private settled = false;
 
   constructor(
     private readonly owed: number,
+    deadline: AdmissionDeadline,
     private readonly resolve: (replies: Reply[]) => void,
     private readonly reject: (cause: Error) => void,
   ) {
-    this.timer = setTimeout(() => {
+    this.stopTimer = deadline.onExpire(() => {
       this.fail("timeout", "the ceiling store did not answer within its timeout");
-    }, STORE_TIMEOUT_MS);
+    });
   }
 
   /** Bytes off the wire, in whatever pieces they arrive: whole replies are counted, the last one grants. */
@@ -217,7 +231,7 @@ class ReplyReader {
   private settle(outcome: () => void): void {
     if (this.settled) return;
     this.settled = true;
-    clearTimeout(this.timer);
+    this.stopTimer();
     outcome();
   }
 }
