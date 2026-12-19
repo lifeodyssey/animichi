@@ -60,3 +60,43 @@ describe("SpotSheet", () => {
     expect(onClose).toHaveBeenCalledOnce();
   });
 });
+
+describe("SpotSheet accessibility", () => {
+  it("closes when Escape is pressed and cleans up the listener on unmount", async () => {
+    const onClose = vi.fn();
+    const { unmount } = render(<SpotSheet region="Tokyo" scenes={[scene({})]} copy={copy} onClose={onClose} />);
+    await userEvent.keyboard("a");
+    expect(onClose).not.toHaveBeenCalled();
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
+    unmount();
+    await userEvent.keyboard("{Escape}");
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  it("moves focus into the dialog on mount and when the region changes", () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<SpotSheet region="Tokyo" scenes={[scene({})]} copy={copy} onClose={onClose} />);
+    const dialog = screen.getByRole("dialog", { name: /Tokyo/ });
+    expect(dialog.getAttribute("tabindex")).toBe("-1");
+    expect(document.activeElement).toBe(dialog);
+
+    const closeButton = screen.getByRole("button", { name: copy.close });
+    closeButton.focus();
+    expect(document.activeElement).toBe(closeButton);
+
+    rerender(<SpotSheet region="Takayama" scenes={[]} copy={copy} onClose={onClose} />);
+    expect(document.activeElement).toBe(screen.getByRole("dialog", { name: /Takayama/ }));
+  });
+
+  it("gives the close button a 24x24px minimum target size and focus-visible outline", () => {
+    renderSheet([scene({})]);
+    const closeButton = screen.getByRole("button", { name: copy.close });
+    expect(closeButton.className).toContain("inline-flex");
+    expect(closeButton.className).toContain("min-h-6");
+    expect(closeButton.className).toContain("min-w-6");
+    expect(closeButton.className).toContain("px-2");
+    expect(closeButton.className).toContain("py-1");
+    expect(closeButton.className).toContain("focus-visible:outline");
+  });
+});

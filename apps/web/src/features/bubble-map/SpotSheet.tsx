@@ -1,5 +1,6 @@
 import type { AnimeScene } from "@animichi/contract";
 import { ANITABI_THUMBNAIL_PLAN } from "@animichi/contract/anitabi-display";
+import { type RefObject, useEffect, useRef } from "react";
 import { LandmarkShot, type LandmarkCredit, type LandmarkImage } from "../../lib/landmark-shot";
 import type { BubbleMapCopy } from "./copy";
 
@@ -60,19 +61,48 @@ function SpotList({ scenes, copy }: Readonly<{ scenes: readonly AnimeScene[]; co
   );
 }
 
+const CLOSE_BUTTON_CLASS =
+  "inline-flex min-h-6 min-w-6 items-center justify-center rounded-md px-2 py-1 text-sm text-[var(--color-muted-fg)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ground-ink";
+
+const SHEET_CLASS =
+  "rounded-2xl bg-[var(--color-paper)] p-4 shadow-lg outline-none focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ground-ink";
+
+function useEscapeToClose(onClose: () => void): void {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); };
+  }, [onClose]);
+}
+
+function useInitialFocus(sheetRef: RefObject<HTMLElement | null>, region: string): void {
+  useEffect(() => {
+    sheetRef.current?.focus();
+  }, [sheetRef, region]);
+}
+
 function SheetHeader({ title, close, onClose }: Readonly<{ title: string; close: string; onClose: () => void }>) {
   return (
     <header className="mb-3 flex items-center justify-between">
       <h3 className="m-0 text-base">{title}</h3>
-      <button type="button" onClick={onClose} className="text-sm text-[var(--color-muted-fg)]">{close}</button>
+      <button type="button" onClick={onClose} className={CLOSE_BUTTON_CLASS}>{close}</button>
     </header>
   );
 }
 
+function useSheetDialog(sheetRef: RefObject<HTMLElement | null>, region: string, onClose: () => void): void {
+  useEscapeToClose(onClose);
+  useInitialFocus(sheetRef, region);
+}
+
 /** Shot-angle (機位) sheet for a tapped region; graceful when a spot has no photo. */
 export function SpotSheet({ region, scenes, copy, onClose }: Props) {
+  const sheetRef = useRef<HTMLElement>(null);
+  useSheetDialog(sheetRef, region, onClose);
   return (
-    <aside role="dialog" aria-label={copy.sheetTitle(region)} className="rounded-2xl bg-[var(--color-paper)] p-4 shadow-lg">
+    <aside ref={sheetRef} tabIndex={-1} role="dialog" aria-label={copy.sheetTitle(region)} className={SHEET_CLASS}>
       <SheetHeader title={copy.sheetTitle(region)} close={copy.close} onClose={onClose} />
       <SpotList scenes={scenes} copy={copy} />
     </aside>

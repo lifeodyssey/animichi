@@ -65,4 +65,22 @@ describe("CircleBubbleMap interaction", () => {
     await userEvent.click(screen.getByRole("button", { name: /Takayama/ }));
     expect(onSelect).toHaveBeenCalledWith("Takayama");
   });
+
+  it("marks the selected bubble with high-contrast defined ring tokens", () => {
+    render(
+      <CircleBubbleMap
+        circles={CIRCLES}
+        copy={copy}
+        selectedRegion="Tokyo"
+        onSelectRegion={vi.fn()}
+        mapContainerRef={createRef<HTMLDivElement>()}
+      />,
+    );
+    const tokyo = screen.getByRole("button", { name: /Tokyo/ });
+    expect(tokyo.getAttribute("aria-pressed")).toBe("true");
+    expect(tokyo.className).toContain("aria-pressed:ring-[var(--color-ground-ink)]");
+    expect(tokyo.className).toContain("aria-pressed:ring-offset-2");
+    expect(tokyo.className).toContain("aria-pressed:ring-offset-[var(--color-card)]");
+    expect(tokyo.className).not.toContain("--color-accent");
+  });
 });
