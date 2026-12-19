@@ -181,4 +181,20 @@ void describe("RedisTcpCeilingStore overdue clock deadline", () => {
     assert.equal(sockets.length, 1);
     assert.equal(sockets[0]?.written.length, 1);
   });
+
+  void it("destroys a dialed socket when the deadline elapses before connect fulfills", async (context) => {
+    context.mock.timers.enable({ apis: ["setTimeout"] });
+    let now = 1_000;
+    context.mock.method(performance, "now", () => now);
+    const sock = controlledSocket();
+    let resolveDial: ((socket: StoreSocket) => void) | undefined;
+    const dial = new Promise<StoreSocket>((resolve) => { resolveDial = resolve; });
+    const store = new RedisTcpCeilingStore({ url: PRIVATE_URL, newMember: () => MEMBER, connect: () => dial });
+    const pending = assert.rejects(store.admit(REQUEST), /did not answer within its timeout/);
+    await new Promise((resolve) => setImmediate(resolve));
+    now += STORE_TIMEOUT_MS;
+    resolveDial?.(sock.socket);
+    await pending;
+    assert.equal(sock.closed(), true);
+  });
 });

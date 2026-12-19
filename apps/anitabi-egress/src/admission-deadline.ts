@@ -6,11 +6,16 @@ export function timeoutError(): CeilingStoreError {
 }
 
 /** Reject with `timeoutError()` if `deadline` expires before `work` settles. */
-export function raceWithDeadline<T>(work: Promise<T>, deadline: AdmissionDeadline): Promise<T> {
+export function raceWithDeadline<T>(
+  work: Promise<T>,
+  deadline: AdmissionDeadline,
+  onDiscard?: (value: T) => void,
+): Promise<T> {
   return new Promise<T>((resolve, reject) => {
-    const stop = deadline.onExpire(() => { reject(timeoutError()); });
+    let timedOut = false;
+    const stop = deadline.onExpire(() => { timedOut = true; reject(timeoutError()); });
     void work.then(
-      (value) => { stop(); if (deadline.expired()) reject(timeoutError()); else resolve(value); },
+      (value) => { stop(); if (timedOut || deadline.expired()) { onDiscard?.(value); reject(timeoutError()); } else resolve(value); },
       (error: unknown) => { stop(); reject(error instanceof Error ? error : new Error(String(error))); },
     );
   });

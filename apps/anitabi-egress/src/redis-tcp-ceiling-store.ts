@@ -67,6 +67,11 @@ export class RedisTcpCeilingStore implements CeilingStore {
 
   constructor(private readonly options: RedisTcpCeilingStoreOptions) {}
 
+  /** Tear down any open persistent connection (e.g. on server shutdown). */
+  close(): void {
+    this.connection?.destroy();
+  }
+
   /** Ask the window to admit one request, bounding queue wait + I/O by STORE_TIMEOUT_MS. */
   admit(request: AdmissionRequest): Promise<Admission> {
     const deadline = new AdmissionDeadline(STORE_TIMEOUT_MS);
@@ -98,11 +103,8 @@ export class RedisTcpCeilingStore implements CeilingStore {
   }
 
   private async openConnection(deadline: AdmissionDeadline): Promise<PersistentConnection> {
-    const dial = this.options.connect(this.options.url).then((socket) => {
-      if (deadline.expired()) { socket.destroy(); throw timeoutError(); }
-      return socket;
-    });
-    const socket = await raceWithDeadline(dial, deadline);
+    const dial = this.options.connect(this.options.url);
+    const socket = await raceWithDeadline(dial, deadline, (discarded) => { discarded.destroy(); });
     const conn = new PersistentConnection(socket, (closed) => { if (this.connection === closed) this.connection = null; });
     this.connection = conn;
     return conn;

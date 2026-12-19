@@ -91,6 +91,7 @@ function dial(url: string): Promise<StoreSocket> {
 
 /** A `net.Socket`, reduced to the five things the store's injected seam uses. */
 function storeSocketOf(socket: Socket): StoreSocket {
+  socket.unref();
   return {
     write: (data) => socket.write(data),
     destroy: () => socket.destroy(),
