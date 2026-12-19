@@ -16,7 +16,7 @@ const RETRY_ROW = "mt-3 block [--animal-bg-color:var(--color-primary)] [--animal
 
 function RoutesHeading({ home }: { readonly home: Dict["home"] }) {
   return (
-    <div className="flex items-center justify-between gap-3">
+    <div className="flex flex-wrap items-center justify-between gap-3">
       <h2 className="m-0 text-lg font-bold text-fg" id="my-routes-title">{home.my_routes_title}</h2>
       <NewPilgrimageEntry />
     </div>
@@ -38,7 +38,7 @@ function RoutesUnavailable({ home, retry }: { readonly home: Dict["home"]; reado
   return (
     <div className="rounded-2xl bg-error-bg p-4" role="alert">
       <p className="m-0 text-error-strong">{home.my_routes_error}</p>
-      <span className={RETRY_ROW}><button className={RETRY} type="button" onClick={retry}>{home.my_routes_retry}</button></span>
+      <span className={RETRY_ROW}><button className={`${RETRY} home-focus min-h-[44px]`} type="button" onClick={retry}>{home.my_routes_retry}</button></span>
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { nextDestination, nextStepCopyKey, stageCopyKey } from "../lib/route-sta
 
 /** The library's own pill, so the stage's step presses like every other
  * control on the page. */
-const CTA = "animal-btn animal-btn-primary animal-btn-middle no-underline";
+const CTA = "animal-btn animal-btn-primary animal-btn-middle home-focus min-h-[44px] no-underline";
 
 /** Teal, the page's interaction colour, one step below the gold call to action:
  * the two custom properties are the whole retint, the press shadow is the
@@ -50,7 +50,7 @@ function RouteMeta({ route, home }: { readonly route: SavedRoute; readonly home:
 
 function RouteSummary({ route, home }: { readonly route: SavedRoute; readonly home: Dict["home"] }) {
   return (
-    <div className="min-w-0">
+    <div className="min-w-0 flex-1">
       <h3 className="m-0 text-base font-bold text-fg">{route.title}</h3>
       <RouteMeta home={home} route={route} />
     </div>

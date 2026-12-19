@@ -41,6 +41,7 @@
     "languageDescription": "画面に表示する言語を選びます。"
   },
   "home": {
+    "signed_in": "ログイン中",
     "search_placeholder": "アニメ・駅・都市を入力",
     "search_cta": "ルートを作る",
     "new_pilgrimage": "新しい巡礼",

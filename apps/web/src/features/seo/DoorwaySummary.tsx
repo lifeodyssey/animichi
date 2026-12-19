@@ -2,7 +2,9 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { CSSProperties, ChangeEvent } from "react";
 import { useDict } from "../../i18n/LocaleProvider";
+import { LocaleSwitcher } from "../../i18n/LocaleSwitcher";
 import type { Dict } from "../../i18n/dictionaries";
+import { BrandLockup } from "../../lib/BrandLockup";
 import { LoginModal } from "../auth/ui/LoginModal";
 
 /**
@@ -38,19 +40,18 @@ const COMPARE = {
 } as const;
 const CHIP_COLORS = ["bg-nook-yellow", "bg-nook-teal", "bg-nook-pink"] as const;
 
-/** Two-tone lockup: ink first half, teal chip on the second. */
-function BrandLockup({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  return (
-    <span className="flex items-center gap-2.5">
-      <img src="/images/landing/torii.svg" alt="" width={40} height={40} />
-      <span className="font-body text-2xl font-black text-ground-ink">{landing.brand_pre}<span className="ml-1 rounded-lg bg-primary px-2 py-0.5 text-primary-ink">{landing.brand_accent}</span></span>
-    </span>
-  );
-}
-
 function useLoginModal(): readonly [boolean, () => void, () => void] {
   const [open, setOpen] = useState(false);
   return [open, () => { setOpen(true); }, () => { setOpen(false); }] as const;
+}
+
+function TopBarActions({ label, onLogin }: Readonly<{ label: string; onLogin: () => void }>) {
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      <LocaleSwitcher />
+      <button type="button" onClick={onLogin} className="animal-btn animal-btn-primary animal-btn-large min-h-[44px]">{label}</button>
+    </div>
+  );
 }
 
 /** The login modal lives in the top bar next to its trigger; `position: fixed`
@@ -58,9 +59,9 @@ function useLoginModal(): readonly [boolean, () => void, () => void] {
 function TopBar({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   const [loginOpen, showLogin, hideLogin] = useLoginModal();
   return (
-    <header className="flex w-full max-w-7xl items-center justify-between py-6">
+    <header className="flex w-full max-w-7xl flex-wrap items-center justify-between gap-4 py-6">
       <BrandLockup landing={landing} />
-      <button type="button" onClick={showLogin} className="animal-btn animal-btn-primary animal-btn-large">{landing.login}</button>
+      <TopBarActions label={landing.login} onLogin={showLogin} />
       <LoginModal open={loginOpen} onClose={hideLogin} returnTarget="/chat" />
     </header>
   );
@@ -92,7 +93,7 @@ function HomeSearch({ home }: Readonly<{ home: Dict["home"] }>) {
  * (`ChatAppBar.tsx:53`): `?q=` opens a NEW conversation, and only a cold start
  * can guarantee that — a client navigation cannot reset a live scope. */
 function ChipLink({ query, color }: Readonly<{ query: string; color: string }>) {
-  return <a href={`/chat?q=${encodeURIComponent(query)}`} className={`rounded-full px-6 py-3 text-lg font-bold text-nook-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-1 active:shadow-none ${color}`}>{query}</a>;
+  return <a href={`/chat?q=${encodeURIComponent(query)}`} className={`home-focus rounded-full px-6 py-3 text-lg font-bold text-nook-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-1 active:shadow-none motion-reduce:transition-none ${color}`}>{query}</a>;
 }
 
 function ExampleChips({ examples }: Readonly<{ examples: readonly string[] }>) {

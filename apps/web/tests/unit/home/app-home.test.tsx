@@ -41,6 +41,15 @@ describe("AppHome composition", () => {
     expect(await screen.findByText("まだ人気の作品がありません")).toBeTruthy();
     expect(screen.queryByText("続きから")).toBeNull();
   });
+
+  it("renders the top bar with brand, signed-in indicator, language switcher, and settings link", () => {
+    renderHome(<AppHome onSearch={vi.fn()} />);
+    expect(screen.getByText("聖地")).toBeTruthy();
+    expect(screen.getByText("巡礼")).toBeTruthy();
+    expect(screen.getByText("ログイン中")).toBeTruthy();
+    expect(screen.getByRole("group", { name: "言語" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "設定" }).getAttribute("href")).toBe("/settings");
+  });
 });
 
 const LOCALE_COPY = [
