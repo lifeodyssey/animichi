@@ -189,7 +189,7 @@ test.describe("mobile arrival", () => {
     // The composer is enabled only outside the A5 backend-unreachable shape
     // (entry-state.ts), which is what a stubbed health probe buys. A signed-in
     // visitor meets no Turnstile gate: `ChatEntryGate` hands them the page.
-    await expect(page.locator("main.chat-page")).toBeVisible();
+    await expect(page.locator(".chat-page")).toBeVisible();
     await expect(page.getByRole("textbox")).toBeEnabled();
     expect(await (await health).json()).toEqual({ status: "ok" });
     expect(await (await conversations).json()).toEqual([]);

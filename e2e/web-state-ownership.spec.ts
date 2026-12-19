@@ -59,7 +59,7 @@ test("a seeded night theme is ignored while night mode is paused", { tag: "@brow
   await page.goto(PREFERENCES_URL);
   await seedNight(page);
   await page.reload();
-  await expect(page.locator("main.settings-page")).toBeVisible();
+  await expect(page.locator(".settings-page")).toBeVisible();
   await expect(page.getByRole("switch")).toHaveCount(0);
   await expect(page.locator("html")).not.toHaveAttribute("data-theme", "night");
 });
@@ -95,5 +95,5 @@ test("the rightmost chat setting entry navigates to the dedicated page", { tag: 
   await expect(settings).toHaveAttribute("href", "/settings");
   await settings.click();
   await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.locator("main.settings-page")).toBeVisible();
+  await expect(page.locator(".settings-page")).toBeVisible();
 });

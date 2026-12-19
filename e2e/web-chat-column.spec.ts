@@ -69,7 +69,7 @@ test("an empty conversation fills the panel from the header to the input box", a
   await anonymousVisitor.enterChat();
   const start = page.locator("section").filter({ has: page.getByRole("heading", { level: 1 }) }).last();
   const { top, bottom } = await start.evaluate((element) => element.getBoundingClientRect());
-  const above = top - await page.locator(".chat-page section > header").evaluate((element) => element.getBoundingClientRect().bottom);
+  const above = top - await page.locator(".chat-page main > header").evaluate((element) => element.getBoundingClientRect().bottom);
   const below = await inputBox(page).evaluate((element) => element.getBoundingClientRect().top) - bottom;
   expect({ above: Math.round(above), below: Math.round(below) }).toEqual(EMPTY_CONVERSATION_GAPS);
 });

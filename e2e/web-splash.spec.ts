@@ -107,7 +107,7 @@ test.describe("mobile index hand-off", () => {
     await expect(splash).toHaveAttribute("data-splash-hold", "handoff");
     await page.waitForURL("**/chat");
     await solveTurnstileEntry(page);
-    await expect(page.locator("main.chat-page")).toBeVisible();
+    await expect(page.locator(".chat-page")).toBeVisible();
   });
 
   test("chat releases the splash once it has painted", async ({ page }) => {
@@ -115,7 +115,7 @@ test.describe("mobile index hand-off", () => {
     await page.goto("/", { waitUntil: "commit" });
     await page.waitForURL("**/chat");
     await solveTurnstileEntry(page);
-    await expect(page.locator("main.chat-page")).toBeVisible();
+    await expect(page.locator(".chat-page")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-splash-release", "");
     const splash = page.locator('[data-splash="static"]');
     await expect(splash).toBeAttached();
@@ -172,7 +172,7 @@ test.describe("desktop index entry", () => {
     // Decoded comparison: the address bar percent-encodes the query.
     await page.waitForURL((url) => url.pathname === "/chat" && url.searchParams.get("q") === "ハルヒ");
     await solveTurnstileEntry(page);
-    await expect(page.locator("main.chat-page")).toBeVisible();
+    await expect(page.locator(".chat-page")).toBeVisible();
   });
 
   /** Asserted on the shipped stylesheet, not only the source contract. */
