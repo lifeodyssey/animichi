@@ -90,9 +90,9 @@ function TrailFallback({ stations, dict, showMapsLink }: Readonly<{ stations: re
 
 /** The camera is asked once for as long as the trail is the same: a new request is a new map. */
 function useTrailBasemap({ stations, dimmed, dict, attach }: SpotsProps & Readonly<{ dict: ChatDict; attach: AttachBasemap }>): Basemap {
-  const subjects = stations.length, creditsLabel = dict.route.mapCredits;
-  const closeReading = useMemo(() => ({ subjects, creditsLabel }), [subjects, creditsLabel]);
-  return useBasemap(allCoords({ stations, dimmed }), attach, closeReading);
+  const subjects = stations.length;
+  const closeReading = useMemo(() => ({ subjects }), [subjects]);
+  return useBasemap(allCoords({ stations, dimmed }), attach, { creditsLabel: dict.route.mapCredits, closeReading });
 }
 
 type FrameProps = Readonly<{ basemap: Basemap; label: string; children: ReactNode }>;

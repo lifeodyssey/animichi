@@ -54,7 +54,7 @@ function BubbleOverlay({ circles, copy, selectedRegion, onSelectRegion }: Overla
 function MapStage({ mapContainerRef, ...overlay }: Props) {
   return (
     <div className="relative aspect-video overflow-hidden rounded-xl bg-[var(--color-card)]">
-      <div ref={mapContainerRef} className="absolute inset-0" aria-hidden />
+      <div ref={mapContainerRef} className="absolute inset-0" />
       {hasBubbles(overlay.circles) ? <BubbleOverlay {...overlay} /> : <EmptyBubbleMap copy={overlay.copy} />}
     </div>
   );

@@ -9,6 +9,7 @@ describe("bubbleMapCopyFor", () => {
       expect(copy.heading.length).toBeGreaterThan(0);
       expect(copy.empty.length).toBeGreaterThan(0);
       expect(copy.close.length).toBeGreaterThan(0);
+      expect(copy.mapCredits.length).toBeGreaterThan(0);
     }
   });
 

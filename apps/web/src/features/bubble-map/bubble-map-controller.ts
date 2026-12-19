@@ -8,13 +8,10 @@ import type { PointPlacement } from "./bubble-geometry";
 
 export type BasemapStatus = "loading" | "ready" | "fallback";
 
-/** A map read closely: it stays on its subjects however its window changes, and
- * its credits can be read by everyone. */
+/** A map read closely: it stays on its subjects however its window changes. */
 export type CloseReading = Readonly<{
   /** How many of the map's points, from the first, are what it is about. */
   subjects: number;
-  /** What the credits button is called, in the page's language. */
-  creditsLabel: string;
 }>;
 
 /** Generic basemap mount: frame the tiles around a set of coordinates. */
@@ -25,6 +22,8 @@ export type MountBasemapOptions = Readonly<{
   onProject?: (placements: readonly PointPlacement[]) => void;
   /** Static-first surfaces (issue #261 C3a) mount the map non-interactive. */
   interactive?: boolean;
+  /** What the credits button is called, in the page's language. */
+  creditsLabel?: string;
   /** Omitted, the map is an overview: all its points, fitted once as it loads. */
   closeReading?: CloseReading;
 }>;
@@ -33,6 +32,8 @@ export type MountBubbleMapOptions = Readonly<{
   container: HTMLElement;
   circles: readonly AnimeOverviewCircle[];
   onStatus: (status: BasemapStatus) => void;
+  /** What the credits button is called, in the page's language. */
+  creditsLabel?: string;
 }>;
 
 export type BubbleMapHandle = MapLibreHandle;
@@ -65,28 +66,22 @@ const keepLooking = (options: MountBasemapOptions, map: MapLibreMap): (() => voi
   return () => { observer.disconnect(); map.off("move", project); };
 };
 
-/** Over a still map the pins' layer speaks for the picture, so the canvas is left out. */
-const startCloseReading = (options: MountBasemapOptions, map: MapLibreMap): (() => void) => {
-  if (options.interactive === false) map.getCanvas().setAttribute("aria-hidden", "true");
-  return keepLooking(options, map);
-};
-
+/** Over a still map the overlay speaks for the picture, so the canvas is left out. */
 const onBasemapLoad = (options: MountBasemapOptions, map: MapLibreMap): (() => void) | undefined => {
+  if (options.interactive === false) map.getCanvas().setAttribute("aria-hidden", "true");
   look(map, options);
   projectPoints(map, options);
   options.onStatus("ready");
-  return options.closeReading ? startCloseReading(options, map) : undefined;
+  return options.closeReading ? keepLooking(options, map) : undefined;
 };
 
-/** A close reading opens where it will look, and names its credits. */
-const closeReadingOptions = (options: MountBasemapOptions): Partial<MapLibreMountOptions> => {
-  if (!options.closeReading) return {};
-  const { bounds, fit } = viewOf(options);
-  return { bounds, fitBoundsOptions: fit, locale: { "AttributionControl.ToggleAttribution": options.closeReading.creditsLabel } };
-};
+const extraMountOptions = (options: MountBasemapOptions): Partial<MapLibreMountOptions> => ({
+  ...(options.closeReading ? (() => { const { bounds, fit } = viewOf(options); return { bounds, fitBoundsOptions: fit }; })() : {}),
+  ...(options.creditsLabel ? { locale: { "AttributionControl.ToggleAttribution": options.creditsLabel } } : {}),
+});
 
 const mountOptions = (options: MountBasemapOptions): MapLibreMountOptions => ({
-  ...closeReadingOptions(options),
+  ...extraMountOptions(options),
   attributionControl: { compact: true },
   container: options.container,
   interactive: options.interactive ?? true,
@@ -114,5 +109,7 @@ export const attachBubbleMap = (options: MountBubbleMapOptions): (() => void) =>
     container: options.container,
     points: circlePoints(options.circles),
     onStatus: options.onStatus,
+    interactive: false,
+    creditsLabel: options.creditsLabel,
   });
 };

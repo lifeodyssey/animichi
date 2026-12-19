@@ -4,7 +4,7 @@ import type { CSSProperties, ReactNode, RefObject } from "react";
 import type { LocatedSpot, SpotCluster } from "../lib/spot-clusters";
 import { bubbleRadius, circlesMaxCount } from "../../bubble-map/bubble-geometry";
 import type { BubblePlacement, PointPlacement } from "../../bubble-map/bubble-geometry";
-import type { BasemapStatus, CloseReading, MountBasemapOptions } from "../../bubble-map/bubble-map-controller";
+import type { BasemapStatus, MountBasemapOptions } from "../../bubble-map/bubble-map-controller";
 import { clusterName, spotCountBadge } from "../search-copy";
 import type { ChatDict } from "../i18n";
 import { MapFallback } from "./ErrorStates/MapFallback";
@@ -19,7 +19,7 @@ export interface Basemap {
   readonly placements: readonly PointPlacement[];
 }
 
-type MapRequest = Required<Pick<MountBasemapOptions, "points" | "onStatus" | "onProject">> & Pick<MountBasemapOptions, "closeReading">;
+type MapRequest = Required<Pick<MountBasemapOptions, "points" | "onStatus" | "onProject">> & Pick<MountBasemapOptions, "creditsLabel" | "closeReading">;
 
 function attachTo(container: HTMLDivElement | null, attach: AttachBasemap, request: MapRequest): (() => void) | undefined {
   if (!container || request.points.length === 0) return undefined;
@@ -44,12 +44,15 @@ function useStablePoints(points: readonly LatLng[]): readonly LatLng[] {
   return held.current.points;
 }
 
-export function useBasemap(points: readonly LatLng[], attach: AttachBasemap, closeReading?: CloseReading): Basemap {
+export type BasemapOptions = Pick<MountBasemapOptions, "creditsLabel" | "closeReading">;
+
+export function useBasemap(points: readonly LatLng[], attach: AttachBasemap, options?: BasemapOptions): Basemap {
   const ref = useRef<HTMLDivElement>(null);
   const [status, setStatus] = useState<BasemapStatus>("loading");
   const [placements, setPlacements] = useState<readonly PointPlacement[]>([]);
   const stable = useStablePoints(points);
-  useEffect(() => attachTo(ref.current, attach, { points: stable, onStatus: setStatus, onProject: setPlacements, closeReading }), [stable, attach, closeReading]);
+  const { creditsLabel, closeReading } = options ?? {};
+  useEffect(() => attachTo(ref.current, attach, { points: stable, onStatus: setStatus, onProject: setPlacements, creditsLabel, closeReading }), [stable, attach, creditsLabel, closeReading]);
   return { ref, status, placements };
 }
 
@@ -60,14 +63,21 @@ type FrameProps = Readonly<{
   children: ReactNode;
 }>;
 
-export function MapFrame({ basemap, role, label, children }: FrameProps) {
+function BasemapSurface({ basemap }: Readonly<{ basemap: Basemap }>) {
   return (
-    <div className="chat-search-map" role={role} aria-label={label} aria-busy={basemap.status === "loading"}>
-      {/* The important utilities beat maplibre-gl.css's `.maplibregl-map { position:
-          relative }`, which is injected after chat.css and would otherwise collapse
-          this container to zero height (map mounts blank while tiles load fine). */}
-      <div ref={basemap.ref} className="chat-search-map__gl absolute! inset-0!" aria-hidden />
-      {children}
+    /* The important utilities beat maplibre-gl.css's `.maplibregl-map { position:
+       relative }`, which is injected after chat.css and would otherwise collapse
+       this container to zero height (map mounts blank while tiles load fine). */
+    <div ref={basemap.ref} className="chat-search-map__gl absolute! inset-0!" />
+  );
+}
+
+export function MapFrame({ basemap, role, label, children }: FrameProps) {
+  const isImage = role === "img";
+  return (
+    <div className="chat-search-map" role={isImage ? undefined : role} aria-label={isImage ? undefined : label} aria-busy={basemap.status === "loading"}>
+      <BasemapSurface basemap={basemap} />
+      {isImage ? <div className="pointer-events-none absolute inset-0" role="img" aria-label={label}>{children}</div> : children}
     </div>
   );
 }
@@ -93,7 +103,7 @@ function SpotMapFallback({ spots, dict }: Readonly<{ spots: readonly LocatedSpot
 /** C3a static map: framed basemap + ≤50 DOM pins; tile failure degrades to D7. */
 export function StaticSpotMap({ spots, dict, attach, maxPins }: SpotMapProps) {
   const shown = spots.slice(0, maxPins);
-  const basemap = useBasemap(shown.map((spot) => spot.coord), attach);
+  const basemap = useBasemap(shown.map((spot) => spot.coord), attach, { creditsLabel: dict.route.mapCredits });
   if (basemap.status === "fallback") return <SpotMapFallback spots={spots} dict={dict} />;
   return (
     <MapFrame basemap={basemap} role="img" label={dict.search.mapLabel}>
@@ -170,7 +180,7 @@ function BubbleMapFallback({ dict, center, refocus }: BubbleFallbackProps) {
 
 /** C3b overview: bubbles only (area ∝ count) — this zoom never draws pins. */
 export function ClusterBubbleMap({ clusters, dict, attach, onSelect, refocusIndex }: BubbleMapProps) {
-  const basemap = useBasemap(clusters.map((cluster) => cluster.center), attach);
+  const basemap = useBasemap(clusters.map((cluster) => cluster.center), attach, { creditsLabel: dict.route.mapCredits });
   if (basemap.status === "fallback") return <BubbleMapFallback dict={dict} center={clusters[0]?.center} refocus={refocusIndex !== null} />;
   return (
     <MapFrame basemap={basemap} role="group" label={dict.search.mapLabel}>

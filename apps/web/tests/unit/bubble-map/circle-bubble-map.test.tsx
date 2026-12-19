@@ -65,4 +65,12 @@ describe("CircleBubbleMap interaction", () => {
     await userEvent.click(screen.getByRole("button", { name: /Takayama/ }));
     expect(onSelect).toHaveBeenCalledWith("Takayama");
   });
+
+  it("keeps the MapLibre container out of aria-hidden inside the labelled section", () => {
+    const ref = createRef<HTMLDivElement>();
+    render(<CircleBubbleMap circles={CIRCLES} copy={copy} selectedRegion={null} onSelectRegion={vi.fn()} mapContainerRef={ref} />);
+    expect(ref.current).not.toBeNull();
+    expect(ref.current?.closest("[aria-hidden='true'], [aria-hidden='']")).toBeNull();
+    expect(screen.getByRole("region", { name: copy.heading }).contains(ref.current)).toBe(true);
+  });
 });

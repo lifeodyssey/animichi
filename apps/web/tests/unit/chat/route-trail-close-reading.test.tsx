@@ -27,7 +27,7 @@ describe("the basemap a route asks for", () => {
   it("looks closely at the stops alone, and names its credits in the page's language", () => {
     const { attach, requests } = basemap();
     render(<RouteTrailMap stations={STATIONS} dimmed={LEFT_OUT} dict={chatDictFor("zh")} attach={attach} />);
-    expect(requests.map(({ points, closeReading }) => [points.length, closeReading])).toEqual([[4, { subjects: 2, creditsLabel: "地图来源" }]]);
+    expect(requests.map(({ points, closeReading, creditsLabel }) => [points.length, closeReading, creditsLabel])).toEqual([[4, { subjects: 2 }, "地图来源"]]);
   });
 
   it("is kept while the answer streams in around it", () => {
@@ -37,11 +37,14 @@ describe("the basemap a route asks for", () => {
     expect(attach).toHaveBeenCalledOnce();
   });
 
-  it("is not what the search maps ask for", () => {
+  it("is not what the search maps ask for, while still naming their credits", () => {
     const { attach, requests } = basemap();
     render(<StaticSpotMap spots={STATIONS} dict={dict} attach={attach} maxPins={50} />);
     render(<ClusterBubbleMap clusters={[{ spots: STATIONS, center: { lat: 34.8925, lng: 135.809 } }]} dict={dict} attach={attach} onSelect={vi.fn()} refocusIndex={null} />);
-    expect(requests.map(({ closeReading }) => closeReading)).toEqual([undefined, undefined]);
+    expect(requests.map(({ closeReading, creditsLabel }) => [closeReading, creditsLabel])).toEqual([
+      [undefined, dict.route.mapCredits],
+      [undefined, dict.route.mapCredits],
+    ]);
   });
 });
 

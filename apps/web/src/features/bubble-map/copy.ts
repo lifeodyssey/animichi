@@ -14,6 +14,7 @@ export interface BubbleMapCopy {
   readonly noPhoto: string;
   readonly shotCount: (n: number) => string;
   readonly close: string;
+  readonly mapCredits: string;
 }
 
 const ja: BubbleMapCopy = {
@@ -25,6 +26,7 @@ const ja: BubbleMapCopy = {
   noPhoto: "写真はまだありません",
   shotCount: (n) => `カット数 ${String(n)}`,
   close: "閉じる",
+  mapCredits: "地図の出典",
 };
 
 const zh: BubbleMapCopy = {
@@ -36,6 +38,7 @@ const zh: BubbleMapCopy = {
   noPhoto: "暂无照片",
   shotCount: (n) => `镜头数 ${String(n)}`,
   close: "关闭",
+  mapCredits: "地图来源",
 };
 
 const en: BubbleMapCopy = {
@@ -47,6 +50,7 @@ const en: BubbleMapCopy = {
   noPhoto: "No photo yet",
   shotCount: (n) => `${String(n)} shots`,
   close: "Close",
+  mapCredits: "Map credits",
 };
 
 const COPY: Record<Locale, BubbleMapCopy> = { ja, zh, en };
