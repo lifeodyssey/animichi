@@ -9,6 +9,7 @@ export interface TokenMismatch {
 export interface FontFace {
   readonly family: string;
   readonly weight: number;
+  readonly display: string | null;
   readonly src: string;
   readonly unicodeRange: string | null;
 }
@@ -107,9 +108,10 @@ export function parseFontFaces(css: string): FontFace[] {
     if (body === undefined) throw new Error("Missing font-face body");
     const family = requiredDeclaration(body, "font-family").replaceAll(/["']/gu, "");
     const weight = Number(requiredDeclaration(body, "font-weight"));
+    const display = declarationValue(body, "font-display");
     const src = requiredDeclaration(body, "src");
     const unicodeRange = declarationValue(body, "unicode-range");
-    return { family, weight, src, unicodeRange };
+    return { family, weight, display, src, unicodeRange };
   });
 }
 
