@@ -1,15 +1,15 @@
 import { historySteps } from "./history-steps.ts";
-import { historyOperations } from "./history-operations.ts";
+import { historyOperations, type HistoryOperations } from "./history-operations.ts";
 import { projectPilgrimage } from "@animichi/agent/tools";
 import { ZodError } from "zod";
 import type { GetSessionHistoryResponse, SessionHistoryMessage, SessionRunStatus } from "@animichi/contract/session-history-contract";
 import { NeonStorage } from "@animichi/pi-session-neon";
-import { branchTip, laneState, operationResult, type Entry, type LaneState, type Storage, type Session } from "@earendil-works/pi-agent-core/harness/session";
+import { branchTip, laneState, operationResult, type Entry, type LaneState, type Storage, type Session, type UsageRow } from "@earendil-works/pi-agent-core/harness/session";
 import { BACKGROUND_CONTEXT, type Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { AdmissionDatabase } from "../admission/types.ts";
 import { SecretScrub } from "../egress/secret-scrub.ts";
 import { messageText } from "./public-content.ts";
-import { admissionReasons, historyAnswers, historyCalls, historyRuns, historyToolResults, runStatusOf, withAdmissionReason, type HistoryAdmission } from "./history-record.ts";
+import { admissionReasons, historyAnswers, historyCallsFromRows, historyRuns, historyToolResults, readUsageRows, runStatusOf, withAdmissionReason, type HistoryAdmission } from "./history-record.ts";
 
 export interface HistoryPage { offset: number; limit: number }
 const scrub = new SecretScrub();
@@ -29,13 +29,13 @@ export async function readNativeHistory(db: AdmissionDatabase, sessionId: string
 
 interface HistoryPageInput {
   readonly entries: readonly Entry[];
-  readonly operations: Awaited<ReturnType<typeof historyOperations>>;
+  readonly operations: HistoryOperations;
   readonly state: LaneState | undefined;
   readonly page: HistoryPage;
-  readonly context: Context;
   readonly admittedIds: ReadonlySet<string>;
   readonly reasons: ReturnType<typeof admissionReasons>;
   readonly run: SessionRunStatus | null;
+  readonly usageRows: readonly UsageRow[] | null;
 }
 
 async function readAdmissionMeta(readAdmissions?: () => PromiseLike<readonly HistoryAdmission[]>) {
@@ -44,14 +44,21 @@ async function readAdmissionMeta(readAdmissions?: () => PromiseLike<readonly His
   return { admittedIds, reasons: admissionReasons(admissions) };
 }
 
+function readHistoryHead(storage: Storage | Session, context: Context) {
+  return Promise.all([
+    storage.getValue(branchTip("main"), context),
+    storage.getValue(laneState("main"), context),
+    readUsageRows(storage, context),
+  ]);
+}
+
 export async function readHistoryStorage(storage: Storage | Session, page: HistoryPage, context: Context, readAdmissions?: () => PromiseLike<readonly HistoryAdmission[]>): Promise<GetSessionHistoryResponse> {
-  const tip = await storage.getValue(branchTip("main"), context);
+  const [tip, laneValue, usageRows] = await readHistoryHead(storage, context);
   const entries = tip?.value ? await storage.scanBranch({ start: tip.value, order: "oldestFirst" }, context) : [];
   const operations = await historyOperations(storage, entries, context);
-  const state = (await storage.getValue(laneState("main"), context))?.value;
-  const { admittedIds, reasons } = await readAdmissionMeta(readAdmissions);
-  const run = await historyRun(storage, state, context);
-  return historyPageOf(storage, { entries, operations, state, page, context, admittedIds, reasons, run });
+  const state = laneValue?.value;
+  const [{ admittedIds, reasons }, run] = await Promise.all([readAdmissionMeta(readAdmissions), historyRun(storage, operations, state, context)]);
+  return historyPageOf({ entries, operations, state, page, admittedIds, reasons, run, usageRows });
 }
 
 /** A selection record written against an older shape may no longer parse:
@@ -66,11 +73,11 @@ function pendingClarificationOf(entries: readonly Entry[]): number | null {
   }
 }
 
-async function historyPageOf(storage: Storage | Session, input: HistoryPageInput): Promise<GetSessionHistoryResponse> {
-  const { entries, operations, state, page, context, admittedIds, reasons, run } = input;
+function historyPageOf(input: HistoryPageInput): GetSessionHistoryResponse {
+  const { entries, operations, state, page, admittedIds, reasons, run, usageRows } = input;
   const { byEntry, unfinished } = operations;
   const toolResults = historyToolResults(entries, byEntry, scrub);
-  const calls = await historyCalls(storage, entries, byEntry, context, scrub);
+  const calls = historyCallsFromRows(usageRows, entries, byEntry, scrub);
   const runWithReason = run && withAdmissionReason(run, reasons);
   const runs = historyRuns(operations, state, admittedIds).map((item) => withAdmissionReason(item, reasons));
   const pendingClarificationId = pendingClarificationOf(entries);
@@ -113,10 +120,11 @@ function pageEntries(entries: readonly Entry[], rows: readonly HistoryItem[], { 
   return entries.slice(positionOf(rows[offset]), positionOf(rows[offset + limit]));
 }
 
-async function historyRun(storage: Storage | Session, state: LaneState | undefined, context: Context): Promise<SessionRunStatus | null> {
+async function historyRun(storage: Storage | Session, operations: HistoryOperations, state: LaneState | undefined, context: Context): Promise<SessionRunStatus | null> {
   const id = state?.currentOperationId ?? state?.lastOperationId;
   if (!id) return null;
-  const result = (await storage.getValue(operationResult(id), context))?.value;
+  const known = operations.results.find((item) => item.operationId === id);
+  const result = known ?? (await storage.getValue(operationResult(id), context))?.value;
   return runStatusOf(id, result);
 }
 

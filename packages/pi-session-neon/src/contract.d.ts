@@ -25,7 +25,7 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'6c3fe696c2909582f730a9487d35ef60ccd5472749c2b926135376a335f3d20e'>;
+  StorageHashBase<'3e35161c50b1d6cd9da64a1a0a25099d0e749341fd40e1f21bce3c433df2b885'>;
 export type ExecutionHash = ExecutionHashBase<string>;
 export type ProfileHash =
   ProfileHashBase<'3916f444a8a17ad749191acf9e08dad97d1a327b88c2f1d45d12f240296aa8b2'>;
@@ -725,6 +725,13 @@ type ContractBase = Omit<
               ];
               indexes: readonly [
                 {
+                  readonly name: 'agent_admissions_session_pending_e3e4c605';
+                  readonly prefix: 'agent_admissions_session_pending';
+                  readonly columns: readonly ['session_id', 'kind', 'id'];
+                  readonly where: "state IN ('pending', 'accepted')";
+                  readonly unique: false;
+                },
+                {
                   readonly name: 'agent_admissions_unresolved_4731a1b2';
                   readonly prefix: 'agent_admissions_unresolved';
                   readonly columns: readonly ['kind', 'created_at'];
@@ -982,7 +989,15 @@ type ContractBase = Omit<
               };
               primaryKey: { readonly columns: readonly ['id'] };
               uniques: readonly [];
-              indexes: readonly [];
+              indexes: readonly [
+                {
+                  readonly name: 'idx_bangumi_popular_e80ee398';
+                  readonly prefix: 'idx_bangumi_popular';
+                  readonly columns: readonly ['rating'];
+                  readonly where: 'points_count > 0';
+                  readonly unique: false;
+                },
+              ];
               foreignKeys: readonly [];
             };
             readonly catalog_provenance: {
@@ -2057,6 +2072,11 @@ type ContractBase = Omit<
                 {
                   readonly name: 'idx_saved_routes_user';
                   readonly columns: readonly ['user_id'];
+                  readonly unique: false;
+                },
+                {
+                  readonly name: 'idx_saved_routes_user_updated';
+                  readonly columns: readonly ['user_id', 'updated_at', 'id'];
                   readonly unique: false;
                 },
               ];

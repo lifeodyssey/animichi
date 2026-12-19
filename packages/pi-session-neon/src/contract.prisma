@@ -87,6 +87,7 @@ model AgentAdmission {
   @@check(expression: sql`quota_reserved_at IS NULL OR (payer IN ('anon', 'user') AND kind = 'model')`, name: "agent_admissions_reservation_payer")
   @@check(expression: sql`quota_refunded_at IS NULL OR quota_reserved_at IS NOT NULL`, name: "agent_admissions_refund")
   @@index([kind, createdAt], where: sql`state IN ('pending', 'accepted')`, name: "agent_admissions_unresolved")
+  @@index([sessionId, kind, id], where: sql`state IN ('pending', 'accepted')`, name: "agent_admissions_session_pending")
   @@map("agent_admissions")
 }
 
@@ -276,6 +277,7 @@ model Bangumi {
   createdAt    TimestamptzString? @default(now()) @map("created_at")
   updatedAt    TimestamptzString? @default(now()) @map("updated_at")
 
+  @@index([rating], where: sql`points_count > 0`, name: "idx_bangumi_popular")
   @@map("bangumi")
 }
 
@@ -335,6 +337,7 @@ model SavedRoute {
 
   @@check(expression: sql`status IN ('draft', 'saved', 'completed')`, name: "saved_routes_status")
   @@index([userId], map: "idx_saved_routes_user")
+  @@index([userId, updatedAt, id], map: "idx_saved_routes_user_updated")
   @@map("saved_routes")
 }
 

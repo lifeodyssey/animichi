@@ -54,11 +54,12 @@ export interface EgressServerOptions {
 
 /** Start the service; port 0 picks an ephemeral port (tests). */
 export async function startEgressServer(options: EgressServerOptions): Promise<{ server: Server; port: number }> {
-  const deps = depsFor(options);
+  const { deps, onClose } = depsFor(options);
   const log = logSinkOf(options);
   const server = createServer((request, response) => {
     void answerInboundRequest(request, response, deps, log);
   });
+  if (onClose !== null) server.once("close", onClose);
   await new Promise<void>((resolve) => server.listen(options.port ?? readListenPort(options.env), resolve));
   const address = server.address();
   if (address === null || typeof address !== "object") throw new Error("egress server did not bind");
@@ -66,11 +67,14 @@ export async function startEgressServer(options: EgressServerOptions): Promise<{
 }
 
 /** The handler's dependencies: the environment's configuration, and the real clock and network unless the caller owns them. */
-function depsFor(options: EgressServerOptions): EgressDeps {
+function depsFor(options: EgressServerOptions): { deps: EgressDeps; onClose: (() => void) | null } {
   const config: EgressConfig | null = readEgressConfig(options.env);
   const nowSeconds = options.nowSeconds ?? (() => Math.floor(Date.now() / 1000));
   const outbound: UpstreamFetch = options.upstreamFetch ?? fetch;
-  return { config, ceiling: ceilingFor(config, options, nowSeconds), upstreamFetch: outbound, nowSeconds };
+  const envStore = config !== null && options.ceilingStore === undefined ? storeFromEnv(options.env, dialStore) : null;
+  const ceiling = ceilingFor(config, envStore === null ? options : { ...options, ceilingStore: envStore }, nowSeconds);
+  const onClose = envStore === null ? null : () => { envStore.close(); };
+  return { deps: { config, ceiling, upstreamFetch: outbound, nowSeconds }, onClose };
 }
 
 /** Where this service's own lines go: the caller's sink when it owns the stream, otherwise this process's stderr. */
@@ -175,8 +179,9 @@ function connectTimedOut(): Error {
   return new Error("the ceiling store's connection was not established within its timeout");
 }
 
-/** A `net.Socket`, reduced to the four things the store's injected seam uses. */
+/** A `net.Socket`, reduced to the operations the store's injected seam uses. */
 function storeSocket(socket: Socket): StoreSocket {
+  socket.unref();
   return {
     write: (data) => socket.write(data),
     destroy: () => socket.destroy(),

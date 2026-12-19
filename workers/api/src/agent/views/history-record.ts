@@ -46,11 +46,26 @@ function publicToolResult(entry: Extract<Entry, { type: "message" }>, scrub: Sec
  * custom entries are dropped — compaction writes usage without an entry or on non-message entries.
  * `null` marks a reader without the scanUsage capability, distinct from a branch that recorded nothing.
  */
-export async function historyCalls(storage: Storage | Session, entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, context: Context, scrub: SecretScrub): Promise<SessionHistoryCall[] | null> {
+/** Read raw usage rows once when the reader supports `scanUsage`, else null. */
+export async function readUsageRows(storage: Storage | Session, context: Context): Promise<readonly UsageRow[] | null> {
   if (!("scanUsage" in storage) || typeof storage.scanUsage !== "function") return null;
-  const rows = await storage.scanUsage({ order: "asc" }, context);
+  return storage.scanUsage({ order: "asc" }, context);
+}
+
+/** Project pre-fetched usage rows onto per-call history entries. */
+export function historyCallsFromRows(
+  rows: readonly UsageRow[] | null,
+  entries: readonly Entry[],
+  byEntry: ReadonlyMap<string, string>,
+  scrub: SecretScrub,
+): SessionHistoryCall[] | null {
+  if (rows === null) return null;
   const byId = new Map(entries.flatMap((entry) => entry.type === "message" ? [[entry.id, entry] as const] : []));
   return rows.flatMap((row) => historyCall(row, byId, byEntry, scrub));
+}
+
+export async function historyCalls(storage: Storage | Session, entries: readonly Entry[], byEntry: ReadonlyMap<string, string>, context: Context, scrub: SecretScrub): Promise<SessionHistoryCall[] | null> {
+  return historyCallsFromRows(await readUsageRows(storage, context), entries, byEntry, scrub);
 }
 
 type MessageEntry = Extract<Entry, { type: "message" }>;
