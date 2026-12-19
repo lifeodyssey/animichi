@@ -37,9 +37,15 @@ import { atServerNow, upsert } from "../db/plans";
 import { DEFAULT_ATTEMPT_TIMEOUT_MS } from "../ingest/retry";
 import { getImage, putImage } from "./r2";
 import { originPullUrl } from "./image-origin";
+import {
+  cancelBody,
+  imageResponse,
+  rasterContentType,
+  tombstone,
+  upstreamFailureResponse,
+} from "./image-response";
 import { ANITABI_USER_AGENT, type AnitabiImagePlan } from "@animichi/contract/anitabi-display";
 
-const CACHE_CONTROL = "public, max-age=604800, s-maxage=2592000";
 const DEFAULT_CONTENT_TYPE = "image/jpeg";
 
 export type ImageFetchLike = (
@@ -49,6 +55,7 @@ export type ImageFetchLike = (
   ok: boolean;
   status: number;
   headers: { get(name: string): string | null };
+  body?: { cancel(): Promise<unknown> } | null;
   arrayBuffer(): Promise<ArrayBuffer>;
 }>;
 
@@ -95,7 +102,12 @@ function assetPlan(query: CatalogPrisma, pointId: string): SqlOrmPlan<MediaAsset
 async function serveFromR2(bucket: R2Bucket, key: string): Promise<Response> {
   const object = await getImage(bucket, key);
   if (!object) return tombstone();
-  return imageResponse(await object.arrayBuffer(), contentTypeOf(object));
+  const contentType = rasterContentType(contentTypeOf(object));
+  if (contentType === null) {
+    await cancelBody(object.body);
+    return upstreamFailureResponse();
+  }
+  return imageResponse(await object.arrayBuffer(), contentType);
 }
 
 /** First request: pull origin, store in R2 + record the asset, then serve. */
@@ -108,7 +120,7 @@ async function lazyPull(
   if (origin === null) return originNotAllowed(pointId);
   const pulled = await pullOrigin(deps, origin);
   if (pulled === "gone") return tombstoneAsset(deps.query, pointId);
-  if (pulled === "failed") return new Response("Upstream error", { status: 502 });
+  if (pulled === "failed") return upstreamFailureResponse();
   return storeAndServe(deps, pointId, pulled);
 }
 
@@ -137,9 +149,10 @@ async function pullOrigin(deps: ImgDeps, origin: string): Promise<OriginPhoto | 
 /** The origin request and its body read, both under the pull's signal; a redirect is answered, never followed. */
 async function fetchPhoto(deps: ImgDeps, origin: string): Promise<OriginPhoto | "gone" | "failed"> {
   const res = await deps.fetchImpl(origin, { headers: { "User-Agent": ANITABI_USER_AGENT }, signal: pullSignal(deps.signal), redirect: "manual" });
-  if (res.status === 404 || res.status === 410) return "gone";
-  if (!res.ok) return "failed";
-  return { body: await res.arrayBuffer(), contentType: res.headers.get("content-type") ?? DEFAULT_CONTENT_TYPE };
+  if (res.status === 404 || res.status === 410) { await cancelBody(res.body); return "gone"; }
+  const contentType = res.ok ? rasterContentType(res.headers.get("content-type")) : null;
+  if (contentType === null) { await cancelBody(res.body); return "failed"; }
+  return { body: await res.arrayBuffer(), contentType };
 }
 
 /**
@@ -248,22 +261,6 @@ async function contentHash(body: ArrayBuffer): Promise<string> {
 /** The R2 object key for a point's photo. */
 function r2KeyFor(pointId: string): string {
   return `points/${pointId}`;
-}
-
-/** An edge-cacheable image Response for the given bytes. */
-function imageResponse(body: ArrayBuffer, contentType: string): Response {
-  return new Response(body, {
-    status: 200,
-    headers: { "Content-Type": contentType, "Cache-Control": CACHE_CONTROL },
-  });
-}
-
-/** Tombstone fallback: a known 404 so callers can swap a placeholder client-side. */
-function tombstone(): Response {
-  return new Response("image unavailable", {
-    status: 404,
-    headers: { "Cache-Control": CACHE_CONTROL },
-  });
 }
 
 /** The stored content type for an R2 object, defaulting when absent. */

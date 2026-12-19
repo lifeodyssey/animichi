@@ -57,7 +57,7 @@ const DOCS_PREFLIGHT: HeaderSet = [["access-control-allow-headers", "Range"], ["
   ["access-control-allow-origin", "*"], ["access-control-expose-headers", "Accept-Ranges, Content-Length, Content-Range, ETag"],
   ["cache-control", "public, max-age=604800, s-maxage=2592000"], ["vary", "Origin"]];
 const IMAGE: HeaderSet = [["access-control-allow-origin", "*"], ["cache-control", "public, max-age=604800, s-maxage=2592000"],
-  ["content-type", "image/jpeg"]];
+  ["content-security-policy", "sandbox"], ["content-type", "image/jpeg"], ["x-content-type-options", "nosniff"]];
 const JSON_ONLY: HeaderSet = [["content-type", "application/json"]];
 /** The methods `usersContract` (`packages/contract/src/users-contract.ts`) declares under `/v1/users/`
  * — GET and POST on `saved-routes`, DELETE on `saved-routes/{id}` — in declaration order, with the

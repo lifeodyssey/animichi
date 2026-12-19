@@ -13,6 +13,14 @@ import { ASSET_ARM_METHODS, methodGate, type R2ObjectBucket } from "./private-r2
 
 const IMAGE_PREFIX = "/img/";
 const ENCODED_SEPARATOR = /%2f|%5c/i;
+const RASTER_IMAGE_TYPES = new Set([
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+]);
+const PASSTHROUGH_HEADERS = ["ETag", "Last-Modified", "Content-Length"] as const;
 
 /** A path the proxy refuses (empty or traversal), in the shared edge envelope
  * (EG-05) rather than the plain text it used to answer. */
@@ -78,31 +86,65 @@ function refusedFullResolution(): Response {
   return gatewayRejection("image_plan_required", 400, "Public image requests must include a documented size plan.");
 }
 
+function rasterContentType(raw: string | null): string | null {
+  if (!raw) return null;
+  const semicolon = raw.indexOf(";");
+  const mediaType = (semicolon === -1 ? raw : raw.slice(0, semicolon)).trim().toLowerCase();
+  return RASTER_IMAGE_TYPES.has(mediaType) ? mediaType : null;
+}
+
+async function cancelUpstreamBody(upstream: Response): Promise<void> {
+  await upstream.body?.cancel().catch(() => undefined);
+}
+
+function imageRejection(code: string, status: number, message: string): Response {
+  const response = gatewayRejection(code, status, message);
+  response.headers.set("X-Content-Type-Options", "nosniff");
+  return response;
+}
+
+function imageHeaders(upstream: Response, contentType: string): Headers {
+  const headers = new Headers({
+    "Content-Type": contentType,
+    "Cache-Control": IMAGE_CACHE_CONTROL,
+    "Access-Control-Allow-Origin": "*",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "sandbox",
+  });
+  for (const name of PASSTHROUGH_HEADERS) {
+    const value = upstream.headers.get(name);
+    if (value !== null) headers.set(name, value);
+  }
+  return headers;
+}
+
 async function fetchImage(imagePath: string, plan: AnitabiImagePlan): Promise<Response> {
   const url = withAnitabiImagePlan(`https://image.anitabi.cn/${imagePath}`, plan);
-  return fetch(url, { headers: { "User-Agent": ANITABI_USER_AGENT } });
+  return fetch(url, { headers: { "User-Agent": ANITABI_USER_AGENT }, redirect: "manual" });
 }
 
-function upstreamError(upstream: Response): Response {
-  return new Response(upstream.body, {
-    status: upstream.status,
-    headers: { "Content-Type": upstream.headers.get("Content-Type") ?? "image/jpeg" },
-  });
+async function upstreamError(upstream: Response): Promise<Response> {
+  await cancelUpstreamBody(upstream);
+  if (upstream.status === 404 || upstream.status === 410) {
+    return imageRejection("image_not_found", 404, "The requested image was not found.");
+  }
+  return imageRejection("image_upstream_error", 502, "The image origin returned an invalid response.");
 }
 
-function cacheableResponse(upstream: Response): Response {
-  const headers = new Headers(upstream.headers);
-  headers.set("Cache-Control", IMAGE_CACHE_CONTROL);
-  headers.set("Access-Control-Allow-Origin", "*");
-  headers.delete("Set-Cookie");
-  return new Response(upstream.body, { status: 200, headers });
+async function cacheableResponse(upstream: Response): Promise<Response> {
+  const contentType = rasterContentType(upstream.headers.get("Content-Type"));
+  if (contentType === null) {
+    await cancelUpstreamBody(upstream);
+    return imageRejection("image_upstream_error", 502, "The image origin returned an unsupported media type.");
+  }
+  return new Response(upstream.body, { status: 200, headers: imageHeaders(upstream, contentType) });
 }
 
 async function imageResponse(imagePath: string, request: Request): Promise<Response> {
   const plan = parseAnitabiImagePlan(new URL(request.url).searchParams.get("plan"));
   if (plan === null) return refusedFullResolution();
   const upstream = await fetchImage(imagePath, plan);
-  return upstream.ok ? cacheableResponse(upstream) : upstreamError(upstream);
+  return upstream.ok ? await cacheableResponse(upstream) : await upstreamError(upstream);
 }
 
 /** Which source owns this path: the private docs-asset bucket, or the Anitabi
