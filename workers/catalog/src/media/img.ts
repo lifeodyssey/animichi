@@ -37,10 +37,14 @@ import { atServerNow, upsert } from "../db/plans";
 import { DEFAULT_ATTEMPT_TIMEOUT_MS } from "../ingest/retry";
 import { getImage, putImage } from "./r2";
 import { originPullUrl } from "./image-origin";
+import {
+  cancelBody,
+  imageResponse,
+  rasterContentType,
+  tombstone,
+  upstreamFailureResponse,
+} from "./image-response";
 import { ANITABI_USER_AGENT, type AnitabiImagePlan } from "@animichi/contract/anitabi-display";
-
-const CACHE_CONTROL = "public, max-age=604800, s-maxage=2592000";
-const DEFAULT_CONTENT_TYPE = "image/jpeg";
 
 export type ImageFetchLike = (
   input: string,
@@ -49,6 +53,7 @@ export type ImageFetchLike = (
   ok: boolean;
   status: number;
   headers: { get(name: string): string | null };
+  body?: { cancel(): Promise<unknown> } | null;
   arrayBuffer(): Promise<ArrayBuffer>;
 }>;
 
@@ -73,8 +78,8 @@ export async function serveImage(
 ): Promise<Response> {
   const asset = await loadAsset(deps.query, pointId);
   if (asset?.tombstoned) return tombstone();
-  if (asset?.r2_key) return serveFromR2(deps.bucket, asset.r2_key);
-  return lazyPull(deps, pointId, plan);
+  if (asset?.r2_key) return serveFromR2(deps, pointId, plan, asset.r2_key);
+  return lazyPull(deps, pointId, plan, r2KeyFor(pointId));
 }
 
 /** Read the existing `media_assets` row for a point, or null on first request. */
@@ -91,25 +96,62 @@ function assetPlan(query: CatalogPrisma, pointId: string): SqlOrmPlan<MediaAsset
     .build();
 }
 
-/** Serve cached bytes from R2; tombstone if the key vanished under us. */
-async function serveFromR2(bucket: R2Bucket, key: string): Promise<Response> {
-  const object = await getImage(bucket, key);
+/** Serve cached bytes from R2; tombstone if the key vanished under us. The
+ * key read is the one the row PERSISTS, never a re-derivation: `media_assets`
+ * owns object identity, and a row written with any other key — a legacy or
+ * migrated key — names the object just as canonically as `points/<id>` does.
+ * Deriving the key here instead would strand every such row behind a false
+ * 404 and re-pull its healing onto a key the row never named. */
+async function serveFromR2(deps: ImgDeps, pointId: string, plan: AnitabiImagePlan, r2Key: string): Promise<Response> {
+  const object = await getImage(deps.bucket, r2Key);
   if (!object) return tombstone();
-  return imageResponse(await object.arrayBuffer(), contentTypeOf(object));
+  const contentType = rasterContentType(contentTypeOf(object));
+  if (contentType === null) {
+    await cancelBody(object.body);
+    return healedPull(deps, pointId, plan, object, r2Key);
+  }
+  return imageResponse(await object.arrayBuffer(), contentType);
 }
 
-/** First request: pull origin, store in R2 + record the asset, then serve. */
+/** A cached object the raster allowlist refuses — one stored before the
+ * allowlist existed, or with no content type of its own — is not a reason to
+ * answer 502 forever: the asset is dirtied storage, and the path that wrote
+ * it is the path that can fix it. The pull re-fetches the origin, and a good
+ * pull overwrites the object and the row through the same upsert a first
+ * write takes, so the entry heals itself exactly once. A pull that cannot
+ * heal (origin failed or gone) answers the failure it is, and the object the
+ * dirtied read left behind is read again on the next request — no half state:
+ * the row is only ever written AFTER the object is replaced.
+ *
+ * The R2 object itself is the only witness of what was stored; its diagnostic
+ * names the media type the object claims (or that it claims none), never the
+ * URL it was pulled from. */
+async function healedPull(
+  deps: ImgDeps, pointId: string, plan: AnitabiImagePlan, object: R2ObjectBody, r2Key: string,
+): Promise<Response> {
+  console.warn(JSON.stringify({
+    event: "media_r2_object_refused", point_id: pointId,
+    stored_content_type: contentTypeOf(object) ?? null,
+  }));
+  // The heal writes back onto the key the row already names: overwriting any
+  // other key would leave the row pointing at the dirtied object while the
+  // healed bytes sit where nothing references them.
+  return lazyPull(deps, pointId, plan, r2Key);
+}
+
+/** First request — or one heal — under one storage key: pull the origin,
+ * store in R2 under that key + record the asset pointing at it, then serve. */
 async function lazyPull(
-  deps: ImgDeps, pointId: string, plan: AnitabiImagePlan,
+  deps: ImgDeps, pointId: string, plan: AnitabiImagePlan, r2Key: string,
 ): Promise<Response> {
   const stored = await storedImage(deps.query, pointId);
   if (!stored) return tombstone();
   const origin = originPullUrl(stored, plan);
   if (origin === null) return originNotAllowed(pointId);
-  const pulled = await pullOrigin(deps, origin);
+  const pulled = await pullOrigin(deps, pointId, origin);
   if (pulled === "gone") return tombstoneAsset(deps.query, pointId);
-  if (pulled === "failed") return new Response("Upstream error", { status: 502 });
-  return storeAndServe(deps, pointId, pulled);
+  if (pulled === "failed") return upstreamFailureResponse();
+  return storeAndServe(deps, pointId, pulled, r2Key);
 }
 
 /** The photo an origin pull brought back: its bytes, read whole, and their content type. */
@@ -125,21 +167,48 @@ interface OriginPhoto {
  * rethrows the caller's own reason, whatever error the abort surfaced as: the
  * client left, the origin did not fail.
  */
-async function pullOrigin(deps: ImgDeps, origin: string): Promise<OriginPhoto | "gone" | "failed"> {
+async function pullOrigin(deps: ImgDeps, pointId: string, origin: string): Promise<OriginPhoto | "gone" | "failed"> {
   try {
-    return await fetchPhoto(deps, origin);
+    return await fetchPhoto(deps, pointId, origin);
   } catch {
     deps.signal?.throwIfAborted();
+    console.warn(JSON.stringify({ event: "media_origin_pull_failed", point_id: pointId, reason: "transport-or-timeout" }));
     return "failed";
   }
 }
 
 /** The origin request and its body read, both under the pull's signal; a redirect is answered, never followed. */
-async function fetchPhoto(deps: ImgDeps, origin: string): Promise<OriginPhoto | "gone" | "failed"> {
+async function fetchPhoto(deps: ImgDeps, pointId: string, origin: string): Promise<OriginPhoto | "gone" | "failed"> {
   const res = await deps.fetchImpl(origin, { headers: { "User-Agent": ANITABI_USER_AGENT }, signal: pullSignal(deps.signal), redirect: "manual" });
-  if (res.status === 404 || res.status === 410) return "gone";
-  if (!res.ok) return "failed";
-  return { body: await res.arrayBuffer(), contentType: res.headers.get("content-type") ?? DEFAULT_CONTENT_TYPE };
+  if (res.status === 404 || res.status === 410) { await cancelBody(res.body); return "gone"; }
+  const contentType = res.ok ? rasterContentType(res.headers.get("content-type")) : null;
+  if (contentType === null) {
+    await cancelBody(res.body);
+    logRefusedOriginPhoto(pointId, res);
+    return "failed";
+  }
+  // The allowed-type body read owns the body it consumes: a stream that fails
+  // mid-read — truncated, dropped, timed out — is cancelled before the error
+  // travels, so the pull never retires while still holding the upstream's
+  // connection. A caller's own abort is cancelled and rethrown the same way:
+  // cleanup is owed for every failure, whoever asked for it.
+  try {
+    return { body: await res.arrayBuffer(), contentType };
+  } catch (error) {
+    await cancelBody(res.body);
+    throw error;
+  }
+}
+
+/** The diagnostic a refused origin photo leaves: the status and the media
+ * type the origin CLAIMED, enough to tell an upstream content-type drift from
+ * a network fault — never the URL, whose query can carry what a credential
+ * carries. */
+function logRefusedOriginPhoto(pointId: string, res: { status: number; headers: { get(name: string): string | null } }): void {
+  console.warn(JSON.stringify({
+    event: "media_origin_photo_refused", point_id: pointId,
+    status: res.status, content_type: res.headers.get("content-type"),
+  }));
 }
 
 /**
@@ -154,11 +223,11 @@ function pullSignal(caller: AbortSignal | undefined): AbortSignal {
   return AbortSignal.any(caller === undefined ? [timeout] : [caller, timeout]);
 }
 
-/** Store the pulled bytes in R2, UPSERT the asset row, and serve the bytes. */
+/** Store the pulled bytes in R2 under the caller's key, UPSERT the asset row
+ * pointing at that same key, and serve the bytes. */
 async function storeAndServe(
-  deps: ImgDeps, pointId: string, photo: OriginPhoto,
+  deps: ImgDeps, pointId: string, photo: OriginPhoto, key: string,
 ): Promise<Response> {
-  const key = r2KeyFor(pointId);
   await putImage(deps.bucket, key, photo.body, photo.contentType);
   await recordAsset(deps.query, pointId, key, await contentHash(photo.body));
   return imageResponse(photo.body, photo.contentType);
@@ -250,23 +319,10 @@ function r2KeyFor(pointId: string): string {
   return `points/${pointId}`;
 }
 
-/** An edge-cacheable image Response for the given bytes. */
-function imageResponse(body: ArrayBuffer, contentType: string): Response {
-  return new Response(body, {
-    status: 200,
-    headers: { "Content-Type": contentType, "Cache-Control": CACHE_CONTROL },
-  });
-}
-
-/** Tombstone fallback: a known 404 so callers can swap a placeholder client-side. */
-function tombstone(): Response {
-  return new Response("image unavailable", {
-    status: 404,
-    headers: { "Cache-Control": CACHE_CONTROL },
-  });
-}
-
-/** The stored content type for an R2 object, defaulting when absent. */
-function contentTypeOf(object: R2ObjectBody): string {
-  return object.httpMetadata?.contentType ?? DEFAULT_CONTENT_TYPE;
+/** The content type an R2 object claims, or undefined when it claims none.
+ * An object that claims none is never defaulted into the raster allowlist:
+ * guessing `image/jpeg` is how unknown bytes become a served image, so the
+ * allowlist itself decides what a missing claim means (it means refused). */
+function contentTypeOf(object: R2ObjectBody): string | undefined {
+  return object.httpMetadata?.contentType;
 }
