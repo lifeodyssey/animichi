@@ -23,7 +23,7 @@ The v4 wire language ships as `@animichi/contract` **v2**, a single breaking maj
 
 ### 3. Backend deep module — replace, don't layer
 
-`workers/catalog` gains one deep module, **`CatalogItineraryPlanner`**, owning guest `Itinerary` planning end to end: ≤15-meter (`COLOCATION_RADIUS_METERS = 15`) co-location grouping (deleting the legacy alphabetical `clusterId` truncation), ≤3 nearby swap candidates, the transit/walk minute split, and the 50-Point cap. It is tested directly across its own interface — Replace, Don't Layer: no legacy planner kept underneath. `workers/api` exposes it through the v2 chat stream and oRPC edge routes.
+`workers/catalog` gains one deep module, **`CatalogItineraryPlanner`**, owning guest `Itinerary` planning end to end: ≤15-meter (`COLOCATION_RADIUS_METERS = 15`) co-location grouping, ≤3 nearby swap candidates, the transit/walk minute split, and a bounded 50-Point / 6-stop curation cap. **Deterministic `clusterId` identity is preserved**: `clusterId` remains the alphabetically-first member id that `orderPoints` and the contracts key on, exactly as the legacy `clusterByLocation` / `planItinerary` kernel defines it. What FE-T2A replaces is the legacy cap mechanism — today `planItinerary` silently drops excess clusters with `slice(0, MAX_ITINERARY_CLUSTERS)`; v4 replaces that arbitrary excess-cluster dropping with the bounded curation cap, an independent concern that never changes stable `clusterId` semantics. It is tested directly across its own interface — Replace, Don't Layer: no legacy planner kept underneath. `workers/api` exposes it through the v2 chat stream and oRPC edge routes.
 
 ### 4. The 4-Gate dedicated frontend pipeline
 
