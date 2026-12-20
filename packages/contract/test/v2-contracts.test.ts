@@ -211,58 +211,63 @@ describe("MicroBlockSchema", () => {
   });
 });
 
-describe("SessionStreamPartV2Schema", () => {
-  it("accepts a fox_stage part", () => {
-    expect(SessionStreamPartV2Schema.safeParse({ type: "fox_stage", stage: "curating" }).success).toBe(true);
-  });
+/** A recognition part whose metadata and candidates agree, overridable per test. */
+function recognitionOf(screenshotCount: number, recognizedCount: number, candidates: unknown[]) {
+  return { type: "screenshot_recognition", metadata: { screenshotCount, recognizedCount }, candidates };
+}
 
-  it("accepts a screenshot recognition with candidates and a clarification", () => {
-    const part = {
-      type: "screenshot_recognition",
-      metadata: { screenshotCount: 2, recognizedCount: 1 },
-      candidates: [{ point, confidence: 0.9 }],
-      clarification: "which scene?",
-    };
+describe("ScreenshotRecognitionPartSchema", () => {
+  it("accepts candidates and a clarification when the counts agree", () => {
+    const part = { ...recognitionOf(2, 1, [{ point, confidence: 0.9 }]), clarification: "which scene?" };
     expect(SessionStreamPartV2Schema.safeParse(part).success).toBe(true);
   });
 
   it("accepts a recognizedCount equal to its screenshotCount", () => {
-    const part = {
-      type: "screenshot_recognition",
-      metadata: { screenshotCount: 3, recognizedCount: 3 },
-      candidates: [],
-    };
-    expect(ScreenshotRecognitionPartSchema.safeParse(part).success).toBe(true);
+    const candidates = [{ point, confidence: 0.9 }, { point, confidence: 0.8 }, { point, confidence: 0.7 }];
+    expect(ScreenshotRecognitionPartSchema.safeParse(recognitionOf(3, 3, candidates)).success).toBe(true);
   });
 
   it("rejects a recognizedCount beyond its screenshotCount on the count path", () => {
-    const part = {
-      type: "screenshot_recognition",
-      metadata: { screenshotCount: 2, recognizedCount: 3 },
-      candidates: [],
-    };
-    const result = ScreenshotRecognitionPartSchema.safeParse(part);
+    const result = ScreenshotRecognitionPartSchema.safeParse(recognitionOf(2, 3, []));
     expect(result.success).toBe(false);
     if (result.success) return;
     expect(result.error.issues.some((issue) => issue.path.join(".") === "metadata.recognizedCount")).toBe(true);
   });
 
   it("rejects a recognizedCount beyond MAX_ITINERARY_POINTS outright", () => {
-    const part = {
-      type: "screenshot_recognition",
-      metadata: { screenshotCount: MAX_ITINERARY_POINTS, recognizedCount: MAX_ITINERARY_POINTS + 1 },
-      candidates: [],
-    };
+    const part = recognitionOf(MAX_ITINERARY_POINTS, MAX_ITINERARY_POINTS + 1, []);
     expect(ScreenshotRecognitionPartSchema.safeParse(part).success).toBe(false);
   });
 
+  it("rejects candidates without any recognition behind them", () => {
+    expect(ScreenshotRecognitionPartSchema.safeParse(recognitionOf(1, 0, [{ point, confidence: 0.9 }])).success).toBe(false);
+  });
+
+  it("rejects candidates outnumbering the recognizedCount, on the candidates path", () => {
+    const result = ScreenshotRecognitionPartSchema.safeParse(recognitionOf(2, 1, [{ point, confidence: 0.9 }, { point, confidence: 0.8 }]));
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.some((issue) => issue.path.join(".") === "candidates")).toBe(true);
+  });
+
+  it("rejects a positive recognizedCount with nothing to show for it", () => {
+    expect(ScreenshotRecognitionPartSchema.safeParse(recognitionOf(2, 1, [])).success).toBe(false);
+  });
+
+  it("accepts zero recognized with no candidates and matching counts", () => {
+    expect(ScreenshotRecognitionPartSchema.safeParse(recognitionOf(2, 0, [])).success).toBe(true);
+    const pair = [{ point, confidence: 0.9 }, { point, confidence: 0.8 }];
+    expect(ScreenshotRecognitionPartSchema.safeParse(recognitionOf(2, 2, pair)).success).toBe(true);
+  });
+
   it("rejects an out-of-range confidence", () => {
-    const part = {
-      type: "screenshot_recognition",
-      metadata: { screenshotCount: 1, recognizedCount: 1 },
-      candidates: [{ point, confidence: 1.1 }],
-    };
-    expect(SessionStreamPartV2Schema.safeParse(part).success).toBe(false);
+    expect(SessionStreamPartV2Schema.safeParse(recognitionOf(1, 1, [{ point, confidence: 1.1 }])).success).toBe(false);
+  });
+});
+
+describe("SessionStreamPartV2Schema", () => {
+  it("accepts a fox_stage part", () => {
+    expect(SessionStreamPartV2Schema.safeParse({ type: "fox_stage", stage: "curating" }).success).toBe(true);
   });
 
   it("accepts a draft with 6 curated stops and refuses a 7th", () => {

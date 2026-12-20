@@ -60,6 +60,7 @@ export const ScreenshotRecognitionPartSchema = z
   .strict()
   .superRefine((part, ctx) => {
     refineRecognitionCount(part.metadata, ctx);
+    refineCandidateCount(part.metadata, part.candidates, ctx);
   });
 
 /** Recognition cannot find more Points than the screenshots it read: a count
@@ -67,6 +68,16 @@ export const ScreenshotRecognitionPartSchema = z
 function refineRecognitionCount(metadata: { screenshotCount: number; recognizedCount: number }, ctx: z.RefinementCtx): void {
   if (metadata.recognizedCount > metadata.screenshotCount) {
     ctx.addIssue({ code: "custom", path: ["metadata", "recognizedCount"], message: "recognizedCount must not exceed screenshotCount" });
+  }
+}
+
+/** The candidates ARE the recognition: more candidates than the recognized
+ * count, or a positive count with nothing to show for it, means the metadata
+ * and the payload contradict each other, and the part is not a recognition
+ * result at all. */
+function refineCandidateCount(metadata: { recognizedCount: number }, candidates: readonly unknown[], ctx: z.RefinementCtx): void {
+  if (candidates.length > metadata.recognizedCount || (metadata.recognizedCount > 0 && candidates.length === 0)) {
+    ctx.addIssue({ code: "custom", path: ["candidates"], message: "candidates must not outnumber recognizedCount, and a positive recognizedCount must carry candidates" });
   }
 }
 

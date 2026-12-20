@@ -79,7 +79,7 @@ export function useStreamRecovery(chat: RecoverableChat, { failedPick, saved }: 
   const retry = useCallback(() => { run(() => retryTurn(chat, saved)); }, [run, chat, saved]);
   const recoverLatest = useCallback(() => { run(() => readLatest(chat)); }, [run, chat]);
   const recoverExpired = useCallback(() => { clearAuthToken(); retry(); }, [retry]);
-  return { recover: useRecoverFailedStep(retry, failedPick), recoverLatest, recoverExpired, recovering, retryCount };
+  return { recover: useRecoverFailedStep(retry, run, failedPick), recoverLatest, recoverExpired, recovering, retryCount };
 }
 
 function readLatest(chat: RecoverableChat): Promise<void> {
@@ -87,9 +87,15 @@ function readLatest(chat: RecoverableChat): Promise<void> {
   return chat.resumeStream({ metadata: { latest: true } });
 }
 
-function useRecoverFailedStep(retry: () => void, failedPick: FailedStepResend | undefined) {
+/** A structured resend is still the visitor's retry: it rides the same
+ * single-flight runner as a text retry so the retry count advances with it —
+ * the composer's restoration settlement keys on that count, and a pick retry
+ * that bypassed it would leave the restored title in the composer forever
+ * after its own success. */
+function useRecoverFailedStep(retry: () => void, run: (step: () => Promise<void>) => void, failedPick: FailedStepResend | undefined) {
   return useCallback(() => {
-    if (failedPick?.failed === true) { failedPick.resend(); return; }
-    retry();
-  }, [retry, failedPick]);
+    if (failedPick?.failed !== true) { retry(); return; }
+    const resend = failedPick.resend;
+    run(() => { resend(); return Promise.resolve(); });
+  }, [retry, run, failedPick]);
 }

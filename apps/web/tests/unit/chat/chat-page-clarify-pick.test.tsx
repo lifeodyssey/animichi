@@ -14,6 +14,7 @@ import {
 } from "../../msw/chat-handlers";
 import { server } from "../../msw/node";
 import { chatSearch, renderChatPage } from "./_chat-page";
+import { CHAT_DRAFT_KEY } from "../../../src/features/chat/lib/draft-storage";
 import { applyCpuContentionBudget } from "./cpu-contention-budget";
 
 applyCpuContentionBudget();
@@ -108,6 +109,26 @@ async function openClarify(sent: SentTurn[]) {
   return await screen.findByRole("button", { name: HARUHI_LABEL });
 }
 
+/** The composer contract of a successful pick retry: the restored title the
+ * failure put back is gone from both the field and the parked draft — the
+ * structured resend counts as the visitor's retry, so its success settles
+ * the restoration instead of masking it. */
+function expectComposerCleared(): void {
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe("");
+  expect(sessionStorage.getItem(CHAT_DRAFT_KEY) ?? "").toBe("");
+}
+
+/** The retry journey of a failed pick: the composer first carries the
+ * restored title — the state the retry's success must clear, never mask —
+ * and after the banner's retry answers, both the field and the parked draft
+ * are empty. */
+async function retryPickAndExpectComposerClear(): Promise<void> {
+  expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe(HARUHI_LABEL);
+  await pressAndAwaitTurn(screen.getByRole("button", { name: en.errorStates.d15Retry }));
+  await screen.findByText("宇治橋");
+  expectComposerCleared();
+}
+
 describe("clarify → pick → results (W1 #1220, MSW seam)", () => {
   it("sends the pick as a structured body under its own fresh turn key", async () => {
     const sent: SentTurn[] = [];
@@ -134,8 +155,7 @@ describe("clarify → pick → results (W1 #1220, MSW seam)", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: HARUHI_LABEL }).getAttribute("data-state")).toBe("available");
     });
-    await pressAndAwaitTurn(screen.getByRole("button", { name: en.errorStates.d15Retry }));
-    await screen.findByText("宇治橋");
+    await retryPickAndExpectComposerClear();
     const { picks } = await turnsByChannel(sent);
     expect(picks).toHaveLength(2);
     expect(picks[1]?.body.selected_candidate_ids).toEqual(["115908"]);
