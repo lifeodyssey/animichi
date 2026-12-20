@@ -1,4 +1,5 @@
 import { ChatResponseDataPart } from "@animichi/contract";
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import type { UIMessageChunk } from "ai";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
@@ -24,7 +25,7 @@ export function publicAnswerFields({ intent, status, message, data, success, ui,
 }
 
 export function responseChunks(details: unknown, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {
-  const parsed = ChatResponseDataPart.safeParse(domainPayload(details));
+  const parsed = ChatResponseDataPart.safeParse(sanitizePersistedOriginUrls(domainPayload(details)));
   if (!parsed.success) return [{ type: "error", errorText: SAFE_FAILURE }];
   const answer = publicAnswerFields(parsed.data);
   const allowed = publicValue({ ...answer, session_id: sessionId }, scrub);
@@ -46,7 +47,8 @@ export function entryAnswer(entry: Entry, sessionId: string, scrub: SecretScrub)
 export function closurePayload(details: unknown): unknown {
   if (!details || typeof details !== "object" || Array.isArray(details)) return undefined;
   const closure: unknown = Reflect.get(details, "closure");
-  return ChatResponseDataPart.safeParse(closure).success ? closure : undefined;
+  const persistedClosure = sanitizePersistedOriginUrls(closure);
+  return ChatResponseDataPart.safeParse(persistedClosure).success ? persistedClosure : undefined;
 }
 
 /** Presentation drops internal envelope fields and native annotations before reading domain details. */

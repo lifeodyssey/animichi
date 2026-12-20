@@ -37,6 +37,35 @@ export function parseAnitabiImagePlan(raw: string | null | undefined): AnitabiIm
   return null;
 }
 
+/** Return the trimmed `http:` or `https:` URL, or `null` for disallowed schemes or malformed input. */
+export function parseHttpUrl(raw: string | null | undefined): string | null {
+  const candidate = raw?.trim();
+  if (!candidate) return null;
+  try {
+    const { protocol } = new URL(candidate);
+    return protocol === "https:" || protocol === "http:" ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Remove invalid persisted origin_url fields before a legacy payload is schema-validated. */
+export function sanitizePersistedOriginUrls(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(sanitizePersistedOriginUrls);
+  if (!isRecord(value)) return value;
+  return Object.fromEntries(Object.entries(value).flatMap(sanitizePersistedEntry));
+}
+
+function sanitizePersistedEntry([key, value]: [string, unknown]): [string, unknown][] {
+  if (key !== "origin_url") return [[key, sanitizePersistedOriginUrls(value)]];
+  const safe = parseHttpUrl(typeof value === "string" ? value : null);
+  return safe === null ? [] : [[key, safe]];
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /** Attach an explicit size plan. The type forbids omitting it. */
 export function withAnitabiImagePlan(url: string, plan: AnitabiImagePlan): string {
   return url.startsWith("/") ? relativeWithPlan(url, plan) : absoluteWithPlan(url, plan);

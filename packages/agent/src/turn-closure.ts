@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import { ChatResponseDataPart } from "@animichi/contract";
 import type { AgentHarnessOptions, HookInvocation, JsonValue } from "@earendil-works/pi-agent-core";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
@@ -102,7 +103,7 @@ function routeOf(entry: Entry): RouteAnswer | undefined {
 }
 /** A route has at least one stop; the pending, stale and empty outcomes of a plan have none. */
 function plannedRoute(details: unknown): RouteAnswer | undefined {
-  const parsed = RouteDetails.safeParse(details);
+  const parsed = RouteDetails.safeParse(sanitizePersistedOriginUrls(details));
   return parsed.success && parsed.data.itinerary.point_count > 0 ? parsed.data : undefined;
 }
 /** The closing rule exists for partially synced work; a turn without any never force-closes. */

@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import { ResolveOutcome } from "@animichi/contract/models";
 import type { HookInvocation } from "@earendil-works/pi-agent-core";
 import { Clarification, RouteDetails } from "./pilgrimage-projection.ts";
@@ -32,12 +33,12 @@ function foundWork(details: unknown): boolean {
 
 /** Spots around the place, or several places to choose from. */
 function foundPlace(details: unknown): boolean {
-  return Boolean(SearchResultDetails.safeParse(details).data?.rows.length ?? Clarification.safeParse(details).data?.candidates.length);
+  return Boolean(SearchResultDetails.safeParse(sanitizePersistedOriginUrls(details)).data?.rows.length ?? Clarification.safeParse(sanitizePersistedOriginUrls(details)).data?.candidates.length);
 }
 
 function executedPacing(event: HookInvocation<"after_tool">) {
   if (event.toolName !== "plan_route" || event.isError) return undefined;
-  const route = RouteDetails.safeParse(event.details);
+  const route = RouteDetails.safeParse(sanitizePersistedOriginUrls(event.details));
   if (!route.success || !route.data.itinerary.point_count) return undefined;
   return ExecutedFacts.shape.pacing.safeParse(event.args.pacing).data;
 }
