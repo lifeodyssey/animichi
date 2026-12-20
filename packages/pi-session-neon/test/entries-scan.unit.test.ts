@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import postgresServerless from "@prisma/orm-postgres/serverless";
 import { geographyRuntimeDescriptor } from "@animichi/prisma-geography/runtime";
-import type { Contract } from "../src/contract.d.ts";
-import contract from "../src/contract.json" with { type: "json" };
+import type { Contract } from "@animichi/db-schema/types";
+import contract from "@animichi/db-schema/contract" with { type: "json" };
 import { scanEntries } from "../src/entries.ts";
 import type { SessionDatabase, SessionTransaction } from "../src/database.ts";
 
