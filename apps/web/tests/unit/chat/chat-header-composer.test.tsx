@@ -8,7 +8,7 @@ import { ComposerDock } from "../../../src/features/chat/components/ComposerDock
 import { chatDictFor } from "../../../src/features/chat/i18n";
 
 const ja = chatDictFor("ja");
-const GATE = { locked: false, busy: false, failed: false } as const;
+const GATE = { locked: false, busy: false, failed: false, retryCount: 0 } as const;
 
 beforeEach(() => { sessionStorage.clear(); });
 afterEach(cleanup);

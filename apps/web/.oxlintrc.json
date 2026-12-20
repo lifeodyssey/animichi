@@ -1,7 +1,12 @@
 {
   "$schema": "../../node_modules/oxlint/configuration_schema.json",
-  "extends": ["../../.oxlintrc.json"],
-  "plugins": ["react", "typescript"],
+  "extends": [
+    "../../.oxlintrc.json"
+  ],
+  "plugins": [
+    "react",
+    "typescript"
+  ],
   "ignorePatterns": [
     "node_modules/**",
     ".output/**",
@@ -18,16 +23,227 @@
     "react/exhaustive-deps": "error",
     "max-lines-per-function": [
       "error",
-      { "max": 10, "skipBlankLines": true, "skipComments": true }
+      {
+        "max": 10,
+        "skipBlankLines": true,
+        "skipComments": true
+      }
     ]
   },
   "overrides": [
     {
-      "files": ["tests/**/*.ts", "tests/**/*.tsx"],
+      "files": [
+        "tests/**/*.ts",
+        "tests/**/*.tsx"
+      ],
       "rules": {
         "max-lines-per-function": [
           "error",
-          { "max": 50, "skipBlankLines": true, "skipComments": true }
+          {
+            "max": 50,
+            "skipBlankLines": true,
+            "skipComments": true
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/**/*.ts",
+        "src/**/*.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "patterns": [
+              {
+                "group": [
+                  "**/domain",
+                  "**/domain/**"
+                ],
+                "message": "No src/domain/ in apps/web: feature logic lives in src/features/<feature>/lib/ (ADR-0002 structure law)."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/features/pilgrimage-stage/**/*.ts",
+        "src/features/pilgrimage-stage/**/*.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "maplibre-gl",
+                "message": "pilgrimage-stage renders through the MapSurfacePort seam; maplibre-gl belongs to its adapter."
+              },
+              {
+                "name": "pmtiles",
+                "message": "pilgrimage-stage renders through the MapSurfacePort seam; pmtiles belongs to the map adapter."
+              },
+              {
+                "name": "@neondatabase/auth",
+                "message": "pilgrimage-stage reads auth through the WorkbenchGatewayPort, never the SDK directly."
+              },
+              {
+                "name": "@orpc/client",
+                "message": "pilgrimage-stage talks to the host through the WorkbenchGatewayPort, never transport."
+              },
+              {
+                "name": "@orpc/contract",
+                "message": "pilgrimage-stage talks to the host through the WorkbenchGatewayPort, never transport."
+              },
+              {
+                "name": "@orpc/openapi-client",
+                "message": "pilgrimage-stage talks to the host through the WorkbenchGatewayPort, never transport."
+              },
+              {
+                "name": "@orpc/tanstack-query",
+                "message": "pilgrimage-stage talks to the host through the WorkbenchGatewayPort, never transport."
+              },
+              {
+                "name": "@modelcontextprotocol/ext-apps",
+                "message": "pilgrimage-stage is host-surface agnostic; MCP ext-apps glue lives in the workbench adapter."
+              },
+              {
+                "name": "@ui-sdk/core",
+                "message": "pilgrimage-stage is host-surface agnostic; ui-sdk glue lives in the workbench adapter."
+              },
+              {
+                "name": "@ui-sdk/react",
+                "message": "pilgrimage-stage is host-surface agnostic; ui-sdk glue lives in the workbench adapter."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "**/domain",
+                  "**/domain/**"
+                ],
+                "message": "No src/domain/ in apps/web: feature logic lives in src/features/<feature>/lib/ (ADR-0002 structure law)."
+              },
+              {
+                "group": [
+                  "**/routes/**"
+                ],
+                "message": "pilgrimage-stage never imports the route layer — routes mount the stage, never the reverse."
+              },
+              {
+                "group": [
+                  "**/api/clients*",
+                  "**/api/orpc*"
+                ],
+                "message": "pilgrimage-stage talks to the host through the WorkbenchGatewayPort, never API transport."
+              },
+              {
+                "group": [
+                  "**/*-adapter*"
+                ],
+                "message": "pilgrimage-stage consumes ports (src/platform/ports.ts), never concrete adapters."
+              },
+              {
+                "group": [
+                  "maplibre-gl/**"
+                ],
+                "message": "pilgrimage-stage renders through the MapSurfacePort seam; maplibre-gl and its CSS belong to the map adapter."
+              },
+              {
+                "group": [
+                  "pmtiles/**"
+                ],
+                "message": "pilgrimage-stage renders through the MapSurfacePort seam; pmtiles belongs to the map adapter."
+              },
+              {
+                "group": [
+                  "@neondatabase/auth/**"
+                ],
+                "message": "pilgrimage-stage reads auth through the WorkbenchGatewayPort, never the SDK or its subpaths."
+              },
+              {
+                "group": [
+                  "@orpc/*",
+                  "@orpc/**"
+                ],
+                "message": "pilgrimage-stage talks to the host through the WorkbenchGatewayPort, never transport or its subpaths."
+              },
+              {
+                "group": [
+                  "@modelcontextprotocol/ext-apps/**"
+                ],
+                "message": "pilgrimage-stage is host-surface agnostic; MCP ext-apps glue lives in the workbench adapter."
+              },
+              {
+                "group": [
+                  "@ui-sdk/*",
+                  "@ui-sdk/**"
+                ],
+                "message": "pilgrimage-stage is host-surface agnostic; ui-sdk glue lives in the workbench adapter."
+              }
+            ]
+          }
+        ],
+        "no-restricted-globals": [
+          "error",
+          {
+            "name": "fetch",
+            "message": "pilgrimage-stage never fetches; the WorkbenchGatewayPort carries every host conversation."
+          },
+          {
+            "name": "indexedDB",
+            "message": "pilgrimage-stage never touches storage; the GuestStorePort owns persistence."
+          },
+          {
+            "name": "localStorage",
+            "message": "pilgrimage-stage never touches storage; the GuestStorePort owns persistence."
+          },
+          {
+            "name": "sessionStorage",
+            "message": "pilgrimage-stage never touches storage; the GuestStorePort owns persistence."
+          },
+          {
+            "name": "navigator",
+            "message": "pilgrimage-stage reads geolocation only through the GeoPlatform port, never navigator.geolocation."
+          }
+        ]
+      }
+    },
+    {
+      "files": [
+        "src/features/itinerary-session/**/*.ts",
+        "src/features/itinerary-session/**/*.tsx"
+      ],
+      "rules": {
+        "no-restricted-imports": [
+          "error",
+          {
+            "paths": [
+              {
+                "name": "react-dom",
+                "message": "itinerary-session/contract.ts is a type-only headless seam: no React runtime, no DOM."
+              }
+            ],
+            "patterns": [
+              {
+                "group": [
+                  "**/domain",
+                  "**/domain/**"
+                ],
+                "message": "No src/domain/ in apps/web: feature logic lives in src/features/<feature>/lib/ (ADR-0002 structure law)."
+              },
+              {
+                "group": [
+                  "**/*.css"
+                ],
+                "message": "itinerary-session is a headless seam: styles belong to the Stage's view layer, never the session contract."
+              }
+            ]
+          }
         ]
       }
     }

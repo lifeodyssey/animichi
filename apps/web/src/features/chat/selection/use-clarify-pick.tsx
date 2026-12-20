@@ -4,7 +4,8 @@ import type { RecomputeStatus } from "../components/SelectionTray";
 import { isTurnActive } from "../lib/turn-gate";
 import type { ChatSession, ChatUIMessage } from "../use-chat-session";
 import type { CandidatePick } from "./candidate-pick";
-import { useSelectionSettle } from "./use-selection-settle";
+import { useFiringPoint, useSelectionSettle } from "./use-selection-settle";
+import type { FiringPoint } from "./use-selection-settle";
 import { selectionSucceededIn } from "./use-clarify-resolution";
 import type { SetSelectionStatus } from "./use-selection-settle";
 
@@ -68,27 +69,35 @@ const ClarifyPickContext = createContext<ClarifyPickTurn>(DISABLED_PICK);
 
 type SetPick = (pick: CandidatePick) => void;
 
-function firePick(chat: ChatSession, setStatus: SetSelectionStatus, setLastPick: SetPick, pick: CandidatePick) {
+/** The pre-send boundary, written before the SDK mutates a single message:
+ * a same-batch answer can already sit in the first busy render's messages. */
+function captureBoundary(chat: ChatSession, firingPoint: FiringPoint): void {
+  firingPoint.capture(chat.messages.length, chat.error);
+}
+
+function firePick(chat: ChatSession, setStatus: SetSelectionStatus, setLastPick: SetPick, firingPoint: FiringPoint, pick: CandidatePick) {
   if (isTurnActive(chat.status)) return;
   setLastPick(pick);
+  captureBoundary(chat, firingPoint);
   setStatus("busy");
   chat.sendCandidatePick(pick);
 }
 
-function usePick(chat: ChatSession, setStatus: SetSelectionStatus, setLastPick: SetPick) {
+function usePick(chat: ChatSession, setStatus: SetSelectionStatus, setLastPick: SetPick, firingPoint: FiringPoint) {
   return useCallback(
-    (pick: CandidatePick) => { firePick(chat, setStatus, setLastPick, pick); },
-    [chat, setStatus, setLastPick],
+    (pick: CandidatePick) => { firePick(chat, setStatus, setLastPick, firingPoint, pick); },
+    [chat, setStatus, setLastPick, firingPoint],
   );
 }
 
-function useResend(chat: ChatSession, lastPick: CandidatePick | undefined, setStatus: SetSelectionStatus) {
+function useResend(chat: ChatSession, lastPick: CandidatePick | undefined, setStatus: SetSelectionStatus, firingPoint: FiringPoint) {
   const { resendCandidatePick, status } = chat;
   return useCallback(() => {
     if (lastPick === undefined || isTurnActive(status)) return;
+    captureBoundary(chat, firingPoint);
     setStatus("busy");
     resendCandidatePick(lastPick);
-  }, [resendCandidatePick, status, lastPick, setStatus]);
+  }, [resendCandidatePick, status, lastPick, setStatus, chat, firingPoint]);
 }
 
 /** The live pick turn; owned by ChatPage, shared through the provider. */
@@ -110,23 +119,24 @@ function settleBusiness(status: RecomputeStatus, messages: readonly ChatUIMessag
   if (status === "idle" && !selectionSucceededIn(messages, index)) setStatus("failed");
 }
 
-function useBusinessOutcome(status: RecomputeStatus, chat: ChatSession, setStatus: SetSelectionStatus): void {
+function useBusinessOutcome(status: RecomputeStatus, chat: ChatSession, setStatus: SetSelectionStatus, firingPoint: FiringPoint): void {
   const windowIndex = useRef<number | undefined>(undefined);
   useEffect(() => {
-    if (status === "busy") { windowIndex.current ??= chat.messages.length; return; }
+    if (status === "busy") { windowIndex.current ??= firingPoint.count.current ?? chat.messages.length; return; }
     if (windowIndex.current === undefined) return;
     settleBusiness(status, chat.messages, windowIndex.current, setStatus);
     windowIndex.current = undefined;
-  }, [status, chat.messages, setStatus]);
+  }, [status, chat.messages, setStatus, firingPoint]);
 }
 
 /** The live pick turn; owned by ChatPage, shared through the provider. */
 export function useClarifyPickState(chat: ChatSession, sessionKey?: string): ClarifyPickTurn {
   const { status, setStatus, lastPick, setLastPick } = usePickTurnState(sessionKey);
-  const pick = usePick(chat, setStatus, setLastPick);
-  const resend = useResend(chat, lastPick, setStatus);
-  useSelectionSettle(status, chat, setStatus);
-  useBusinessOutcome(status, chat, setStatus);
+  const firingPoint = useFiringPoint();
+  const pick = usePick(chat, setStatus, setLastPick, firingPoint);
+  const resend = useResend(chat, lastPick, setStatus, firingPoint);
+  useSelectionSettle(status, chat, setStatus, firingPoint);
+  useBusinessOutcome(status, chat, setStatus, firingPoint);
   const sendable = !isTurnActive(chat.status);
   return useMemo(() => ({ enabled: true, sendable, status, lastPick, pick, resend }), [sendable, status, lastPick, pick, resend]);
 }

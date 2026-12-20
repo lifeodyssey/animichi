@@ -54,8 +54,8 @@ describe("AC1: import boundaries enforce UI → feature → API/platform", () =>
     for (const edge of MAP_PRIMITIVE_EDGES) {
       const [from, target] = edge.split(" -> ") as [string, string];
       expect(target.startsWith("features/")).toBe(true);
-      expect(target).toMatch(/features\/(bubble-map|maplibre|map-spike)\//);
-      expect(from).toMatch(/features\/(chat|bubble-map|map-spike)\//);
+      expect(target).toMatch(/features\/(bubble-map|maplibre)\//);
+      expect(from).toMatch(/features\/(chat|bubble-map)\//);
     }
   });
 

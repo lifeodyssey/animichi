@@ -2,8 +2,8 @@ import { useCallback, useState } from "react";
 import type { RecomputeStatus } from "../components/SelectionTray";
 import { isTurnActive } from "../lib/turn-gate";
 import type { ChatSession } from "../use-chat-session";
-import { useSelectionSettle } from "./use-selection-settle";
-import type { SetSelectionStatus } from "./use-selection-settle";
+import { useFiringPoint, useSelectionSettle } from "./use-selection-settle";
+import type { FiringPoint, SetSelectionStatus } from "./use-selection-settle";
 
 /**
  * A selected-points selection turn (TURN-4 #955): the checkbox reselection
@@ -45,21 +45,22 @@ type SendBypass = (body: SelectedPointsBody) => void;
 
 /** The guards: an empty selection produces no body, and the shared status
  * gate (W1 #1220) refuses to fire while another turn is in flight. */
-function fireRecompute(ids: readonly string[], active: boolean, send: SendBypass, setStatus: SetSelectionStatus, setIds: SetIds): void {
+function fireRecompute(ids: readonly string[], active: boolean, send: SendBypass, setStatus: SetSelectionStatus, setIds: SetIds, firingPoint: FiringPoint, chat: ChatSession): void {
   const body = selectedPointsBody(ids);
   if (body === undefined || active) return;
   setIds(body.selected_point_ids);
+  firingPoint.capture(chat.messages.length, chat.error);
   setStatus("busy");
   send(body);
 }
 
-function useFire(chat: ChatSession, setStatus: SetSelectionStatus, setIds: SetIds) {
+function useFire(chat: ChatSession, setStatus: SetSelectionStatus, setIds: SetIds, firingPoint: FiringPoint) {
   const { sendSelectedPoints, status } = chat;
   return useCallback(
     (ids: readonly string[]) => {
-      fireRecompute(ids, isTurnActive(status), sendSelectedPoints, setStatus, setIds);
+      fireRecompute(ids, isTurnActive(status), sendSelectedPoints, setStatus, setIds, firingPoint, chat);
     },
-    [sendSelectedPoints, status, setStatus, setIds],
+    [sendSelectedPoints, status, setStatus, setIds, firingPoint, chat],
   );
 }
 
@@ -68,7 +69,8 @@ export function useRecomputeTurn(chat: ChatSession, sessionKey?: string): Recomp
   const [lastSentIds, setLastSentIds] = useState<readonly string[]>();
   const [prevKey, setPrevKey] = useState(sessionKey);
   if (prevKey !== sessionKey) { setPrevKey(sessionKey); setStatus("idle"); setLastSentIds(undefined); }
-  const fire = useFire(chat, setStatus, setLastSentIds);
-  useSelectionSettle(status, chat, setStatus);
+  const firingPoint = useFiringPoint();
+  const fire = useFire(chat, setStatus, setLastSentIds, firingPoint);
+  useSelectionSettle(status, chat, setStatus, firingPoint);
   return { status, lastSentIds, fire };
 }

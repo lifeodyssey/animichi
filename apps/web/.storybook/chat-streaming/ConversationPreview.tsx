@@ -9,7 +9,7 @@ export function ConversationSurface({ children }: Readonly<{ children: ReactNode
 
 const onSend = fn();
 export function ConversationPreview(props: ComponentProps<typeof ConversationList>) {
-  const gate = { locked: false, busy: props.status === "streaming" || props.status === "submitted", failed: false };
+  const gate = { locked: false, busy: props.status === "streaming" || props.status === "submitted", failed: false, retryCount: 0 };
   return (
     <div className="grid gap-10">
       <ConversationList {...props} />
