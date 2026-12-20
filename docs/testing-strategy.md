@@ -336,8 +336,9 @@ Contract (inputs/outputs):
 ### Enforced coverage floors
 
 The configuration files are authoritative. This table mirrors their live numeric values. The global
-floor applies to every included source file, and the core-logic glob floors apply in addition to
-matching transport and pure feature modules. Each tier may ratchet upward independently.
+floor applies to every included source file, and the core-logic and non-core globs apply in addition
+to their respective source sets. Each tier may ratchet upward independently, and an established tier
+floor must not be lowered without an explicit policy change.
 
 | Tier | Metric | Configured floor (%) | Source of truth |
 |------|--------|----------------------|-----------------|
@@ -349,6 +350,10 @@ matching transport and pure feature modules. Each tier may ratchet upward indepe
 | Core logic | branches | `95` | `apps/web/vitest.config.ts`, core coverage globs |
 | Core logic | functions | `95` | `apps/web/vitest.config.ts`, core coverage globs |
 | Core logic | lines | `95` | `apps/web/vitest.config.ts`, core coverage globs |
+| UI and route glue | statements | `85` | `apps/web/vitest.config.ts`, non-core complement glob |
+| UI and route glue | branches | `85` | `apps/web/vitest.config.ts`, non-core complement glob |
+| UI and route glue | functions | `85` | `apps/web/vitest.config.ts`, non-core complement glob |
+| UI and route glue | lines | `85` | `apps/web/vitest.config.ts`, non-core complement glob |
 
 Frontend inclusion,
 exclusion, reporter, and tiered ratchet details remain in `apps/web/vitest.config.ts`; this document

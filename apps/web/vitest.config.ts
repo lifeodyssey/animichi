@@ -60,9 +60,8 @@ export default defineConfig({
         "src/routes/_dev/map-canary.tsx",
       ],
       // Coverage is tiered by responsibility. Core transport and pure feature logic keep a
-      // 95% floor, while UI and route glue keep an 85% floor so tests focus on behavior
-      // instead of locking incidental rendering details. Each tier may ratchet upward on
-      // its own when the measured coverage supports it.
+      // 95% floor, while UI and route glue keep an independent 85% floor through the complement
+      // glob below. Each tier may ratchet upward on its own when the measured coverage supports it.
       thresholds: {
         statements: 85,
         branches: 85,
@@ -85,6 +84,12 @@ export default defineConfig({
           branches: 95,
           functions: 95,
           lines: 95,
+        },
+        "!(src/api/**/*.{ts,tsx}|src/lib/**/*.{ts,tsx}|src/features/**/lib/**/*.{ts,tsx})": {
+          statements: 85,
+          branches: 85,
+          functions: 85,
+          lines: 85,
         },
       },
     },
