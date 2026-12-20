@@ -4,6 +4,11 @@ import config from "../../vitest.config";
 
 const NON_CORE_GLOB =
   "!(src/api/**/*.{ts,tsx}|src/lib/**/*.{ts,tsx}|src/features/**/lib/**/*.{ts,tsx})";
+const CORE_GLOB_THRESHOLDS = {
+  "src/api/**/*.{ts,tsx}": { statements: 95, branches: 95, functions: 95, lines: 95 },
+  "src/lib/**/*.{ts,tsx}": { statements: 95, branches: 95, functions: 95, lines: 95 },
+  "src/features/**/lib/**/*.{ts,tsx}": { statements: 95, branches: 95, functions: 95, lines: 95 },
+};
 type Picomatch = (pattern: string) => (path: string) => boolean;
 const requireFromVitest = createRequire(import.meta.resolve("vitest"));
 const picomatch = requireFromVitest("picomatch") as Picomatch;
@@ -11,11 +16,9 @@ const picomatch = requireFromVitest("picomatch") as Picomatch;
 describe("web coverage threshold complement", () => {
   it("uses Vitest's picomatch semantics to isolate non-core files", () => {
     const thresholds = config.test?.coverage?.thresholds as Record<string, unknown> | undefined;
-    expect(thresholds?.[NON_CORE_GLOB]).toEqual({
-      statements: expect.any(Number),
-      branches: expect.any(Number),
-      functions: expect.any(Number),
-      lines: expect.any(Number),
+    expect(thresholds).toMatchObject({
+      [NON_CORE_GLOB]: { statements: 85, branches: 85, functions: 85, lines: 85 },
+      ...CORE_GLOB_THRESHOLDS,
     });
 
     const isNonCore = picomatch(NON_CORE_GLOB);
