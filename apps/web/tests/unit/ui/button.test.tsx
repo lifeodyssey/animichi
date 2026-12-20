@@ -65,17 +65,17 @@ describe("Button blocking", () => {
     expect(spinner?.getAttribute("aria-hidden")).toBe("true");
   });
 
-  it("keeps the 44px tap floor and the v4 focus ring in every variant", () => {
+  it("carries the 44px tap hook and the v4 focus ring in every variant", () => {
     render(<Button variant="ghost">はじめる</Button>);
     const classes = renderedButton().className;
-    expect(classes).toContain("min-h-11");
+    expect(classes).toContain("ui-tap");
     expect(classes).toContain("v4-focus-ring");
   });
 
-  it("icon variant keeps the 44px square floor", () => {
+  it("icon variant carries the 44px square tap hook", () => {
     render(<Button variant="icon" aria-label="閉じる">×</Button>);
     const button = screen.getByRole("button", { name: "閉じる" });
-    expect(button.className).toContain("min-w-11");
+    expect(button.className).toContain("ui-tap-icon");
   });
 
   it("destructive variant is still a button, not a link", () => {

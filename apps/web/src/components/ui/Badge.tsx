@@ -9,6 +9,7 @@
  */
 
 import type { CSSProperties, ReactNode } from "react";
+import "./ui.css";
 import { cn } from "../../lib/utils";
 
 export type BadgeTone = "neutral" | "inari" | "fox" | "hanko" | "positive" | "warning" | "negative" | "info";
@@ -66,7 +67,7 @@ export function Badge({ tone = "neutral", bangumiHue, className, children }: Bad
 
 function DismissButton({ label, disabled, onDismiss }: Readonly<{ label: string; disabled: boolean; onDismiss: () => void }>) {
   return (
-    <button type="button" aria-label={label} disabled={disabled} onClick={onDismiss} className="v4-focus-ring flex min-h-11 min-w-11 items-center justify-center rounded-full opacity-70 active:opacity-100 disabled:opacity-50">
+    <button type="button" aria-label={label} disabled={disabled} onClick={onDismiss} className="ui-tap-icon v4-focus-ring flex items-center justify-center rounded-full opacity-70 active:opacity-100 disabled:opacity-50">
       <span aria-hidden="true">×</span>
     </button>
   );
@@ -79,7 +80,7 @@ export function Chip({ tone = "neutral", bangumiHue, selected = false, onSelect,
   const interactive = onSelect !== undefined;
   const frame = selected ? "border-inari" : tone === "neutral" ? "border-hairline" : "border-transparent";
   const pressed = interactive ? selected : undefined;
-  const selectButton = <button type="button" aria-pressed={pressed} disabled={disabled} onClick={onSelect} className="v4-focus-ring min-h-11 rounded-full px-4 text-caption font-medium disabled:cursor-not-allowed disabled:opacity-50">{children}</button>;
+  const selectButton = <button type="button" aria-pressed={pressed} disabled={disabled} onClick={onSelect} className="ui-tap v4-focus-ring rounded-full px-4 text-caption font-medium disabled:cursor-not-allowed disabled:opacity-50">{children}</button>;
   const dismiss = onDismiss === undefined ? null : <DismissButton label={dismissLabel} disabled={disabled === true} onDismiss={onDismiss} />;
   return <span style={hueStyle(bangumiHue)} className={cn("inline-flex items-center rounded-full border", frame, toneClasses(tone, bangumiHue), className)}>{selectButton}{dismiss}</span>;
 }

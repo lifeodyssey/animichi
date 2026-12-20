@@ -12,6 +12,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect } from "storybook/test";
 import type { CSSProperties, ReactNode } from "react";
 import { cn } from "../lib/utils";
+import "../components/ui/ui.css";
 
 const meta = {
   title: "Washi/Tokens Gallery",
@@ -114,11 +115,15 @@ function TypeScale() {
   );
 }
 
+/* `.ui-force-focus` pins the exact `--v4-shadow-focus-ring` double ring on
+ * the static canvas — a real `:focus-visible` state cannot survive a
+ * screenshot, so the gallery documents the ring with the same shadow the
+ * keyboard interaction produces, zero hardcoded colours. */
 function FocusRingDemo() {
   return (
     <div className="flex flex-wrap items-center gap-4">
-      <button type="button" className="v4-focus-ring min-h-11 rounded-full bg-inari px-5 text-body font-medium text-on-inari">
-        Tab to me — .v4-focus-ring
+      <button type="button" className="v4-focus-ring ui-force-focus ui-tap rounded-full bg-inari px-5 text-body font-medium text-on-inari">
+        .v4-focus-ring — pinned here, live on Tab
       </button>
       <span className="text-caption text-ink-secondary">double ring: 2px ground + 4px ink, legible on every surface</span>
     </div>

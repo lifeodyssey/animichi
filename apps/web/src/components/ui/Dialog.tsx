@@ -13,6 +13,7 @@
  */
 
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
+import "./ui.css";
 import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 
@@ -22,11 +23,19 @@ export type DialogProps = Readonly<{
   /** Accessible name of the dialog — always visible as its heading. */
   title: string;
   description?: string;
+  /**
+   * The activator element, when the dialog is user-triggered. It is
+   * rendered inside this component's ONE `Dialog.Root` — a trigger living
+   * outside the root throws Base UI error #79 and never opens anything, so
+   * the API shape makes that mistake unrepresentable: there is no exported
+   * standalone trigger part to misplace. Pass a `<Button>` or any element;
+   * press handling is Base UI's.
+   */
+  trigger?: ReactNode;
   className?: string;
   children: ReactNode;
 }>;
 
-export type DialogTriggerProps = Readonly<{ children: ReactNode; className?: string }>;
 export type DialogCloseProps = Readonly<{ children: ReactNode; className?: string }>;
 
 const BACKDROP_CLASSES =
@@ -37,17 +46,18 @@ const BACKDROP_CLASSES =
 const POPUP_BASE =
   "fixed bottom-0 inset-x-0 z-50 max-h-[85dvh] overflow-y-auto border border-hairline bg-surface p-5 text-ink rounded-t-2xl shadow-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
 
-export function DialogTrigger({ children, className }: DialogTriggerProps) {
-  return <BaseDialog.Trigger className={className}>{children}</BaseDialog.Trigger>;
-}
-
 export function DialogClose({ children, className }: DialogCloseProps) {
   return <BaseDialog.Close className={className}>{children}</BaseDialog.Close>;
 }
 
+function Trigger({ node }: Readonly<{ node: ReactNode | undefined }>) {
+  if (node === undefined) return null;
+  return <BaseDialog.Trigger render={node as React.ReactElement} />;
+}
+
 function CloseButton() {
   return (
-    <BaseDialog.Close aria-label="閉じる" className="v4-focus-ring absolute right-2 top-2 flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary active:bg-surface-subtle">
+    <BaseDialog.Close aria-label="閉じる" className="ui-tap-icon v4-focus-ring absolute right-2 top-2 flex items-center justify-center rounded-full text-ink-secondary active:bg-surface-subtle">
       <span aria-hidden="true">×</span>
     </BaseDialog.Close>
   );
@@ -67,9 +77,10 @@ function PopupBody({ title, description, className, children }: Readonly<{ title
   );
 }
 
-export function Dialog({ open, onOpenChange, title, description, className, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, trigger, className, children }: DialogProps) {
   return (
     <BaseDialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); }}>
+      <Trigger node={trigger} />
       <BaseDialog.Portal>
         <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} className={className}>{children}</PopupBody>
       </BaseDialog.Portal>

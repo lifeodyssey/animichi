@@ -23,10 +23,29 @@ async function expectDialogGone(): Promise<void> {
   await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
 }
 
+function TriggeredDialog() {
+  const [open, setOpen] = useState(false);
+  return <Dialog open={open} onOpenChange={setOpen} title="ルートを保存" trigger={<button type="button">開く</button>}>保存の本文</Dialog>;
+}
+
 describe("Dialog", () => {
   it("renders nothing while closed", () => {
     render(<ControlledDialog />);
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("the trigger prop opens the dialog from the same root", async () => {
+    render(<TriggeredDialog />);
+    await userEvent.click(screen.getByRole("button", { name: "開く" }));
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+  });
+
+  it("Escape closes a trigger-opened dialog", async () => {
+    render(<TriggeredDialog />);
+    await userEvent.click(screen.getByRole("button", { name: "開く" }));
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("{Escape}");
+    await expectDialogGone();
   });
 
   it("open renders a dialog named by its title", () => {

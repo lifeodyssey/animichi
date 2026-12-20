@@ -2,7 +2,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, waitFor, within } from "storybook/test";
 import { useState } from "react";
 import { Button } from "./Button";
-import { Dialog, DialogTrigger } from "./Dialog";
+import { Dialog } from "./Dialog";
 
 const meta = {
   title: "Washi/Primitives/Dialog",
@@ -21,14 +21,13 @@ function DialogDemo() {
   );
 }
 
+/* The activator is passed as the `trigger` prop so Base UI renders it inside
+ * the same `Dialog.Root` as the popup — a standalone trigger element outside
+ * the root throws Base UI error #79 and the dialog never opens. */
 function TriggeredDemo() {
   const [open, setOpen] = useState(false);
-  const trigger = <DialogTrigger className="v4-focus-ring min-h-11 rounded-full bg-inari px-5 text-body font-medium text-on-inari">保存ダイアログを開く</DialogTrigger>;
-  return (
-    <>
-      {trigger}<Dialog open={open} onOpenChange={setOpen} title="ルートを保存"><Button variant="primary">保存する</Button></Dialog>
-    </>
-  );
+  const trigger = <Button variant="primary">保存ダイアログを開く</Button>;
+  return <Dialog open={open} onOpenChange={setOpen} title="ルートを保存" trigger={trigger}><Button variant="primary">保存する</Button></Dialog>;
 }
 
 function InitiallyOpenDemo() {

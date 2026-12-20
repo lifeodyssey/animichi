@@ -8,6 +8,8 @@
  */
 
 import type { ReactNode } from "react";
+import "./ui.css";
+import { Skeleton } from "../../lib/Skeleton";
 import { cn } from "../../lib/utils";
 
 export type StateNoticeProps =
@@ -17,16 +19,16 @@ export type StateNoticeProps =
 
 const DEFAULT_ROWS = 3;
 
-function SkeletonRow({ width }: Readonly<{ width: string }>) {
-  return <span aria-hidden="true" className={cn("block h-4 rounded bg-surface-subtle motion-safe:animate-pulse motion-reduce:animate-none", width)} />;
-}
-
+/* Loading rows are the repo's one shared `<Skeleton>` (`src/lib/Skeleton`)
+ * — `.claude/rules/css.md` forbids hand-written `animate-pulse` placeholders
+ * and this component is the rule's single implementation: `aria-hidden`, the
+ * `motion-reduce` still contract, and the caller-owned corner/width. */
 function LoadingRows({ rows }: Readonly<{ rows: number }>) {
   const widths = ["w-full", "w-3/4", "w-1/2"];
   return (
-    <span className="flex w-full flex-col gap-3">
-      {Array.from({ length: rows }, (_, index) => <SkeletonRow key={index} width={widths[index % widths.length] ?? "w-full"} />)}
-    </span>
+    <div className="flex w-full flex-col gap-3">
+      {Array.from({ length: rows }, (_, index) => <Skeleton key={index} className={cn("h-4 rounded", widths[index % widths.length] ?? "w-full")} />)}
+    </div>
   );
 }
 
@@ -50,7 +52,7 @@ function LoadingNotice({ label = "読み込み中", rows = DEFAULT_ROWS, classNa
 }
 
 function RetryButton({ label, onRetry }: Readonly<{ label: string; onRetry: () => void }>) {
-  return <button type="button" onClick={onRetry} className="v4-focus-ring mt-2 min-h-11 rounded-full border border-hairline bg-washi px-5 text-caption font-semibold text-ink active:bg-surface-subtle">{label}</button>;
+  return <button type="button" onClick={onRetry} className="ui-tap v4-focus-ring mt-2 rounded-full border border-hairline bg-washi px-5 text-caption font-semibold text-ink active:bg-surface-subtle">{label}</button>;
 }
 
 function ErrorNotice({ title, hint, retryLabel = "もう一度試す", onRetry, className }: Readonly<{ title: string; hint?: string; retryLabel?: string; onRetry?: () => void; className?: string }>) {

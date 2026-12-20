@@ -8,6 +8,7 @@
  */
 
 import type { HTMLAttributes, ReactNode } from "react";
+import "./ui.css";
 import { cn } from "../../lib/utils";
 
 export type SurfaceVariant = "washi" | "paper" | "subtle";

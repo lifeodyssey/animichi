@@ -8,6 +8,7 @@
  */
 
 import { Button as BaseButton } from "@base-ui/react/button";
+import "./ui.css";
 import type { ComponentPropsWithoutRef } from "react";
 import { cn } from "../../lib/utils";
 
@@ -22,10 +23,12 @@ export type ButtonProps = Readonly<
   }
 >;
 
-/* Shared control shape: 44px tap floor on touch, the v4 double focus ring,
- * enter-token press feedback, no motion under `prefers-reduced-motion`. */
+/* Shared control shape: the 44px tap floor comes from `.ui-tap` in `ui.css`
+ * (unlayered hook — see the comment there for why a utility cannot win),
+ * plus the v4 double focus ring, enter-token press feedback and no motion
+ * under `prefers-reduced-motion`. */
 const CONTROL_BASE =
-  "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2 text-body font-medium transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none v4-focus-ring select-none disabled:cursor-not-allowed disabled:opacity-50";
+  "ui-tap inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-body font-medium transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none v4-focus-ring select-none disabled:cursor-not-allowed disabled:opacity-50";
 
 /* Flat washi controls have no third accent step: hover and press share the
  * `*-pressed` ground, and the press itself reads through the same frame —
@@ -35,7 +38,7 @@ const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
   secondary: "border border-hairline bg-washi text-ink hover:bg-surface-subtle active:bg-surface-subtle",
   ghost: "text-ink hover:bg-surface-subtle active:bg-surface-subtle",
   destructive: "bg-negative text-on-inari",
-  icon: "border border-hairline bg-washi text-ink hover:bg-surface-subtle active:bg-surface-subtle min-w-11 px-2",
+  icon: "ui-tap-icon border border-hairline bg-washi text-ink hover:bg-surface-subtle active:bg-surface-subtle px-2",
 };
 
 function spinnerRing(): string {

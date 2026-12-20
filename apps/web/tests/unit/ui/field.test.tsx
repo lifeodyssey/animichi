@@ -71,9 +71,9 @@ describe("TextInput states", () => {
     expect((input as HTMLInputElement).value).toBe("宇治駅");
   });
 
-  it("keeps the 44px tap floor", () => {
+  it("carries the 44px tap hook", () => {
     render(<TextInput label="出発地" />);
-    expect(screen.getByLabelText("出発地").className).toContain("min-h-11");
+    expect(screen.getByLabelText("出発地").className).toContain("ui-tap-input");
   });
 });
 

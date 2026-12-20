@@ -9,6 +9,7 @@
  */
 
 import { Field } from "@base-ui/react/field";
+import "./ui.css";
 import type { HTMLProps } from "@base-ui/react/use-render";
 import type { InputHTMLAttributes, ReactNode, TextareaHTMLAttributes } from "react";
 import { cn } from "../../lib/utils";
@@ -32,7 +33,7 @@ const CONTROL_BASE =
   "v4-focus-ring block w-full border border-hairline bg-surface px-4 text-body text-ink placeholder:text-ink-secondary transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none disabled:cursor-not-allowed disabled:opacity-50 read-only:bg-surface-subtle";
 
 function controlClasses(shape: "input" | "area", invalid: boolean, tabular: boolean, className?: string): string {
-  const sizing = shape === "input" ? "min-h-11 rounded-xl" : "min-h-24 rounded-xl py-3";
+  const sizing = shape === "input" ? "ui-tap-input rounded-xl" : "ui-tap-area rounded-xl py-3";
   const ring = invalid ? "border-negative" : "";
   const nums = tabular ? "tabular-nums" : "";
   return cn(CONTROL_BASE, sizing, ring, nums, className);

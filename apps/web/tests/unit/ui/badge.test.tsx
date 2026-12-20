@@ -62,11 +62,10 @@ describe("Chip", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("the dismiss control keeps the 44px tap floor", () => {
+  it("the dismiss control carries the 44px square tap hook", () => {
     render(<Chip onSelect={vi.fn()} onDismiss={vi.fn()} dismissLabel="取り除く">三室戸寺</Chip>);
     const dismiss = screen.getByRole("button", { name: "取り除く" });
-    expect(dismiss.className).toContain("min-h-11");
-    expect(dismiss.className).toContain("min-w-11");
+    expect(dismiss.className).toContain("ui-tap-icon");
   });
 
   it("disabled blocks selection", async () => {

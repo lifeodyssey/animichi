@@ -27,16 +27,21 @@ describe("StateNotice", () => {
     expect(screen.getByRole("status", { name: "聖地を読み込み中" })).toBeTruthy();
   });
 
+  it("loading rows are the repo's shared Skeleton blocks", () => {
+    const { container } = render(<StateNotice state="loading" rows={3} />);
+    const rows = container.querySelectorAll('[data-slot="skeleton"]');
+    expect(rows.length).toBe(3);
+  });
+
   it("skeleton rows are hidden from a screen reader", () => {
     const { container } = render(<StateNotice state="loading" rows={3} />);
-    const rows = container.querySelectorAll(".animate-pulse, [class*='motion-safe']");
-    expect(rows.length).toBeGreaterThan(0);
+    const rows = container.querySelectorAll('[data-slot="skeleton"]');
     for (const row of rows) expect(row.getAttribute("aria-hidden")).toBe("true");
   });
 
   it("renders exactly the requested number of rows", () => {
     const { container } = render(<StateNotice state="loading" rows={5} />);
-    expect(container.querySelectorAll("[aria-hidden='true']").length).toBe(5);
+    expect(container.querySelectorAll('[data-slot="skeleton"]').length).toBe(5);
   });
 
   it("error is an alert, not a status", () => {

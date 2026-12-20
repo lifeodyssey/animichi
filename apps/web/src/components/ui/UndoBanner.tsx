@@ -8,6 +8,7 @@
  */
 
 import { useEffect } from "react";
+import "./ui.css";
 import { cn } from "../../lib/utils";
 
 export const UNDO_WINDOW_MS = 6000;
@@ -39,11 +40,11 @@ function useUndoExpiry(windowMs: number, onExpire: () => void): void {
  * design token; every visual property comes from the token utilities. */
 export function UndoBanner({ message, onUndo, onExpire, undoLabel = "元に戻す", windowMs = UNDO_WINDOW_MS, className }: UndoBannerProps) {
   useUndoExpiry(windowMs, onExpire);
-  const fuse = <span aria-hidden="true" className="ui-undo-countdown h-0.5 w-16 shrink-0 rounded-full bg-separator" style={fuseStyle(windowMs)} />;
-  const undoButton = <button type="button" onClick={onUndo} className="v4-focus-ring min-h-11 shrink-0 rounded-full bg-inari px-4 text-caption font-semibold text-on-inari active:bg-inari-pressed">{undoLabel}</button>;
+  const fuse = <span aria-hidden="true" className="ui-undo-countdown h-0.5 w-16 shrink rounded-full bg-separator max-sm:hidden" style={fuseStyle(windowMs)} />;
+  const undoButton = <button type="button" onClick={onUndo} className="ui-tap v4-focus-ring shrink-0 rounded-full bg-inari px-4 text-caption font-semibold text-on-inari active:bg-inari-pressed">{undoLabel}</button>;
   return (
-    <div role="status" aria-live="polite" className={cn("flex items-center gap-3 rounded-full border border-hairline bg-surface py-1 pl-4 pr-1 text-caption text-ink", className)}>
-      <span className="min-w-0 flex-1 truncate">{message}</span>{fuse}{undoButton}
+    <div role="status" aria-live="polite" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-hairline bg-surface py-1 pl-4 pr-1 text-caption text-ink sm:rounded-full", className)}>
+      <span className="min-w-0 flex-1 break-words">{message}</span>{fuse}{undoButton}
     </div>
   );
 }

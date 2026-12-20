@@ -2,12 +2,6 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { TextArea, TextInput } from "./Field";
 
-const areaMeta = {
-  title: "Washi/Primitives/TextArea",
-  component: TextArea,
-  args: { label: "旅のメモ", placeholder: "寄り道したい場所は？" },
-} satisfies Meta<typeof TextArea>;
-
 const meta = {
   title: "Washi/Primitives/Field",
   component: TextInput,
@@ -71,13 +65,15 @@ export const Typing: Story = {
   },
 };
 
-export const MultiLine: StoryObj<typeof areaMeta> = {
-  render: (args) => <TextArea {...args} />,
+/* TextArea stories inherit the meta's component/args shape but carry their
+ * own label — the play functions query by the visible label, so the label
+ * must live in the story args, never implied by a second dead meta. */
+export const MultiLine: Story = {
+  render: () => <TextArea label="旅のメモ" placeholder="寄り道したい場所は？" />,
 };
 
-export const MultiLineInvalid: StoryObj<typeof areaMeta> = {
-  render: (args) => <TextArea {...args} />,
-  args: { error: "200文字以内で書いてください", defaultValue: "x" },
+export const MultiLineInvalid: Story = {
+  render: () => <TextArea label="旅のメモ" error="200文字以内で書いてください" defaultValue="x" />,
   play: async ({ canvasElement }) => {
     const area = within(canvasElement).getByLabelText("旅のメモ");
     await expect(area).toHaveAttribute("aria-invalid", "true");
