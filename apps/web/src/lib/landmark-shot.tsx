@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   ANITABI_ATTRIBUTION,
+  parseHttpUrl,
   withAnitabiImagePlan,
   type AnitabiImagePlan,
 } from "@animichi/contract/anitabi-display";
@@ -78,6 +79,7 @@ export function ShotCredit({ credit }: Readonly<{ credit: LandmarkCredit }>) {
 }
 
 function creditMark(origin: string, originUrl: string | undefined) {
-  if (originUrl === undefined) return origin;
-  return <a href={originUrl} className="inline-flex min-h-11 items-center underline" rel="noreferrer">{origin}</a>;
+  const href = parseHttpUrl(originUrl);
+  if (href === null) return origin;
+  return <a href={href} className="inline-flex min-h-11 items-center underline" rel="noreferrer">{origin}</a>;
 }

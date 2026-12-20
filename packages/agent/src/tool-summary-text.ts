@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import { ResolveOutcome } from "@animichi/contract/models";
 import type { HookInvocation } from "@earendil-works/pi-agent-core";
 import { z } from "zod";
@@ -24,7 +25,7 @@ function resolveSummary(details: unknown): string {
 }
 
 function routeSummary(details: unknown, text: string): string {
-  const route = RouteDetails.safeParse(details);
+  const route = RouteDetails.safeParse(sanitizePersistedOriginUrls(details));
   if (!route.success) return "[plan_route: no route]";
   const reference = RouteReference.parse(JSON.parse(text) as unknown).itinerary_ref;
   const identity = `itinerary_ref=${reference}, ordered_stops=${JSON.stringify(route.data.itinerary.ordered_points.map((point) => point.id))}`;

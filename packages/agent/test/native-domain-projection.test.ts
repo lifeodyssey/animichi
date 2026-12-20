@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
 import { resolveAnime, projectPilgrimage } from "@animichi/agent/tools";
+import { POINT_A, itinerary } from "./native-selection-fixture.ts";
 import { executeTool, fixture } from "./native-tool-fixture.ts";
 
 for (const scenario of [
@@ -19,6 +20,16 @@ for (const scenario of [
   });
 }
 
+void test("legacy route details still clear clarification after origin_url sanitization", async () => {
+  const { repo, session } = await fixture(() => Promise.reject(new Error("No catalog")));
+  const branch = await session.createBranch("main", null, BACKGROUND_CONTEXT);
+  await branch.appendMessage({ role: "toolResult", toolName: "search_nearby", toolCallId: "search", timestamp: 0, isError: false, content: [],
+    details: { reason: "place_ambiguity", candidates: [{ id: "station", title: "Station", lat: 35, lng: 139 }] } }, BACKGROUND_CONTEXT);
+  await branch.appendMessage({ role: "toolResult", toolName: "plan_route", toolCallId: "route", timestamp: 0, isError: false, content: [],
+    details: { source_ref: "search", itinerary: itinerary([{ ...POINT_A, origin_url: "javascript:alert(1)" }]) } }, BACKGROUND_CONTEXT);
+  assert.equal(projectPilgrimage(await session.findEntries(undefined, BACKGROUND_CONTEXT)).clarification, undefined);
+  await repo.close(BACKGROUND_CONTEXT);
+});
 void test("malformed or unrelated entries never overwrite an offered clarification", async () => {
   const { repo, session } = await fixture(() => { throw new Error("No catalog"); });
   const branch = await session.createBranch("main", null, BACKGROUND_CONTEXT);

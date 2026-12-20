@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import { ExecutionWitness } from "./execution-witness.ts";
 import { ChatResponseDataPart } from "@animichi/contract";
 import { ResolveOutcome, Itinerary } from "@animichi/contract/models";
@@ -42,10 +43,11 @@ function domainResult(entry: Entry) {
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return undefined;
   const { toolName } = entry.message;
   const details: unknown = entry.message.details;
-  if (toolName === "resolve_anime") return resolveState(details);
-  const clarification = Clarification.safeParse(details);
+  const persistedDetails = sanitizePersistedOriginUrls(details);
+  if (toolName === "resolve_anime") return resolveState(persistedDetails);
+  const clarification = Clarification.safeParse(persistedDetails);
   if (toolName === "search_nearby" && clarification.success) return { clarification: clarification.data, currentAnime: undefined };
-  if (clearsClarification(toolName, details)) return { clarification: undefined, currentAnime: undefined };
+  if (clearsClarification(toolName, persistedDetails)) return { clarification: undefined, currentAnime: undefined };
   return undefined;
 }
 

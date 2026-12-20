@@ -45,7 +45,7 @@ for (const [shape, signature] of SIGNATURES) {
     const seam = entrySeam(t);
     const response = await seam.send("GET", TRANSCRIPT, { Cookie: `aid=${ID}.${signature}`, ...SOLVED });
     assert.equal(response.status, 200);
-    assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", `tier transcript ${MINTED} anonymous s-42`]);
+    assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", "coarse ip:unknown", `tier transcript ${MINTED} anonymous s-42`]);
     assert.deepEqual(response.headers.getSetCookie(), [MINTED_SET_COOKIE]);
   });
 }
@@ -73,7 +73,7 @@ for (const [after, value] of TRAILING) {
     const seam = entrySeam(t);
     const response = await seam.send("GET", TRANSCRIPT, { Cookie: `aid=${value}`, ...SOLVED });
     assert.equal(response.status, 200);
-    assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", `tier transcript ${MINTED} anonymous s-42`]);
+    assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", "coarse ip:unknown", `tier transcript ${MINTED} anonymous s-42`]);
     assert.deepEqual(response.headers.getSetCookie(), [MINTED_SET_COOKIE]);
   });
 }

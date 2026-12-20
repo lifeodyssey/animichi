@@ -13,7 +13,7 @@ import {
 } from "../v2/routes.ts";
 import { agentTierResponse, sessionTierResponse } from "./agent-tier-route.ts";
 import {
-  DURABLE_ADOPT, DURABLE_BYOK, DURABLE_HIGH_COST, DURABLE_PLANNING, DURABLE_USER_MUTATION, NATIVE_PUBLIC_READ, UNMANAGED_READ, type RatePolicy,
+  DURABLE_ADOPT, DURABLE_BYOK, DURABLE_HIGH_COST, DURABLE_PLANNING, DURABLE_USER_MUTATION, NATIVE_AUTHENTICATED_READ, NATIVE_PUBLIC_READ, UNMANAGED_READ, type RatePolicy,
 } from "./rate-policy.ts";
 import type { RequestClass } from "./request-record.ts";
 import { notFoundResponse } from "./responses.ts";
@@ -84,9 +84,9 @@ function tierRoute(method: RouteMethod, path: string, rate: RatePolicy, serve: G
 export const AGENT_TIER_ROUTES: readonly GatewayRoute[] = [
   tierRoute("POST", "/v1/chat", DURABLE_HIGH_COST, (call) => agentTierResponse(call, { kind: "turn" })),
   tierRoute("POST", "/v1/byok/probe", DURABLE_BYOK, (call) => agentTierResponse(call, { kind: "probe" })),
-  tierRoute("GET", "/v1/conversations", UNMANAGED_READ, (call) => agentTierResponse(call, { kind: "list" })),
-  tierRoute("GET", "/v1/conversations/{session_id}/messages", UNMANAGED_READ, (call) => sessionTierResponse(call, "transcript")),
-  tierRoute("GET", "/v1/conversations/{session_id}/stream", UNMANAGED_READ, (call) => sessionTierResponse(call, "stream")),
+  tierRoute("GET", "/v1/conversations", NATIVE_AUTHENTICATED_READ, (call) => agentTierResponse(call, { kind: "list" })),
+  tierRoute("GET", "/v1/conversations/{session_id}/messages", NATIVE_AUTHENTICATED_READ, (call) => sessionTierResponse(call, "transcript")),
+  tierRoute("GET", "/v1/conversations/{session_id}/stream", NATIVE_AUTHENTICATED_READ, (call) => sessionTierResponse(call, "stream")),
 ];
 
 /** One read of the public catalog surface, which `@animichi/contract/public-catalog`
@@ -141,7 +141,7 @@ function usersRoute(operation: ApiOperation): GatewayRoute {
     method,
     template: operation.path,
     requestClass: "users",
-    rate: method === "GET" ? UNMANAGED_READ : DURABLE_USER_MUTATION,
+    rate: method === "GET" ? NATIVE_AUTHENTICATED_READ : DURABLE_USER_MUTATION,
     accepts: usersPathAccepts(operation.path),
     serve: usersResponse,
   };
@@ -182,12 +182,12 @@ function servesImagePath(path: string): boolean {
 export const GATEWAY_ROUTES: readonly GatewayRoute[] = [
   { method: "GET", template: "/healthz", requestClass: "landing", rate: UNMANAGED_READ, serve: healthzResponse },
   { method: "ALL", template: "/tiles/*", requestClass: "landing", rate: UNMANAGED_READ, serve: tilesResponse },
-  { method: "ALL", template: "/img/*", requestClass: "landing", rate: UNMANAGED_READ, accepts: servesImagePath, serve: imageResponse },
+  { method: "ALL", template: "/img/*", requestClass: "landing", rate: NATIVE_PUBLIC_READ, accepts: servesImagePath, serve: imageResponse },
   ...PUBLIC_CATALOG_ROUTES.map(publicCatalogRoute),
   { method: "ALL", template: SESSION_MIGRATE_PATH, requestClass: "retired", rate: UNMANAGED_READ, serve: notFound },
   ...USERS_ROUTES,
   { method: "ALL", template: SESSION_ADOPT_PATH, requestClass: "adopt", rate: DURABLE_ADOPT, serve: adoptResponse },
-  { method: "ALL", template: TURNSTILE_VERIFY_PATH, requestClass: "v1", rate: UNMANAGED_READ, serve: turnstileVerifyResponse },
+  { method: "ALL", template: TURNSTILE_VERIFY_PATH, requestClass: "v1", rate: NATIVE_AUTHENTICATED_READ, serve: turnstileVerifyResponse },
   { method: "POST", template: inventoryPath(ROUTE_PLANNING_PATH), requestClass: "v1", rate: DURABLE_PLANNING, serve: itineraryResponse },
   { method: "POST", template: "/v1/v2/itinerary/plan", requestClass: "v1", rate: UNMANAGED_READ, serve: v2PlanResponse },
   { method: "POST", template: "/v1/v2/itinerary/swap", requestClass: "v1", rate: UNMANAGED_READ, serve: v2SwapResponse },

@@ -74,6 +74,13 @@ describe("getBangumiOverview (application/get-bangumi-overview.ts)", () => {
     });
   });
 
+  it("omits non-http origin_url values from legacy rows while keeping origin", async () => {
+    const rows = [{ ...KAMAKURA_A, origin: "Legacy", origin_url: "javascript:void(0)" }];
+    const result = await getBangumiOverview(overviewPointsDb(fakeCatalogPrisma(rows)), { bangumi_id: "100" });
+    expect(result.scenes[0]?.origin).toBe("Legacy");
+    expect(result.scenes[0]?.origin_url).toBeUndefined();
+  });
+
   it("suggests per-region sample routes ordered by spot count", async () => {
     const result = await getBangumiOverview(overviewPointsDb(fakeCatalogPrisma(SPREAD)), { bangumi_id: "100" });
     expect(result.sample_itineraries).toEqual([

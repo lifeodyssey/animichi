@@ -22,8 +22,26 @@ async function guardBudget(env: Env, response: Response, dayKey: string): Promis
   return budgetGuidanceResponse();
 }
 
-async function limitedOrNull(env: Env, rate: RatePolicy, identity: string): Promise<Response | null> {
-  return guardPolicy(env, rate, identity, rateLimitConfigFrom(env));
+/** The meter key for one anonymous request. Cookie identity is FREE TO
+ * RESET — dropping the `aid` cookie mints a fresh anonymous id, so a key that
+ * is only the identity resets its own burst allowance with it. A low-cost
+ * native READ therefore meters on the stable client dimension instead: the
+ * connecting IP the platform supplies (`ip:`, the same key family the public
+ * reads use), falling back to ONE SHARED literal bucket when no address is
+ * present — never to the identity: `aid` is exactly the cookie a caller can
+ * drop to mint a fresh identity per request, so keying the fallback on it
+ * would multiply the allowance without bound (the same shared-fallback
+ * policy `publicReadKey` uses for credential-free reads). A durable
+ * high-cost cell keeps the identity key: Turnstile already walls its reset
+ * path, and the write window is per-visitor by design. */
+function anonymousMeterKey(request: Request, rate: RatePolicy, identity: string): string {
+  if (rate.limiter !== "native") return identity;
+  const ip = request.headers.get("CF-Connecting-IP");
+  return ip && ip.length > 0 ? `ip:${ip}` : "ip:unknown";
+}
+
+async function limitedOrNull(env: Env, request: Request, rate: RatePolicy, identity: string): Promise<Response | null> {
+  return guardPolicy(env, rate, anonymousMeterKey(request, rate, identity), rateLimitConfigFrom(env));
 }
 
 /**
@@ -65,7 +83,7 @@ async function challengedOrNull(call: AnonymousCall, identity: AnonymousIdentity
 async function wallsAnswer(call: AnonymousCall, identity: AnonymousIdentity): Promise<Response> {
   const challenged = await challengedOrNull(call, identity);
   if (challenged !== null) return challenged;
-  const limited = await limitedOrNull(call.env, call.rate, identity.userId);
+  const limited = await limitedOrNull(call.env, call.request, call.rate, identity.userId);
   if (limited !== null) return limited;
   const readOnly = READ_METHODS.includes(call.request.method) && call.rate.cost === "low";
   return readOnly ? call.serve(identity) : servedAnonymously(call, identity);

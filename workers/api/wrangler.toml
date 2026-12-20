@@ -117,11 +117,14 @@ ANON_RATE_LIMIT_WINDOW_SECONDS = "60"
 ANON_DAILY_COST_BUDGET_USD = "5.0"
 # Anonymous per-identity message reservations; zero disables this message-count ceiling.
 ANON_DAILY_MESSAGE_QUOTA = "20"
-# Per-identity limit on the two cost-bearing AUTHENTICATED endpoints (issue
-# #284 / Task 9): POST /v1/chat and POST /v1/byok/probe ONLY — authenticated
-# reads (GET /v1/conversations, /v1/*/messages, /v1/*/routes) are NOT counted
-# against this window, so paging through session history never 429s an
-# unrelated in-flight chat turn. Left unset this falls back to the
+# Per-identity limit on the cost-bearing AUTHENTICATED endpoints (issue
+# #284 / Task 9): POST /v1/chat, POST /v1/byok/probe, the users mutations,
+# adoption and itinerary planning share this WRITE window (`authed:<user>`).
+# Authenticated READS (GET /v1/conversations, /v1/*/messages, /v1/*/stream,
+# GET /v1/users/*) and the authenticated /v1/turnstile/verify early return
+# meter on the separate READ window (`authed-read:<user>`) instead, so paging
+# through session history never 429s an unrelated in-flight chat turn — and a
+# chat flood never starves the reads. Left unset this falls back to the
 # authenticated class default in @animichi/contract identity-contract (60/60s);
 # 60/60s gives normal chat usage headroom above the anonymous burst ceiling.
 AUTH_RATE_LIMIT = "60"
@@ -303,11 +306,14 @@ ANON_RATE_LIMIT_WINDOW_SECONDS = "60"
 ANON_DAILY_COST_BUDGET_USD = "5.0"
 # Anonymous per-identity message reservations; zero disables this message-count ceiling.
 ANON_DAILY_MESSAGE_QUOTA = "20"
-# Per-identity limit on the two cost-bearing AUTHENTICATED endpoints (issue
-# #284 / Task 9): POST /v1/chat and POST /v1/byok/probe ONLY — authenticated
-# reads (GET /v1/conversations, /v1/*/messages, /v1/*/routes) are NOT counted
-# against this window, so paging through session history never 429s an
-# unrelated in-flight chat turn. Left unset this falls back to the
+# Per-identity limit on the cost-bearing AUTHENTICATED endpoints (issue
+# #284 / Task 9): POST /v1/chat, POST /v1/byok/probe, the users mutations,
+# adoption and itinerary planning share this WRITE window (`authed:<user>`).
+# Authenticated READS (GET /v1/conversations, /v1/*/messages, /v1/*/stream,
+# GET /v1/users/*) and the authenticated /v1/turnstile/verify early return
+# meter on the separate READ window (`authed-read:<user>`) instead, so paging
+# through session history never 429s an unrelated in-flight chat turn — and a
+# chat flood never starves the reads. Left unset this falls back to the
 # authenticated class default in @animichi/contract identity-contract (60/60s);
 # 60/60s gives normal chat usage headroom above the anonymous burst ceiling.
 # CORS_ALLOWED_ORIGIN — backend CORS allowlist (public origin; issue #1047
@@ -547,11 +553,14 @@ ANON_RATE_LIMIT_WINDOW_SECONDS = "60"
 ANON_DAILY_COST_BUDGET_USD = "5.0"
 # Anonymous per-identity message reservations; zero disables this message-count ceiling.
 ANON_DAILY_MESSAGE_QUOTA = "20"
-# Per-identity limit on the two cost-bearing AUTHENTICATED endpoints (issue
-# #284 / Task 9): POST /v1/chat and POST /v1/byok/probe ONLY — authenticated
-# reads (GET /v1/conversations, /v1/*/messages, /v1/*/routes) are NOT counted
-# against this window, so paging through session history never 429s an
-# unrelated in-flight chat turn. Left unset this falls back to the
+# Per-identity limit on the cost-bearing AUTHENTICATED endpoints (issue
+# #284 / Task 9): POST /v1/chat, POST /v1/byok/probe, the users mutations,
+# adoption and itinerary planning share this WRITE window (`authed:<user>`).
+# Authenticated READS (GET /v1/conversations, /v1/*/messages, /v1/*/stream,
+# GET /v1/users/*) and the authenticated /v1/turnstile/verify early return
+# meter on the separate READ window (`authed-read:<user>`) instead, so paging
+# through session history never 429s an unrelated in-flight chat turn — and a
+# chat flood never starves the reads. Left unset this falls back to the
 # authenticated class default in @animichi/contract identity-contract (60/60s);
 # 60/60s gives normal chat usage headroom above the anonymous burst ceiling.
 AUTH_RATE_LIMIT = "60"

@@ -39,7 +39,7 @@ void test("the literal aid still identifies its visitor", async (t) => {
   const response = await seam.send("GET", TRANSCRIPT, { Cookie: AID, ...SOLVED });
   assert.equal(response.status, 200);
   assert.deepEqual(response.headers.getSetCookie(), []);
-  assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", `tier transcript ${VISITOR} anonymous s-42`]);
+  assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", "coarse ip:unknown", `tier transcript ${VISITOR} anonymous s-42`]);
 });
 
 void test("the literal pass still admits that visitor without a challenge", async (t) => {
@@ -47,7 +47,7 @@ void test("the literal pass still admits that visitor without a challenge", asyn
   const response = await seam.send("GET", TRANSCRIPT, ADMITTED);
   assert.equal(response.status, 200);
   assert.deepEqual(response.headers.getSetCookie(), []);
-  assert.deepEqual(seam.log, ["auth absent", `tier transcript ${VISITOR} anonymous s-42`]);
+  assert.deepEqual(seam.log, ["auth absent", "coarse ip:unknown", `tier transcript ${VISITOR} anonymous s-42`]);
 });
 
 void test("the literal pass admits no other visitor", async (t) => {
@@ -74,7 +74,7 @@ void test("without a token, the literal pass verifies its visitor as a solved ch
   assert.equal(response.status, 204);
   assert.equal(await response.text(), "");
   assert.deepEqual(response.headers.getSetCookie(), []);
-  assert.deepEqual(seam.log, ["auth absent"]);
+  assert.deepEqual(seam.log, ["auth absent", "coarse public-read"]);
 });
 
 void test("with a token, a visitor holding the literal pass is still checked and gets a new pass", async (t) => {
@@ -83,14 +83,14 @@ void test("with a token, a visitor holding the literal pass is still checked and
   const response = await seam.send("POST", VERIFY, { ...ADMITTED, ...SOLVED });
   assert.equal(response.status, 204);
   assert.deepEqual(response.headers.getSetCookie(), [NEXT_PASS_SET_COOKIE]);
-  assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token"]);
+  assert.deepEqual(seam.log, ["auth absent", "coarse public-read", "turnstile solved-token"]);
 });
 
 void test("the literal pass verifies no other visitor", async (t) => {
   const seam = entrySeam(t);
   const response = await seam.send("POST", VERIFY, { Cookie: `${OTHER_AID}; ${PASS}` });
   assert.equal(response.status, 403);
-  assert.deepEqual(seam.log, ["auth absent", "turnstile -"]);
+  assert.deepEqual(seam.log, ["auth absent", "coarse public-read", "turnstile -"]);
 });
 
 void test("the literal pass verifies nobody five minutes after it was minted", async (t) => {
@@ -98,7 +98,7 @@ void test("the literal pass verifies nobody five minutes after it was minted", a
   t.mock.timers.setTime(NOW + 300_000);
   const response = await seam.send("POST", VERIFY, ADMITTED);
   assert.equal(response.status, 403);
-  assert.deepEqual(seam.log, ["auth absent", "turnstile -"]);
+  assert.deepEqual(seam.log, ["auth absent", "coarse public-read", "turnstile -"]);
 });
 
 type Written = readonly [answer: string, method: string, path: string, headers: Readonly<Record<string, string>>,
