@@ -1,0 +1,66 @@
+/**
+ * Component-scoped styles for the `src/components/ui/` Washi primitives.
+ * Token values come only from `v4-tokens.css` custom properties — this file
+ * adds no colours of its own, only the behaviours Tailwind cannot express:
+ * keyframes (the undo countdown) and gallery forced-state helpers.
+ *
+ * THE 44PX TAP FLOOR lives here as element-class rules, not utilities, on
+ * purpose: `src/styles/globals.css` carries the legacy 3rd-gen unlayered
+ * `button,input,select,textarea,[role=button]{min-height:24px}` WCAG 2.5.8
+ * floor, and unlayered author CSS beats every `@layer utilities` rule
+ * regardless of order — so `min-h-11` computes to `calc(.25rem * 11)` yet
+ * loses to 24px in the cascade (measured in the built Storybook: buttons
+ * rendered at 40px, inputs at 26px). Every interactive primitive therefore
+ * carries a `.ui-tap*` hook whose rule below is unlayered AND class-typed
+ * (0-1-0 > 0-0-1 for the element rule), so the 44px v4 tap floor is what
+ * actually renders. When FE-T4 retires the legacy layer these rules can
+ * collapse back into utilities.
+ */
+
+/* 44px square for icon-sized controls; height floor for everything else.
+ * Horizontal padding stays in the utilities so per-variant rhythm remains
+ * co-located with the control's other classes. */
+.ui-tap {
+  min-height: 44px;
+}
+
+.ui-tap-icon {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.ui-tap-input {
+  min-height: 44px;
+}
+
+.ui-tap-area {
+  min-height: 96px;
+}
+
+/* The undo banner's 6-second fuse: a bar that drains in real time. The
+ * animation is information (how much undo time is left), so a reduced-motion
+ * reader keeps a static full bar rather than a draining one — the countdown
+ * is progress decoration, not content. */
+@keyframes ui-undo-drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+.ui-undo-countdown {
+  transform-origin: left center;
+  animation: ui-undo-drain linear both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-undo-countdown {
+    animation: none;
+  }
+}
+
+/* Storybook PrimitivesGallery helper: focus is an interaction state a static
+ * gallery cannot show, so the gallery pins the double ring with this class.
+ * It exists for documentation only and never appears in product UI. */
+.ui-force-focus {
+  outline: none;
+  box-shadow: var(--v4-shadow-focus-ring);
+}
