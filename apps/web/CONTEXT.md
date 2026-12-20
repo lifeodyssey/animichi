@@ -5,7 +5,7 @@ V4 architecture authority: `docs/specs/2026-12-20-v4-codebase-design-and-tickets
 
 ## Domain model?
 
-**No.** There is **no** `src/domain/` — forbidden everywhere in `apps/web` and machine-enforced by the `.oxlintrc.json` seam guard. No DDD aggregate layer for Point / Bangumi / Itinerary / SavedRoute.
+**No.** There is **no** `src/domain/` — forbidden everywhere in `apps/web`, machine-enforced in `apps/web/.oxlintrc.json` once FE-T0 lands the seam guard (planned constraint per ADR-0012; until FE-T0 merges the ban is by convention and review). No DDD aggregate layer for Point / Bangumi / Itinerary / SavedRoute.
 
 - **Contract DTOs** (`@animichi/contract` v2) are the published wire language at the API boundary.
 - Rules and persistence live in Catalog / Users / Agent; UI state lives inside `features/itinerary-session/`.
