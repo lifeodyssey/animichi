@@ -77,6 +77,13 @@ describe("TextInput states", () => {
   });
 });
 
+describe("TextInput numeric posture", () => {
+  it("tabularNums carries the tabular-figures class", () => {
+    render(<TextInput label="歩行分数" tabularNums defaultValue="12" />);
+    expect(screen.getByLabelText("歩行分数").className).toContain("tabular-nums");
+  });
+});
+
 describe("TextArea", () => {
   it("renders a textarea named by its label", () => {
     render(<TextArea label="旅のメモ" />);
@@ -99,5 +106,14 @@ describe("TextArea", () => {
     render(<TextArea label="旅のメモ" error="200文字以内で" />);
     expect(screen.getByLabelText("旅のメモ").getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByText("200文字以内で")).toBeTruthy();
+  });
+
+  it("loading refuses edits and reports busy", async () => {
+    render(<TextArea label="旅のメモ" loading />);
+    const area = screen.getByLabelText("旅のメモ");
+    expect(area.getAttribute("aria-busy")).toBe("true");
+    expect(area.getAttribute("readonly")).not.toBeNull();
+    await userEvent.type(area, "x");
+    expect((area as HTMLTextAreaElement).value).toBe("");
   });
 });

@@ -81,4 +81,11 @@ describe("Chip", () => {
     render(<Chip>黄檗山萬福寺</Chip>);
     expect(screen.getByRole("button", { name: "黄檗山萬福寺" })).toBeTruthy();
   });
+
+  it("a non-neutral unselected chip frames itself transparently", () => {
+    const { container } = render(<Chip tone="fox" onSelect={vi.fn()}>宇治橋</Chip>);
+    const frame = container.firstElementChild;
+    expect(frame?.className).toContain("border-transparent");
+    expect(frame?.className).not.toContain("border-inari");
+  });
 });

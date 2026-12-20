@@ -23,6 +23,8 @@ export type DialogProps = Readonly<{
   /** Accessible name of the dialog — always visible as its heading. */
   title: string;
   description?: string;
+  /** Accessible label of the built-in close control — localizable. */
+  closeLabel?: string;
   /**
    * The activator element, when the dialog is user-triggered. It is
    * rendered inside this component's ONE `Dialog.Root` — a trigger living
@@ -55,9 +57,9 @@ function Trigger({ node }: Readonly<{ node: ReactNode | undefined }>) {
   return <BaseDialog.Trigger render={node as React.ReactElement} />;
 }
 
-function CloseButton() {
+function CloseButton({ label }: Readonly<{ label: string }>) {
   return (
-    <BaseDialog.Close aria-label="閉じる" className="ui-tap-icon v4-focus-ring absolute right-2 top-2 flex items-center justify-center rounded-full text-ink-secondary active:bg-surface-subtle">
+    <BaseDialog.Close aria-label={label} className="ui-tap-icon v4-focus-ring absolute right-2 top-2 flex items-center justify-center rounded-full text-ink-secondary active:bg-surface-subtle">
       <span aria-hidden="true">×</span>
     </BaseDialog.Close>
   );
@@ -68,21 +70,21 @@ function Description({ children }: Readonly<{ children: ReactNode }>) {
   return <BaseDialog.Description className="mt-1 text-caption text-ink-secondary">{children}</BaseDialog.Description>;
 }
 
-function PopupBody({ title, description, className, children }: Readonly<{ title: string; description?: string; className?: string; children: ReactNode }>) {
+function PopupBody({ title, description, closeLabel, className, children }: Readonly<{ title: string; description?: string; closeLabel: string; className?: string; children: ReactNode }>) {
   const heading = <BaseDialog.Title className="text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
   return (
     <BaseDialog.Popup className={cn(POPUP_BASE, className)}>
-      {heading}<Description>{description}</Description><CloseButton /><div className="mt-4">{children}</div>
+      {heading}<Description>{description}</Description><CloseButton label={closeLabel} /><div className="mt-4">{children}</div>
     </BaseDialog.Popup>
   );
 }
 
-export function Dialog({ open, onOpenChange, title, description, trigger, className, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, children }: DialogProps) {
   return (
     <BaseDialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); }}>
       <Trigger node={trigger} />
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} className={className}>{children}</PopupBody>
+        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} closeLabel={closeLabel} className={className}>{children}</PopupBody>
       </BaseDialog.Portal>
     </BaseDialog.Root>
   );

@@ -7,6 +7,11 @@
  * gallery helper, loading/error/empty through the primitives' own props.
  * The play test proves the matrix itself: 8 sections render and the canvas
  * carries no horizontal overflow at whatever viewport the toolbar holds.
+ *
+ * Sample copy follows the toolbar locale (`storybook-copy.ts`): actionable
+ * labels are localized ja/zh/en, and fixed Japanese proper nouns (宇治橋,
+ * 平等院, the anime title) are wrapped `lang="ja"` so a screen reader never
+ * voices them under an en/zh document language.
  */
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -18,6 +23,7 @@ import { TextInput } from "./Field";
 import { StateNotice } from "./StateNotice";
 import { Surface } from "./Surface";
 import { UndoBanner } from "./UndoBanner";
+import { type StoryLocale, copy, storyLocaleOf, Ja } from "../../../.storybook/storybook-copy";
 
 const meta = {
   title: "Washi/Primitives Gallery",
@@ -36,20 +42,20 @@ function StateSection({ state, children }: Readonly<{ state: string; children: R
   );
 }
 
-function ButtonSet() {
+function ButtonSet({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
-      <Button variant="primary">巡礼をはじめる</Button><Button variant="secondary">下書きを開く</Button><Button variant="ghost">あとで</Button>
-      <Button variant="destructive">削除</Button><Button variant="icon" aria-label="閉じる">×</Button>
+      <Button variant="primary">{copy("beginPilgrimage", l)}</Button><Button variant="secondary">{copy("openDraft", l)}</Button><Button variant="ghost">{copy("later", l)}</Button>
+      <Button variant="destructive">{copy("delete", l)}</Button><Button variant="icon" aria-label={copy("close", l)}>×</Button>
     </>
   );
 }
 
-function RestRow() {
-  return <><ButtonSet /><TextInput label="出発地" placeholder="例: 宇治駅" /></>;
+function RestRow({ l }: Readonly<{ l: StoryLocale }>) {
+  return <><ButtonSet l={l} /><TextInput label={copy("departure", l)} placeholder={copy("departurePlaceholder", l)} /></>;
 }
 
-function HoverRow() {
+function HoverRow(_props: RowProps) {
   return (
     <>
       <Button variant="primary" className="bg-inari-pressed">hover · primary</Button>
@@ -59,7 +65,7 @@ function HoverRow() {
   );
 }
 
-function ActiveRow() {
+function ActiveRow(_props: RowProps) {
   return (
     <>
       <Button variant="primary" className="bg-inari-pressed">active · primary</Button>
@@ -68,41 +74,41 @@ function ActiveRow() {
   );
 }
 
-function FocusRow() {
+function FocusRow({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
       <Button variant="primary" className="ui-force-focus">focus · primary</Button>
       <Button variant="secondary" className="ui-force-focus">focus · secondary</Button>
-      <Button variant="icon" className="ui-force-focus" aria-label="閉じる">×</Button>
+      <Button variant="icon" className="ui-force-focus" aria-label={copy("close", l)}>×</Button>
     </>
   );
 }
 
-function DisabledRow() {
+function DisabledRow({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
-      <Button variant="primary" disabled>disabled</Button>
-      <TextInput label="出発地" disabled defaultValue="宇治駅" />
-      <Chip disabled onSelect={fn()}>平等院</Chip>
+      <Button variant="primary" disabled>{copy("disabled", l)}</Button>
+      <TextInput label={copy("departure", l)} disabled defaultValue={copy("ujiStation", l)} />
+      <Chip disabled onSelect={fn()}><Ja>平等院</Ja></Chip>
     </>
   );
 }
 
-function LoadingRow() {
+function LoadingRow({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
-      <Button variant="primary" loading>保存中</Button>
-      <TextInput label="出発地" loading defaultValue="検索中…" />
-      <span className="w-full max-w-md"><StateNotice state="loading" label="読み込み中" rows={2} /></span>
+      <Button variant="primary" loading>{copy("saving", l)}</Button>
+      <TextInput label={copy("departure", l)} loading defaultValue={copy("searching", l)} />
+      <span className="w-full max-w-md"><StateNotice state="loading" label={copy("loading", l)} rows={2} /></span>
     </>
   );
 }
 
-function ErrorRow() {
+function ErrorRow({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
-      <TextInput label="出発地" error="出発地を入力してください" defaultValue="" />
-      <span className="w-full max-w-md"><StateNotice state="error" title="読み込めませんでした" hint="電波の届く場所でもう一度" onRetry={fn()} /></span>
+      <TextInput label={copy("departure", l)} error={copy("departureRequired", l)} defaultValue="" />
+      <span className="w-full max-w-md"><StateNotice state="error" title={copy("loadFailed", l)} hint={copy("retryHint", l)} onRetry={fn()} /></span>
     </>
   );
 }
@@ -110,56 +116,64 @@ function ErrorRow() {
 function BadgeSet() {
   return (
     <>
-      <Badge tone="hanko">巡礼済</Badge><Badge tone="positive">営業中</Badge><Badge tone="warning">閉店間際</Badge>
-      <Badge tone="negative">休業日</Badge><Badge tone="info">季節限定</Badge><Badge bangumiHue={250}>響け！ユーフォニアム</Badge>
+      <Badge tone="hanko"><Ja>巡礼済</Ja></Badge><Badge tone="positive"><Ja>営業中</Ja></Badge><Badge tone="warning"><Ja>閉店間際</Ja></Badge>
+      <Badge tone="negative"><Ja>休業日</Ja></Badge><Badge tone="info"><Ja>季節限定</Ja></Badge><Badge bangumiHue={250}><Ja>響け！ユーフォニアム</Ja></Badge>
     </>
   );
 }
 
-function EmptyRow() {
+function EmptyRow({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
-      <span className="w-full max-w-md"><StateNotice state="empty" title="まだ聖地がありません" hint="地図から最初の一箇所を加えましょう" /></span><BadgeSet />
+      <span className="w-full max-w-md"><StateNotice state="empty" title={copy("noPointsYet", l)} hint={copy("addFirstPoint", l)} /></span><BadgeSet />
     </>
   );
 }
 
-function IdentityRow() {
+function IdentityRow({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
       <Surface variant="paper" className="max-w-md">Surface · paper — flat washi, one hairline border.</Surface>
-      <span className="w-full max-w-lg"><UndoBanner message="「宇治橋」を旅程から外しました" onUndo={fn()} onExpire={fn()} /></span>
-      <Chip selected onSelect={fn()}>宇治橋</Chip>
-      <Chip onSelect={fn()} onDismiss={fn()}>三室戸寺</Chip>
+      <span className="w-full max-w-lg"><UndoBanner message={copy("undoMessage", l)} onUndo={fn()} onExpire={fn()} /></span>
+      <Chip selected onSelect={fn()}><Ja>宇治橋</Ja></Chip>
+      <Chip onSelect={fn()} onDismiss={fn()}><Ja>三室戸寺</Ja></Chip>
     </>
   );
 }
 
-const STATE_ROWS: readonly Readonly<{ state: string; row: () => ReactNode }>[] = [
-  { state: "rest", row: RestRow },
-  { state: "hover", row: HoverRow },
-  { state: "active", row: ActiveRow },
-  { state: "focus", row: FocusRow },
-  { state: "disabled", row: DisabledRow },
-  { state: "loading", row: LoadingRow },
-  { state: "error", row: ErrorRow },
-  { state: "empty", row: EmptyRow },
-];
+type RowProps = Readonly<{ l: StoryLocale }>;
 
-function Gallery() {
+function rowFor(state: string): (props: RowProps) => ReactNode {
+  if (state === "rest") return RestRow;
+  if (state === "hover") return HoverRow;
+  if (state === "active") return ActiveRow;
+  if (state === "focus") return FocusRow;
+  if (state === "disabled") return DisabledRow;
+  if (state === "loading") return LoadingRow;
+  if (state === "error") return ErrorRow;
+  return EmptyRow;
+}
+
+const STATES = ["rest", "hover", "active", "focus", "disabled", "loading", "error", "empty"] as const;
+
+function StateRow({ state, l }: RowProps & Readonly<{ state: string }>) {
+  const Row = rowFor(state);
+  return <StateSection state={state}><Row l={l} /></StateSection>;
+}
+
+function Gallery({ l }: RowProps) {
   return (
     <div className="flex flex-col gap-8 bg-washi p-4 sm:p-8" data-testid="primitives-gallery">
-      {STATE_ROWS.map(({ state, row: Row }) => <StateSection key={state} state={state}><Row /></StateSection>)}
-      <StateSection state="rest · surfaces & chips"><IdentityRow /></StateSection>
+      {STATES.map((state) => <StateRow key={state} state={state} l={l} />)}
+      <StateSection state="rest · surfaces & chips"><IdentityRow l={l} /></StateSection>
     </div>
   );
 }
 
 export const AllStates: Story = {
-  render: () => <Gallery />,
+  render: (_args, context) => <Gallery l={storyLocaleOf(context.globals)} />,
   play: async ({ canvasElement }) => {
-    const states = STATE_ROWS.map(({ state }) => state);
-    for (const state of states) {
+    for (const state of STATES) {
       await expect(canvasElement.querySelector(`section[data-state="${state}"]`)).not.toBeNull();
     }
     const gallery = within(canvasElement).getByTestId("primitives-gallery");

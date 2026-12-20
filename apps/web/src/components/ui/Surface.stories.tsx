@@ -4,7 +4,7 @@ import { Surface } from "./Surface";
 const meta = {
   title: "Washi/Primitives/Surface",
   component: Surface,
-  args: { children: "宇治川沿いの散策 — flat Kyoto washi, one hairline border, no shadow." },
+  args: { children: "Surface — flat Kyoto washi paper, one hairline border, no shadow." },
 } satisfies Meta<typeof Surface>;
 
 export default meta;

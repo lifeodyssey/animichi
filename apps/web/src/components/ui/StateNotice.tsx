@@ -23,11 +23,15 @@ const DEFAULT_ROWS = 3;
  * — `.claude/rules/css.md` forbids hand-written `animate-pulse` placeholders
  * and this component is the rule's single implementation: `aria-hidden`, the
  * `motion-reduce` still contract, and the caller-owned corner/width. */
+function widthFor(index: number): string {
+  if (index % 3 === 0) return "w-full";
+  return index % 3 === 1 ? "w-3/4" : "w-1/2";
+}
+
 function LoadingRows({ rows }: Readonly<{ rows: number }>) {
-  const widths = ["w-full", "w-3/4", "w-1/2"];
   return (
     <div className="flex w-full flex-col gap-3">
-      {Array.from({ length: rows }, (_, index) => <Skeleton key={index} className={cn("h-4 rounded", widths[index % widths.length] ?? "w-full")} />)}
+      {Array.from({ length: rows }, (_, index) => <Skeleton key={index} className={cn("h-4 rounded", widthFor(index))} />)}
     </div>
   );
 }

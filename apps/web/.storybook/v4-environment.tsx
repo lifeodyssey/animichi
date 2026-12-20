@@ -95,7 +95,7 @@ function applyEnvironment(context: unknown): () => void {
   const undo: (() => void)[] = [
     setAttribute("lang", langOf(context)),
     setAttribute("data-palette", paletteOf(context)),
-    setAttribute("data-appearance", appearanceOf(context)),
+    appearanceOf(context) === "dark" ? setAttribute("data-appearance", "dark") : clearAttribute("data-appearance"),
     isNightPosture(context) ? setAttribute("data-theme", "night") : clearAttribute("data-theme"),
   ];
   return () => { for (const restore of undo) restore(); };

@@ -7,7 +7,7 @@
  * expiry fires exactly once when the window closes — never twice, never on
  * unmount.
  */
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UNDO_WINDOW_MS, UndoBanner } from "../../../src/components/ui/UndoBanner";
@@ -62,6 +62,43 @@ describe("UndoBanner", () => {
     unmount();
     act(() => { vi.advanceTimersByTime(200); });
     expect(onExpire).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+});
+
+describe("UndoBanner mutual exclusivity", () => {
+  it("an undo press settles the banner: expiry can never fire afterwards", () => {
+    vi.useFakeTimers();
+    const { onUndo, onExpire } = renderBanner({ windowMs: 100 });
+    fireEvent.click(screen.getByRole("button", { name: "元に戻す" }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(500); });
+    expect(onExpire).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "元に戻す" })).toHaveProperty("disabled", true);
+    vi.useRealTimers();
+  });
+
+  it("expiry settles the banner: undo can never fire afterwards", () => {
+    vi.useFakeTimers();
+    const { onUndo, onExpire } = renderBanner({ windowMs: 100 });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "元に戻す" })).toHaveProperty("disabled", true);
+    fireEvent.click(screen.getByRole("button", { name: "元に戻す" }));
+    expect(onUndo).not.toHaveBeenCalled();
+    vi.useRealTimers();
+  });
+
+  it("a re-render with a fresh onExpire identity keeps the original schedule", () => {
+    vi.useFakeTimers();
+    const firstExpire = vi.fn();
+    const secondExpire = vi.fn();
+    const { rerender } = render(<UndoBanner message="x" onUndo={vi.fn()} onExpire={firstExpire} windowMs={100} />);
+    act(() => { vi.advanceTimersByTime(50); });
+    rerender(<UndoBanner message="x" onUndo={vi.fn()} onExpire={secondExpire} windowMs={100} />);
+    act(() => { vi.advanceTimersByTime(50); });
+    expect(secondExpire).toHaveBeenCalledTimes(1);
+    expect(firstExpire).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 });

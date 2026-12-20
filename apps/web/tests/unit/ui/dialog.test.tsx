@@ -10,7 +10,7 @@ import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
-import { Dialog } from "../../../src/components/ui/Dialog";
+import { Dialog, DialogClose } from "../../../src/components/ui/Dialog";
 
 afterEach(cleanup);
 
@@ -69,6 +69,9 @@ describe("Dialog", () => {
     await expectDialogGone();
   });
 
+});
+
+describe("Dialog controlled transitions", () => {
   it("reports open transitions to the caller", async () => {
     const onOpenChange = vi.fn();
     const { rerender } = render(<Dialog open onOpenChange={onOpenChange} title="t">x</Dialog>);
@@ -77,6 +80,17 @@ describe("Dialog", () => {
     await waitFor(() => { expect(onOpenChange).toHaveBeenCalledWith(false); });
     rerender(<Dialog open={false} onOpenChange={onOpenChange} title="t">x</Dialog>);
     await expectDialogGone();
+  });
+
+  it("a caller-composed DialogClose inside the body closes the dialog", async () => {
+    function CloseDemo() {
+      const [open, setOpen] = useState(true);
+      return <Dialog open={open} onOpenChange={setOpen} title="設定"><DialogClose className="ui-tap">とじる</DialogClose></Dialog>;
+    }
+    render(<CloseDemo />);
+    await screen.findByRole("dialog");
+    await userEvent.click(screen.getByRole("button", { name: "とじる" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
   });
 
   it("renders the description when given", async () => {
