@@ -46,7 +46,7 @@ Thirteen legacy `apps/web/src/features/*` folders collapse into four clean deep 
 | `GuestStorePort` | `indexeddb` (draft + mountain outbox) ‖ `memory` fake ‖ MCP ephemeral sandbox |
 | `MapSurfacePort` | client-only dynamic-import `maplibre-gl@6.23.0` with `addLayer(itineraryLine, firstSymbolId)`, 60fps camera kept internal ‖ headless accessible-list stub — **retires all 8 legacy `MAP_PRIMITIVE_EDGES` exemptions** |
 | `ShareExportPort` | Browser Canvas 9:16 + WebShare behind the pure fail-closed `platform/share/exif-strip.ts` ‖ capture stub ‖ MCP host |
-| `GeoPlatform` | the existing `apps/web/src/platform/geo.ts` reused directly |
+| `GeoPlatform` | `BrowserGeoAdapter` (production `navigator.geolocation` in `apps/web/src/platform/geo.ts`) ‖ `FakeGeoAdapter` (deterministic fixed/denied coordinates for Storybook 11, Vitest, and staging QA proximity verification without hardware GPS) ‖ `McpDeniedGeoAdapter` (V1.1 sandboxed MCP Apps iframe fallback where browser geolocation permission is unavailable) |
 
 **Seven fake single-adapter seams are audited and killed** — they are named constants and pure functions inside their modules, not ports: `ClockPort`, `ExifStripPort`, `CurationPort`/`CoLocationPort`/`UndoPort`, `BangumiHuePort`, `MicroBlockRegistryPort`, `RouterPort`/`QueryCachePort`, and any split of `WorkbenchGatewayPort` into six separate client ports.
 

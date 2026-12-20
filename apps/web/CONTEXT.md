@@ -33,7 +33,7 @@ Every port justified by 2+ concrete adapters; seven fake single-adapter seams we
 | `GuestStorePort` | `indexeddb` (draft + mountain outbox) ‖ `memory` fake ‖ MCP ephemeral sandbox |
 | `MapSurfacePort` | dynamic-import `maplibre-gl@6.23.0` ‖ headless accessible-list stub |
 | `ShareExportPort` | Browser Canvas 9:16 + WebShare behind fail-closed `platform/share/exif-strip.ts` ‖ capture stub ‖ MCP host |
-| `GeoPlatform` | existing `platform/geo.ts`, reused directly |
+| `GeoPlatform` | `BrowserGeoAdapter` (`navigator.geolocation` in `platform/geo.ts`) ‖ `FakeGeoAdapter` (deterministic fixed/denied coordinates for Storybook/Vitest/staging QA) ‖ `McpDeniedGeoAdapter` (V1.1 sandboxed MCP iframe fallback) |
 
 ## Owns / does not own
 

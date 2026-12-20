@@ -72,7 +72,7 @@ Every port is justified by **two or more concrete adapters**. If a seam ever has
 | 2 | `GuestStorePort` | `indexeddb` (draft + mountain outbox) ‖ `memory` fake ‖ MCP ephemeral sandbox |
 | 3 | `MapSurfacePort` | client-only dynamic-import `maplibre-gl@6.23.0`, `addLayer(itineraryLine, firstSymbolId)` with the 60fps camera kept internal ‖ headless accessible-list stub — **retires all 8 legacy `MAP_PRIMITIVE_EDGES` exemptions** |
 | 4 | `ShareExportPort` | Browser Canvas 9:16 + WebShare behind the pure fail-closed `platform/share/exif-strip.ts` ‖ capture stub ‖ MCP host |
-| 5 | `GeoPlatform` | the existing `apps/web/src/platform/geo.ts` reused directly |
+| 5 | `GeoPlatform` | `BrowserGeoAdapter` (production `navigator.geolocation` in `apps/web/src/platform/geo.ts`) ‖ `FakeGeoAdapter` (deterministic fixed/denied coordinates for Storybook 11, Vitest, and staging QA proximity verification without hardware GPS) ‖ `McpDeniedGeoAdapter` (V1.1 sandboxed MCP Apps iframe fallback where browser geolocation permission is unavailable) |
 
 ### 3.2 The seven fake seams — audited and killed
 
