@@ -34,14 +34,14 @@ The v4 architecture is the **3-in-1 deep-module seam** design, locked in FE-T0:
    `WorkbenchGatewayPort`, `GuestStorePort`, `MapSurfacePort`, `ShareExportPort`, `GeoPlatform`.
    A port exists only where two or more real adapters implement it; single-consumer conveniences
    (clock, EXIF stripping, curation) are functions, never ports.
-3. `@animichi/contract`'s `src/v2/` schemas — the bounded wire shapes the ports and the Session
+3. `@animichi/contract`'s v2 schemas (`packages/contract/src/v2/`) — the bounded wire shapes the ports and the Session
    share (`MicroBlockSchema`, the `SessionStreamPartV2` discriminated union, the guest
    Itinerary/swap/check-in shapes), in exact ADR-0002 vocabulary (`Point`, `Bangumi`,
    `Itinerary`, `SavedRoute`, `Session`).
 
 `apps/web/.oxlintrc.json` machine-enforces the seams: `pilgrimage-stage` may never import
 transport, storage, geolocation, MapLibre, host SDKs, routes, or concrete adapters, and no
-`src/domain/` may exist anywhere in the app. Engineering discipline is **`ub-mode`**
+src/domain tree may exist anywhere in the app. Engineering discipline is **`ub-mode`**
 (First Make it Work → Then Make it Right → Practice): data shape first with illegal states
 unrepresentable, boundary validation once in `@animichi/contract`, named constants with
 explicit units (`MAX_ITINERARY_POINTS`, `CURATED_STOP_LIMIT`, `COLOCATION_RADIUS_METERS`,

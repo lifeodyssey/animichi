@@ -114,6 +114,20 @@ describe("CoLocatedStopGroupSchema", () => {
   it("refuses a group with no member points", () => {
     expect(CoLocatedStopGroupSchema.safeParse({ ...group, points: [] }).success).toBe(false);
   });
+
+  it("accepts an anchor that names one of the member points", () => {
+    const points = pointsOf(2);
+    const valid = { ...group, anchorPointId: "pt-1", points };
+    expect(CoLocatedStopGroupSchema.safeParse(valid).success).toBe(true);
+  });
+
+  it("rejects an anchor no member point carries, on the anchorPointId path", () => {
+    const points = pointsOf(2);
+    const result = CoLocatedStopGroupSchema.safeParse({ ...group, anchorPointId: "pt-missing", points });
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.some((issue) => issue.path.join(".") === "anchorPointId")).toBe(true);
+  });
 });
 
 describe("DurationSplitSchema", () => {

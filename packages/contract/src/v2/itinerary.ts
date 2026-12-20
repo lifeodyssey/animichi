@@ -40,7 +40,21 @@ export const CoLocatedStopGroupSchema = z
     points: z.array(Point).min(1).max(MAX_ITINERARY_POINTS),
     swapCandidates: z.array(Point).max(MAX_SWAP_CANDIDATES),
   })
-  .strict();
+  .strict()
+  .superRefine((group, ctx) => {
+    refineAnchorMembership(group, ctx);
+  });
+
+/** The anchor names the stop the group is currently anchored on, so an
+ * anchor id no point carries makes the whole group unsatisfiable: nothing
+ * the host renders could be the anchor. Swap candidates carry no further
+ * cross-field invariant — which candidate may replace the anchor is the
+ * host's runtime decision, not the wire shape's. */
+function refineAnchorMembership(group: { anchorPointId: string; points: readonly { id: string }[] }, ctx: z.RefinementCtx): void {
+  if (group.points.every((point) => point.id !== group.anchorPointId)) {
+    ctx.addIssue({ code: "custom", path: ["anchorPointId"], message: "anchorPointId must name one of the group's points" });
+  }
+}
 export type CoLocatedStopGroup = z.infer<typeof CoLocatedStopGroupSchema>;
 
 /** How one leg or stop spends its time, in whole minutes per mode. */

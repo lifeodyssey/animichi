@@ -75,13 +75,18 @@ async function assertCompiles(name: string): Promise<void> {
   // The same source with a genuine type error appended must be rejected, so a
   // green accepted run can only come from a live, discriminating compiler.
   const rejected = await compileSource(`${source}\n${controlTypeError}\n`);
-  assert.equal(rejected.exitCode, 1, rejected.output);
+  assert.notEqual(rejected.exitCode, 0, rejected.output);
   assert.match(rejected.output, typeDiagnostic);
 }
 
+// The native compiler's exit taxonomy flips the classic one: since
+// TypeScript 7 exit status 1 reports command-line usage errors and 2 reports
+// diagnostics present, "the compiler rejected this program" is exactly a
+// non-zero exit — and the matched diagnostic below is what proves the
+// rejection comes from the type system rather than the command line.
 async function assertCompileFailure(name: string, diagnostic: RegExp): Promise<void> {
   const result = await compileSource(await readFixture(name));
-  assert.equal(result.exitCode, 1, result.output);
+  assert.notEqual(result.exitCode, 0, result.output);
   assert.match(result.output, diagnostic);
 }
 
