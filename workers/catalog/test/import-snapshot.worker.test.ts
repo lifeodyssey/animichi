@@ -15,7 +15,7 @@ import {
   type ImportCandidate,
   type ImportObject,
 } from "../src/import/import-snapshot";
-import { SNAPSHOT_ROWS } from "../src/import/snapshot-rows";
+import { sanitizeSnapshotCandidate, SNAPSHOT_ROWS } from "../src/import/snapshot-rows";
 import { MANIFEST_SCHEMA_VERSION, COMPATIBILITY, type SnapshotManifest } from "../src/publish/manifest";
 import { jsonToArrayBuffer, textToArrayBuffer } from "../src/publish/bytes";
 import { fakeSnapshotSource } from "./fakes/fake-snapshot-source";
@@ -153,6 +153,15 @@ describe("snapshot activation sanitization", () => {
     });
     const points = activated?.objects.find((entry) => entry.kind === "points")?.rows;
     expect(points).toEqual([{ id: "p1", bangumiId: "w1", name: "gate", latitude: 36.1, longitude: 139.6, originUrl: null }]);
+  });
+
+  it("preserves non-record rows, rows without originUrl, null originUrl, and valid https links", () => {
+    const rows: unknown[] = [null, [], "raw", { id: "p0" }, { id: "p1", originUrl: null }, { id: "p2", originUrl: "https://example.invalid/ok" }];
+    const sanitized = sanitizeSnapshotCandidate({
+      snapshotId: "s", sourceRunId: "r", createdAt: "t",
+      objects: [{ kind: "points", key: "data/points.json", hash: "h", sizeBytes: 1, rows }],
+    });
+    expect(sanitized.objects[0]?.rows).toEqual(rows);
   });
 
   it("cleans legacy origin_url in the snapshot point write mapper", () => {
