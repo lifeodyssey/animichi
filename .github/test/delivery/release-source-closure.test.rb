@@ -25,14 +25,14 @@ class ReleaseSourceClosureTest < Minitest::Test
     commit('A')
     write('web.txt', 'B depends on catalog A')
     @selected = commit('B')
-    write('packages/pi-session-neon/migrations/app/C/ops.json', 'native C')
+    write('packages/db-schema/migrations/app/C/ops.json', 'native C')
     commit('C')
   end
 
   def write_prerequisites
     write('infra/index.ts', 'foundation A')
-    write('packages/pi-session-neon/src/contract.json', '{"storageHash":"B"}')
-    write('packages/pi-session-neon/migrations/app/B/ops.json', 'native B')
+    write('packages/db-schema/src/contract.json', '{"storageHash":"B"}')
+    write('packages/db-schema/migrations/app/B/ops.json', 'native B')
     %w[package.json pnpm-lock.yaml .pulumi.version].each { |file| write(file, file) }
     write('packages/pi-session-neon/patches/native.patch', 'selected native patch')
     write('pnpm-workspace.yaml', <<~YAML)
@@ -47,8 +47,8 @@ class ReleaseSourceClosureTest < Minitest::Test
     FileUtils.cp_r(File.join(@repository, 'infra'), File.join(@release, 'foundation'))
     bundle = File.join(@release, 'migrator/bundle')
     FileUtils.mkdir_p(bundle)
-    FileUtils.cp(File.join(@repository, 'packages/pi-session-neon/src/contract.json'), bundle)
-    FileUtils.cp_r(File.join(@repository, 'packages/pi-session-neon/migrations'), bundle)
+    FileUtils.cp(File.join(@repository, 'packages/db-schema/src/contract.json'), bundle)
+    FileUtils.cp_r(File.join(@repository, 'packages/db-schema/migrations'), bundle)
     FileUtils.remove_entry(File.join(bundle, 'migrations/app/C'))
     %w[package.json pnpm-lock.yaml pnpm-workspace.yaml .pulumi.version].each do |file|
       FileUtils.cp(File.join(@repository, file), File.join(@release, 'foundation', file))
@@ -134,7 +134,7 @@ class ReleaseSourceClosureTest < Minitest::Test
     unpatched = commit('D without patches')
     FileUtils.cp(File.join(@repository, 'pnpm-workspace.yaml'), File.join(@release, 'foundation'))
     FileUtils.rm_r(File.join(@release, 'foundation/packages'))
-    FileUtils.cp_r(File.join(@repository, 'packages/pi-session-neon/migrations/app/C'), File.join(@release, 'migrator/bundle/migrations/app'))
+    FileUtils.cp_r(File.join(@repository, 'packages/db-schema/migrations/app/C'), File.join(@release, 'migrator/bundle/migrations/app'))
     script = File.expand_path('../../scripts/release/seal-pnpm-patches.mjs', __dir__)
     _output, error, status = Open3.capture3('node', script, unpatched, File.join(@release, 'foundation'), chdir: @repository)
     assert status.success?, error

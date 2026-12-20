@@ -7,7 +7,7 @@
  * Prisma's evaluation back into the Worker's startup. `./prisma` records the contract here as it
  * evaluates instead, and a plan to repair only ever comes from a builder `./prisma` made.
  */
-import type { Contract } from "@animichi/pi-session-neon/types";
+import type { Contract } from "@animichi/db-schema/types";
 
 let recorded: Contract | undefined;
 

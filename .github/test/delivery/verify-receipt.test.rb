@@ -62,7 +62,7 @@ class ReleaseReceiptCliTest < Minitest::Test
   end
 
   def test_receipt_target_comes_from_the_real_generated_contract
-    source = File.expand_path('../../../packages/pi-session-neon/src/contract.json', __dir__)
+    source = File.expand_path('../../../packages/db-schema/src/contract.json', __dir__)
     FileUtils.cp(source, File.join(@root, 'release/migrator/bundle/contract.json'))
     target = JSON.parse(File.read(source)).fetch('storage').fetch('storageHash')
     @receipt['schema']['prisma']['targetHash'] = target

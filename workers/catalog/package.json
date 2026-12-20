@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@animichi/contract": "workspace:*",
-    "@animichi/pi-session-neon": "workspace:*",
+    "@animichi/db-schema": "workspace:*",
     "@animichi/prisma-geography": "workspace:*",
     "@orpc/json-schema": "catalog:",
     "@orpc/openapi": "catalog:",

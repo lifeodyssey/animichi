@@ -8,8 +8,8 @@ require_relative 'selection'
 # source commit, including the marker. A self-declared manifest cannot omit A.
 module ReleaseSourceClosure
   ROOT_FILES = %w[package.json pnpm-lock.yaml pnpm-workspace.yaml .pulumi.version].freeze
-  NATIVE_CONTRACT = 'packages/pi-session-neon/src/contract.json'
-  MIGRATION_DIRECTORIES = { 'packages/pi-session-neon/migrations' => 'migrator/bundle/migrations' }.freeze
+  NATIVE_CONTRACT = 'packages/db-schema/src/contract.json'
+  MIGRATION_DIRECTORIES = { 'packages/db-schema/migrations' => 'migrator/bundle/migrations' }.freeze
   module_function
 
   def git(*arguments)
@@ -22,7 +22,7 @@ module ReleaseSourceClosure
     paths = git('ls-tree', '-rz', '--name-only', sha, '--', 'infra', NATIVE_CONTRACT, *MIGRATION_DIRECTORIES.keys, *ROOT_FILES, *patched_dependencies(sha)).split("\0")
     ReleaseSelection.require_value(!paths.empty?, 'source closure is empty')
     ReleaseSelection.require_value((patched_dependencies(sha) - paths).empty?, 'selected dependency patch is not tracked')
-    ReleaseSelection.require_value(paths.include?(NATIVE_CONTRACT), 'selected source has no native agent contract')
+    ReleaseSelection.require_value(paths.include?(NATIVE_CONTRACT), 'selected source has no database contract')
     paths.each { |path| validate_file(sha, root, path) }
     MIGRATION_DIRECTORIES.each { |source, sealed| validate_directory(root, paths, source, sealed) }
     true

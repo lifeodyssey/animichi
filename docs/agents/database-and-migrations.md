@@ -14,7 +14,7 @@ or CLI joins `neon_superuser` automatically; a role created by SQL does not.
 `infra/database-access/index.ts` creates `migrator` with Pulumi `neon.Role`, and its comment says
 roles are project-scoped; they are branch-scoped, and the production branch has no service roles
 at all, `migrator` included. The chain's access step
-(`packages/pi-session-neon/migrations/app/20260913T1711_data_plane_baseline/access.ts`) prechecks
+(`packages/db-schema/migrations/app/20260913T1711_data_plane_baseline/access.ts`) prechecks
 that all five service roles exist, so the first production migration stops there today.
 
 Owner decision, 2026-09-23 ("按方案做"): service roles are created by SQL, run by the migrator
@@ -101,7 +101,7 @@ rc.24 upgrade (2026-11-22); first read in rc.8 and rc.9 for the chain's first ta
   (`PostgresMigrationRunner.execute` in `@prisma/orm-target-postgres` 8.0.0-rc.24, which
   `runMigration` in `@prisma/orm-toolchain` calls once with every space). For this one
   migration in the app space,
-  `packages/pi-session-neon/test/drop-cluster-version-tables.db.test.ts` pins it: a drop that
+  `packages/db-schema/test/drop-cluster-version-tables.db.test.ts` pins it: a drop that
   fails rolls back whole and leaves the marker where it was. Applies of several migrations or
   contract spaces are read from the runner's source, not tested. After a failed drop, reverting
   the PR unfreezes CD, because the selected target equals the live marker. Once a drop has

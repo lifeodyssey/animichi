@@ -14,7 +14,7 @@ import { loggedErrors } from "./logged-errors";
 // and admin routes, each with the failure logged, and the failure itself for the ingest RPC and
 // for a cron pass.
 
-vi.mock("@animichi/pi-session-neon/contract", () => ({ default: { schemaVersion: "broken" } }));
+vi.mock("@animichi/db-schema/contract", () => ({ default: { schemaVersion: "broken" } }));
 
 const ADMIN_TOKEN = "admin-token-for-the-load-failure-suite";
 const DATABASE: Env = { DATABASE_URL: "postgresql://fixture@db.test/catalog" };

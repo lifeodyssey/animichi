@@ -110,7 +110,7 @@ assert_fresh_chain() {
 
 assert_chain_applied_to_the_disposable_target_only() {
   assert_has "$GATE_STUB_ROOT/log" "psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c CREATE ROLE \"agent_svc\" NOLOGIN"
-  assert_has "$GATE_STUB_ROOT/log" "pnpm --filter @animichi/pi-session-neon exec prisma db migrate --db postgresql://postgres:gate@127.0.0.1"
+  assert_has "$GATE_STUB_ROOT/log" "pnpm --filter @animichi/db-schema exec prisma db migrate --db postgresql://postgres:gate@127.0.0.1"
   assert_lacks "$GATE_STUB_ROOT/log" "-e POSTGRES_DB=gate"
 }
 
