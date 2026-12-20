@@ -1,0 +1,35 @@
+{
+  "name": "@animichi/db-schema",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pure Postgres data-plane schema: the Prisma 8 contract and its single migration chain. No agent runtime dependency.",
+  "exports": {
+    "./contract": "./src/contract.json",
+    "./migrations": "./migrations",
+    "./migrations/*": "./migrations/*",
+    "./types": "./src/contract.d.ts"
+  },
+  "scripts": {
+    "lint": "oxlint --type-aware --deny-warnings .",
+    "typecheck": "tsc --noEmit",
+    "test": "mkdir -p junit-results && node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=junit-results/unit.junit.xml test/*.unit.test.ts",
+    "test:integration": "mkdir -p junit-results && cd ../.. && node --test --test-isolation=none --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=packages/db-schema/junit-results/integration.junit.xml \"packages/db-schema/test/*.db.test.ts\"",
+    "contract:emit": "prisma contract emit && node scripts/normalize-artifacts.ts",
+    "migration:emit": "node scripts/run-migration.ts"
+  },
+  "dependencies": {
+    "@animichi/prisma-geography": "workspace:*",
+    "@prisma/orm-postgres": "catalog:"
+  },
+  "devDependencies": {
+    "@animichi/test-postgres": "workspace:*",
+    "@prisma/cli-engine": "catalog:",
+    "@types/node": "catalog:",
+    "@types/pg": "catalog:",
+    "esbuild": "catalog:",
+    "pg": "catalog:",
+    "prisma": "catalog:",
+    "typescript": "catalog:"
+  }
+}

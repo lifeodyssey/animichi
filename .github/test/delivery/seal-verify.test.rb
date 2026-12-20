@@ -56,12 +56,12 @@ module ReleaseConsumerFixture
 
   def write_history
     FOUNDATION_FILES.each { |path, content| write(path, content) }
-    PRISMA_FILES.each { |path, content| write("packages/pi-session-neon/#{path}", content) }
+    PRISMA_FILES.each { |path, content| write("packages/db-schema/#{path}", content) }
     commit('A')
     write('web.txt', 'B web')
     @source = commit('B')
     write('web.txt', 'C web')
-    write('packages/pi-session-neon/migrations/app/C/ops.json', 'C schema')
+    write('packages/db-schema/migrations/app/C/ops.json', 'C schema')
     @controller = commit('C')
   end
 

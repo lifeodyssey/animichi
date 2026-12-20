@@ -22,7 +22,8 @@ operation lifecycle, tool replay, transcript, compaction and usage ledger.
 | Client-key admission, ownership and quota reservation | `workers/api/src/agent/admission/` |
 | Bounded durable intent/obligation discovery | `workers/api/src/agent/recovery/scan.ts` |
 | Result and usage settlement | `workers/api/src/agent/settlement/native-settlement.ts` |
-| Native storage and Prisma business schema | `packages/pi-session-neon/` |
+| Native storage | `packages/pi-session-neon/` |
+| Pure Prisma business schema and migration chain | `packages/db-schema/` |
 | Shared production/Eval composition | `packages/agent/src/harness.ts` |
 | Committed history and AI SDK SSE projection | `workers/api/src/agent/views/` |
 
@@ -78,7 +79,8 @@ cannot distinguish free from unpriced usage because the published ledger does no
 that distinction.
 
 Neon is the data plane. Prisma 8 owns native agent queries/storage and the migration chain in
-`packages/pi-session-neon/migrations/`, which builds the seven native agent tables and the 17
+`packages/db-schema/migrations/`, which builds the four Pi session tables, the three
+agent-admission/settlement tables and the 17
 catalog/users data-plane tables it adopted from the retired Atlas chain. Since #1633 Catalog and
 Users reach those tables only as builder plans over the contract that chain generates, on a runtime
 acquired per request; the migrator Worker applies that one chain and nothing else (#1636).

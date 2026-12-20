@@ -1,10 +1,9 @@
 # Native Pi session storage
 
-Issue #1541 implements Pi's published `Storage` and `SessionRepo` (at the version the workspace
-catalog pins) directly on the seven native tables of
-the Prisma 8 contract from #1539, which #1626 widened to also declare the catalog/users data-plane
-tables (19 then, 17 since two were dropped). `NeonStorage` and `NeonSessionRepo` accept a native `PostgresClient<Contract>`; the caller
-owns its connection lifecycle. The repository returns upstream `StorageBackedSession`.
+Pi's published `Storage` and `SessionRepo` (at the version the workspace catalog pins) implemented
+directly on the native session tables of the `@animichi/db-schema` Prisma 8 contract.
+`NeonStorage` and `NeonSessionRepo` accept a native `PostgresClient<Contract>` from that package;
+the caller owns its connection lifecycle. The repository returns upstream `StorageBackedSession`.
 Runtime admission, recovery and billing remain separate production writers.
 
 The schema follows the [published SDK types](https://github.com/earendil-works/pi/blob/d981de1229ef899957bbe968bc8dcda02a21f477/packages/agent/src/harness/session/types.ts)
@@ -20,23 +19,11 @@ and [official SQLite backend](https://github.com/earendil-works/pi/blob/d981de12
 | `agent_open_operations` | The spec's `open_operations` auxiliary recovery index. No lease, queue or execution state. |
 | `agent_settlements` | The spec's pending-settlement record: independently discoverable operation obligation, ledger cursor and `settled_at` guard. |
 
-Reservations remain on their admission row. The conversation ledger (`sessions`,
-`turn_reservations`) and the three usage meters (`anon_daily_message_count`,
-`user_daily_message_count`, `daily_usage`) are built by this chain as raw-SQL objects rather than
-contract tables: the database-layer spec §4.12 keeps the agent domain out of the contract, and
-`daily_usage.cost_usd` is `NUMERIC(14,6)`, which Prisma 8's PSL cannot spell at all.
-`migrations/app/20260913T1711_data_plane_baseline/conversation-ledger.ts`,
-`migrations/app/20260913T1711_data_plane_baseline/usage-meters.ts` and
-`migrations/app/20261207T1501_user_daily_message_count/user-daily-message-count.ts` install them
-and prove each object in `pg_catalog`. Native Pi tables receive only `agent_svc` grants; the 17 data-plane
-tables follow the Atlas grant matrix in `access.ts`, and no role is created here — a disposable
-test plane creates them for the cluster it owns (`@animichi/test-postgres`, #1625). Pi entries
-and usage are append-only for that role; deleting a session removes its native rows by cascade.
-One Prisma chain owns every table this package builds: the seven native tables and the 17
-catalog/users data-plane tables rebuilt from the chain it replaced. No applied migration is
-altered, and no object has two owners. The migration-target ACs run against a per-test `template0`
-database migrated only by that chain, and the shared fixture installs nothing on top of it, so
-the suite no longer compares against an Atlas-built database.
+The contract, its single migration chain and every table the data plane owns are documented in
+[`@animichi/db-schema`](../db-schema/README.md) and its
+[`AGENTS.md`](../db-schema/AGENTS.md). Native Pi tables receive only `agent_svc` grants; Pi
+entries and usage are append-only for that role, and deleting a session removes its native rows by
+cascade.
 
 `Storage.commit` holds the session row lock for the entire SQL transaction,
 uses public `prepareStorageCommit` and `validateCommittedWrites`, advances `next_seq` for **every**
@@ -51,28 +38,15 @@ by pi 0.87.1, whose fork change teaches only the in-memory and JSONL backends to
 elements; domain state and frozen-prefix correctness must not depend on list-preserving fork.
 No list-copy implementation or conversion layer is introduced here.
 
-`test/business-transactions.ts` contains executable SQL examples showing reservation replay and
-atomic settlement of cursor, daily cost and refund. Production writers still need the actual
-operation witness, live ownership and fault recovery protocols. Table presence or these examples
-do not certify that host behavior. PostgreSQL transactions use Prisma 8's public runtime and
-native query APIs. Direct `pg` queries in tests independently inspect constraints, grants and
-conflicting pre-existing tables. Worker connections use Prisma's supported request-scoped lifecycle.
-
 Prisma 8 rc.9 reparsed JSON root strings after its PostgreSQL driver had already decoded them, and
 a pinned patch to that driver corrected it. From rc.15 the runtime driver returns every column as
 the text PostgreSQL printed and the JSON codecs decode it once, so the patch left with the rc.24
 upgrade. `test/json-values.db.test.ts` keeps the string regressions it was written for; never
 disable them or convert root strings into another storage format.
 
-After editing `src/contract.prisma`, run `contract:emit` and plan a migration from the intended
-contract hash or ref. Release migration selection must use the chosen artifact's contract hash,
-not the latest checkout. `test/migration-target.db.test.ts` applies the chain from zero on its own
-`template0` database, proves replay changes nothing, proves an earlier head leaves the later node
-pending, and covers B selected while C exists, backward refusal and conflicting pre-existing table
-refusal.
-
-Run `pnpm --filter @animichi/pi-session-neon test:integration` from the repository root. The existing
-workspace discovery selects this package in the local affected gate and CI matrix automatically.
+Run `pnpm --filter @animichi/pi-session-neon test:integration` from the repository root. The
+existing workspace discovery selects this package in the local affected gate and CI matrix
+automatically.
 
 Each Storage handle queues admitted commits and fork snapshots. Fork reads use one native
 repeatable-read transaction; destination publication is a separate atomic transaction. All ten

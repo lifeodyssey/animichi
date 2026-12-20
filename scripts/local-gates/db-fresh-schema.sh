@@ -125,6 +125,6 @@ for role in agent_svc catalog_svc jobs_svc readonly users_svc; do
     -c "CREATE ROLE \"$role\" NOLOGIN" >/dev/null
 done
 
-DO_NOT_TRACK=1 pnpm --filter @animichi/pi-session-neon exec prisma db migrate \
+DO_NOT_TRACK=1 pnpm --filter @animichi/db-schema exec prisma db migrate \
   --db "postgresql://postgres:gate@127.0.0.1:${port}/gate?sslmode=disable"
 echo "fresh-schema apply: OK"

@@ -59,7 +59,7 @@ set -euo pipefail
 # ownership staging's reset ran against (#1949) — and which the ownership assertions in
 # reset-staging-baseline.marker-cases.sh show. A database the chain migrated carries the head of the
 # committed graph, which is what the migrator's apply writes: the reset leaves such a marker to it.
-CHAIN_HEAD="$(jq -r .to "$(printf '%s\n' "$ROOT"/packages/pi-session-neon/migrations/app/*/migration.json | tail -1)")"
+CHAIN_HEAD="$(jq -r .to "$(printf '%s\n' "$ROOT"/packages/db-schema/migrations/app/*/migration.json | tail -1)")"
 MARKER="SET ROLE migrator;
   CREATE SCHEMA prisma_contract;
   CREATE TABLE prisma_contract.marker (space text PRIMARY KEY, core_hash text NOT NULL,

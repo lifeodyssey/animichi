@@ -22,7 +22,7 @@ class RetiredEdgeCodeRefsTest < Minitest::Test
     %r{\Adocs/adr/} => "accepted decision records are immutable; a new ADR supersedes",
     %r{\Adocs/naming-audit-} => "a dated audit snapshot",
     %r{\Adocs/ops/pr-comment-debt-} => "a dated PR-comment ledger",
-    %r{\Apackages/pi-session-neon/migrations/app/20260913T1711_data_plane_baseline/(?:conversation-ledger|usage-meters)\.ts\z} =>
+    %r{\Apackages/db-schema/migrations/app/20260913T1711_data_plane_baseline/(?:conversation-ledger|usage-meters)\.ts\z} =>
       "an applied migration's authored source stays byte-identical until the chain is regenerated",
   }.freeze
   # Files that must spell a retired pattern out to do their own job:
