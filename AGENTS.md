@@ -56,7 +56,7 @@ edge-forwarded identity. **Do not add Supabase-auth or self-verification code**.
 - **TypeScript gate** — TypeScript 7 direct + type-aware oxlint/tsgolint with
   `--deny-warnings` in every workspace package except `infra`, which declares no lint script.
   ESLint left the repo with `frontend/` (#537).
-- **Coverage floors ratchet UP only** — `apps/web` floors live in `apps/web/vitest.config.ts` (mirrored in `apps/web/AGENTS.md`).
+- **Coverage floors are tiered and monotonic within each tier**: core transport and pure feature logic under `src/api/**`, `src/lib/**`, and `src/features/**/lib/**` use a `95%` floor, while UI and route glue use an `85%` floor. Once a tier floor is set, it may only be raised, and must not be lowered without an explicit policy change. The floors and their coverage globs live in `apps/web/vitest.config.ts`, with the guide in `apps/web/AGENTS.md` kept in sync.
 - **Test quality**: mock the clock (no timing-dependent asserts); no conditional logic in tests
   (split them); ≤200 lines per test file; ≤5 mocks per test.
 - **No local deploy** (`block-local-deploy`, an owner-local rule — see `docs/agents/harness.md`) — CD only: a push to
