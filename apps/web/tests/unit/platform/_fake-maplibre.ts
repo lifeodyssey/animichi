@@ -18,7 +18,7 @@ export interface FakeMapRecord {
   emit(type: string): void;
 }
 
-export const fakeMapState: { instances: FakeMapRecord[] } = { instances: [] };
+export const fakeMapState: { instances: FakeMapRecord[]; throwOnConstruct?: boolean } = { instances: [] };
 
 class FakeMap implements FakeMapRecord {
   readonly options: unknown;
@@ -31,6 +31,7 @@ class FakeMap implements FakeMapRecord {
   private readonly listeners = new Map<string, Listener[]>();
 
   constructor(options: unknown) {
+    if (fakeMapState.throwOnConstruct === true) throw new Error("webgl unavailable");
     this.options = options;
     fakeMapState.instances.push(this);
     queueMicrotask(() => { this.emit("load"); });
@@ -90,4 +91,5 @@ export const maplibreModule = { Map: FakeMap };
 
 export function resetFakeMaps(): void {
   fakeMapState.instances.length = 0;
+  fakeMapState.throwOnConstruct = false;
 }

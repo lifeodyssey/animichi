@@ -1,7 +1,8 @@
 /**
- * Browser GuestStorePort over IndexedDB: one draft slot and the ordered offline
- * 巡礼済 check-in outbox. Every write is serialized so a read-modify-write
- * outbox append cannot lose an entry; the outbox dedupes by entryId.
+ * Browser GuestStorePort over IndexedDB: one draft slot and the ordered
+ * offline check-in outbox. Outbox mutations run read-modify-write inside ONE
+ * readwrite transaction, so another tab's concurrent append or drop cannot be
+ * clobbered by a stale snapshot; each adapter's writes are also serialized.
  */
 
 import type {
@@ -56,7 +57,9 @@ class IndexedDbGuestStore implements GuestStorePort {
   }
 
   appendCheckIn(entry: OfflineCheckInEntry): Promise<void> {
-    return this.serial(async () => appendCheckIn(await this.db(), cloneEntry(entry)));
+    const cloned = cloneEntry(entry);
+    return this.serial(async () => mutateOutbox(await this.db(), (current) =>
+      current.some((existing) => existing.entryId === cloned.entryId) ? current : [...current, cloned]));
   }
 
   readCheckInOutbox(): Promise<readonly OfflineCheckInEntry[]> {
@@ -64,7 +67,9 @@ class IndexedDbGuestStore implements GuestStorePort {
   }
 
   dropCheckIns(entryIds: readonly string[]): Promise<void> {
-    return this.serial(async () => dropCheckIns(await this.db(), entryIds));
+    const dropped = new Set(entryIds);
+    return this.serial(async () => mutateOutbox(await this.db(), (current) =>
+      current.filter((entry) => !dropped.has(entry.entryId))));
   }
 
   private db(): Promise<IDBDatabase> {
@@ -79,16 +84,58 @@ class IndexedDbGuestStore implements GuestStorePort {
   }
 }
 
-async function appendCheckIn(db: IDBDatabase, entry: OfflineCheckInEntry): Promise<void> {
-  const current = parseOutbox(await readValue(db, OUTBOX_STORE, OUTBOX_KEY));
-  if (current.some((existing) => existing.entryId === entry.entryId)) return;
-  await writeValue(db, OUTBOX_STORE, OUTBOX_KEY, [...current, entry]);
+interface OutboxMutationState {
+  failure: unknown;
 }
 
-async function dropCheckIns(db: IDBDatabase, entryIds: readonly string[]): Promise<void> {
-  const current = parseOutbox(await readValue(db, OUTBOX_STORE, OUTBOX_KEY));
-  const dropped = new Set(entryIds);
-  await writeValue(db, OUTBOX_STORE, OUTBOX_KEY, current.filter((entry) => !dropped.has(entry.entryId)));
+type OutboxUpdate = (current: readonly OfflineCheckInEntry[]) => readonly OfflineCheckInEntry[];
+
+function mutateOutbox(db: IDBDatabase, update: OutboxUpdate): Promise<void> {
+  return new Promise((resolve, reject) => { mutateOutboxTx(db, update, resolve, reject); });
+}
+
+function mutateOutboxTx(db: IDBDatabase, update: OutboxUpdate, resolve: () => void, reject: (error: Error) => void): void {
+  const tx = db.transaction(OUTBOX_STORE, "readwrite");
+  const state: OutboxMutationState = { failure: undefined };
+  bindOutboxTx(tx, state, resolve, reject);
+  startOutboxRead(tx, update, state);
+}
+
+function bindOutboxTx(
+  tx: IDBTransaction,
+  state: OutboxMutationState,
+  resolve: () => void,
+  reject: (error: Error) => void,
+): void {
+  tx.oncomplete = () => { if (state.failure === undefined) resolve(); else reject(asError(state.failure)); };
+  tx.onabort = () => { reject(asError(state.failure ?? tx.error ?? new Error("IndexedDB transaction aborted"))); };
+  tx.onerror = () => { reject(asError(state.failure ?? tx.error ?? new Error("IndexedDB transaction failed"))); };
+}
+
+function startOutboxRead(tx: IDBTransaction, update: OutboxUpdate, state: OutboxMutationState): void {
+  const store = tx.objectStore(OUTBOX_STORE);
+  const read = store.get(OUTBOX_KEY);
+  read.onsuccess = () => { applyOutboxUpdate(tx, store, read, update, state); };
+  read.onerror = () => { failOutbox(tx, state, read.error ?? new Error("IndexedDB request failed")); };
+}
+
+function applyOutboxUpdate(
+  tx: IDBTransaction, store: IDBObjectStore, read: IDBRequest<unknown>, update: OutboxUpdate, state: OutboxMutationState,
+): void {
+  try {
+    store.put(update(parseOutbox(read.result)), OUTBOX_KEY);
+  } catch (error) {
+    failOutbox(tx, state, error);
+  }
+}
+
+function failOutbox(tx: IDBTransaction, state: OutboxMutationState, error: unknown): void {
+  state.failure = error;
+  abortTransaction(tx);
+}
+
+function asError(value: unknown): Error {
+  return value instanceof Error ? value : new Error(String(value));
 }
 
 function openGuestDb(factory: IDBFactory | undefined): Promise<IDBDatabase> {
@@ -152,10 +199,8 @@ function putDraftValue(tx: IDBTransaction, storeName: string, key: string, value
 }
 
 function abortTransaction(tx: IDBTransaction): void {
-  const abortable = tx as IDBTransaction & { abort?: () => void };
-  if (typeof abortable.abort !== "function") return;
   try {
-    abortable.abort();
+    tx.abort();
   } catch {
     return;
   }

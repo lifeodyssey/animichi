@@ -22,13 +22,16 @@ import { buildScreenshotRecognitionPart, screenshotImagesOf, screenshotCountOf }
 import { EMPTY_SCREENSHOT_RECOGNIZER, type V2ScreenshotRecognizer } from "./screenshot-recognizer.ts";
 import { InvalidInputError } from "./plan-error.ts";
 
-const MAX_SCREENSHOT_BYTE_LENGTH = 50 * 1024 * 1024;
-const MAX_SCREENSHOT_DATA_CHARS = 4096;
+export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
+const MAX_SCREENSHOT_DATA_CHARS = Math.ceil(MAX_SCREENSHOT_BYTES / 3) * 4;
+
+/** Request ceiling for a turn carrying one maximum-size screenshot. */
+export const V2_MAX_SCREENSHOT_BODY_BYTES = MAX_SCREENSHOT_DATA_CHARS + 128 * 1024;
 
 /** One bounded screenshot payload carried by the recognition stream turn. */
 export const V2ScreenshotImageSchema = z.object({
   mediaType: z.string().min(1).max(64),
-  byteLength: z.number().int().nonnegative().max(MAX_SCREENSHOT_BYTE_LENGTH),
+  byteLength: z.number().int().nonnegative().max(MAX_SCREENSHOT_BYTES),
   dataBase64: z.string().max(MAX_SCREENSHOT_DATA_CHARS),
 }).strict();
 

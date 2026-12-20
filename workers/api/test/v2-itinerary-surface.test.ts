@@ -5,8 +5,10 @@ import { createWorkerApp, type WorkerDeps } from "../src/app.ts";
 import { gatewayEnv } from "./doubles/entry-env.ts";
 import { buildScreenshotRecognitionPart } from "../src/v2/screenshot.ts";
 import { buildStreamParts } from "../src/v2/session-stream.ts";
-import { V2SessionStore } from "../src/v2/session-store.ts";
+import { MemoryV2SessionStore } from "../src/v2/session-store.ts";
 import { MemoryV2CheckInStore } from "../src/v2/check-in-store.ts";
+import { MemoryV2GuestClaimStore } from "../src/v2/guest-claim-store.ts";
+import { GUEST_TOKEN_HEADER } from "../src/v2/guest-token.ts";
 
 const POINT = { id: "a", name: "Point A", bangumi_id: "b-1", screenshot_url: "a.jpg", latitude: 35, longitude: 135 };
 const POINT_B = { ...POINT, id: "b", name: "Point B" };
@@ -27,11 +29,13 @@ function fakeCatalog(answer: (body: unknown) => Response = () => Response.json(D
 }
 
 function appWith(deps: WorkerDeps = {}) {
-  return createWorkerApp({ v2Sessions: new V2SessionStore(), ...deps });
+  return createWorkerApp({ v2Sessions: new MemoryV2SessionStore(), v2Claims: new MemoryV2GuestClaimStore(), ...deps });
 }
 
 async function send(app: ReturnType<typeof createWorkerApp>, path: string, init: RequestInit, env: unknown = gatewayEnv({ CATALOG: fakeCatalog() })): Promise<Response> {
-  return await app.request(`https://api.test${path}`, init, env as never, CTX);
+  const headers = new Headers(init.headers);
+  headers.set(GUEST_TOKEN_HEADER, "guest-token-surface");
+  return await app.request(`https://api.test${path}`, { ...init, headers }, env as never, CTX);
 }
 
 function sseParts(text: string): unknown[] {
@@ -108,7 +112,7 @@ void test("stream route rejects an invalid body and keeps fresh GET streams heal
   const parts = sseParts(await fresh.text());
   assert.equal(parts.some((part) => (part as { type: string }).type === "session_error"), false);
   assert.equal(SessionStreamPartV2Schema.safeParse(parts[0]).success, true);
-  const store = new V2SessionStore();
+  const store = new MemoryV2SessionStore();
   const expiring = createWorkerApp({ v2Sessions: store });
   store.expire("nope");
   const expired = await send(expiring, "/v1/v2/sessions/nope/stream", { method: "GET" });
@@ -128,10 +132,12 @@ void test("swap route uses the recorded session group and rejects missing groups
   assert.equal((await expired.json<{ reason: string }>()).reason, "session_expired");
 });
 
-void test("session message route validates the open turn's text", async () => {
+void test("session message route validates the open turn's text and streams the parts", async () => {
   const app = appWith();
   const ok = await send(app, "/v1/v2/sessions/s-1/messages", jsonInit({ text: "hello" }));
-  assert.equal(ok.status, 204);
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get("content-type") ?? "", /text\/event-stream/);
+  assert.equal(sseParts(await ok.text()).length > 0, true);
   const bad = await send(app, "/v1/v2/sessions/s-1/messages", jsonInit({ text: "" }));
   assert.equal(bad.status, 400);
 });
@@ -160,7 +166,9 @@ void test("outbox sync validates the bounded batch, auth status reads identity, 
   const status = await send(app, "/v1/v2/auth/status", { method: "GET" });
   assert.deepEqual(await status.json(), { status: "signed_in", accountId: "u1" });
   const claim = await send(app, "/v1/v2/guest/claim", jsonInit({ deviceId: "dev-1" }));
-  assert.equal(claim.status, 204);
+  assert.equal(claim.status, 200);
+  const claimBody = await claim.json<{ claimedRouteId: string }>();
+  assert.equal(typeof claimBody.claimedRouteId, "string");
   const unauth = appWith({ authenticate: () => Promise.resolve({ ok: false, reason: "absent" }) });
   const refused = await send(unauth, "/v1/v2/guest/claim", jsonInit({ deviceId: "dev-1" }));
   assert.equal(refused.status, 401);

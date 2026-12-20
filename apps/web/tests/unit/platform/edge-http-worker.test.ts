@@ -11,7 +11,6 @@ import { createRealWorkerEdge } from "./_real-worker-edge";
 import { POINT_A, TEST_DRAFT } from "./fixtures";
 
 const ENTRY = { entryId: "e-1", pointId: "a", checkedInAt: "2026-12-20T00:00:00.000Z" };
-const STREAM_PATH = "https://edge.test/v1/v2/sessions/s-sse/messages";
 
 type EdgeFetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 
@@ -19,21 +18,25 @@ function gatewayFor(fetchImpl: EdgeFetch): WorkbenchGatewayPort {
   return createEdgeHttpWorkbenchGateway({ baseUrl: "https://edge.test", fetchImpl });
 }
 
-async function collectParts(gateway: WorkbenchGatewayPort, sessionId: string): Promise<SessionStreamPartV2[]> {
-  const transport = await gateway.openSessionStream(sessionId);
-  const parts: SessionStreamPartV2[] = [];
-  for await (const part of transport.parts) parts.push(part);
-  transport.close();
-  return parts;
+async function readUntil(
+  parts: AsyncIterable<SessionStreamPartV2>,
+  done: (part: SessionStreamPartV2) => boolean,
+): Promise<SessionStreamPartV2[]> {
+  const iterator = parts[Symbol.asyncIterator]();
+  const collected: SessionStreamPartV2[] = [];
+  for (;;) {
+    const next = await iterator.next();
+    if (next.done) return collected;
+    collected.push(next.value);
+    if (done(next.value)) return collected;
+  }
 }
 
-async function postPlanningMessage(fetchImpl: EdgeFetch): Promise<void> {
-  const response = await fetchImpl(STREAM_PATH, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text: "plan", request: { pointIds: ["a", "b"] } }),
-  });
-  expect(response.status).toBe(204);
+async function seedSessionDraft(gateway: WorkbenchGatewayPort, sessionId: string): Promise<void> {
+  await gateway.planGuestItinerary({ pointIds: ["a", "b"] });
+  const transport = await gateway.openSessionStream(sessionId);
+  await transport.send("plan");
+  transport.close();
 }
 
 function runtimePorts(workbench: WorkbenchGatewayPort, guestStore: GuestStorePort): V4RuntimePorts {
@@ -46,19 +49,36 @@ function runtimePorts(workbench: WorkbenchGatewayPort, guestStore: GuestStorePor
   };
 }
 
-describe("edge-http over the real workers/api v2 HTTP handler", () => {
-  it("opens a fresh stream, records a planned draft with micro-block, swaps, and syncs outbox idempotently", async () => {
+describe("edge-http live stream delivery", () => {
+  it("delivers message parts on the same live iterator, replays, swaps, and syncs outbox idempotently", async () => {
     const edge = createRealWorkerEdge({ draft: TEST_DRAFT });
     const gateway = gatewayFor(edge.fetchImpl);
-    const fresh = await collectParts(gateway, "s-e2e");
-    expect(fresh.some((part) => part.type === "session_error")).toBe(false);
     await gateway.planGuestItinerary({ pointIds: ["a", "b"] });
-    const transport = await gateway.openSessionStream("s-e2e");
-    await transport.send("plan");
+    const transport = await gateway.openSessionStream("s-live");
+    const received = await (async () => {
+      const iterator = transport.parts[Symbol.asyncIterator]();
+      const seen: SessionStreamPartV2[] = [];
+      const first = await iterator.next();
+      if (!first.done) seen.push(first.value);
+      const sending = transport.send("plan");
+      while (!seen.some((part) => part.type === "itinerary_draft")) {
+        const next = await iterator.next();
+        if (next.done) break;
+        seen.push(next.value);
+      }
+      await sending;
+      while (!seen.some((part) => part.type === "micro_block")) {
+        const next = await iterator.next();
+        if (next.done) break;
+        seen.push(next.value);
+      }
+      return seen;
+    })();
+    expect(received.map((part) => part.type)).toEqual(expect.arrayContaining(["fox_stage", "itinerary_draft", "micro_block"]));
     transport.close();
-    const parts = await collectParts(gateway, "s-e2e");
-    expect(parts.map((part) => part.type)).toEqual(expect.arrayContaining(["fox_stage", "itinerary_draft", "micro_block"]));
-    const swapped = await gateway.swapStop({ sessionId: "s-e2e", groupId: "a", replacementPointId: "b" });
+    const replayed = await readUntil((await gateway.openSessionStream("s-live")).parts, (part) => part.type === "micro_block");
+    expect(replayed.map((part) => part.type)).toEqual(expect.arrayContaining(["fox_stage", "itinerary_draft", "micro_block"]));
+    const swapped = await gateway.swapStop({ sessionId: "s-live", groupId: "a", replacementPointId: "b" });
     expect(swapped.outcome).toBe("swapped");
     const first = await gateway.syncCheckInOutbox({ deviceId: "dev-1", entries: [ENTRY] });
     expect(first.results).toEqual([{ entryId: "e-1", status: "accepted" }]);
@@ -66,11 +86,13 @@ describe("edge-http over the real workers/api v2 HTTP handler", () => {
     expect(again.results).toEqual([{ entryId: "e-1", status: "already_applied" }]);
     expect(edge.checkIns.size()).toBe(1);
   });
+});
 
+describe("edge-http session runtime over the real workers/api v2 HTTP handler", () => {
   it("saves an SSE-delivered draft with all anchor and member point_ids before and after swap or reconnect", async () => {
     const edge = createRealWorkerEdge({ draft: TEST_DRAFT });
     const gateway = gatewayFor(edge.fetchImpl);
-    await postPlanningMessage(edge.fetchImpl);
+    await seedSessionDraft(gateway, "s-sse");
     const guestStore = createMemoryGuestStore();
     const session = createItinerarySession({ sessionId: "s-sse", ports: runtimePorts(gateway, guestStore), deviceId: "dev-1" });
     await vi.waitFor(() => { expect(session.snapshot().clusters).toHaveLength(1); });

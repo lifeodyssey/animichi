@@ -12,9 +12,9 @@ async function checkPlanAndSwap(create: CreateGateway): Promise<void> {
   expect(draft.totalPointCount).toBeLessThanOrEqual(50);
   const transport = await gateway.openSessionStream("s-1");
   await transport.send("plan");
-  transport.close();
-  const recorded = await readParts(gateway, "s-1");
+  const recorded = await readUntilPart(transport.parts, (part) => part.type === "itinerary_draft");
   expect(recorded.some((part) => part.type === "itinerary_draft")).toBe(true);
+  transport.close();
   const group = firstGroup(draft);
   const candidate = group.swapCandidates[0];
   expect(candidate).toBeDefined();
@@ -26,22 +26,30 @@ async function checkPlanAndSwap(create: CreateGateway): Promise<void> {
   expect(missing).toEqual({ outcome: "rejected", reason: "not_a_candidate" });
 }
 
-async function readParts(gateway: WorkbenchGatewayPort, sessionId: string): Promise<SessionStreamPartV2[]> {
-  const transport = await gateway.openSessionStream(sessionId);
-  const parts: SessionStreamPartV2[] = [];
-  for await (const part of transport.parts) parts.push(part);
-  transport.close();
-  return parts;
+async function readUntilPart(
+  parts: AsyncIterable<SessionStreamPartV2>,
+  done: (part: SessionStreamPartV2) => boolean,
+): Promise<SessionStreamPartV2[]> {
+  const iterator = parts[Symbol.asyncIterator]();
+  const collected: SessionStreamPartV2[] = [];
+  for (;;) {
+    const next = await iterator.next();
+    if (next.done) return collected;
+    collected.push(next.value);
+    expect(SessionStreamPartV2Schema.safeParse(next.value).success).toBe(true);
+    if (done(next.value)) return collected;
+  }
 }
 
 async function checkStream(create: CreateGateway): Promise<void> {
   const gateway = await create();
-  const parts = await readParts(gateway, "s-1");
-  expect(parts.length).toBeGreaterThan(0);
-  for (const part of parts) expect(SessionStreamPartV2Schema.safeParse(part).success).toBe(true);
   const transport = await gateway.openSessionStream("s-1");
-  await transport.send("hello");
-  expect(() => { transport.close(); }).not.toThrow();
+  const seen = await readUntilPart(transport.parts, () => true);
+  expect(seen.length).toBeGreaterThan(0);
+  transport.close();
+  const live = await gateway.openSessionStream("s-1");
+  await live.send("hello");
+  expect(() => { live.close(); }).not.toThrow();
 }
 
 async function checkRecognition(create: CreateGateway): Promise<void> {

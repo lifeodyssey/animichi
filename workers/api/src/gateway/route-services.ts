@@ -17,6 +17,7 @@ import type { AgentTierGates } from "./agent-tier-route.ts";
 import type { RouteCall } from "./route-table.ts";
 import type { V2SessionStorePort } from "../v2/session-store.ts";
 import type { V2CheckInStore } from "../v2/check-in-store.ts";
+import type { V2GuestClaimStore } from "../v2/guest-claim-store.ts";
 import type { V2ScreenshotRecognizer } from "../v2/screenshot-recognizer.ts";
 
 // ── EDGE-1 #963: what serves each of the gateway's own routes ──────────────
@@ -31,11 +32,18 @@ import type { V2ScreenshotRecognizer } from "../v2/screenshot-recognizer.ts";
 /** The gates one app instance shares across every route it serves. */
 export interface GatewayDeps extends AgentTierGates {
   sessionAdoption?: SessionAdoptionStore;
-  v2Sessions: V2SessionStorePort;
+  /** Injected store; production resolves the durable EdgeGuard store from each request's env. */
+  v2Sessions?: V2SessionStorePort;
+  /** Per-app in-memory fallback when a minimal unit environment has no EDGE_GUARD binding. */
+  v2SessionFallback: V2SessionStorePort;
   /** Injected test seam; production resolves the durable store from each request's env. */
   v2CheckIns?: V2CheckInStore;
   /** Per-app in-memory fallback when a minimal unit environment has no EDGE_GUARD binding. */
   v2CheckInFallback: V2CheckInStore;
+  /** Injected test seam; production resolves the durable store from each request's env. */
+  v2Claims?: V2GuestClaimStore;
+  /** Per-app in-memory fallback when a minimal unit environment has no EDGE_GUARD binding. */
+  v2ClaimFallback: V2GuestClaimStore;
   v2Screenshots: V2ScreenshotRecognizer;
 }
 

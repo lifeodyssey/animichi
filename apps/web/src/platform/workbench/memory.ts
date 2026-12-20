@@ -115,7 +115,7 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
   saveRoute(draftId: string, title: string, pointIds?: readonly string[], _signal?: AbortSignal): Promise<SavedRouteSummary> {
     const ids = resolvePointIds(pointIds, this.draftPoints.get(draftId));
     if (ids.length === 0) return Promise.reject(new RangeError("saveRoute requires at least one point ID"));
-    const key = `${draftId}:${title}`;
+    const key = JSON.stringify({ draftId, title, pointIds: ids });
     const existing = this.routeKeys.get(key);
     if (existing !== undefined) return Promise.resolve(this.routeById(existing) ?? this.createRoute(title, key, ids.length));
     return Promise.resolve(this.createRoute(title, key, ids.length));

@@ -6,6 +6,7 @@ import type { GatewayApp } from "../src/gateway/router.ts";
 import { EdgeGuard } from "../src/protect/edge-guard.ts";
 import type { GuardNamespace } from "../src/protect/guard-store.ts";
 import { v2CheckInShardName } from "../src/v2/check-in-store.ts";
+import { GUEST_TOKEN_HEADER } from "../src/v2/guest-token.ts";
 
 const CTX = { waitUntil: (promise: Promise<unknown>) => { void promise; }, passThroughOnException: () => undefined } as unknown as ExecutionContext;
 
@@ -88,11 +89,21 @@ function persistentGuard(): PersistentGuard {
     shards.set(name, created);
     return created;
   };
+  const kv = new Map<string, unknown>();
+  let alarmAt: number | null = null;
   const namespace: GuardNamespace = {
     idFromName: (name: string) => name as unknown as DurableObjectId,
     get: (id: DurableObjectId) => {
       const backing = shardFor(String(id));
-      const state = { storage: { sql: backing.sql } as unknown as DurableObjectStorage } as unknown as DurableObjectState;
+      const storage = {
+        sql: backing.sql,
+        get: (key: string) => Promise.resolve(kv.get(key)),
+        put: (key: string, value: unknown) => { kv.set(key, value); return Promise.resolve(); },
+        delete: (key: string) => Promise.resolve(kv.delete(key)),
+        getAlarm: () => Promise.resolve(alarmAt),
+        setAlarm: (at: number) => { alarmAt = at; return Promise.resolve(); },
+      };
+      const state = { storage } as unknown as DurableObjectState;
       const guard = new EdgeGuard(state, {});
       return { fetch: (request: Request) => guard.fetch(request) };
     },
@@ -113,7 +124,11 @@ async function syncBatch(
   env: never,
   body: unknown,
 ): Promise<{ status: number; body: { results: { entryId: string; status: string; reason?: string }[] } }> {
-  const init = { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) };
+  const init = {
+    method: "POST",
+    headers: { "content-type": "application/json", [GUEST_TOKEN_HEADER]: "guest-token-persist" },
+    body: JSON.stringify(body),
+  };
   const response = await app.request("https://api.test/v1/v2/check-in-outbox/sync", init, env, CTX);
   return { status: response.status, body: await response.json() };
 }

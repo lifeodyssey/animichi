@@ -56,6 +56,36 @@ describe("share adapter details", () => {
     await expect(adapter.exportCard({ draftId: "d-1", title: "Kyoto", sanitizedPhotoBlob: new Blob(["x"]) })).rejects.toThrow("createImageBitmap");
   });
 
+  it("browser adapter falls back to a DOM canvas and reports a null blob export", async () => {
+    const context = {
+      fillStyle: "", font: "",
+      fillRect: vi.fn(), fillText: vi.fn(), drawImage: vi.fn(),
+    };
+    let nextBlob: Blob | null = new Blob(["html-card"], { type: "image/png" });
+    const canvas = {
+      width: 0,
+      height: 0,
+      getContext: () => context,
+      toBlob: (callback: (blob: Blob | null) => void) => { callback(nextBlob); },
+    };
+    vi.stubGlobal("OffscreenCanvas", undefined);
+    vi.stubGlobal("document", { createElement: () => canvas as unknown as HTMLCanvasElement });
+    const adapter = createBrowserShareExportAdapter();
+    const blob = await adapter.exportCard({ draftId: "d-1", title: "Kyoto", sanitizedPhotoBlob: undefined });
+    expect(blob.size).toBeGreaterThan(0);
+    nextBlob = null;
+    await expect(adapter.exportCard({ draftId: "d-1", title: "Kyoto", sanitizedPhotoBlob: undefined }))
+      .rejects.toThrow("Canvas export produced no blob");
+  });
+
+  it("browser adapter fails closed when no canvas implementation exists", async () => {
+    vi.stubGlobal("OffscreenCanvas", undefined);
+    vi.stubGlobal("document", undefined);
+    const adapter = createBrowserShareExportAdapter();
+    await expect(adapter.exportCard({ draftId: "d-1", title: "Kyoto", sanitizedPhotoBlob: undefined }))
+      .rejects.toThrow("Share card canvas is unavailable");
+  });
+
   it("capture adapter records each shared card", async () => {
     const adapter = createCaptureShareExportAdapter();
     const blob = await adapter.exportCard({ draftId: "d-1", title: "Kyoto", sanitizedPhotoBlob: undefined });

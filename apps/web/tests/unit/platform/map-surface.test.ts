@@ -35,12 +35,30 @@ describe("maplibre map surface adapter details", () => {
     expect(adapter.status()).toBe("failed");
   });
 
+  it("applies a sync queued before mount load fires", async () => {
+    const adapter = createMapLibreSurfaceAdapter({ style: TEST_STYLE });
+    const point = { id: "a", name: "A", bangumi_id: "b", screenshot_url: "", latitude: 35, longitude: 135 };
+    adapter.syncPoints([point], "labels");
+    await adapter.mount(document.createElement("div"));
+    await vi.waitFor(() => { expect(adapter.status()).toBe("ready"); });
+    expect(fakeMapState.instances[0]?.addedLayers).toEqual([{ id: "itineraryLine", beforeId: "labels" }]);
+  });
+
+  it("marks failed and rethrows when the map constructor fails", async () => {
+    fakeMapState.throwOnConstruct = true;
+    const adapter = createMapLibreSurfaceAdapter({ style: TEST_STYLE });
+    await expect(adapter.mount(document.createElement("div"))).rejects.toThrow("webgl unavailable");
+    expect(adapter.status()).toBe("failed");
+  });
+
   it("headless inspection records the last synchronized points and camera targets", async () => {
     const adapter = createHeadlessMapSurfaceAdapter();
     await adapter.mount(document.createElement("div"));
-    adapter.syncPoints([], "labels");
+    const point = { id: "a", name: "A", bangumi_id: "bg", screenshot_url: "", latitude: 35, longitude: 135 };
+    adapter.syncPoints([point], "labels");
     adapter.focus({ center: [135, 35], zoom: 10 });
     adapter.fitBounds({ west: 135, south: 35, east: 136, north: 36 });
+    expect(adapter.points()).toEqual([point]);
     expect(adapter.firstSymbolId()).toBe("labels");
     expect(adapter.focusTarget()).toEqual({ center: [135, 35], zoom: 10 });
     expect(adapter.boundsTarget()).toEqual({ west: 135, south: 35, east: 136, north: 36 });

@@ -1,17 +1,20 @@
 /**
- * Persistable seam for v2 offline check-in outbox entries.
- * Entries are keyed idempotently by `(deviceId, entryId)`; a repeat replay
- * answers `already_applied` without duplicating stored state. A Worker env
- * can inject a Durable Object / KV / SQL-backed implementation of the same
- * port so non-sticky isolates share one durable store.
+ * Persistable seam for v2 offline check-in outbox entries and device
+ * ownership. Entries are keyed idempotently by `(deviceId, entryId)`; a
+ * repeat replay answers `already_applied` without duplicating stored state.
+ * The device's owner capability digest is bound on the first sync and every
+ * later read/write must match it or the claimed authenticated user.
  */
 
 import type { CheckInOutboxEntry } from "@animichi/contract";
 import { z } from "zod";
 import { guardCall } from "../protect/guard-call-pure.ts";
+import { authorizeFirst, authorizeOwner, constantTimeEqual, type V2AccessDecision, type V2GuestAccess } from "./guest-token.ts";
 
 /** Internal Durable Object path for per-device v2 check-in persistence. */
 export const V2_CHECK_IN_PATH = "/v2-check-ins";
+/** Internal Durable Object path for device ownership verification/claiming. */
+export const V2_CHECK_IN_OWNER_PATH = "/v2-check-in-owner";
 
 /** The dedicated check-in shard name; never collides with `rate:` or `budget`. */
 export function v2CheckInShardName(deviceId: string): string {
@@ -32,12 +35,21 @@ export interface V2CheckInEntryResult {
   readonly reason?: string;
 }
 
+export type V2CheckInFailReason = "unauthenticated" | "forbidden";
+export type V2CheckInApplyResult =
+  | { readonly ok: true; readonly results: readonly V2CheckInEntryResult[] }
+  | { readonly ok: false; readonly reason: V2CheckInFailReason };
+export type V2DeviceVerifyResult = "match" | "unbound" | "denied";
+
 /** Persistence port for v2 check-in outbox replay. */
 export interface V2CheckInStore {
   apply(
     deviceId: string,
     entries: readonly CheckInOutboxEntry[],
-  ): Promise<readonly V2CheckInEntryResult[]> | readonly V2CheckInEntryResult[];
+    access: V2GuestAccess,
+  ): Promise<V2CheckInApplyResult> | V2CheckInApplyResult;
+  verifyDevice(deviceId: string, tokenDigest: string | undefined): Promise<V2DeviceVerifyResult> | V2DeviceVerifyResult;
+  claimDevice(deviceId: string, userId: string, tokenDigest: string | undefined): Promise<void> | void;
 }
 
 export type V2CheckInFailure = (deviceId: string, entry: CheckInOutboxEntry) => string | undefined;
@@ -47,17 +59,44 @@ export interface MemoryV2CheckInStoreOptions {
   readonly fail?: V2CheckInFailure;
 }
 
+interface DeviceOwner {
+  readonly tokenDigest: string | undefined;
+  readonly userId: string | undefined;
+}
+
 /** Default in-process store for tests and single-isolate development. */
 export class MemoryV2CheckInStore implements V2CheckInStore {
   private readonly applied = new Map<string, Map<string, CheckInOutboxEntry>>();
+  private readonly owners = new Map<string, DeviceOwner>();
   private readonly fail: V2CheckInFailure | undefined;
 
   constructor(options: MemoryV2CheckInStoreOptions = {}) {
     this.fail = options.fail;
   }
 
-  apply(deviceId: string, entries: readonly CheckInOutboxEntry[]): readonly V2CheckInEntryResult[] {
-    return entries.map((entry) => this.applyOne(deviceId, entry));
+  apply(
+    deviceId: string,
+    entries: readonly CheckInOutboxEntry[],
+    access: V2GuestAccess,
+  ): V2CheckInApplyResult {
+    const owner = this.authorizeForWrite(deviceId, access);
+    if (owner !== "allowed") return { ok: false, reason: owner === "unauthenticated" ? "unauthenticated" : "forbidden" };
+    return { ok: true, results: entries.map((entry) => this.applyOne(deviceId, entry)) };
+  }
+
+  verifyDevice(deviceId: string, tokenDigest: string | undefined): V2DeviceVerifyResult {
+    const owner = this.owners.get(deviceId);
+    if (owner === undefined) return "unbound";
+    if (tokenDigest === undefined || owner.tokenDigest === undefined) return "denied";
+    return constantTimeEqual(owner.tokenDigest, tokenDigest) ? "match" : "denied";
+  }
+
+  claimDevice(deviceId: string, userId: string, tokenDigest: string | undefined): void {
+    const owner = this.owners.get(deviceId);
+    this.owners.set(deviceId, {
+      tokenDigest: owner?.tokenDigest ?? tokenDigest,
+      userId,
+    });
   }
 
   has(deviceId: string, entryId: string): boolean {
@@ -68,6 +107,17 @@ export class MemoryV2CheckInStore implements V2CheckInStore {
     let total = 0;
     for (const entries of this.applied.values()) total += entries.size;
     return total;
+  }
+
+  private authorizeForWrite(deviceId: string, access: V2GuestAccess): V2AccessDecision {
+    const owner = this.owners.get(deviceId);
+    if (owner === undefined) {
+      const decision = authorizeFirst(access);
+      if (decision !== "allowed") return decision;
+      this.owners.set(deviceId, { tokenDigest: access.tokenDigest, userId: access.userId });
+      return "allowed";
+    }
+    return authorizeOwner(owner, access);
   }
 
   private applyOne(deviceId: string, entry: CheckInOutboxEntry): V2CheckInEntryResult {
@@ -97,6 +147,8 @@ const StoredEntryResultSchema = z.object({
 });
 
 const StoredResultsSchema = z.object({ results: z.array(StoredEntryResultSchema) });
+const StoredDenialSchema = z.object({ reason: z.enum(["unauthenticated", "forbidden"]) });
+const StoredVerifySchema = z.object({ verdict: z.enum(["match", "unbound", "denied"]) });
 
 /** SQLite-backed store routed per device through the existing `EDGE_GUARD` Durable Object. */
 export class DurableObjectV2CheckInStore<Id = unknown> implements V2CheckInStore {
@@ -109,35 +161,74 @@ export class DurableObjectV2CheckInStore<Id = unknown> implements V2CheckInStore
   async apply(
     deviceId: string,
     entries: readonly CheckInOutboxEntry[],
-  ): Promise<readonly V2CheckInEntryResult[]> {
-    if (entries.length === 0) return [];
+    access: V2GuestAccess,
+  ): Promise<V2CheckInApplyResult> {
+    if (entries.length === 0) return { ok: true, results: [] };
     const shard = this.namespace.get(this.namespace.idFromName(v2CheckInShardName(deviceId)));
-    const response = await guardCall(shard, checkInRequest(deviceId, entries));
+    const response = await guardCall(shard, checkInRequest(deviceId, entries, access));
+    if (response === null) {
+      return { ok: true, results: entries.map((entry) => ({ entryId: entry.entryId, status: "failed", reason: "storage_unavailable" })) };
+    }
+    if (response.status === 401 || response.status === 403) {
+      const denial = StoredDenialSchema.safeParse(await safeReadJson(response));
+      return {
+        ok: false,
+        reason: denial.success ? denial.data.reason : response.status === 401 ? "unauthenticated" : "forbidden",
+      };
+    }
     const results = await parseCheckInResults(response);
     if (results !== null && results.length === entries.length
       && results.every((result, index) => result.entryId === entries[index]?.entryId)) {
-      return results;
+      return { ok: true, results };
     }
-    return entries.map((entry) => ({ entryId: entry.entryId, status: "failed", reason: "storage_unavailable" }));
+    return { ok: true, results: entries.map((entry) => ({ entryId: entry.entryId, status: "failed", reason: "storage_unavailable" })) };
+  }
+
+  async verifyDevice(deviceId: string, tokenDigest: string | undefined): Promise<V2DeviceVerifyResult> {
+    const shard = this.namespace.get(this.namespace.idFromName(v2CheckInShardName(deviceId)));
+    const response = await guardCall(shard, ownerRequest({ action: "verify", deviceId, tokenDigest }));
+    if (response === null || !response.ok) return "denied";
+    const parsed = StoredVerifySchema.safeParse(await safeReadJson(response));
+    return parsed.success ? parsed.data.verdict : "denied";
+  }
+
+  async claimDevice(deviceId: string, userId: string, tokenDigest: string | undefined): Promise<void> {
+    const shard = this.namespace.get(this.namespace.idFromName(v2CheckInShardName(deviceId)));
+    await guardCall(shard, ownerRequest({ action: "claim", deviceId, userId, tokenDigest }));
   }
 }
 
-function checkInRequest(deviceId: string, entries: readonly CheckInOutboxEntry[]): Request {
+function checkInRequest(deviceId: string, entries: readonly CheckInOutboxEntry[], access: V2GuestAccess): Request {
+  const body = {
+    deviceId,
+    entries,
+    access: {
+      ...(access.tokenDigest === undefined ? {} : { tokenDigest: access.tokenDigest }),
+      ...(access.userId === undefined ? {} : { userId: access.userId }),
+    },
+  };
   return new Request(`${V2_CHECK_IN_ORIGIN}${V2_CHECK_IN_PATH}`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ deviceId, entries }),
+    body: JSON.stringify(body),
+  });
+}
+
+function ownerRequest(body: Record<string, unknown>): Request {
+  return new Request(`${V2_CHECK_IN_ORIGIN}${V2_CHECK_IN_OWNER_PATH}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 
 async function parseCheckInResults(response: Response | null): Promise<readonly V2CheckInEntryResult[] | null> {
   if (response === null || !response.ok) return null;
-  const payload = await readJson(response);
-  const parsed = StoredResultsSchema.safeParse(payload);
+  const parsed = StoredResultsSchema.safeParse(await safeReadJson(response));
   return parsed.success ? parsed.data.results : null;
 }
 
-async function readJson(response: Response): Promise<unknown> {
+async function safeReadJson(response: Response): Promise<unknown> {
   try {
     return await response.json();
   } catch {

@@ -6,7 +6,8 @@ import {
   type ItineraryDraftPart,
 } from "@animichi/contract";
 import { MemoryV2CheckInStore, type V2CheckInFailure } from "../../../../../workers/api/src/v2/check-in-store.ts";
-import { V2SessionStore } from "../../../../../workers/api/src/v2/session-store.ts";
+import { MemoryV2GuestClaimStore } from "../../../../../workers/api/src/v2/guest-claim-store.ts";
+import { MemoryV2SessionStore } from "../../../../../workers/api/src/v2/session-store.ts";
 import { EMPTY_SCREENSHOT_RECOGNIZER, type V2ScreenshotRecognizer } from "../../../../../workers/api/src/v2/screenshot-recognizer.ts";
 import { handleV2Request, type V2SurfaceDeps } from "../../../../../workers/api/src/v2/surface.ts";
 import { TEST_DRAFT } from "./fixtures";
@@ -28,15 +29,16 @@ export interface RealWorkerEdgeOptions {
 
 export interface RealWorkerEdge {
   readonly fetchImpl: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
-  readonly sessions: V2SessionStore;
+  readonly sessions: MemoryV2SessionStore;
   readonly checkIns: MemoryV2CheckInStore;
   readonly savedRouteBodies: SavedRouteBody[];
 }
 
 /** Route the real edge-http adapter into the real workers/api v2 HTTP routes. */
 export function createRealWorkerEdge(options: RealWorkerEdgeOptions = {}): RealWorkerEdge {
-  const sessions = new V2SessionStore();
+  const sessions = new MemoryV2SessionStore();
   const checkIns = new MemoryV2CheckInStore({ fail: options.failCheckIn });
+  const claims = new MemoryV2GuestClaimStore();
   const savedRouteBodies: SavedRouteBody[] = [];
   const savedRoutes = savedRouteStore(savedRouteBodies);
   const users = { fetch: (request: Request) => savedRoutes.handle(request) };
@@ -45,6 +47,7 @@ export function createRealWorkerEdge(options: RealWorkerEdgeOptions = {}): RealW
     env: { CATALOG: catalog },
     sessions,
     checkIns,
+    claims,
     screenshots: options.recognizer ?? EMPTY_SCREENSHOT_RECOGNIZER,
     authenticate: () => Promise.resolve({ ok: true, userId: "u1", userType: "human" }),
   };

@@ -37,7 +37,36 @@ const OUTBOX_SYNC_PATH = "/v1/v2/check-in-outbox/sync";
 const AUTH_STATUS_PATH = "/v1/v2/auth/status";
 const GUEST_CLAIM_PATH = "/v1/v2/guest/claim";
 const SAVED_ROUTES_PATH = "/v1/users/saved-routes";
-const MAX_SCREENSHOT_SAMPLE_BYTES = 512;
+export const GUEST_TOKEN_HEADER = "X-Animichi-Guest-Token";
+export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
+const BASE64_CHUNK_BYTES = 0x2000;
+
+/** Raised when a v2 transport answers with a non-2xx status; carries the envelope fields. */
+export class EdgeHttpError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+    readonly code?: string,
+    readonly retryAfterSeconds?: number,
+    readonly serverMessage?: string,
+  ) {
+    super(message);
+    this.name = "EdgeHttpError";
+  }
+}
+
+/** Raised before upload when a screenshot exceeds the documented 5 MiB ceiling. */
+export class ScreenshotTooLargeError extends Error {
+  readonly byteLength: number;
+  readonly maxBytes: number;
+
+  constructor(byteLength: number) {
+    super(`Screenshot is ${String(byteLength)} bytes; the maximum is ${String(MAX_SCREENSHOT_BYTES)}`);
+    this.name = "ScreenshotTooLargeError";
+    this.byteLength = byteLength;
+    this.maxBytes = MAX_SCREENSHOT_BYTES;
+  }
+}
 
 const AuthStatusViewSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("pending") }),
@@ -54,6 +83,13 @@ const OutboxEntryResultSchema = z.object({
   reason: z.string().optional(),
 }).strict();
 const OutboxSyncResultSchema = z.object({ results: z.array(OutboxEntryResultSchema) }).strict();
+const ErrorEnvelopeSchema = z.object({
+  error: z.object({
+    code: z.string(),
+    message: z.string(),
+    retry_after_seconds: z.number(),
+  }).partial().optional(),
+});
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type HeaderSource = () => Promise<Readonly<Record<string, string>>> | Readonly<Record<string, string>>;
@@ -62,12 +98,15 @@ export interface EdgeHttpWorkbenchOptions {
   readonly baseUrl?: string;
   readonly fetchImpl?: FetchLike;
   readonly headers?: HeaderSource;
+  /** Injectable capability token; a cryptographically random one is minted otherwise. */
+  readonly guestToken?: string;
 }
 
 interface GatewayContext {
   readonly baseUrl: string | undefined;
   readonly fetch: FetchLike;
   readonly headers: HeaderSource | undefined;
+  readonly guestToken: string;
 }
 
 interface ScreenshotPayload {
@@ -82,6 +121,7 @@ export function createEdgeHttpWorkbenchGateway(options: EdgeHttpWorkbenchOptions
     baseUrl: options.baseUrl,
     fetch: options.fetchImpl ?? defaultFetch,
     headers: options.headers,
+    guestToken: options.guestToken ?? createGuestToken(),
   });
 }
 
@@ -89,6 +129,8 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   private readonly ctx: GatewayContext;
   private readonly draftPoints = new Map<string, readonly string[]>();
   private lastRequest: GuestItineraryRequest | undefined;
+  private lastSessionId: string | undefined;
+  private lastDraftId: string | undefined;
 
   constructor(ctx: GatewayContext) {
     this.ctx = ctx;
@@ -98,6 +140,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     const draft = await jsonRequest(this.ctx, PLAN_PATH, "POST", request, ItineraryDraftPartSchema);
     this.draftPoints.set(draft.draftId, uniqueIds(request.pointIds));
     this.lastRequest = request;
+    this.lastDraftId = draft.draftId;
     return draft;
   }
 
@@ -108,10 +151,37 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   async openSessionStream(sessionId: string, signal?: AbortSignal): Promise<SessionStreamTransport> {
     const controller = new AbortController();
     const unlink = linkAbort(signal, controller);
-    const response = await gatewayFetch(this.ctx, sessionPath(sessionId, "/stream"), { signal: controller.signal });
-    if (response.ok) return this.streamFor(sessionId, response, controller, unlink);
-    unlink();
-    throw new Error(`Session stream answered ${String(response.status)}`);
+    const response = await this.openReplay(sessionId, controller.signal, unlink);
+    this.lastSessionId = sessionId;
+    const queue = new PartQueue();
+    controller.signal.addEventListener("abort", () => { queue.close(); }, { once: true });
+    this.startPump(response, controller.signal, queue);
+    return this.streamFor(sessionId, controller, unlink, queue);
+  }
+
+  private async openReplay(sessionId: string, signal: AbortSignal, unlink: () => void): Promise<Response> {
+    const path = sessionPath(sessionId, "/stream");
+    const response = await gatewayFetch(this.ctx, path, { method: "GET", signal });
+    if (!response.ok) {
+      unlink();
+      throw await errorForResponse(response, `GET ${path}`);
+    }
+    return response;
+  }
+
+  private startPump(response: Response, signal: AbortSignal, queue: PartQueue): void {
+    const body = responseBody(response);
+    if (body !== null) void this.pumpInto(body, signal, queue);
+  }
+
+  private streamFor(
+    sessionId: string, controller: AbortController, unlink: () => void, queue: PartQueue,
+  ): SessionStreamTransport {
+    return {
+      parts: queue,
+      send: (text) => this.sendMessage(sessionId, text, controller.signal, queue),
+      close: () => { queue.close(); controller.abort(); unlink(); },
+    };
   }
 
   async recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult> {
@@ -134,7 +204,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
 
   async deleteSavedRoute(routeId: string): Promise<void> {
     const response = await gatewayFetch(this.ctx, `${SAVED_ROUTES_PATH}/${encodeURIComponent(routeId)}`, { method: "DELETE" });
-    ensureOk(response, "deleteSavedRoute");
+    await ensureOk(response, `DELETE ${SAVED_ROUTES_PATH}`);
   }
 
   syncCheckInOutbox(batch: CheckInOutboxBatchRequest, signal?: AbortSignal): Promise<CheckInOutboxSyncResult> {
@@ -146,17 +216,14 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   }
 
   claimGuestDraft(deviceId: string, signal?: AbortSignal): Promise<void> {
-    return postNoContent(this.ctx, GUEST_CLAIM_PATH, { deviceId }, signal);
+    return postNoContent(this.ctx, GUEST_CLAIM_PATH, this.claimBody(deviceId), signal);
   }
 
-  private streamFor(
-    sessionId: string, response: Response, controller: AbortController, unlink: () => void,
-  ): SessionStreamTransport {
-    const parts = response.body === null ? emptyIterable() : this.recordDraftParts(sseParts(response.body, controller.signal));
+  private claimBody(deviceId: string): Record<string, unknown> {
     return {
-      parts,
-      send: (text) => sendSessionMessage(this.ctx, sessionId, this.messageBody(text)),
-      close: () => { controller.abort(); unlink(); },
+      deviceId,
+      ...(this.lastSessionId === undefined ? {} : { sessionId: this.lastSessionId }),
+      ...(this.lastDraftId === undefined ? {} : { guestDraftId: this.lastDraftId }),
     };
   }
 
@@ -164,16 +231,89 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return this.lastRequest === undefined ? { text } : { text, request: this.lastRequest };
   }
 
-  private async* recordDraftParts(parts: AsyncIterable<SessionStreamPartV2>): AsyncGenerator<SessionStreamPartV2> {
-    for await (const part of parts) {
-      if (part.type === "itinerary_draft") this.draftPoints.set(part.draftId, draftPointIds(part));
-      yield part;
+  private async pumpInto(body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue): Promise<void> {
+    try {
+      await this.pushAll(body, signal, queue);
+    } catch {
+      // Replay ended abnormally; the live queue stays open until close/expiry.
     }
   }
+
+  private async sendMessage(sessionId: string, text: string, signal: AbortSignal, queue: PartQueue): Promise<void> {
+    const response = await this.postMessage(sessionId, text, signal);
+    const body = responseBody(response);
+    if (body !== null) await this.pushAll(body, signal, queue);
+  }
+
+  private async postMessage(sessionId: string, text: string, signal: AbortSignal): Promise<Response> {
+    const path = sessionPath(sessionId, "/messages");
+    const response = await gatewayFetch(this.ctx, path, withSignal(jsonInit("POST", this.messageBody(text), {}), signal));
+    if (!response.ok) throw await errorForResponse(response, `POST ${path}`);
+    return response;
+  }
+
+  private async pushAll(body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue): Promise<void> {
+    for await (const part of sseParts(body, signal)) {
+      if (signal.aborted) return;
+      this.acceptPart(part, queue);
+    }
+  }
+
+  private acceptPart(part: SessionStreamPartV2, queue: PartQueue): void {
+    if (part.type === "itinerary_draft") {
+      this.draftPoints.set(part.draftId, draftPointIds(part));
+      this.lastDraftId = part.draftId;
+    }
+    queue.push(part);
+    if (part.type === "session_error" && part.code === "session_expired") queue.close();
+  }
+}
+
+class PartQueue implements AsyncIterable<SessionStreamPartV2> {
+  private readonly values: SessionStreamPartV2[] = [];
+  private readonly waiters: ((result: IteratorResult<SessionStreamPartV2>) => void)[] = [];
+  private closed = false;
+
+  push(part: SessionStreamPartV2): void {
+    if (this.closed) return;
+    const waiter = this.waiters.shift();
+    if (waiter === undefined) this.values.push(part);
+    else waiter({ done: false, value: part });
+  }
+
+  close(): void {
+    if (this.closed) return;
+    this.closed = true;
+    for (const waiter of this.waiters.splice(0)) waiter({ done: true, value: undefined });
+  }
+
+  [Symbol.asyncIterator](): AsyncIterator<SessionStreamPartV2> {
+    return {
+      next: () => this.nextPart(),
+      return: () => Promise.resolve({ done: true, value: undefined }),
+    };
+  }
+
+  private nextPart(): Promise<IteratorResult<SessionStreamPartV2>> {
+    const value = this.values.shift();
+    if (value !== undefined) return Promise.resolve({ done: false, value });
+    if (this.closed) return Promise.resolve({ done: true, value: undefined });
+    return new Promise((resolve) => { this.waiters.push(resolve); });
+  }
+}
+
+function createGuestToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function defaultFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   return fetch(input, init);
+}
+
+function responseBody(response: Response): ReadableStream<Uint8Array> | null {
+  return response.body;
 }
 
 const UNRECOGNIZED_CLARIFICATION = "I could not identify a Point in that screenshot. Which Bangumi or scene is it?";
@@ -196,20 +336,27 @@ function summaryOf(saved: SavedRouteDto): SavedRouteSummary {
   return { routeId: saved.id, title: saved.title, pointCount: saved.point_ids.length, updatedAt: saved.updated_at };
 }
 
+/** Swap-safe retry key: the same session/title/ordered points dedupes; changed points never collide. */
+export function saveRouteIdempotencyKey(sessionId: string, title: string, pointIds: readonly string[]): string {
+  return `route-${fnv1a64(JSON.stringify({ v: 1, sessionId, title, pointIds: [...pointIds] }))}`;
+}
+
 function saveRouteRequest(
-  ctx: GatewayContext, draftId: string, title: string, pointIds: readonly string[], signal?: AbortSignal,
+  ctx: GatewayContext, sessionId: string, title: string, pointIds: readonly string[], signal?: AbortSignal,
 ): Promise<SavedRouteDto> {
   const body = { title, point_ids: [...pointIds] };
-  const headers = { "Idempotency-Key": fnvKey(`${draftId}:${title}`) };
+  const headers = { "Idempotency-Key": saveRouteIdempotencyKey(sessionId, title, pointIds) };
   return jsonRequest(ctx, SAVED_ROUTES_PATH, "POST", body, SavedRoute, headers, signal);
 }
 
-function fnvKey(input: string): string {
-  let hash = 0x811c9dc5;
+function fnv1a64(input: string): string {
+  let hash = 0xcbf29ce484222325n;
+  const prime = 0x100000001b3n;
   for (let index = 0; index < input.length; index += 1) {
-    hash = Math.imul(hash ^ input.charCodeAt(index), 0x01000193) >>> 0;
+    hash ^= BigInt(input.charCodeAt(index));
+    hash = (hash * prime) & 0xffffffffffffffffn;
   }
-  return `route-${hash.toString(16).padStart(8, "0")}`;
+  return hash.toString(16).padStart(16, "0");
 }
 
 function sessionPath(sessionId: string, suffix: string): string {
@@ -229,6 +376,7 @@ async function resolveHeaders(source: HeaderSource | undefined): Promise<Record<
 
 async function gatewayFetch(ctx: GatewayContext, path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(await resolveHeaders(ctx.headers));
+  if (path.startsWith("/v1/v2/")) headers.set(GUEST_TOKEN_HEADER, ctx.guestToken);
   for (const [name, value] of new Headers(init.headers)) headers.set(name, value);
   return ctx.fetch(resolveUrl(ctx.baseUrl, path), { ...init, headers });
 }
@@ -238,7 +386,7 @@ async function jsonRequest<T>(
   extraHeaders: Readonly<Record<string, string>> = {}, signal?: AbortSignal,
 ): Promise<T> {
   const response = await gatewayFetch(ctx, path, withSignal(jsonInit(method, body, extraHeaders), signal));
-  ensureOk(response, `${method} ${path}`);
+  await ensureOk(response, `${method} ${path}`);
   const parsed = schema.safeParse(await response.json());
   if (!parsed.success) throw new Error(`Invalid response from ${method} ${path}`);
   return parsed.data;
@@ -255,11 +403,57 @@ function withSignal(init: RequestInit, signal: AbortSignal | undefined): Request
 
 async function postNoContent(ctx: GatewayContext, path: string, body: unknown, signal?: AbortSignal): Promise<void> {
   const response = await gatewayFetch(ctx, path, withSignal(jsonInit("POST", body, {}), signal));
-  ensureOk(response, `POST ${path}`);
+  await ensureOk(response, `POST ${path}`);
 }
 
-function ensureOk(response: Response, label: string): void {
-  if (!response.ok) throw new Error(`${label} answered ${String(response.status)}`);
+async function ensureOk(response: Response, label: string): Promise<void> {
+  if (!response.ok) throw await errorForResponse(response, label);
+}
+
+async function errorForResponse(response: Response, label: string): Promise<EdgeHttpError> {
+  const body = await readErrorEnvelope(response);
+  return new EdgeHttpError(
+    `${label} answered ${String(response.status)}`,
+    response.status,
+    body.code,
+    retryAfterOf(response, body.retryAfterSeconds),
+    body.message,
+  );
+}
+
+interface ErrorEnvelope {
+  readonly code?: string;
+  readonly message?: string;
+  readonly retryAfterSeconds?: number;
+}
+
+async function readErrorEnvelope(response: Response): Promise<ErrorEnvelope> {
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch {
+    return {};
+  }
+  return envelopeOf(payload);
+}
+
+function envelopeOf(payload: unknown): ErrorEnvelope {
+  const parsed = ErrorEnvelopeSchema.safeParse(payload);
+  if (!parsed.success || parsed.data.error === undefined) return {};
+  const { code, message, retry_after_seconds } = parsed.data.error;
+  return {
+    ...(code === undefined ? {} : { code }),
+    ...(message === undefined ? {} : { message }),
+    ...(retry_after_seconds === undefined ? {} : { retryAfterSeconds: retry_after_seconds }),
+  };
+}
+
+function retryAfterOf(response: Response, bodyValue: number | undefined): number | undefined {
+  if (bodyValue !== undefined) return bodyValue;
+  const header = response.headers.get("Retry-After");
+  if (header === null) return undefined;
+  const parsed = Number.parseInt(header, 10);
+  return Number.isFinite(parsed) ? parsed : undefined;
 }
 
 function linkAbort(signal: AbortSignal | undefined, controller: AbortController): () => void {
@@ -268,18 +462,6 @@ function linkAbort(signal: AbortSignal | undefined, controller: AbortController)
   if (signal.aborted) { abort(); return () => undefined; }
   signal.addEventListener("abort", abort, { once: true });
   return () => { signal.removeEventListener("abort", abort); };
-}
-
-function sendSessionMessage(ctx: GatewayContext, sessionId: string, body: Record<string, unknown>): Promise<void> {
-  return postNoContent(ctx, sessionPath(sessionId, "/messages"), body).catch(() => undefined);
-}
-
-function emptyIterable(): AsyncIterable<SessionStreamPartV2> {
-  return {
-    [Symbol.asyncIterator]: () => ({
-      next: () => Promise.resolve({ done: true, value: undefined }),
-    }),
-  };
 }
 
 async function* sseParts(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<SessionStreamPartV2> {
@@ -300,22 +482,44 @@ async function* sseFrames(body: ReadableStream<Uint8Array>, signal: AbortSignal)
 class SseDecoder {
   private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
   private readonly decoder = new TextDecoder();
-  private frames: string[] = [];
+  private readonly frames: string[] = [];
   private buffer = "";
+  private finished = false;
 
   constructor(body: ReadableStream<Uint8Array>) {
     this.reader = body.getReader();
   }
 
   async next(): Promise<string | undefined> {
-    const pending = this.frames.shift();
-    if (pending !== undefined) return pending;
+    for (;;) {
+      const pending = this.frames.shift();
+      if (pending !== undefined) return pending;
+      if (this.finished) return undefined;
+      await this.readChunk();
+    }
+  }
+
+  private async readChunk(): Promise<void> {
     const chunk = await nextChunk(this.reader);
-    if (chunk === undefined) return undefined;
-    const split = splitFrames(this.buffer + this.decoder.decode(chunk, { stream: true }));
+    if (chunk === undefined) {
+      this.finishDecoding();
+      return;
+    }
+    this.pushDecoded(this.decoder.decode(chunk, { stream: true }));
+  }
+
+  private pushDecoded(text: string): void {
+    const split = splitFrames(this.buffer + text);
     this.buffer = split.rest;
     this.frames.push(...split.frames);
-    return this.frames.shift();
+  }
+
+  private finishDecoding(): void {
+    this.finished = true;
+    this.pushDecoded(this.decoder.decode());
+    const trailing = this.buffer.trim();
+    this.buffer = "";
+    if (trailing !== "") this.frames.push(trailing);
   }
 }
 
@@ -356,13 +560,16 @@ async function screenshotPayloads(images: readonly Blob[]): Promise<readonly Scr
 }
 
 async function toScreenshotPayload(image: Blob): Promise<ScreenshotPayload> {
-  const sample = await image.slice(0, MAX_SCREENSHOT_SAMPLE_BYTES).arrayBuffer();
+  if (image.size > MAX_SCREENSHOT_BYTES) throw new ScreenshotTooLargeError(image.size);
+  const bytes = new Uint8Array(await image.arrayBuffer());
   const mediaType = image.type === "" ? "application/octet-stream" : image.type;
-  return { mediaType, byteLength: image.size, dataBase64: encodeBase64(new Uint8Array(sample)) };
+  return { mediaType, byteLength: bytes.byteLength, dataBase64: encodeBase64(bytes) };
 }
 
 function encodeBase64(bytes: Uint8Array): string {
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
+    parts.push(String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_BYTES)));
+  }
+  return btoa(parts.join(""));
 }

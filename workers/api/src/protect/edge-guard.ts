@@ -7,13 +7,13 @@ import {
   writeBudgetLatch,
 } from "./cost-breaker.ts";
 import { z } from "zod";
-import {
-  CheckInOutboxBatchRequestSchema,
-  type CheckInOutboxBatchRequest,
-  type CheckInOutboxEntry,
-} from "@animichi/contract";
 import { durableGuardStore, type GuardStore } from "./guard-store.ts";
-import { V2_CHECK_IN_PATH } from "../v2/check-in-store.ts";
+import { V2_CHECK_IN_OWNER_PATH, V2_CHECK_IN_PATH } from "../v2/check-in-store.ts";
+import { handleV2CheckInOwnerRequest, handleV2CheckInsRequest } from "../v2/check-in-do.ts";
+import { V2_GUEST_CLAIM_PATH } from "../v2/guest-claim-store.ts";
+import { handleV2GuestClaimRequest } from "../v2/guest-claim-do.ts";
+import { V2_SESSION_PATH } from "../v2/session-constants.ts";
+import { handleV2SessionRequest } from "../v2/session-do.ts";
 import {
   consumeRateLimit,
   parseWindowState,
@@ -38,47 +38,6 @@ function jsonResponse(payload: unknown, status = 200): Response {
     status,
     headers: { "Content-Type": "application/json" },
   });
-}
-
-const V2_CHECK_IN_TABLE_SQL = `
-CREATE TABLE IF NOT EXISTS v2_check_ins (
-  device_id TEXT NOT NULL,
-  entry_id TEXT NOT NULL,
-  payload_json TEXT NOT NULL,
-  applied_at TEXT NOT NULL,
-  PRIMARY KEY (device_id, entry_id)
-)`;
-
-export interface StoredV2CheckInResult {
-  readonly entryId: string;
-  readonly status: "accepted" | "already_applied";
-}
-
-/** Insert each entry idempotently and report whether this write won the SQL composite primary key. */
-export function storeV2CheckIns(
-  sql: SqlStorage,
-  batch: CheckInOutboxBatchRequest,
-  appliedAt: string,
-): readonly StoredV2CheckInResult[] {
-  sql.exec(V2_CHECK_IN_TABLE_SQL);
-  return batch.entries.map((entry) => storeV2CheckIn(sql, batch.deviceId, entry, appliedAt));
-}
-
-function storeV2CheckIn(
-  sql: SqlStorage,
-  deviceId: string,
-  entry: CheckInOutboxEntry,
-  appliedAt: string,
-): StoredV2CheckInResult {
-  const write = sql.exec(
-    "INSERT OR IGNORE INTO v2_check_ins (device_id, entry_id, payload_json, applied_at) VALUES (?, ?, ?, ?)",
-    deviceId,
-    entry.entryId,
-    JSON.stringify(entry),
-    appliedAt,
-  );
-  const status = write.rowsWritten > 0 ? "accepted" : "already_applied";
-  return { entryId: entry.entryId, status };
 }
 
 /** The limiter config a `/rate-limit` body carries: finite numbers, the window within `WindowSeconds`' bound.
@@ -126,14 +85,6 @@ export function handleGuardRequest(
 }
 
 export { budgetGuidanceResponse };
-
-async function readJson(request: Request): Promise<unknown> {
-  try {
-    return await request.json();
-  } catch {
-    return undefined;
-  }
-}
 
 /** Only a `/rate-limit` request reclaims its shard. The daily budget shard
  * is a fixed, separate DO instance (`idFromName("budget")`, cost-breaker.ts)
@@ -194,21 +145,16 @@ export class EdgeGuard {
    * before anything is stored or armed. */
   async fetch(request: Request): Promise<Response> {
     const pathname = new URL(request.url).pathname;
-    if (pathname === V2_CHECK_IN_PATH) return this.handleV2CheckIns(request);
-    if (!isRateLimitPath(pathname)) return handleGuardRequest(request, this.store, Date.now(), this.fallback);
+    const nowMs = Date.now();
+    if (pathname === V2_CHECK_IN_PATH) return handleV2CheckInsRequest(request, this.sql, nowMs);
+    if (pathname === V2_CHECK_IN_OWNER_PATH) return handleV2CheckInOwnerRequest(request, this.sql, nowMs);
+    if (pathname === V2_SESSION_PATH) return handleV2SessionRequest(request, this.sql, nowMs);
+    if (pathname === V2_GUEST_CLAIM_PATH) return handleV2GuestClaimRequest(request, this.sql, nowMs);
+    if (!isRateLimitPath(pathname)) return handleGuardRequest(request, this.store, nowMs, this.fallback);
     const applied = parseConfig(await request.json(), this.fallback);
-    const response = await rateLimitAnswer(this.store, Date.now(), applied);
+    const response = await rateLimitAnswer(this.store, nowMs, applied);
     await this.armReclaim(reclaimWindowSeconds(applied, this.fallback));
     return response;
-  }
-
-  private async handleV2CheckIns(request: Request): Promise<Response> {
-    if (request.method !== "POST") return jsonResponse({ error: "method_not_allowed" }, 405);
-    const parsed = CheckInOutboxBatchRequestSchema.safeParse(await readJson(request));
-    if (!parsed.success) return jsonResponse({ error: "invalid_request" }, 400);
-    if (this.sql === undefined) return jsonResponse({ error: "storage_unavailable" }, 503);
-    const results = storeV2CheckIns(this.sql, parsed.data, new Date().toISOString());
-    return jsonResponse({ results });
   }
 
   /** Arm only if nothing is scheduled yet (P2-4): unconditional `setAlarm`

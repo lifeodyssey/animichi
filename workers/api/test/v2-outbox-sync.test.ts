@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { createWorkerApp } from "../src/app.ts";
 import { gatewayEnv } from "./doubles/entry-env.ts";
 import { MemoryV2CheckInStore } from "../src/v2/check-in-store.ts";
+import { GUEST_TOKEN_HEADER } from "../src/v2/guest-token.ts";
 
 const CTX = { waitUntil: (promise: Promise<unknown>) => { void promise; }, passThroughOnException: () => undefined } as unknown as ExecutionContext;
 
@@ -14,7 +15,10 @@ async function syncBatch(
   app: ReturnType<typeof createWorkerApp>,
   body: unknown,
 ): Promise<{ status: number; body: { results: { entryId: string; status: string; reason?: string }[] } }> {
-  const response = await app.request("https://api.test/v1/v2/check-in-outbox/sync", jsonInit(body), gatewayEnv(), CTX);
+  const init = jsonInit(body);
+  const headers = new Headers(init.headers);
+  headers.set(GUEST_TOKEN_HEADER, "guest-token-outbox");
+  const response = await app.request("https://api.test/v1/v2/check-in-outbox/sync", { ...init, headers }, gatewayEnv(), CTX);
   return { status: response.status, body: await response.json() };
 }
 
