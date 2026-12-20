@@ -1,7 +1,7 @@
 /**
  * The users worker's Prisma data-plane access (#1632, spec §4.2).
  *
- * One construction site: the shared contract (`@animichi/pi-session-neon`) plus
+ * One construction site: the shared contract (`@animichi/db-schema`) plus
  * the private geography pack's runtime descriptor, which the contract's
  * `points.location` column requires on every client built from it — the users
  * worker never reads that column, but it builds its client from the same
@@ -25,8 +25,8 @@
  * imports builds ArkType's schemas.
  */
 import { geographyRuntimeDescriptor } from "@animichi/prisma-geography/runtime";
-import contractJson from "@animichi/pi-session-neon/contract" with { type: "json" };
-import type { Contract } from "@animichi/pi-session-neon/types";
+import contractJson from "@animichi/db-schema/contract" with { type: "json" };
+import type { Contract } from "@animichi/db-schema/types";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { PostgresServerlessClient } from "@prisma/orm-postgres/serverless";
 import postgresServerless from "@prisma/orm-postgres/serverless";

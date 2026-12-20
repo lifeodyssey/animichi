@@ -29,6 +29,7 @@ class IntegrationLaneSelectionTest < Minitest::Test
 
   # What a file does to take the database, as that lane's own files spell it.
   DATABASE_MARKERS = {
+    "packages/db-schema" => './postgres.ts"',
     "packages/pi-session-neon" => './postgres.ts"',
     "packages/prisma-geography" => './support/database.ts"',
     "workers/catalog" => "databaseDescribe(",

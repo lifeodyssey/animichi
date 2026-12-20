@@ -62,8 +62,8 @@ make check-full
 
 ## Database Migrations
 
-Neon schema changes are declared in `packages/pi-session-neon/src/contract.prisma` and versioned
-as one Prisma 8 chain under `packages/pi-session-neon/migrations/`. Its emitted artifacts must be
+Neon schema changes are declared in `packages/db-schema/src/contract.prisma` and versioned
+as one Prisma 8 chain under `packages/db-schema/migrations/`. Its emitted artifacts must be
 regenerated in the same change. No Worker keeps a schema of its own: the contract that chain
 generates is the only map of this data plane (#1633). `supabase/` is an archived historical
 Supabase migration tree (issue #1000); it is not applied and is not a source for new Neon tables.

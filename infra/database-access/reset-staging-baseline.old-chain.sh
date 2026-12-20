@@ -17,7 +17,7 @@ APPROVED_OLD_CHAIN="$ROOT/infra/database-access/reset-staging-baseline.approved-
 # which starts from no marker at all. A directory without a manifest (rc.24's `refs/`) is no edge,
 # and an extension's space keeps a directory of its own beside this one. A regenerated chain keeps
 # the manifest, with new hashes under the same two keys, so this reads it unchanged.
-GRAPH_DIR="$ROOT/packages/pi-session-neon/migrations/app"
+GRAPH_DIR="$ROOT/packages/db-schema/migrations/app"
 # Each manifest, slurped, must hold exactly one JSON value, whose non-null `from` and whose `to` are
 # strings. An empty or blank file, a second value or a missing hash is no edge to skip but a graph
 # that cannot be read.

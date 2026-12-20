@@ -34,7 +34,7 @@ Root guide: `../../AGENTS.md`.
   **nearby** read (#1628), the `src/adapters/inbound/http` handlers (#1631), the cron/daily queries, the
   **ingest → enrich → publish writes** (#1630) and, since #1633, the staging **import**
   (`src/import/switch.ts`) and **media** (`src/media/img.ts`). `src/db/prisma.ts` builds the
-  contract-bound client from `@animichi/pi-session-neon` + `@animichi/prisma-geography`, and the
+  contract-bound client from `@animichi/db-schema` + `@animichi/prisma-geography`, and the
   Hono `/catalog/*` boundary (or a cron pass) opens ONE connection per request and disposes it
   with `await using` — never a connection cached across requests. Since Prisma rc.14 that
   `connect()` opens the socket before it returns, so the boundary opens it in an oRPC middleware

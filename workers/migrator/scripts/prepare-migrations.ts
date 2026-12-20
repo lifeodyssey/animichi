@@ -6,10 +6,10 @@ import { fileURLToPath } from "node:url";
 export async function prepareMigrations(bundleDirectory: string): Promise<void> {
   const target = resolve(bundleDirectory);
   await mkdir(target, { recursive: true });
-  await cp(fileURLToPath(import.meta.resolve("@animichi/pi-session-neon/migrations")), `${target}/migrations`, {
+  await cp(fileURLToPath(import.meta.resolve("@animichi/db-schema/migrations")), `${target}/migrations`, {
     recursive: true, errorOnExist: true, force: false,
   });
-  await cp(fileURLToPath(import.meta.resolve("@animichi/pi-session-neon/contract")), `${target}/contract.json`, {
+  await cp(fileURLToPath(import.meta.resolve("@animichi/db-schema/contract")), `${target}/contract.json`, {
     errorOnExist: true, force: false,
   });
 }

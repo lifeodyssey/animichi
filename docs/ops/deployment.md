@@ -239,7 +239,7 @@ native agent tier reaches the catalog through that same binding
 
 Catalog and users Workers query Neon as Prisma 8 builder plans over the contract the migration
 chain generates, on a runtime acquired per request and released on scope exit. That one chain in
-`packages/pi-session-neon/migrations/` is the only Neon schema authority for all three. See
+`packages/db-schema/migrations/` is the only Neon schema authority for all three. See
 [`migrations.md`](./migrations.md) before changing a table or deploy step.
 
 The deployment target stays intentionally thin. The Worker owns routing and edge auth, and hosts
@@ -450,7 +450,7 @@ later run against a completed reset is a named no-op.
 
 An `app` marker with no Atlas ledger is the Prisma chain's, and the script leaves it to the
 migrator while the repository's migration graph carries it, as it does today. The graph is read the
-way Prisma's planner builds it: every `packages/pi-session-neon/migrations/app/*/migration.json` is
+way Prisma's planner builds it: every `packages/db-schema/migrations/app/*/migration.json` is
 one edge, and its `from` and `to` are nodes. The marker's `core_hash` must equal one of them exactly.
 A graph directory with no manifest, or a manifest that is not exactly one JSON value with string
 hashes (an empty or blank file, two values, a file that does not parse), is a refusal by name, never

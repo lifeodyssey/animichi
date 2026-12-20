@@ -1,6 +1,6 @@
 import { before, beforeEach } from "node:test";
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
-import type { Contract } from "@animichi/pi-session-neon/types";
+import type { Contract } from "@animichi/db-schema/types";
 import { laneClient } from "./lane-contract-database.ts";
 
 export let db: PostgresClient<Contract>;

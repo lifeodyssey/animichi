@@ -92,7 +92,7 @@ if app_marker_in_graph; then echo IN_GRAPH; else echo OFF_GRAPH; fi`));
 // the contract's storage hash, and the graph the script reads from the same tree must carry it.
 // Spelled differently on either side, every deploy after a rebuild would be refused.
 void test("the committed graph carries the marker the committed chain's apply writes", () => {
-  const contract = fileURLToPath(new URL("../../../packages/pi-session-neon/src/contract.json", import.meta.url));
+  const contract = fileURLToPath(new URL("../../../packages/db-schema/src/contract.json", import.meta.url));
   const { storage } = JSON.parse(readFileSync(contract, "utf8")) as { storage: { storageHash: string } };
   const outcome = sourcedResetScript(`
 query() { ROWS="${storage.storageHash}"; }

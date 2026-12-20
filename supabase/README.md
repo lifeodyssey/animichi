@@ -6,7 +6,7 @@
 
 Animichi has completed the Neon-only cutover. Auth is **Neon Auth (Better Auth,
 integrated in `apps/web`)** and the data plane is **Neon Postgres, migrated by the
-one Prisma 8 chain under `packages/pi-session-neon/migrations/`** (#1636).
+one Prisma 8 chain under `packages/db-schema/migrations/`** (#1636).
 
 Everything under `supabase/` predates that cutover:
 
@@ -23,7 +23,7 @@ Everything under `supabase/` predates that cutover:
 ## Content ownership
 
 - The data-plane tables whose migrations historically lived here are now built
-  by that Prisma chain; `packages/pi-session-neon/AGENTS.md` describes what it owns.
+  by that Prisma chain; `packages/db-schema/AGENTS.md` describes what it owns.
 - Do **not** add new migrations or functions to this directory.
 
 ## Why it is kept
