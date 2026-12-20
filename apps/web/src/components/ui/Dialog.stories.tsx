@@ -20,7 +20,7 @@ function c(l: StoryLocale, key: Parameters<typeof copy>[0]): string {
 function DialogDemo({ l }: Readonly<{ l: StoryLocale }>) {
   const [open, setOpen] = useState(false);
   return (
-    <Dialog open={open} onOpenChange={setOpen} title={c(l, "saveRoute")} description={c(l, "crossDeviceHint")}>
+    <Dialog open={open} onOpenChange={setOpen} title={c(l, "saveRoute")} description={c(l, "crossDeviceHint")} closeLabel={c(l, "close")}>
       <p className="text-body text-ink">{c(l, "guestDraftHint")}</p>
     </Dialog>
   );
@@ -37,7 +37,7 @@ function TriggeredDemo({ l }: Readonly<{ l: StoryLocale }>) {
 
 function InitiallyOpenDemo({ l }: Readonly<{ l: StoryLocale }>) {
   const [open, setOpen] = useState(true);
-  return <Dialog open={open} onOpenChange={setOpen} title={c(l, "settingsTitle")}>{c(l, "settingsBody")}</Dialog>;
+  return <Dialog open={open} onOpenChange={setOpen} title={c(l, "settingsTitle")} closeLabel={c(l, "close")}>{c(l, "settingsBody")}</Dialog>;
 }
 
 export const Open: Story = {

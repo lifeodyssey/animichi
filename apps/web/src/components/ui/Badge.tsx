@@ -75,12 +75,25 @@ function DismissButton({ label, disabled, onDismiss }: Readonly<{ label: string;
 
 /** Selectable chips are buttons: the whole surface is the 44px tap target,
  * `aria-pressed` carries the selection, and selection deepens the tone with
- * the accent border — never a checkbox inside a button. */
+ * the accent border — never a checkbox inside a button. The label surface
+ * is a button ONLY when `onSelect` exists: a dismiss-only chip would
+ * otherwise put a dead, focusable control with no click handler into the
+ * tab order, so its label renders as a non-interactive span and the dismiss
+ * button is the chip's single operable control. */
+function chipFrame(selected: boolean, tone: BadgeTone): string {
+  if (selected) return "border-inari";
+  return tone === "neutral" ? "border-hairline" : "border-transparent";
+}
+
+function chipSurface(interactive: boolean, selected: boolean, disabled: boolean | undefined, onSelect: (() => void) | undefined, children: ReactNode) {
+  const surfaceClass = "ui-tap v4-focus-ring rounded-full px-4 text-caption font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  if (!interactive) return <span className={surfaceClass}>{children}</span>;
+  return <button type="button" aria-pressed={selected} disabled={disabled} onClick={onSelect} className={surfaceClass}>{children}</button>;
+}
+
 export function Chip({ tone = "neutral", bangumiHue, selected = false, onSelect, onDismiss, dismissLabel = "取り除く", disabled, className, children }: ChipProps) {
-  const interactive = onSelect !== undefined;
-  const frame = selected ? "border-inari" : tone === "neutral" ? "border-hairline" : "border-transparent";
-  const pressed = interactive ? selected : undefined;
-  const selectButton = <button type="button" aria-pressed={pressed} disabled={disabled} onClick={onSelect} className="ui-tap v4-focus-ring rounded-full px-4 text-caption font-medium disabled:cursor-not-allowed disabled:opacity-50">{children}</button>;
+  const surface = chipSurface(onSelect !== undefined, selected, disabled, onSelect, children);
   const dismiss = onDismiss === undefined ? null : <DismissButton label={dismissLabel} disabled={disabled === true} onDismiss={onDismiss} />;
-  return <span style={hueStyle(bangumiHue)} className={cn("inline-flex items-center rounded-full border", frame, toneClasses(tone, bangumiHue), className)}>{selectButton}{dismiss}</span>;
+  const frame = cn("inline-flex items-center rounded-full border", chipFrame(selected, tone), toneClasses(tone, bangumiHue), className);
+  return <span style={hueStyle(bangumiHue)} className={frame}>{surface}{dismiss}</span>;
 }

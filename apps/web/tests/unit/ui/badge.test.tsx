@@ -77,9 +77,10 @@ describe("Chip", () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
-  it("the label text stays readable without a select handler", () => {
+  it("the label text stays readable without a select handler, as non-interactive text", () => {
     render(<Chip>黄檗山萬福寺</Chip>);
-    expect(screen.getByRole("button", { name: "黄檗山萬福寺" })).toBeTruthy();
+    expect(screen.getByText("黄檗山萬福寺").tagName).toBe("SPAN");
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("a non-neutral unselected chip frames itself transparently", () => {
@@ -87,5 +88,39 @@ describe("Chip", () => {
     const frame = container.firstElementChild;
     expect(frame?.className).toContain("border-transparent");
     expect(frame?.className).not.toContain("border-inari");
+  });
+});
+
+describe("Chip interactivity by handler combination", () => {
+  it("a dismiss-only Chip renders exactly one operable button: the dismiss control", async () => {
+    const onDismiss = vi.fn();
+    const { container } = render(<Chip onDismiss={onDismiss} dismissLabel="除去する">宇治橋</Chip>);
+    const buttons = container.querySelectorAll("button");
+    expect(buttons).toHaveLength(1);
+    const dismiss = buttons.item(0);
+    if (!(dismiss instanceof HTMLButtonElement)) throw new Error("dismiss control did not render a native button");
+    expect(dismiss.getAttribute("aria-label")).toBe("除去する");
+    expect(screen.getByText("宇治橋").tagName).toBe("SPAN");
+    expect(screen.queryByRole("button", { name: "宇治橋" })).toBeNull();
+    await userEvent.click(dismiss);
+    expect(onDismiss).toHaveBeenCalledTimes(1);
+  });
+
+  it("a static Chip (neither handler) renders zero buttons", () => {
+    const { container } = render(<Chip>宇治橋</Chip>);
+    expect(container.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("a selectable + dismissible Chip still renders both buttons with aria-pressed and handlers", async () => {
+    const onSelect = vi.fn();
+    const onDismiss = vi.fn();
+    const { container } = render(<Chip selected onSelect={onSelect} onDismiss={onDismiss} dismissLabel="除去する">宇治橋</Chip>);
+    expect(container.querySelectorAll("button")).toHaveLength(2);
+    const select = screen.getByRole("button", { name: "宇治橋" });
+    expect(select.getAttribute("aria-pressed")).toBe("true");
+    await userEvent.click(select);
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("button", { name: "除去する" }));
+    expect(onDismiss).toHaveBeenCalledTimes(1);
   });
 });

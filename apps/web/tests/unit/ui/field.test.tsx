@@ -117,3 +117,43 @@ describe("TextArea", () => {
     expect((area as HTMLTextAreaElement).value).toBe("");
   });
 });
+
+describe("TextInput identity wiring", () => {
+  it("a caller-provided id keeps the label association intact", () => {
+    render(<TextInput label="出発地" id="departure" />);
+    const input = screen.getByLabelText("出発地");
+    expect(input.getAttribute("id")).toBe("departure");
+  });
+
+  it("a caller-provided id keeps the helper linked through aria-describedby", () => {
+    render(<TextInput label="出発地" id="departure" helper="駅名を入力" />);
+    const input = screen.getByLabelText("出発地");
+    const helperId = screen.getByText("駅名を入力").getAttribute("id");
+    expect(helperId).toBeTruthy();
+    expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(helperId);
+  });
+
+  it("a caller-provided id keeps the error linked through aria-describedby", () => {
+    render(<TextInput label="出発地" id="departure" error="入力してください" />);
+    const input = screen.getByLabelText("出発地");
+    const errorId = screen.getByText("入力してください").closest("p")?.getAttribute("id") ?? screen.getByText("入力してください").getAttribute("id");
+    expect(errorId).toBeTruthy();
+    expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(errorId);
+  });
+
+  it("a caller aria-describedby token is merged, never clobbered, alongside the generated description id", () => {
+    render(<TextInput label="出発地" helper="駅名を入力" aria-describedby="extra-hint" />);
+    const input = screen.getByLabelText("出発地");
+    const helperId = screen.getByText("駅名を入力").getAttribute("id");
+    const tokens = input.getAttribute("aria-describedby")?.split(" ") ?? [];
+    expect(tokens).toContain("extra-hint");
+    expect(tokens).toContain(helperId);
+  });
+
+  it("the same merging holds for TextArea", () => {
+    render(<TextArea label="メモ" id="memo" aria-describedby="extra-hint" />);
+    const area = screen.getByLabelText("メモ");
+    expect(area.getAttribute("id")).toBe("memo");
+    expect(area.getAttribute("aria-describedby")?.split(" ")).toContain("extra-hint");
+  });
+});

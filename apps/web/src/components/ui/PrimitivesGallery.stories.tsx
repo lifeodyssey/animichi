@@ -108,7 +108,7 @@ function ErrorRow({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
       <TextInput label={copy("departure", l)} error={copy("departureRequired", l)} defaultValue="" />
-      <span className="w-full max-w-md"><StateNotice state="error" title={copy("loadFailed", l)} hint={copy("retryHint", l)} onRetry={fn()} /></span>
+      <span className="w-full max-w-md"><StateNotice state="error" title={copy("loadFailed", l)} hint={copy("retryHint", l)} retryLabel={copy("retryLabel", l)} onRetry={fn()} /></span>
     </>
   );
 }
@@ -134,9 +134,9 @@ function IdentityRow({ l }: Readonly<{ l: StoryLocale }>) {
   return (
     <>
       <Surface variant="paper" className="max-w-md">Surface · paper — flat washi, one hairline border.</Surface>
-      <span className="w-full max-w-lg"><UndoBanner message={copy("undoMessage", l)} onUndo={fn()} onExpire={fn()} /></span>
+      <span className="w-full max-w-lg"><UndoBanner message={copy("undoMessage", l)} undoLabel={copy("undoLabel", l)} onUndo={fn()} onExpire={fn()} /></span>
       <Chip selected onSelect={fn()}><Ja>宇治橋</Ja></Chip>
-      <Chip onSelect={fn()} onDismiss={fn()}><Ja>三室戸寺</Ja></Chip>
+      <Chip onSelect={fn()} onDismiss={fn()} dismissLabel={copy("dismissLabel", l)}><Ja>三室戸寺</Ja></Chip>
     </>
   );
 }

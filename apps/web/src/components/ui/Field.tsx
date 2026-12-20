@@ -60,8 +60,28 @@ function sharedFieldProps(input: ControlProps & { disabled?: boolean }): Readonl
   return { disabled: input.disabled === true, invalid: input.error !== undefined, className: "w-full" };
 }
 
-function passThrough<T extends ControlProps & { className?: string }>(props: T): Omit<T, keyof ControlProps | "className"> {
-  const { label: _l, error: _e, helper: _h, loading: _ld, tabularNums: _t, className: _c, ...rest } = props;
+/** Identity wiring keys must reach `Field.Control` as its own component
+ * props, not as render-element props: Base UI registers a caller-provided
+ * `id` against `Field.Label`'s `htmlFor` and merges a caller-provided
+ * `aria-describedby` with the generated helper/error ids (space-separated,
+ * deduplicated). Spreading the raw caller values over `controlProps`
+ * inside the render element would clobber that merged wiring instead. */
+type WiringKeys = "id" | "aria-describedby" | "aria-labelledby" | "aria-invalid";
+
+type AriaInvalid = boolean | "true" | "false" | "grammar" | "spelling";
+
+function wiringOf(props: Readonly<Partial<Record<WiringKeys, unknown>>>) {
+  return {
+    id: props.id as string | undefined,
+    "aria-describedby": props["aria-describedby"] as string | undefined,
+    "aria-labelledby": props["aria-labelledby"] as string | undefined,
+    "aria-invalid": props["aria-invalid"] as AriaInvalid | undefined,
+  };
+}
+
+function passThrough<T extends ControlProps & { className?: string }>(props: T): Omit<T, keyof ControlProps | "className" | WiringKeys> {
+  const full = props as T & Partial<Record<WiringKeys, unknown>>;
+  const { label: _l, error: _e, helper: _h, loading: _ld, tabularNums: _t, className: _c, id: _i, "aria-describedby": _d, "aria-labelledby": _lby, "aria-invalid": _inv, ...rest } = full;
   return rest;
 }
 
@@ -71,11 +91,11 @@ function passThrough<T extends ControlProps & { className?: string }>(props: T):
  * on `Field.Control`. Consumer props land AFTER the wiring spread because
  * the wiring carries undefined defaults for `defaultValue`/`value` that
  * would otherwise erase the consumer's own values. */
-function renderInput(rest: Omit<TextInputProps, keyof ControlProps | "className">) {
+function renderInput(rest: Omit<TextInputProps, keyof ControlProps | "className" | WiringKeys>) {
   return (controlProps: HTMLProps) => <input {...controlProps} {...rest} />;
 }
 
-function renderArea(rest: Omit<TextAreaProps, keyof ControlProps | "className">, rows: number) {
+function renderArea(rest: Omit<TextAreaProps, keyof ControlProps | "className" | WiringKeys>, rows: number) {
   return (controlProps: HTMLProps) => <textarea rows={rows} {...controlProps} {...rest} />;
 }
 
@@ -83,7 +103,7 @@ export function TextInput(props: TextInputProps) {
   const invalid = props.error !== undefined;
   const busy = props.loading === true ? true : undefined;
   const readOnly = (props.readOnly ?? false) || props.loading === true;
-  const control = <Field.Control render={renderInput(passThrough(props))} readOnly={readOnly} aria-busy={busy} className={controlClasses("input", invalid, props.tabularNums === true, props.className)} />;
+  const control = <Field.Control {...wiringOf(props)} render={renderInput(passThrough(props))} readOnly={readOnly} aria-busy={busy} className={controlClasses("input", invalid, props.tabularNums === true, props.className)} />;
   return <Field.Root {...sharedFieldProps(props)}><Label>{props.label}</Label>{control}<Helper>{props.helper}</Helper><ErrorText message={props.error} /></Field.Root>;
 }
 
@@ -91,7 +111,7 @@ export function TextArea(props: TextAreaProps) {
   const invalid = props.error !== undefined;
   const busy = props.loading === true ? true : undefined;
   const readOnly = (props.readOnly ?? false) || props.loading === true;
-  const control = <Field.Control render={renderArea(passThrough(props), props.rows ?? 3)} readOnly={readOnly} aria-busy={busy} className={controlClasses("area", invalid, props.tabularNums === true, props.className)} />;
+  const control = <Field.Control {...wiringOf(props)} render={renderArea(passThrough(props), props.rows ?? 3)} readOnly={readOnly} aria-busy={busy} className={controlClasses("area", invalid, props.tabularNums === true, props.className)} />;
   return <Field.Root {...sharedFieldProps(props)}><Label>{props.label}</Label>{control}<Helper>{props.helper}</Helper><ErrorText message={props.error} /></Field.Root>;
 }
 
