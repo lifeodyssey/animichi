@@ -46,11 +46,9 @@ module E2eLaneExclusions
   # clause, so a spec parked here always names a repair card.
   # Whether the card exists or is still open is not checked: that needs GitHub,
   # and this contract stays offline.
-  KNOWN_FAILING = {
-    "web-map-spike.spec.ts" =>
-      "#237's colours are repaired (the fixture derives them from map-style.ts) and the " \
-      "canvas does paint them — measured, 8 of 9 samples are the style background — but the " \
-      "9th lands on the app's OWN route polyline (#c1440e, map-layers.ts), so " \
-      "`backgroundPixels == sampledPixels` cannot hold; #1570 owns the repair",
-  }.freeze
+  # Empty since FE-T0 retired the last entry: the map-spike demo spec left the
+  # tree with the `/_dev/map-spike` surface itself, so there is no broken spec
+  # left to park. Keep the table — an entry is how a broken spec names its
+  # repair card when one appears again.
+  KNOWN_FAILING = {}.freeze
 end

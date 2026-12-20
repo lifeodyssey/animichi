@@ -23,7 +23,7 @@ import { useClarifyResolution, useResolveSucceededPicks } from "./selection/use-
 import type { ClarifyPickTurn } from "./selection/use-clarify-pick";
 import { useRecomputeTurn } from "./selection/use-recompute-turn";
 import type { RecomputeTurn } from "./selection/use-recompute-turn";
-import { newestQuestion } from "./lib/newest-question";
+import { newestAnsweredQuestion, newestQuestion } from "./lib/newest-question";
 import { gatedTurnEntry, isTurnActive } from "./lib/turn-gate";
 import { journeyTitle } from "./lib/journey-title";
 import { lockedClarifyPick, lockedRecompute, useLockedActions } from "./quota-lock";
@@ -184,14 +184,23 @@ type PageState = ReturnType<typeof useChatPage>;
 /** What the composer is allowed to do this render (spec group G): A5 and the
  * A3 history gate take the field away, a running turn only takes the send key,
  * and a failed turn owes the visitor their words back. */
+/** The failed turn's G5 evidence, all read off terminal state: the question
+ * the messages still carry, and the error instance itself. */
+function failureEvidenceOf(chat: ChatSession, failure: TurnFailureView | undefined) {
+  return {
+    failedQuestion: failure !== undefined ? newestQuestion(chat.messages) : undefined,
+    failedError: failure !== undefined ? chat.error : undefined,
+  };
+}
+
 function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, failure: TurnFailureView | undefined): ComposerGate {
   const historyBlocked = entry === "A3" && history.status !== "success";
-  const busy = isTurnActive(chat.status);
   return {
     locked: entry === "A5" || historyBlocked,
-    busy,
+    busy: isTurnActive(chat.status),
     failed: failure !== undefined,
-    asking: busy ? newestQuestion(chat.messages) : undefined,
+    ...failureEvidenceOf(chat, failure),
+    answeredQuestion: newestAnsweredQuestion(chat.messages),
   };
 }
 

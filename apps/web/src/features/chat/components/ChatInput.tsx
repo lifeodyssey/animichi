@@ -15,8 +15,18 @@ type Props = Readonly<{
   quotaLocked?: boolean;
   /** G5: the turn that just left failed, so its text belongs back in the field. */
   sendFailed?: boolean;
-  /** The question being answered now: a draft of the same words has been sent. */
-  asking?: string;
+  /** The failed turn's question, read off the terminal message state: the
+   * fallback when a batched send never gave the composer its mid-flight
+   * render to remember the handoff. */
+  failedQuestion?: string;
+  /** The failure's own error instance: two consecutive failures of one retry
+   * chain can batch away every intermediate non-error render, so the boolean
+   * alone never flips and a deps-keyed refill would fire only once. */
+  failedError?: unknown;
+  /** The newest question the host has answered. Terminal state only — it
+   * flips when the answer arrives, never mid-flight, so nothing here depends
+   * on a batched-away intermediate render. */
+  answeredQuestion?: string;
   onSend: (text: string) => void;
 }>;
 
@@ -47,15 +57,24 @@ function makeSubmit(text: string, commit: (sent: string) => void) {
 }
 
 /** G5: a failed turn took the visitor's words with it — put the trimmed payload
- * that `makeSubmit` handed off back in the field rather than making the visitor
- * retype. Assigning the value is what parks the caret at the end (HTML: setting
- * `value` collapses the selection there). */
-function useFailedSendRefill(sendFailed: boolean, sent: { current: string }, setText: (text: string) => void) {
+ * back in the field rather than making the visitor retype. The composer's own
+ * memory of the handoff (`sent`) serves a failure of a text the visitor typed;
+ * a retry's failure falls back to the question itself, read off the messages —
+ * since `@ai-sdk/react` 4.0.211 a fast-failing send can complete inside one
+ * React batch, so the mid-flight render that used to re-arm the memory is no
+ * longer guaranteed to exist. The refilled words are marked as the echo: they
+ * belong to the question being retried, and once the host answers that
+ * question they leave the field again. Assigning the value is what parks the
+ * caret at the end (HTML: setting `value` collapses the selection there). */
+function useFailedSendRefill(sendFailed: boolean, failedError: unknown, failedQuestion: string | undefined, sent: { current: string }, echo: { current: string }, setText: (text: string) => void) {
   useEffect(() => {
-    if (!sendFailed || sent.current === "") return;
-    setText(sent.current);
+    if (!sendFailed) return;
+    const words = sent.current !== "" ? sent.current : failedQuestion ?? "";
     sent.current = "";
-  }, [sendFailed, sent, setText]);
+    if (words === "") return;
+    echo.current = words;
+    setText(words);
+  }, [sendFailed, failedError, failedQuestion, sent, echo, setText]);
 }
 
 /** The send itself: hand the text to the turn, clear the field, and remember
@@ -68,27 +87,36 @@ function useMessageHandoff(onSend: (text: string) => void, sent: { current: stri
   }, [onSend, sent, setText]);
 }
 
-/** A retry sends the words G5 put back, so they leave the field again — kept
- * in hand, because the retry may fail as well. */
-function useRetriedDraft(asking: string | undefined, text: string, sent: { current: string }, setText: (text: string) => void) {
-  const draft = useRef(text);
-  draft.current = text;
-  useEffect(() => {
-    if (!asking || draft.current.trim() !== asking) return;
-    sent.current = asking;
-    setText("");
-  }, [asking, sent, setText]);
+/** The echo the refill placed, masked once its question is answered. Derived
+ * in render rather than stripped in an effect: an effect would fire one
+ * commit after the answer appears, and a reader in between would see words
+ * that no longer belong to anything unanswered. Any edit of the visitor's
+ * own dissolves the echo first — the mask never eats new writing. */
+function echoMask(text: string, echo: string, answeredQuestion: string | undefined): string {
+  if (echo === "" || text !== echo) return text;
+  return echo.trim() === (answeredQuestion ?? "").trim() && echo.trim() !== "" ? "" : text;
 }
 
-function useComposer(onSend: (text: string) => void, sendFailed: boolean, asking: string | undefined) {
+/** The visitor's own typing dissolves any echo the refill left behind. */
+function useEchoAwareChange(echo: { current: string }, setText: (text: string) => void) {
+  return useCallback((event: ChangeEvent<HTMLTextAreaElement>) => { echo.current = ""; setText(event.target.value); }, [echo, setText]);
+}
+
+/** The refill wiring for one failure surface: the G5 effect plus the echo mask. */
+function useRefillEcho(args: { sendFailed: boolean; failedError: unknown; failedQuestion: string | undefined; answeredQuestion: string | undefined }, text: string, sent: { current: string }, echo: { current: string }, setText: (text: string) => void): string {
+  useFailedSendRefill(args.sendFailed, args.failedError, args.failedQuestion, sent, echo, setText);
+  return echoMask(text, echo.current, args.answeredQuestion);
+}
+
+function useComposer(onSend: (text: string) => void, sendFailed: boolean, failedError: unknown, failedQuestion: string | undefined, answeredQuestion: string | undefined) {
   const [text, setText] = useState(readChatDraft);
   const sent = useRef("");
-  const change = useCallback((event: ChangeEvent<HTMLTextAreaElement>) => { setText(event.target.value); }, []);
+  const echo = useRef("");
   const commit = useMessageHandoff(onSend, sent, setText);
-  useDraftPersistence(text);
-  useFailedSendRefill(sendFailed, sent, setText);
-  useRetriedDraft(asking, text, sent, setText);
-  return { text, change, submit: useMemo(() => makeSubmit(text, commit), [text, commit]) };
+  const displayed = useRefillEcho({ sendFailed, failedError, failedQuestion, answeredQuestion }, text, sent, echo, setText);
+  useDraftPersistence(displayed);
+  const change = useEchoAwareChange(echo, setText);
+  return { text: displayed, change, submit: useMemo(() => makeSubmit(displayed, commit), [displayed, commit]) };
 }
 
 /** D12 swallows the submit instead of clearing: the draft is the visitor's. */
@@ -169,8 +197,8 @@ function ComposerField({ dict, disabled, busy, quotaLocked, text, onChange, trai
  * send path is withheld, and the placeholder says why. Busy feedback belongs
  * to the send key so the visitor can still read and edit their next thought.
  */
-export function ChatInput({ dict, disabled, busy = false, quotaLocked = false, sendFailed = false, asking, onSend }: Props) {
-  const composer = useComposer(onSend, sendFailed, asking);
+export function ChatInput({ dict, disabled, busy = false, quotaLocked = false, sendFailed = false, failedQuestion, failedError, answeredQuestion, onSend }: Props) {
+  const composer = useComposer(onSend, sendFailed, failedError, failedQuestion, answeredQuestion);
   const withheld = sendWithheld(composer.text, disabled, busy, quotaLocked);
   const submit = withheld ? blockSubmit : composer.submit;
   const trailing = <SendKey dict={dict} withheld={withheld} busy={busy} />;

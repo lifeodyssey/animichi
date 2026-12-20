@@ -1,0 +1,168 @@
+/**
+ * The v4 runtime outbound ports — the five boundaries of `apps/web` that
+ * have two or more real adapters behind them. A port exists here only when
+ * both a browser/production adapter and at least one other adapter (native,
+ * test, or offline) genuinely implement it; single-consumer conveniences
+ * like a clock or an EXIF stripper are functions, not ports.
+ *
+ * This module is type-only: no adapter is imported here, so the dependency
+ * arrow stays inverted — adapters depend on the port, never the reverse.
+ */
+
+import type {
+  CheckInOutboxBatchRequest,
+  GuestItineraryRequest,
+  ItineraryDraftPart,
+  Point,
+  RecognizedPoint,
+  SessionStreamPartV2,
+  SwapStopRequest,
+  SwapStopResponse,
+} from "@animichi/contract";
+import type { GeoPlatform } from "./geo";
+
+export type { GeoPlatform } from "./geo";
+
+/** A SavedRoute as the workbench lists and reloads it. */
+export interface SavedRouteSummary {
+  readonly routeId: string;
+  readonly title: string;
+  readonly pointCount: number;
+  readonly updatedAt: string;
+}
+
+/** The outcome of recognizing screenshots into candidate Points. */
+export interface ScreenshotRecognitionResult {
+  readonly candidates: readonly RecognizedPoint[];
+  readonly clarification: string | undefined;
+}
+
+/** The live stream transport for one Session. */
+export interface SessionStreamTransport {
+  /** The ordered parts as they arrive; ends when the host ends the turn. */
+  readonly parts: AsyncIterable<SessionStreamPartV2>;
+  /** Send one guest message into the open turn. */
+  send(text: string): void;
+  /** Close the transport; the iterable terminates on the next tick. */
+  close(): void;
+}
+
+/** Neon Auth state, deferred until the browser answers it. */
+export type AuthStatusView =
+  | { readonly status: "pending" }
+  | { readonly status: "signed_out" }
+  | { readonly status: "signed_in"; readonly accountId: string };
+
+/**
+ * Port 1 — the workbench gateway: every server conversation the v4
+ * runtime has. Implementations: the deployed edge gateway, the local dev
+ * Worker, and the in-memory test double.
+ */
+export interface WorkbenchGatewayPort {
+  planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart>;
+  swapStop(request: SwapStopRequest): Promise<SwapStopResponse>;
+  openSessionStream(sessionId: string): Promise<SessionStreamTransport>;
+  recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult>;
+  saveRoute(draftId: string, title: string): Promise<SavedRouteSummary>;
+  listSavedRoutes(): Promise<readonly SavedRouteSummary[]>;
+  deleteSavedRoute(routeId: string): Promise<void>;
+  syncCheckInOutbox(batch: CheckInOutboxBatchRequest): Promise<void>;
+  readAuthStatus(): Promise<AuthStatusView>;
+  claimGuestDraft(deviceId: string): Promise<void>;
+}
+
+/** One guest draft as the guest store persists it locally. */
+export interface GuestDraftRecord {
+  readonly draftId: string;
+  readonly createdAt: string;
+  readonly pointIds: readonly string[];
+  readonly clustersJson: string;
+}
+
+/** One offline check-in waiting in the device outbox. */
+export interface OfflineCheckInEntry {
+  readonly entryId: string;
+  readonly pointId: string;
+  readonly checkedInAt: string;
+  readonly photoKey: string | undefined;
+  readonly note: string | undefined;
+}
+
+/**
+ * Port 2 — the guest store: the device-local record of a guest's draft
+ * and check-in outbox. Implementations: IndexedDB in the browser, SQLite
+ * in the native shell, in-memory in tests.
+ */
+export interface GuestStorePort {
+  readDraft(): Promise<GuestDraftRecord | undefined>;
+  writeDraft(record: GuestDraftRecord): Promise<void>;
+  clearDraft(): Promise<void>;
+  appendCheckIn(entry: OfflineCheckInEntry): Promise<void>;
+  readCheckInOutbox(): Promise<readonly OfflineCheckInEntry[]>;
+  dropCheckIns(entryIds: readonly string[]): Promise<void>;
+}
+
+/** A geographic focus target: one Point or a bounding box of many. */
+export interface MapFocusTarget {
+  readonly center: readonly [lng: number, lat: number];
+  readonly zoom: number;
+}
+
+export interface MapBoundsTarget {
+  readonly west: number;
+  readonly south: number;
+  readonly east: number;
+  readonly north: number;
+}
+
+/** The map's current readiness, as the host reports it. */
+export type MapSurfaceStatus = "loading" | "ready" | "failed";
+
+/**
+ * Port 3 — the persistent map surface. The mount is long-lived: the Stage
+ * repositions it instead of remounting it, and the 60fps camera animation
+ * loop stays inside the adapter — the port only ever receives discrete
+ * focus and bounds commands. `firstSymbolId` is the insertion contract
+ * every overlay layer honors so labels always render above data.
+ * Implementations: MapLibre in the browser, the native map in the shell,
+ * and a no-op double in tests.
+ */
+export interface MapSurfacePort {
+  mount(container: HTMLElement): Promise<void>;
+  unmount(): void;
+  status(): MapSurfaceStatus;
+  syncPoints(points: readonly Point[], firstSymbolId: string | undefined): void;
+  focus(target: MapFocusTarget): void;
+  fitBounds(bounds: MapBoundsTarget): void;
+}
+
+/** The export payload for one share card, EXIF already stripped upstream. */
+export interface ShareCardPayload {
+  readonly draftId: string;
+  readonly title: string;
+  readonly sanitizedPhotoBlob: Blob | undefined;
+}
+
+/**
+ * Port 4 — the share/export surface: renders the 9:16 share card. The
+ * blob it receives is already EXIF-stripped — sanitization is a caller's
+ * duty, never re-done here. Implementations: the browser canvas exporter
+ * and the native share sheet.
+ */
+export interface ShareExportPort {
+  exportCard(payload: ShareCardPayload): Promise<Blob>;
+  shareCard(blob: Blob, title: string): Promise<void>;
+}
+
+/**
+ * The five outbound ports of the v4 runtime, bundled. Wave 1+ wires one
+ * concrete set per environment; the deep modules behind
+ * `itinerary-session/contract.ts` consume only this bundle.
+ */
+export interface V4RuntimePorts {
+  readonly workbench: WorkbenchGatewayPort;
+  readonly guestStore: GuestStorePort;
+  readonly mapSurface: MapSurfacePort;
+  readonly shareExport: ShareExportPort;
+  readonly geo: GeoPlatform;
+}

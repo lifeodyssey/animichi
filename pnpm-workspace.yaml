@@ -86,22 +86,22 @@ catalog:
   # release events — an unsupported mix that broke the web build
   # (`makeSerovalPlugin` missing from router-core's ssr/client.js). The
   # family's three entries are carets, and the lockfile holds them where
-  # every member pins router-core 1.171.39: react-start 1.169.5 and
-  # router-generator 1.168.0 (both 2026-11-08), and react-router 1.170.46,
-  # the version react-start 1.169.5 pins. Move the three together;
+  # every member pins router-core 1.172.0: react-start 1.170.1 and
+  # router-generator 1.169.1 (both 2026-12-05), and react-router 1.171.0,
+  # the version react-start 1.170.1 pins. Move the three together;
   # `test/repo-config/pnpm-lock-one-version.test.rb` fails on a lockfile that
   # resolves more than one @tanstack/router-core.
   "@tanstack/nitro-v2-vite-plugin": "^1.155.2"
-  "@tanstack/react-query": "^5.107.1"
-  "@tanstack/react-router": "^1.170.46"
+  "@tanstack/react-query": "^5.108.9"
+  "@tanstack/react-router": "^1.171.0"
   "@tanstack/react-router-ssr-query": "^1.167.3"
-  "@tanstack/react-start": "^1.169.5"
-  "@tanstack/router-generator": "^1.168.0"
+  "@tanstack/react-start": "^1.170.1"
+  "@tanstack/router-generator": "^1.169.1"
   "@types/node": ^26.6.6
   "@types/pg": "^8.23.1"
   # hold-back: @vitest/coverage-istanbul@^4.1.12 -> 5.0.1 fails workers/users test:worker (the provider throws "coverageFilesDirectory is required" under vitest 4, so coverage stays 0%) — #1742, expires 2027-02-26
   "@vitest/coverage-istanbul": "^4.1.12"
-  "ai": ^7.0.102
+  "ai": ^7.1.15
   "esbuild": "^0.28.2"
   "hono": "^4.13.7"
   "jose": "^6.2.17"
@@ -117,7 +117,7 @@ catalog:
   "testcontainers": "^12.2.1"
   "tsx": "^4.23.15"
   "typebox": "^1.4.7"
-  "typescript": "^7.0.2"
+  "typescript": "^7.1.2"
   "vite": "^8.3.8"
   # hold-back: vitest@^4.1.11 -> 5.0.1 fails workers/users test:worker (@cloudflare/vitest-pool-workers supports only vitest ^4.1.0, so the pool loads 0 tests) — #1742, expires 2027-02-26
   "vitest": "^4.1.11"

@@ -19,3 +19,7 @@ export * from "./session-history-contract.js";
 export * from "./agent-paths.js";
 export * from "./operation-set.js";
 export * from "./internal-binding.js";
+export * from "./v2/constants.js";
+export * from "./v2/micro-blocks.js";
+export * from "./v2/itinerary.js";
+export * from "./v2/chat-stream.js";
