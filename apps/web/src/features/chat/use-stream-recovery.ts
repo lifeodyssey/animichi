@@ -9,6 +9,10 @@ export interface StreamRecovery {
   readonly recoverLatest: () => void;
   readonly recoverExpired: () => void;
   readonly recovering: boolean;
+  /** Monotonic count of recovery attempts the visitor started. The composer's
+   * restoration settlement keys on it: only a turn begun by an actual retry —
+   * never an unrelated Arrange or gallery send — may clear a restored draft. */
+  readonly retryCount: number;
 }
 
 export type RecoverableChat = Pick<ChatSession,
@@ -53,24 +57,29 @@ function retryTurn(chat: RecoverableChat, saved: string | undefined): Promise<vo
   return asked ?? chat.resumeStream({ metadata: { latest: false } });
 }
 
+function attempt(retry: () => Promise<void>, mark: (value: boolean) => void, setRetryCount: (update: (count: number) => number) => void): void {
+  mark(true);
+  setRetryCount((count) => count + 1);
+  void retry().catch(() => undefined).then(() => { mark(false); });
+}
+
 /** One retry at a time: a second press before the page has rendered the first must not send again. */
 function useSingleRetry() {
   const running = useRef(false), [recovering, setRecovering] = useState(false);
+  const [retryCount, setRetryCount] = useState(0);
   const mark = useCallback((value: boolean) => { running.current = value; setRecovering(value); }, []);
   const run = useCallback((retry: () => Promise<void>) => {
-    if (running.current) return;
-    mark(true);
-    void retry().catch(() => undefined).then(() => { mark(false); });
+    if (!running.current) attempt(retry, mark, setRetryCount);
   }, [mark]);
-  return { run, recovering };
+  return { run, recovering, retryCount };
 }
 
 export function useStreamRecovery(chat: RecoverableChat, { failedPick, saved }: RetrySources = {}): StreamRecovery {
-  const { run, recovering } = useSingleRetry();
+  const { run, recovering, retryCount } = useSingleRetry();
   const retry = useCallback(() => { run(() => retryTurn(chat, saved)); }, [run, chat, saved]);
   const recoverLatest = useCallback(() => { run(() => readLatest(chat)); }, [run, chat]);
   const recoverExpired = useCallback(() => { clearAuthToken(); retry(); }, [retry]);
-  return { recover: useRecoverFailedStep(retry, failedPick), recoverLatest, recoverExpired, recovering };
+  return { recover: useRecoverFailedStep(retry, failedPick), recoverLatest, recoverExpired, recovering, retryCount };
 }
 
 function readLatest(chat: RecoverableChat): Promise<void> {

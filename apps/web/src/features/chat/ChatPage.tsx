@@ -139,7 +139,7 @@ function useTrayState(chat: ChatSession, gate: TurnFailureGate, sessionKey: stri
   const selection = useSpotSelectionState(sessionKey);
   const resolution = useTrayResolution(clarifyPick, baseUrl, chat, sessionKey);
   const locked = turn.quota.locked;
-  return { recompute: lockedRecompute(recompute, locked), clarifyPick: lockedClarifyPick(clarifyPick, locked), failure, selection, quota: turn.quota, resolution };
+  return { recompute: lockedRecompute(recompute, locked), clarifyPick: lockedClarifyPick(clarifyPick, locked), failure, selection, quota: turn.quota, resolution, retryCount: turn.retryCount };
 }
 
 /** Locale-bound page copy plus the departure surface that shares it. */
@@ -196,12 +196,13 @@ function failureEvidenceOf(chat: ChatSession, failure: TurnFailureView | undefin
   };
 }
 
-function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, failure: TurnFailureView | undefined, saved: string | undefined): ComposerGate {
+function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, failure: TurnFailureView | undefined, saved: string | undefined, retryCount: number): ComposerGate {
   const historyBlocked = entry === "A3" && history.status !== "success";
   return {
     locked: entry === "A5" || historyBlocked,
     busy: isTurnActive(chat.status),
     failed: failure !== undefined,
+    retryCount,
     ...failureEvidenceOf(chat, failure, saved),
   };
 }
@@ -247,7 +248,7 @@ function shellProps(search: ChatSearch, page: PageState, entry: ChatEntryState, 
 
 function ChatPageView({ hero, page }: Readonly<{ hero: HeroSession; page: PageState }>) {
   const entry = entryStateOf(hero, page.health);
-  const gate = composerGateOf(entry, page.chat, page.history, page.failure, savedQuestion(page.history, page.chat.operationIdOf()));
+  const gate = composerGateOf(entry, page.chat, page.history, page.failure, savedQuestion(page.history, page.chat.operationIdOf()), page.retryCount);
   return <ChatShell {...shellProps(hero.entry, page, entry, gate)} />;
 }
 

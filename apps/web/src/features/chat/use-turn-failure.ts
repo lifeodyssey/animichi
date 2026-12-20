@@ -70,6 +70,9 @@ export interface TurnFailureGate {
 interface TurnFailure {
   readonly view: TurnFailureView | undefined;
   readonly quota: QuotaLock;
+  /** How many recovery retries the visitor has started; the composer scopes
+   * its restoration settlement to turns begun by one of them. */
+  readonly retryCount: number;
 }
 
 /** A released D12 stops being a failure at all — no banner, no lock. */
@@ -109,15 +112,16 @@ function failingCodeOf(chat: ChatSession): string | undefined {
   return chat.lastErrorCode() ?? runEnding(chat) ?? (status === undefined ? undefined : String(status));
 }
 
-function failureOf(
-  state: ChatErrorState | undefined,
-  quota: QuotaLock,
-  handlers: Handlers,
-  errorCode: string | undefined,
-  resetsAtMs: number | undefined,
-): TurnFailure {
-  if (state === undefined) return { view: undefined, quota };
-  return { view: { state, quotaResetsAtMs: resetsAtMsOf(state, quota, resetsAtMs), errorCode, ...handlers }, quota };
+function failureViewOf(state: ChatErrorState, quota: QuotaLock, handlers: Handlers, errorCode: string | undefined, resetsAtMs: number | undefined): TurnFailureView {
+  return { state, quotaResetsAtMs: resetsAtMsOf(state, quota, resetsAtMs), errorCode, ...handlers };
+}
+
+function failureOf(args: {
+  readonly state: ChatErrorState | undefined; readonly quota: QuotaLock; readonly handlers: Handlers;
+  readonly errorCode: string | undefined; readonly resetsAtMs: number | undefined; readonly retryCount: number;
+}): TurnFailure {
+  const view = args.state === undefined ? undefined : failureViewOf(args.state, args.quota, args.handlers, args.errorCode, args.resetsAtMs);
+  return { view, quota: args.quota, retryCount: args.retryCount };
 }
 
 /** D12 reads its instant off the lock, because that is what drops the banner
@@ -137,7 +141,7 @@ export function useTurnFailure(chat: ChatSession, gate: TurnFailureGate, sources
   const handlers = useRecoveryHandlers(timeout, recovery, classified);
   useRelease(chat, quota);
   const resetsAtMs = resetInstant(chat.lastQuotaResetsAt());
-  return failureOf(surfacedState(classified, quota), quota, handlers, failingCodeOf(chat), resetsAtMs);
+  return failureOf({ state: surfacedState(classified, quota), quota, handlers, errorCode: failingCodeOf(chat), resetsAtMs, retryCount: recovery.retryCount });
 }
 
 /**

@@ -52,12 +52,23 @@ export const ScreenshotRecognitionPartSchema = z
     type: z.literal("screenshot_recognition"),
     metadata: z.object({
       screenshotCount: z.number().int().min(1).max(MAX_ITINERARY_POINTS),
-      recognizedCount: z.number().int().nonnegative(),
+      recognizedCount: z.number().int().nonnegative().max(MAX_ITINERARY_POINTS),
     }).strict(),
     candidates: z.array(RecognizedPointSchema).max(MAX_ITINERARY_POINTS),
     clarification: z.string().min(1).optional(),
   })
-  .strict();
+  .strict()
+  .superRefine((part, ctx) => {
+    refineRecognitionCount(part.metadata, ctx);
+  });
+
+/** Recognition cannot find more Points than the screenshots it read: a count
+ * beyond the input is not a recognition result, it is a broken upstream. */
+function refineRecognitionCount(metadata: { screenshotCount: number; recognizedCount: number }, ctx: z.RefinementCtx): void {
+  if (metadata.recognizedCount > metadata.screenshotCount) {
+    ctx.addIssue({ code: "custom", path: ["metadata", "recognizedCount"], message: "recognizedCount must not exceed screenshotCount" });
+  }
+}
 
 /** One curated stop: its colocated group plus the duration split around it. */
 export const CuratedStopSchema = z

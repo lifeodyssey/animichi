@@ -36,6 +36,7 @@ import {
 } from "../src/v2/micro-blocks.js";
 import {
   ItineraryDraftPartSchema,
+  ScreenshotRecognitionPartSchema,
   SessionStreamPartV2Schema,
 } from "../src/v2/chat-stream.js";
 
@@ -223,6 +224,36 @@ describe("SessionStreamPartV2Schema", () => {
       clarification: "which scene?",
     };
     expect(SessionStreamPartV2Schema.safeParse(part).success).toBe(true);
+  });
+
+  it("accepts a recognizedCount equal to its screenshotCount", () => {
+    const part = {
+      type: "screenshot_recognition",
+      metadata: { screenshotCount: 3, recognizedCount: 3 },
+      candidates: [],
+    };
+    expect(ScreenshotRecognitionPartSchema.safeParse(part).success).toBe(true);
+  });
+
+  it("rejects a recognizedCount beyond its screenshotCount on the count path", () => {
+    const part = {
+      type: "screenshot_recognition",
+      metadata: { screenshotCount: 2, recognizedCount: 3 },
+      candidates: [],
+    };
+    const result = ScreenshotRecognitionPartSchema.safeParse(part);
+    expect(result.success).toBe(false);
+    if (result.success) return;
+    expect(result.error.issues.some((issue) => issue.path.join(".") === "metadata.recognizedCount")).toBe(true);
+  });
+
+  it("rejects a recognizedCount beyond MAX_ITINERARY_POINTS outright", () => {
+    const part = {
+      type: "screenshot_recognition",
+      metadata: { screenshotCount: MAX_ITINERARY_POINTS, recognizedCount: MAX_ITINERARY_POINTS + 1 },
+      candidates: [],
+    };
+    expect(ScreenshotRecognitionPartSchema.safeParse(part).success).toBe(false);
   });
 
   it("rejects an out-of-range confidence", () => {
