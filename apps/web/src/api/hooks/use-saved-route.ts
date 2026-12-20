@@ -1,4 +1,5 @@
-import { QueryClientContext } from "@tanstack/react-query";
+import { QueryClient, QueryClientContext, useMutation } from "@tanstack/react-query";
+import type { UseMutationResult } from "@tanstack/react-query";
 import { useCallback, useContext, useRef, useState } from "react";
 import { IDEMPOTENCY_KEY_HEADER, type SaveSavedRouteInput, type SavedRoute } from "@animichi/contract";
 import { users } from "../orpc";
@@ -71,52 +72,71 @@ export interface SaveSavedRouteMutation {
   readonly save: (input: SaveSavedRouteInput) => Promise<SaveSavedRouteStatus>;
 }
 
-type SetStatus = (status: SaveSavedRouteStatus) => void;
+type Mutation = UseMutationResult<SavedRoute, Error, SaveSavedRouteInput>;
 
-function attempt(request: SaveSavedRouteRequest, input: SaveSavedRouteInput): Promise<SaveSavedRouteStatus> {
-  return request(input).then<SaveSavedRouteStatus, SaveSavedRouteStatus>(
-    () => "saved",
-    (error: unknown) => classifySaveFailure(error),
-  );
+/** The card's status is a pure projection of the mutation, so useMutation is
+ * the one state machine — no parallel useState lifecycle to drift apart. */
+function mutationStatus(mutation: Mutation): SaveSavedRouteStatus {
+  if (mutation.isPending) return "saving";
+  if (mutation.isSuccess) return "saved";
+  if (mutation.isError) return classifySaveFailure(mutation.error);
+  return "idle";
 }
 
-async function runSave(request: SaveSavedRouteRequest, input: SaveSavedRouteInput, setStatus: SetStatus): Promise<SaveSavedRouteStatus> {
-  setStatus("saving");
-  const outcome = await attempt(request, input);
-  setStatus(outcome);
-  return outcome;
+/** The provider's client when one is mounted; otherwise a per-hook fallback,
+ * because a bare card render has no QueryClientProvider and useMutation
+ * requires a client either way. Invalidating the fallback is a harmless no-op
+ * (nothing else uses it); when a provider IS present the resolved client is
+ * the app's own, so the saved-routes list refresh reaches it. */
+function useSaveClient(): QueryClient {
+  const provided = useContext(QueryClientContext);
+  const [fallback] = useState(() => new QueryClient());
+  return provided ?? fallback;
 }
 
-/** A saved route changes listSavedRoutes; invalidate it when a provider is
- * present (the chat page has one, a bare card render does not). */
-function useInvalidateSavedRoutes(): () => void {
-  const client = useContext(QueryClientContext);
-  return useCallback(() => {
-    void client?.invalidateQueries({ queryKey: users().listSavedRoutes.key() });
-  }, [client]);
+function invalidateSavedRoutes(client: QueryClient): void {
+  void client.invalidateQueries({ queryKey: users().listSavedRoutes.key() });
 }
 
-/** A tap while a save is in flight is dropped rather than queued. */
+function saveMutationOptions(request: SaveSavedRouteRequest, client: QueryClient) {
+  return {
+    mutationFn: (input: SaveSavedRouteInput) => request(input),
+    onSuccess: () => { invalidateSavedRoutes(client); },
+  };
+}
+
+/** A tap while a save is in flight is dropped rather than queued. This ref is
+ * a re-entrancy guard, not a state machine: it only collapses a same-tick
+ * double click, where the render-derived mutation state has not caught up yet.
+ * Every status transition is owned by useMutation. */
 interface Busy { current: boolean }
 
-async function guardedSave(busy: Busy, run: () => Promise<SaveSavedRouteStatus>, invalidate: () => void): Promise<SaveSavedRouteStatus> {
+async function guardedSave(busy: Busy, run: () => Promise<SavedRoute>): Promise<SaveSavedRouteStatus> {
   if (busy.current) return "saving";
   busy.current = true;
-  const outcome = await run().finally(() => { busy.current = false; });
-  if (outcome === "saved") invalidate();
-  return outcome;
+  return run().then<SaveSavedRouteStatus, SaveSavedRouteStatus>(
+    () => "saved",
+    (error: unknown) => classifySaveFailure(error),
+  ).finally(() => { busy.current = false; });
 }
 
-/** Save state for one card: a failure is retryable in place, never fatal. A tap
- * while a save is in flight is dropped, so a double click cannot create two rows
- * against an endpoint that has no dedupe key. */
-export function useSavedRoute(request: SaveSavedRouteRequest = saveSavedRouteRequest): SaveSavedRouteMutation {
-  const [status, setStatus] = useState<SaveSavedRouteStatus>("idle");
+/** Save state for one card: a failure is retryable in place, never fatal. The
+ * lifecycle is TanStack Query's useMutation — pending/success/error transitions,
+ * unmount safety, and no stale response overwriting newer state are the
+ * observer's own guarantees — with the busy ref dropping a double click before
+ * a second mutation could ever start. Mutations do not auto-retry, so a retry
+ * is always the user's own tap and reuses the payload-derived Idempotency-Key
+ * inside saveSavedRouteRequest. */
+function useGuardedSave(mutateAsync: Mutation["mutateAsync"]): SaveSavedRouteMutation["save"] {
   const busy = useRef(false);
-  const invalidate = useInvalidateSavedRoutes();
-  const save = useCallback(
-    (input: SaveSavedRouteInput) => guardedSave(busy, () => runSave(request, input, setStatus), invalidate),
-    [request, invalidate],
+  return useCallback(
+    (input: SaveSavedRouteInput) => guardedSave(busy, () => mutateAsync(input)),
+    [mutateAsync],
   );
-  return { status, save };
+}
+
+export function useSavedRoute(request: SaveSavedRouteRequest = saveSavedRouteRequest): SaveSavedRouteMutation {
+  const client = useSaveClient();
+  const mutation = useMutation(saveMutationOptions(request, client), client);
+  return { status: mutationStatus(mutation), save: useGuardedSave(mutation.mutateAsync) };
 }
