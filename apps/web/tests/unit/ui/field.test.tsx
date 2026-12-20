@@ -157,3 +157,19 @@ describe("TextInput identity wiring", () => {
     expect(area.getAttribute("aria-describedby")?.split(" ")).toContain("extra-hint");
   });
 });
+
+describe("loading enforcement cannot be clobbered", () => {
+  it("TextInput keeps readOnly and aria-busy even when the caller passes readOnly false", () => {
+    render(<TextInput label="出発" loading readOnly={false} />);
+    const input = screen.getByLabelText("出発");
+    expect(input.getAttribute("readonly")).not.toBeNull();
+    expect(input.getAttribute("aria-busy")).toBe("true");
+  });
+
+  it("TextArea keeps readOnly and aria-busy even when the caller passes readOnly false", () => {
+    render(<TextArea label="メモ" loading readOnly={false} />);
+    const area = screen.getByLabelText("メモ");
+    expect(area.getAttribute("readonly")).not.toBeNull();
+    expect(area.getAttribute("aria-busy")).toBe("true");
+  });
+});

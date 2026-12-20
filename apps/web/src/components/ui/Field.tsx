@@ -68,6 +68,12 @@ function sharedFieldProps(input: ControlProps & { disabled?: boolean }): Readonl
  * inside the render element would clobber that merged wiring instead. */
 type WiringKeys = "id" | "aria-describedby" | "aria-labelledby" | "aria-invalid";
 
+/** Enforced on `Field.Control` itself (`readOnly`/`aria-busy` carry the
+ * loading state; `disabled` travels through `Field.Root`): if these keys
+ * survived in `rest`, a caller `readOnly={false}` spread after
+ * `controlProps` would silently re-enable editing of a loading control. */
+type EnforcedKeys = "readOnly" | "aria-busy" | "disabled";
+
 type AriaInvalid = boolean | "true" | "false" | "grammar" | "spelling";
 
 function wiringOf(props: Readonly<Partial<Record<WiringKeys, unknown>>>) {
@@ -79,9 +85,9 @@ function wiringOf(props: Readonly<Partial<Record<WiringKeys, unknown>>>) {
   };
 }
 
-function passThrough<T extends ControlProps & { className?: string }>(props: T): Omit<T, keyof ControlProps | "className" | WiringKeys> {
-  const full = props as T & Partial<Record<WiringKeys, unknown>>;
-  const { label: _l, error: _e, helper: _h, loading: _ld, tabularNums: _t, className: _c, id: _i, "aria-describedby": _d, "aria-labelledby": _lby, "aria-invalid": _inv, ...rest } = full;
+function passThrough<T extends ControlProps & { className?: string }>(props: T): Omit<T, keyof ControlProps | "className" | WiringKeys | EnforcedKeys> {
+  const full = props as T & Partial<Record<WiringKeys | EnforcedKeys, unknown>>;
+  const { label: _l, error: _e, helper: _h, loading: _ld, tabularNums: _t, className: _c, id: _i, "aria-describedby": _d, "aria-labelledby": _lby, "aria-invalid": _inv, readOnly: _ro, "aria-busy": _ab, disabled: _dis, ...rest } = full;
   return rest;
 }
 
@@ -91,11 +97,11 @@ function passThrough<T extends ControlProps & { className?: string }>(props: T):
  * on `Field.Control`. Consumer props land AFTER the wiring spread because
  * the wiring carries undefined defaults for `defaultValue`/`value` that
  * would otherwise erase the consumer's own values. */
-function renderInput(rest: Omit<TextInputProps, keyof ControlProps | "className" | WiringKeys>) {
+function renderInput(rest: Omit<TextInputProps, keyof ControlProps | "className" | WiringKeys | EnforcedKeys>) {
   return (controlProps: HTMLProps) => <input {...controlProps} {...rest} />;
 }
 
-function renderArea(rest: Omit<TextAreaProps, keyof ControlProps | "className" | WiringKeys>, rows: number) {
+function renderArea(rest: Omit<TextAreaProps, keyof ControlProps | "className" | WiringKeys | EnforcedKeys>, rows: number) {
   return (controlProps: HTMLProps) => <textarea rows={rows} {...controlProps} {...rest} />;
 }
 
