@@ -20,6 +20,8 @@ import { prismaAccess } from "./db/prisma-first-use";
 import { createScheduledHandler } from "./scheduled/ingest-schedule";
 import { egressSigningKeyFromEnv } from "./ingest/anitabi-egress";
 import { segmentTimer, serverTiming } from "./server-timing";
+import { handleGuestItineraryV2 } from "./adapters/inbound/http/v2-itinerary";
+import { pointsForRoute } from "./adapters/outbound/route-points";
 
 export interface Env {
   ENVIRONMENT?: string;
@@ -136,6 +138,15 @@ app.get("/catalog/img/:pointId", async (c) => {
   return await serveImage(
     { query: catalogPrisma(runtime), bucket, fetchImpl: fetch, signal: c.req.raw.signal }, c.req.param("pointId"), plan,
   );
+});
+
+app.post("/catalog/v2/itinerary", async (c) => {
+  const connStr = await connectionString(c.env);
+  if (!connStr) return c.json({ error: "catalog database not configured" }, 503);
+  const { acquireCatalogRuntime, catalogPrisma } = await prismaAccess();
+  await using runtime = await acquireCatalogRuntime(connStr);
+  const port = pointsForRoute(catalogPrisma(runtime));
+  return await handleGuestItineraryV2(c.req.raw, { port, draftId: () => crypto.randomUUID() });
 });
 
 app.use("/catalog/*", async (c: Context<{ Bindings: Env }, "/catalog/*">, next) => {

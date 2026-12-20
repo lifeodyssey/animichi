@@ -7,6 +7,7 @@ import { authenticate as realAuthenticate } from "./identity/auth.ts";
 import type { GatewayDeps } from "./gateway/route-services.ts";
 import { routeGateway, routingPath, type GatewayApp, type GatewayEnv } from "./gateway/router.ts";
 import { createTurnstileGate, type TurnstileGate } from "./protect/turnstile.ts";
+import { V2SessionStore } from "./v2/session-store.ts";
 import { neonAgentTurnTier, type AgentTurnTier } from "./gateway/agent-turn.ts";
 import { requestIdScope } from "./gateway/request-id.ts";
 import type { SessionAdoptionStore } from "./identity/session-adopt.ts";
@@ -29,6 +30,8 @@ export interface WorkerDeps {
    * and two Durable Object stubs, so tests substitute it to stay hermetic. */
   agentTurns?: AgentTurnTier;
   sessionAdoption?: SessionAdoptionStore;
+  /** Injectable v2 Session registry; defaults to one per app instance. */
+  v2Sessions?: V2SessionStore;
 }
 
 function resolveGates(deps: WorkerDeps): GatewayDeps {
@@ -40,6 +43,7 @@ function resolveGates(deps: WorkerDeps): GatewayDeps {
     turnstileGate: deps.turnstileGate ?? createTurnstileGate(),
     agentTurns: deps.agentTurns ?? neonAgentTurnTier(),
     sessionAdoption: deps.sessionAdoption,
+    v2Sessions: deps.v2Sessions ?? new V2SessionStore(),
   };
 }
 

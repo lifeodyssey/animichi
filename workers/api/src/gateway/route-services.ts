@@ -13,6 +13,7 @@ import { publicReadKey } from "./read-key.ts";
 import { USERS_ALLOW } from "./users-allow.ts";
 import type { AgentTierGates } from "./agent-tier-route.ts";
 import type { RouteCall } from "./route-table.ts";
+import type { V2SessionStore } from "../v2/session-store.ts";
 
 // ── EDGE-1 #963: what serves each of the gateway's own routes ──────────────
 //
@@ -26,6 +27,7 @@ import type { RouteCall } from "./route-table.ts";
 /** The gates one app instance shares across every route it serves. */
 export interface GatewayDeps extends AgentTierGates {
   sessionAdoption?: SessionAdoptionStore;
+  v2Sessions: V2SessionStore;
 }
 
 /** The readiness probe is this Worker's own answer (#1596): the CD smoke

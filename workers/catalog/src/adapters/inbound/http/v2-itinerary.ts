@@ -1,0 +1,52 @@
+/**
+ * Inbound HTTP boundary for v2 guest Itinerary planning:
+ * `POST /catalog/v2/itinerary`. Validates the guest request once with the
+ * contract's bounded v2 schema, plans through the deep module, and validates
+ * the answer before it leaves the Worker.
+ */
+
+import type { GuestItineraryRequest } from "@animichi/contract";
+import { GuestItineraryRequestSchema, ItineraryDraftPartSchema } from "@animichi/contract";
+import { planGuestItineraryV2 } from "../../../application/guest-itinerary-v2";
+import type { PointsForRoutePort } from "../../../application/plan-itinerary";
+import type { CatalogItineraryPlanner } from "../../../domain/itinerary/catalog-itinerary-planner";
+
+export interface GuestItineraryV2Deps {
+  readonly port: PointsForRoutePort;
+  readonly draftId: () => string;
+  readonly planner?: CatalogItineraryPlanner;
+}
+
+/** Serve one validated v2 guest planning request. */
+export async function handleGuestItineraryV2(request: Request, deps: GuestItineraryV2Deps): Promise<Response> {
+  const parsed = await parsedRequest(request);
+  if (!parsed.ok) return jsonError(parsed.message, 400);
+  const draft = await planGuestItineraryV2(deps.port, parsed.request, { draftId: deps.draftId(), planner: deps.planner });
+  const checked = ItineraryDraftPartSchema.safeParse(draft);
+  if (!checked.success) return jsonError("planning_failed", 500);
+  return Response.json(checked.data);
+}
+
+type ParsedRequest =
+  | { readonly ok: true; readonly request: GuestItineraryRequest }
+  | { readonly ok: false; readonly message: string };
+
+async function parsedRequest(request: Request): Promise<ParsedRequest> {
+  const body = await readJson(request);
+  if (body === undefined) return { ok: false, message: "The body is not valid JSON." };
+  const parsed = GuestItineraryRequestSchema.safeParse(body);
+  if (!parsed.success) return { ok: false, message: "The body is not a valid guest itinerary request." };
+  return { ok: true, request: parsed.data };
+}
+
+async function readJson(request: Request): Promise<unknown> {
+  try {
+    return await request.json();
+  } catch {
+    return undefined;
+  }
+}
+
+function jsonError(error: string, status: number): Response {
+  return Response.json({ error }, { status });
+}

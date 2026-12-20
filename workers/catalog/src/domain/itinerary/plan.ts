@@ -13,7 +13,7 @@
  * >10-point LLM area-split are handled by later cards — this is the kernel only.
  */
 
-import type { LocationCluster } from "../clustering/cluster";
+import type { ClusterablePoint, LocationCluster } from "../clustering/cluster";
 import { haversine } from "../geo";
 import type { Pacing, TimedItinerary, TimedStop, TransitLeg } from "../../types";
 
@@ -79,13 +79,13 @@ function pyRound(value: number, digits = 0): number {
 }
 
 /** Distance from a cluster center to a fixed point — NN sort helper. */
-function distTo(c: LocationCluster, lat: number, lng: number): number {
+function distTo<P extends ClusterablePoint = ClusterablePoint>(c: LocationCluster<P>, lat: number, lng: number): number {
   return haversine(lat, lng, c.centerLat, c.centerLng);
 }
 
 /** Stable compare on (rounded distance, clusterId) — mirrors the Python key. */
-function byDistThenId(lat: number, lng: number, digits: number) {
-  return (a: LocationCluster, b: LocationCluster): number => {
+function byDistThenId<P extends ClusterablePoint>(lat: number, lng: number, digits: number) {
+  return (a: LocationCluster<P>, b: LocationCluster<P>): number => {
     const da = pyRound(distTo(a, lat, lng), digits);
     const db = pyRound(distTo(b, lat, lng), digits);
     if (da !== db) return da - db;
@@ -94,11 +94,11 @@ function byDistThenId(lat: number, lng: number, digits: number) {
 }
 
 /** Seed the NN walk: nearest-to-origin, else alphabetically-first clusterId. */
-function seedOrder(clusters: NonEmpty<LocationCluster>, origin?: Origin): NonEmpty<LocationCluster> {
+function seedOrder<P extends ClusterablePoint>(clusters: NonEmpty<LocationCluster<P>>, origin?: Origin): NonEmpty<LocationCluster<P>> {
   const [first, ...rest] = clusters;
-  const remaining: NonEmpty<LocationCluster> = [first, ...rest];
+  const remaining: NonEmpty<LocationCluster<P>> = [first, ...rest];
   if (origin) {
-    remaining.sort(byDistThenId(origin.lat, origin.lng, 15));
+    remaining.sort(byDistThenId<P>(origin.lat, origin.lng, 15));
   } else {
     remaining.sort((a, b) => a.clusterId.localeCompare(b.clusterId));
   }
@@ -106,8 +106,8 @@ function seedOrder(clusters: NonEmpty<LocationCluster>, origin?: Origin): NonEmp
 }
 
 /** Pick the next cluster: nearest to `current`, ties broken by clusterId. */
-function pickNext(remaining: NonEmpty<LocationCluster>, current: LocationCluster): LocationCluster {
-  remaining.sort(byDistThenId(current.centerLat, current.centerLng, 2));
+function pickNext<P extends ClusterablePoint>(remaining: NonEmpty<LocationCluster<P>>, current: LocationCluster<P>): LocationCluster<P> {
+  remaining.sort(byDistThenId<P>(current.centerLat, current.centerLng, 2));
   const best = remaining[0];
   const bestDist = distTo(best, current.centerLat, current.centerLng);
   return remaining.reduce((winner, candidate) => {
@@ -117,13 +117,13 @@ function pickNext(remaining: NonEmpty<LocationCluster>, current: LocationCluster
 }
 
 /** Order a cluster tuple while preserving its non-empty type. */
-function orderNonEmpty(clusters: NonEmpty<LocationCluster>, origin?: Origin): NonEmpty<LocationCluster> {
+function orderNonEmpty<P extends ClusterablePoint>(clusters: NonEmpty<LocationCluster<P>>, origin?: Origin): NonEmpty<LocationCluster<P>> {
   const [first, ...remaining] = seedOrder(clusters, origin);
   return [first, ...orderRest(remaining, first)];
 }
 
-function orderRest(remaining: LocationCluster[], current: LocationCluster): LocationCluster[] {
-  const result: LocationCluster[] = [];
+function orderRest<P extends ClusterablePoint>(remaining: LocationCluster<P>[], current: LocationCluster<P>): LocationCluster<P>[] {
+  const result: LocationCluster<P>[] = [];
   while (remaining.length > 0) {
     const next = pickFirst(remaining, current);
     remaining.splice(remaining.indexOf(next), 1);
@@ -133,7 +133,7 @@ function orderRest(remaining: LocationCluster[], current: LocationCluster): Loca
   return result;
 }
 
-function pickFirst(remaining: LocationCluster[], current: LocationCluster): LocationCluster {
+function pickFirst<P extends ClusterablePoint>(remaining: LocationCluster<P>[], current: LocationCluster<P>): LocationCluster<P> {
   const [candidate, ...rest] = remaining;
   if (!candidate) return current;
   return pickNext([candidate, ...rest], current);
@@ -144,12 +144,12 @@ function pickFirst(remaining: LocationCluster[], current: LocationCluster): Loca
  * Starts from the cluster nearest `origin` (or the alphabetically-first
  * `clusterId` when no origin), then repeatedly hops to the nearest remaining.
  */
-export function orderNearestNeighbor(
-  clusters: LocationCluster[],
+export function orderNearestNeighbor<P extends ClusterablePoint>(
+  clusters: LocationCluster<P>[],
   origin?: Origin,
-): LocationCluster[] {
+): LocationCluster<P>[] {
   const [first, ...rest] = clusters;
-  return first ? orderNonEmpty([first, ...rest], origin) : [];
+  return first ? orderNonEmpty<P>([first, ...rest], origin) : [];
 }
 
 /**
