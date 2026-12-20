@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { isTurnActive } from "../lib/turn-gate";
 import type { RecomputeStatus } from "../components/SelectionTray";
-import type { ChatSession } from "../use-chat-session";
+import type { ChatSession, ChatUIMessage } from "../use-chat-session";
 
 /**
  * Settlement watcher shared by the fired selection turns (point recompute and
@@ -44,12 +44,14 @@ interface TurnEvidence {
    * carries it in the early renders — so an error is terminal evidence of
    * THIS turn only when it differs from what was already there. */
   readonly errorAtFire: RefObject<Error | undefined>;
-  readonly messages: readonly unknown[];
+  readonly messages: readonly Pick<ChatUIMessage, "role">[];
 }
 
-/** New assistant content past the pick's firing point. */
+/** New assistant content past the pick's firing point — an actual assistant
+ * message, never the bare user echo of the pick itself. */
 function answerArrived(evidence: TurnEvidence): boolean {
-  return evidence.sinceIndex.current !== undefined && evidence.messages.length > evidence.sinceIndex.current;
+  const sinceIndex = evidence.sinceIndex.current;
+  return sinceIndex !== undefined && evidence.messages.slice(sinceIndex).some((message) => message.role === "assistant");
 }
 
 /** A busy selection settles once its turn is over, on terminal evidence only. */

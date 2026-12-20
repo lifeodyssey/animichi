@@ -199,7 +199,7 @@
 
   /* Type + motion. */
   --text-prose: var(--v4-text-prose);
-  --text-bodyv4: var(--v4-text-body);
+  --text-body: var(--v4-text-body);
   --text-caption: var(--v4-text-caption);
   /* Motion stays a custom-property read (`duration-[var(--v4-motion-enter)]`):
    * a `--motion-*` theme registration generated dead utilities nothing used. */

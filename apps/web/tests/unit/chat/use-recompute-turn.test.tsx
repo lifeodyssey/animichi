@@ -108,6 +108,37 @@ describe("use-recompute-turn settlement", () => {
 
 });
 
+// Answer evidence is the assistant's voice, not the transcript growing: the
+// pick's own user echo already appends past the firing point, and a length
+// check alone would read it as the answer and settle a turn the host never
+// answered (PRRT_kwDOQfXFOM7GsTTh).
+describe("use-recompute-turn answer evidence", () => {
+  it("stays busy while only the pick's own user echo sits past the firing point", () => {
+    const chat = chatStub("ready");
+    const { result, rerender } = renderTurn(chat);
+    act(() => {
+      result.current.fire(["a"]);
+    });
+    const echoOnly = [{ id: "u-1", role: "user", parts: [] }];
+    rerender({ chat: { ...chat, messages: echoOnly } });
+    expect(result.current.status).toBe("busy");
+  });
+
+  it("settles idle once an assistant message arrives past the firing point", () => {
+    const chat = chatStub("ready");
+    const { result, rerender } = renderTurn(chat);
+    act(() => {
+      result.current.fire(["a"]);
+    });
+    const echoOnly = [{ id: "u-1", role: "user", parts: [] }];
+    rerender({ chat: { ...chat, messages: echoOnly } });
+    expect(result.current.status).toBe("busy");
+    const answer = { id: "a-1", role: "assistant", parts: [{ type: "text", text: "done" }] };
+    rerender({ chat: { ...chat, messages: [...echoOnly, answer] } });
+    expect(result.current.status).toBe("idle");
+  });
+});
+
 // The mirror image of the batched refusal: a fast-stream successful answer
 // can land in the SAME commit as the busy flip. Here the fake SDK mutates the
 // chat synchronously INSIDE the send, so the first busy render already
