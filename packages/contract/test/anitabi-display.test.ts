@@ -8,6 +8,7 @@ import {
   ANITABI_USER_AGENT,
   parseAnitabiImagePlan,
   parseHttpUrl,
+  sanitizePersistedOriginUrls,
   withAnitabiImagePlan,
 } from "../src/anitabi-display.ts";
 
@@ -89,6 +90,22 @@ describe("parseHttpUrl scheme allowlist", () => {
     "not a url",
   ])("returns null for disallowed or malformed URL %s", (input) => {
     expect(parseHttpUrl(input)).toBeNull();
+  });
+
+  it("removes invalid persisted origin_url fields recursively", () => {
+    expect(sanitizePersistedOriginUrls({ rows: [{ origin_url: "javascript:alert(1)" }, { origin_url: " https://example.invalid/ok " }] })).toEqual({
+      rows: [{}, { origin_url: "https://example.invalid/ok" }],
+    });
+  });
+  it("works when the runtime has no URL.canParse", () => {
+    const original = Object.getOwnPropertyDescriptor(URL, "canParse");
+    if (original === undefined) throw new Error("URL.canParse descriptor is unavailable");
+    Object.defineProperty(URL, "canParse", { value: undefined, configurable: true });
+    try {
+      expect(parseHttpUrl("https://example.invalid/legacy")).toBe("https://example.invalid/legacy");
+    } finally {
+      Object.defineProperty(URL, "canParse", original);
+    }
   });
 });
 

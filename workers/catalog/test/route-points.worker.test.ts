@@ -41,4 +41,13 @@ describe("pointsForRoute maps a joined row to an itinerary point", () => {
       { id: "route-1", name: "鷲宮神社", bangumi_id: "", screenshot_url: "", latitude: 36.1019, longitude: 139.6586 },
     ]);
   });
+
+  it("drops a legacy disallowed origin_url while preserving the route point", async () => {
+    const points = await pointsForRoute(fakeCatalogPrisma([{ ...FULL_ROW, origin_url: "javascript:alert(1)" }])).loadPoints(["route-1"]);
+    expect(points).toStrictEqual([{
+      id: "route-1", name: "鷲宮神社", name_cn: "鹫宫神社", bangumi_id: "1", episode: 3, time_seconds: 120,
+      screenshot_url: "https://photos.invalid/route-1.jpg", latitude: 36.1019, longitude: 139.6586,
+      origin: "Anitabi", title: "らき☆すた", title_cn: "幸运星", cover_url: "https://covers.invalid/1.jpg", city: "Kuki",
+    }]);
+  });
 });
