@@ -100,9 +100,9 @@ const CONTESTS: readonly Contest[] = [
   { who: "a verified turn", method: "POST", path: "/v1/chat", headers: HUMAN, vars: {}, status: 429, body: RATE_LIMITED_60,
     log: ["auth u1", "coarse authed:u1"] },
   { who: "a verified index read, which the coarse damper meters", method: "GET", path: "/v1/conversations", headers: HUMAN, vars: {},
-    status: 429, body: RATE_LIMITED_60, log: ["auth u1", "coarse authed:u1"] },
+    status: 429, body: RATE_LIMITED_60, log: ["auth u1", "coarse authed-read:u1"] },
   { who: "a verified users read, which the coarse damper meters", method: "GET", path: "/v1/users/saved-routes", headers: HUMAN, vars: {},
-    status: 429, body: RATE_LIMITED_60, log: ["auth u1", "coarse authed:u1"] },
+    status: 429, body: RATE_LIMITED_60, log: ["auth u1", "coarse authed-read:u1"] },
 ];
 
 for (const contest of CONTESTS) {

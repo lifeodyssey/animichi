@@ -39,7 +39,7 @@ void test("the literal aid still identifies its visitor", async (t) => {
   const response = await seam.send("GET", TRANSCRIPT, { Cookie: AID, ...SOLVED });
   assert.equal(response.status, 200);
   assert.deepEqual(response.headers.getSetCookie(), []);
-  assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", `coarse ${VISITOR}`, `tier transcript ${VISITOR} anonymous s-42`]);
+  assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", "coarse ip:unknown", `tier transcript ${VISITOR} anonymous s-42`]);
 });
 
 void test("the literal pass still admits that visitor without a challenge", async (t) => {
@@ -47,7 +47,7 @@ void test("the literal pass still admits that visitor without a challenge", asyn
   const response = await seam.send("GET", TRANSCRIPT, ADMITTED);
   assert.equal(response.status, 200);
   assert.deepEqual(response.headers.getSetCookie(), []);
-  assert.deepEqual(seam.log, ["auth absent", `coarse ${VISITOR}`, `tier transcript ${VISITOR} anonymous s-42`]);
+  assert.deepEqual(seam.log, ["auth absent", "coarse ip:unknown", `tier transcript ${VISITOR} anonymous s-42`]);
 });
 
 void test("the literal pass admits no other visitor", async (t) => {

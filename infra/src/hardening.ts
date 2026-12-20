@@ -45,13 +45,16 @@ function provisionCaaRecords(zoneId: string, webDomain: string): void {
 
 function provisionApiRateLimit(zoneId: string): void {
   // One rate-limit rule (the Free plan allows exactly one): a broad
-  // brute-force damper on the API and image-proxy surfaces — `/v1/*` and
-  // `/img/*` — keyed by IP + colo, challenging bursts past 60 requests per
-  // 10s for 10s. Turnstile and per-route quotas do fine-grained control; this
-  // only shaves floods.
+  // brute-force damper on the API surface — `/v1/*` — keyed by IP + colo,
+  // challenging bursts past 60 requests per 10s for 10s. Turnstile and
+  // per-route quotas do fine-grained control; this only shaves floods.
+  // `/img/*` is deliberately OUTSIDE this rule (docs/ops/cloudflare-hardening.md):
+  // the managed challenge is an HTML page an <img> element can never pass,
+  // and a thumbnail burst would 403 the same address's /v1/* traffic with it
+  // — its burst control is the cache-miss metering inside the Worker instead.
   // Scoped to the zone WITHOUT a host match, so it covers every hostname on
-  // the zone that serves `/v1/*` or `/img/*`: the apex, and also the staging
-  // hostname, which lives in the same zone with its own edge routes
+  // the zone that serves `/v1/*`: the apex, and also the staging hostname,
+  // which lives in the same zone with its own `/v1/*` edge route
   // (`Pulumi.staging.yaml`, `web-routes.ts`). www is a placeholder that
   // 301-redirects in `http_request_dynamic_redirect`, which runs before
   // `http_ratelimit`. The workers.dev origins CD's staging smoke and probes
@@ -62,12 +65,12 @@ function provisionApiRateLimit(zoneId: string): void {
     name: "zone /v1 rate limit",
     kind: "zone",
     phase: "http_ratelimit",
-    description: "Broad rate-limit damper on the /v1 API and /img proxy surfaces.",
+    description: "Broad rate-limit damper on the /v1 API surface.",
     rules: [
       {
         action: "managed_challenge",
-        expression: `starts_with(http.request.uri.path, "/v1/") or starts_with(http.request.uri.path, "/img/")`,
-        description: "Challenge bursts past 60 requests per 10s on /v1 and /img.",
+        expression: `starts_with(http.request.uri.path, "/v1/")`,
+        description: "Challenge bursts past 60 requests per 10s on /v1.",
         enabled: true,
         ratelimit: {
           characteristics: ["ip.src", "cf.colo.id"],

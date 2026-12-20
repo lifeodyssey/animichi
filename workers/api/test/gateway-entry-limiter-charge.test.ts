@@ -8,8 +8,10 @@
  *
  * Refusals before the limiter (a credential refusal, a 404 or 405, an unsolved
  * challenge, an undeclared catalog parameter) spend nothing; an OPTIONS to the
- * users prefix, answered before identity, and a HEAD to it spend nothing either,
- * bearer or not. One caller's turn, probe, users writes and adoption share a
+ * users prefix, answered before identity, spends nothing either, bearer or not.
+ * A GET or HEAD read meters on the caller's READ key (`authed-read:`), which is
+ * disjoint from the write window by design, so no read ever spends the budget
+ * the turn, the probe and the mutations share. One caller's turn, probe, users writes and adoption share a
  * single window; a visitor's window is its own; catalog readers share one damper
  * slot per address.
  *
@@ -51,7 +53,7 @@ const SEQUENCES: readonly Sequence[] = [
     log: [...WRITE, `users POST ${USERS} as u1/human`, ...WRITE] },
   { shows: "a HEAD to users that carries a bearer spends none of it", plan: ONE_WRITE,
     steps: [["HEAD", USERS, HUMAN, 200], ["POST", USERS, HUMAN, 200], ["POST", USERS, HUMAN, 429]],
-    log: ["auth u1", "coarse authed:u1", `users GET ${USERS} as u1/human`, ...WRITE, `users POST ${USERS} as u1/human`, ...WRITE] },
+    log: ["auth u1", "coarse authed-read:u1", `users GET ${USERS} as u1/human`, ...WRITE, `users POST ${USERS} as u1/human`, ...WRITE] },
   { shows: "an unknown route under the BYOK prefix spends none of it", plan: ONE_WRITE,
     steps: [["POST", "/v1/byok/other", HUMAN, 404], ["POST", "/v1/byok/probe", HUMAN, 200], ["POST", "/v1/byok/probe", HUMAN, 429]],
     log: [...WRITE, "tier probe u1 human -", ...WRITE] },
@@ -64,7 +66,7 @@ const SEQUENCES: readonly Sequence[] = [
     log: [...WRITE, `users POST ${USERS} as u1/human`, ...WRITE] },
   { shows: "a verified users read spends none of it", plan: ONE_WRITE,
     steps: [["GET", USERS, HUMAN, 200], ["POST", USERS, HUMAN, 200], ["POST", USERS, HUMAN, 429]],
-    log: ["auth u1", "coarse authed:u1", `users GET ${USERS} as u1/human`, ...WRITE, `users POST ${USERS} as u1/human`, ...WRITE] },
+    log: ["auth u1", "coarse authed-read:u1", `users GET ${USERS} as u1/human`, ...WRITE, `users POST ${USERS} as u1/human`, ...WRITE] },
   { shows: "the turn, the probe, users writes and adoption share one window", plan: ONE_WRITE,
     steps: [["POST", "/v1/chat", HUMAN, 200], ["POST", "/v1/byok/probe", HUMAN, 429], ["POST", USERS, HUMAN, 429],
       ["POST", "/v1/sessions/adopt", HUMAN, 429]],

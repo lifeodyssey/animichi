@@ -23,7 +23,7 @@ type Neighbour = readonly [method: string, path: string, status: number, body: s
 
 function tier(handler: string, session: string): readonly [string, readonly string[]] {
   const body = JSON.stringify({ handler, user: "u1", type: "human", session });
-  return [body, ["auth u1", "coarse authed:u1", `tier ${handler} u1 human ${session}`]];
+  return [body, ["auth u1", "coarse authed-read:u1", `tier ${handler} u1 human ${session}`]];
 }
 
 const NEIGHBOURS: readonly Neighbour[] = [
