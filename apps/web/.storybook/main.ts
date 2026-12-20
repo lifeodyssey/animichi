@@ -25,6 +25,7 @@ const config: StorybookConfig = {
       : []),
   ],
   framework: { name: "@storybook/react-vite", options: {} },
+  addons: ["@storybook/addon-a11y"],
   viteFinal: (viteConfig) => ({
     ...viteConfig,
     // Storybook's staticDirs owns these copies; Vite copying public too races mkdir.

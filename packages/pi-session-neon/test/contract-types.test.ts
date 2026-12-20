@@ -36,20 +36,25 @@ void test("published Prisma and Pi types accept the emitted native session query
   assert.equal(result.status, 0, result.stdout + result.stderr);
 });
 
+// The native compiler's exit taxonomy flips the classic one: since
+// TypeScript 7 exit status 1 reports command-line usage errors and 2 reports
+// diagnostics present, "compilation failed" is exactly a non-zero exit — and
+// the matched diagnostic below is what proves the rejection comes from the
+// type system rather than the command line.
 void test("an unknown native query field fails compilation", async () => {
   const result = await compile('db.sql.public.pi_sessions.select("invented_field").build();');
-  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /error TS2769: No overload matches/);
 });
 
 void test("a string cannot replace the native numeric sequence", async () => {
   const result = await compile('db.sql.public.pi_sessions.insert([{ id: entry.id, metadata: {}, next_seq: "wrong" }]).build();');
-  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /Type 'string' is not assignable to type/);
 });
 
 void test("the emitted catalog array field remains readonly", async () => {
   const result = await compile('declare const route: FieldOutputTypes["public"]["SavedRoute"]; route.pointIds.push("point");');
-  assert.equal(result.status, 1, result.stdout + result.stderr);
+  assert.notEqual(result.status, 0, result.stdout + result.stderr);
   assert.match(result.stdout, /Property 'push' does not exist on type/);
 });

@@ -1,15 +1,26 @@
+/**
+ * The shared basemap style: the one MapLibre style every basemap in the app
+ * paints with. Extracted from the retired map-spike demo (issue #842's
+ * `src/lib/map/` home) because the live bubble-map basemap consumes it.
+ *
+ * MapLibre's style spec takes no CSS variables, so the palette literals live
+ * here in one import-free module family (`map-colors.ts` holds the ground
+ * pair), a seam the browser-side style and the Node-side test can share.
+ */
+
 import { LIGHT, type Flavor, layers } from "@protomaps/basemaps";
 import type { StyleSpecification } from "maplibre-gl";
-import { TILE_PMTILES_URL, TILE_ZXY_URL } from "./spots";
-import { MAP_SPIKE_BACKGROUND, MAP_SPIKE_EARTH } from "./map-colors";
-import type { SourceMode } from "./source-mode";
+import { MAP_BASEMAP_BACKGROUND, MAP_BASEMAP_EARTH } from "./map-colors";
+import {
+  TILE_GLYPH_URL,
+  TILE_PMTILES_URL,
+  TILE_SPRITE_URL,
+  TILE_ZXY_URL,
+  type TileSourceMode,
+} from "./tile-endpoints";
 
 const ATTRIBUTION = "© OpenStreetMap contributors, Protomaps";
 const SOURCE_ID = "protomaps";
-/** Same-origin R2 proxy. The bucket remains private; the edge Worker exposes only this prefix. */
-export const TILE_ASSET_BASE_URL = "/tiles";
-export const TILE_GLYPH_URL = `${TILE_ASSET_BASE_URL}/fonts/{fontstack}/{range}.pbf`;
-export const TILE_SPRITE_URL = `${TILE_ASSET_BASE_URL}/sprites/v4/light`;
 
 const workerSource = () => {
   return { type: "vector" as const, tiles: [TILE_ZXY_URL], minzoom: 0, maxzoom: 15, attribution: ATTRIBUTION };
@@ -19,12 +30,12 @@ const pmtilesSource = (tilePath: string) => {
   return { type: "vector" as const, url: `pmtiles://${tilePath}`, attribution: ATTRIBUTION };
 };
 
-// MapLibre style-spec needs literal colors (no CSS vars); this flavor mirrors the
-// direction-E tokens — cream card ground, leaf greens, teal water, brown labels.
+// This flavor mirrors the direction-E tokens — cream card ground, leaf
+// greens, teal water, brown labels.
 const animichiLight: Flavor = {
   ...LIGHT,
-  background: MAP_SPIKE_BACKGROUND,
-  earth: MAP_SPIKE_EARTH,
+  background: MAP_BASEMAP_BACKGROUND,
+  earth: MAP_BASEMAP_EARTH,
   park_a: "#cfe3c4",
   park_b: "#a5d6a0",
   hospital: "#eadfd8",
@@ -103,14 +114,14 @@ export function createOfflineMapStyle(): StyleSpecification {
     version: 8,
     name: "animichi-map-offline",
     sources: {},
-    layers: [{ id: "background", type: "background", paint: { "background-color": MAP_SPIKE_BACKGROUND } }],
+    layers: [{ id: "background", type: "background", paint: { "background-color": MAP_BASEMAP_BACKGROUND } }],
   };
 }
 
-function styledSpec(mode: SourceMode, tilePath: string): StyleSpecification {
+function styledSpec(mode: TileSourceMode, tilePath: string): StyleSpecification {
   return {
     version: 8,
-    name: "animichi-map-spike",
+    name: "animichi-basemap",
     glyphs: TILE_GLYPH_URL,
     sprite: TILE_SPRITE_URL,
     sources: { [SOURCE_ID]: mode === "worker" ? workerSource() : pmtilesSource(tilePath) },
@@ -118,6 +129,6 @@ function styledSpec(mode: SourceMode, tilePath: string): StyleSpecification {
   };
 }
 
-export const createMapStyle = (mode: SourceMode, tilePath: string = TILE_PMTILES_URL): StyleSpecification => {
+export const createMapStyle = (mode: TileSourceMode, tilePath: string = TILE_PMTILES_URL): StyleSpecification => {
   return __ANIMICHI_DEV_MOCK__ ? createOfflineMapStyle() : styledSpec(mode, tilePath);
 };

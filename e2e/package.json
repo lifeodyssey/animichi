@@ -9,7 +9,7 @@
     "test:headed": "playwright test --headed",
     "test:login": "E2E_SERVE_EMITTED_WORKER=1 node --env-file-if-exists=../.env.test node_modules/@playwright/test/cli.js test web-neon-login.spec.ts",
     "test:web": "playwright test web-404.spec.ts web-chat-error-states.spec.ts web-chat-anonymous.spec.ts web-chat-save-login-wall.spec.ts web-my-routes.spec.ts web-neon-login.spec.ts web-splash.spec.ts",
-    "test:perf-mobile-cold": "playwright test web-splash.spec.ts web-map-spike.spec.ts --grep @perf-mobile-cold"
+    "test:perf-mobile-cold": "playwright test web-splash.spec.ts --grep @perf-mobile-cold"
   },
   "devDependencies": {
     "@animichi/contract": "workspace:*",
