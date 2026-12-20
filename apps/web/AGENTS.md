@@ -8,6 +8,46 @@ visitor stays on `/` when a route is saved or the read failed (that page offers 
 is then the home of their routes (`src/features/my-routes/`).
 Root guide: `../../AGENTS.md`.
 
+## Design authority: 4th-gen 稲荷朱紅 × 京都和紙 + the v4 deep-module seams (FE-T0)
+
+The **4th-generation `稲荷朱紅 × 京都和紙` design system** (Inari vermilion on Kyoto washi
+paper) is the active design authority for all NEW v4 work, superseding the 3rd-gen
+`animal-island-ui` direction-E ramp. Its tokens live in `src/styles/v4-tokens.css` — exact
+owner-locked OKLCH channels, light `torii` default, `[data-palette="sora"]` /
+`[data-palette="shinryoku"]` alternates, `[data-appearance="dark"]` night, per-Bangumi dynamic
+hue (`--bangumi-hue` → `.bg-bangumi`), the double-ring focus contract, two font families only
+(no third mono face — `tabular-nums`), the 3-step rem body scale, and asymmetric motion
+(240ms enter / 170ms exit / 0ms instant) — exposed as semantic utilities (`bg-washi`,
+`bg-surface`, `bg-surface-subtle`, `text-ink`, `text-ink-secondary`, `bg-inari`, `text-on-inari`,
+`border-hairline`, `border-separator`, `bg-positive`, `bg-negative`, …) through `@theme inline`.
+The legacy `--color-*` ramp in `globals.css` and `animal-island-ui-tailwind` remain ONLY while
+the remaining legacy pages are retired in Waves 3/4; new v4 code consumes the v4 utilities.
+
+The v4 architecture is the **3-in-1 deep-module seam** design, locked in FE-T0:
+
+1. `src/features/itinerary-session/contract.ts` — the itinerary Session's deep-module boundary:
+   immutable `ItinerarySessionView`, the `ItineraryCommand`/`ItineraryQuery` discriminated
+   unions, and the small `ItinerarySession` interface (`snapshot`/`query`/`act`/`subscribe`/
+   `dispose`). Type-only: no JSX, no CSS, no React import, so the Stage implementation and the
+   host adapters compile against it alone and evolve in parallel.
+2. `src/platform/ports.ts` — the five real outbound ports bundled as `V4RuntimePorts`:
+   `WorkbenchGatewayPort`, `GuestStorePort`, `MapSurfacePort`, `ShareExportPort`, `GeoPlatform`.
+   A port exists only where two or more real adapters implement it; single-consumer conveniences
+   (clock, EXIF stripping, curation) are functions, never ports.
+3. `@animichi/contract`'s `src/v2/` schemas — the bounded wire shapes the ports and the Session
+   share (`MicroBlockSchema`, the `SessionStreamPartV2` discriminated union, the guest
+   Itinerary/swap/check-in shapes), in exact ADR-0002 vocabulary (`Point`, `Bangumi`,
+   `Itinerary`, `SavedRoute`, `Session`).
+
+`apps/web/.oxlintrc.json` machine-enforces the seams: `pilgrimage-stage` may never import
+transport, storage, geolocation, MapLibre, host SDKs, routes, or concrete adapters, and no
+`src/domain/` may exist anywhere in the app. Engineering discipline is **`ub-mode`**
+(First Make it Work → Then Make it Right → Practice): data shape first with illegal states
+unrepresentable, boundary validation once in `@animichi/contract`, named constants with
+explicit units (`MAX_ITINERARY_POINTS`, `CURATED_STOP_LIMIT`, `COLOCATION_RADIUS_METERS`,
+`MAX_SWAP_CANDIDATES`, `UNDO_WINDOW_MS`), subtract before you add, and behavioral tests for
+every boundary schema.
+
 ## Commands (from `apps/web/`)
 
 - `pnpm run dev` — Vite dev server.
@@ -99,8 +139,9 @@ Root guide: `../../AGENTS.md`.
      `src/platform/`. No runtime imports from other features' internals — share via `src/lib/`
      or `src/api/hooks/`. **Exempt edges** (`tests/unit/state-ownership/gate-policy.ts`): the
      shared map primitives — chat maps reuse the `src/features/bubble-map/` geometry/controller,
-     and bubble-map and map-spike mount the shared maplibre adapter and map style — until a
-     `map` extract under `src/lib/` retires them (#842); and the `src/features/auth/ui` login wall, which
+     and bubble-map mounts the shared maplibre adapter; the shared map style itself completed
+     the #842 `src/lib/map/` extract in FE-T0, retiring the map-spike demo that was its other
+     consumer — and the `src/features/auth/ui` login wall, which
      any feature may import.
   3. `src/api/` (transport + hooks) · `src/lib/` (pure utilities) · `src/platform/` — never import
      UI or features. Nothing may reverse this order.

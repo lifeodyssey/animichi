@@ -64,9 +64,11 @@ module E2eSpecCoverageTree
             "  EXEMPT = {\n    \"#{pattern}\" =>\n      \"a pattern broad enough to swallow the next spec\",\n")
   end
 
-  # A KNOWN_FAILING reason with its repair-owner clause removed.
-  def drop_repair_owner(root, clause)
-    rewrite(root, REGISTRY, clause, "no repair card yet")
+  # A KNOWN_FAILING entry added with the given reason — the shape a parked
+  # spec takes, used because the committed table is empty since FE-T0.
+  def inject_known_failing(root, spec, reason)
+    rewrite(root, REGISTRY, "  KNOWN_FAILING = {}.freeze",
+            "  KNOWN_FAILING = {\n    \"#{spec}\" =>\n      \"#{reason}\",\n  }.freeze")
   end
 
   # Every `tag:` value of the named cases, gone: the declared grep matches nothing.

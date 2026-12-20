@@ -37,9 +37,9 @@ script the gate runs, and pins that `--grep-invert` too: every other spec is nam
 tables in `test/repo-config/e2e_lane_exclusions.rb`, which the contract reads — `EXEMPT` for the
 deliberate ones (the opt-in `visual` project, the MCP `seed` scaffold, the credentialed Neon
 login, whose own lane is `pnpm --filter animichi-e2e run test:login`) and `KNOWN_FAILING` for
-those whose assertions do not hold yet (`web-map-spike` — #1570 — the last of five that #1702
-found never running; #1721, #1722, #1723 and #1724 repaired theirs into the lane), each with its
-failing
+those whose assertions do not hold yet (empty since FE-T0 retired `web-map-spike` — #1570 — with
+the `/_dev/map-spike` surface itself; #1721, #1722, #1723 and #1724 repaired theirs into the
+lane), each with its failing
 case, line, and the card that owns its repair in the `#N owns the repair` clause the contract
 matches. A `KNOWN_FAILING` reason without that clause fails the contract, so parking a broken
 spec out of the lane always names a repair card; whether that card exists or is still open is not
@@ -235,8 +235,6 @@ fails, and with the exemption inverted seven of its cases fail.
   no skips reaches no refusal.
 - `web-cwv.spec.ts` — CWV observer spec for `apps/web` (CLS gate + LCP warn), sharing thresholds
   from `apps/web/web-cwv.config.ts`.
-- `fixtures/map-spike.ts` — canvas pixel reads for the map spike; its ground colours come from
-  `apps/web/src/features/map-spike/map-colors.ts`, the same literals `map-style.ts` paints.
 - `fixtures/anonymous-visitor.ts` — the `anonymousVisitor` Playwright fixture (`test.extend`) and
   the `test`/`expect` the chat specs import: the signed-out session stub, the entry's Turnstile and
   health stubs, and `enterChat()` (load `/chat`, pass the gate, wait for hydration and the
@@ -258,5 +256,5 @@ fails, and with the exemption inverted seven of its cases fail.
   injection). It is not coming back: the Neon flow is an HttpOnly cookie on the Neon Auth origin,
   which is exactly why the live login spec signs in through the browser context's shared cookie
   jar rather than injecting a token. Recover the old fixture from git history only for reference.
-- The remaining `e2e/fixtures/` hold `anonymous-visitor.ts`, `chat-stream.ts`, its specification
-  `chat-stream.test.ts`, and `map-spike.ts`.
+- The remaining `e2e/fixtures/` hold `anonymous-visitor.ts`, `chat-stream.ts`, and its
+  specification `chat-stream.test.ts`.

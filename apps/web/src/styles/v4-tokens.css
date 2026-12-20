@@ -1,0 +1,162 @@
+/**
+ * 4th-generation design tokens — 稲荷朱紅 × 京都和紙 (Inari vermilion on
+ * Kyoto washi paper). This file is the v4 token layer: it supersedes the
+ * 3rd-gen Animal Island ramp as the design authority (owner-locked Step
+ * 2/4A values; every OKLCH channel is exact). The legacy `--color-*` ramp
+ * in `globals.css` stays alive only until Wave 4 retires the remaining
+ * legacy pages; new v4 code consumes ONLY the semantic utilities this file
+ * registers (`bg-washi`, `text-ink`, `bg-inari`, …).
+ *
+ * Shape: raw `--v4-*` custom properties live in `:root` / theme selectors;
+ * the `@theme inline` block below only re-points Tailwind's utility
+ * namespaces at them, so a `[data-appearance]` or `[data-palette]` flip
+ * re-points every utility in the same frame.
+ */
+
+:root {
+  /* Light default — torii (稲荷朱紅 × 京都和紙). */
+  --v4-bg: oklch(0.988 0.004 82);
+  --v4-surface: oklch(1 0 0);
+  --v4-surface-subtle: oklch(0.956 0.004 82);
+  --v4-text: oklch(0.205 0.005 80);
+  --v4-text-secondary: oklch(0.468 0.006 80);
+  --v4-accent: oklch(0.52 0.18 28);
+  --v4-accent-pressed: oklch(0.468 0.165 28);
+  --v4-on-accent: oklch(0.995 0.002 85);
+  --v4-accent-soft: oklch(0.962 0.016 28);
+  --v4-hanko: oklch(0.52 0.18 25);
+  --v4-fox: oklch(0.755 0.145 72);
+  --v4-fox-ink: oklch(0.482 0.098 66);
+  --v4-fox-soft: oklch(0.964 0.02 74);
+  --v4-positive: oklch(0.52 0.111 156);
+  --v4-warning-ink: oklch(0.485 0.102 62);
+  --v4-negative: oklch(0.52 0.18 16);
+  --v4-info: oklch(0.52 0.13 250);
+
+  /* Hairline and separator lines derive from the ink, so they track every
+   * theme and palette flip without a re-declaration. */
+  --v4-hairline: color-mix(in oklch, var(--v4-text) 8%, transparent);
+  --v4-separator: color-mix(in oklch, var(--v4-text) 16%, transparent);
+
+  /* Double-ring high-contrast focus: an inner ring of the page ground and
+   * an outer ring of the ink, so focus reads on every surface. */
+  --v4-shadow-focus-ring: 0 0 0 2px var(--v4-bg), 0 0 0 4px var(--v4-text);
+
+  /* Two font families only — never a third mono face: tabular figures come
+   * from `font-variant-numeric: tabular-nums` on the body face. */
+  --v4-font-display: "Zen Maru Gothic", "Zen Maru Gothic fallback", "Nunito", "Nunito fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+  --v4-font-body: "Nunito", "Nunito fallback", "Zen Maru Gothic", "Zen Maru Gothic fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+
+  /* The 3-step rem body scale: prose, body, caption. */
+  --v4-text-prose: 1.125rem;
+  --v4-text-body: 1rem;
+  --v4-text-caption: 0.8125rem;
+
+  /* Asymmetric motion: enter slower than exit, instant when motion must
+   * read as none. */
+  --v4-motion-enter: 240ms;
+  --v4-motion-exit: 170ms;
+  --v4-motion-instant: 0ms;
+
+  /* Per-Bangumi dynamic hue: a surface sets --bangumi-hue and the accent
+   * re-derives from it; dark mode lifts the lightness. */
+  --bangumi-hue: 28;
+}
+
+/* Optional palette: sora (空, sky). */
+[data-palette="sora"] {
+  --v4-accent: oklch(0.52 0.13 250);
+}
+
+/* Optional palette: shinryoku (深緑, deep green). */
+[data-palette="shinryoku"] {
+  --v4-accent: oklch(0.52 0.107 158);
+}
+
+/* Dark appearance. */
+[data-appearance="dark"] {
+  --v4-bg: oklch(0.165 0.004 80);
+  --v4-surface: oklch(0.208 0.005 80);
+  --v4-surface-subtle: oklch(0.252 0.006 80);
+  --v4-text: oklch(0.955 0.004 85);
+  --v4-text-secondary: oklch(0.735 0.008 82);
+  --v4-accent: oklch(0.735 0.143 28);
+  --v4-accent-pressed: oklch(0.795 0.128 28);
+  --v4-on-accent: oklch(0.145 0.014 28);
+  --v4-accent-soft: oklch(0.285 0.03 28);
+  --v4-hanko: oklch(0.735 0.143 25);
+  --v4-fox: oklch(0.795 0.135 72);
+  --v4-fox-ink: oklch(0.875 0.09 70);
+  --v4-fox-soft: oklch(0.295 0.035 70);
+  --v4-positive: oklch(0.735 0.125 156);
+  --v4-warning-ink: oklch(0.835 0.115 72);
+  --v4-negative: oklch(0.735 0.143 16);
+  --v4-info: oklch(0.735 0.115 250);
+  --v4-leading-prose: 1.65;
+}
+
+/* Per-Bangumi dynamic accent: the hue rides `--bangumi-hue`; dark lifts L. */
+.bg-bangumi {
+  background-color: oklch(0.52 0.11 var(--bangumi-hue));
+}
+
+[data-appearance="dark"] .bg-bangumi {
+  background-color: oklch(0.735 0.11 var(--bangumi-hue));
+}
+
+/* The prose measure darkens its leading at night (owner-locked 1.65). */
+.prose-measure {
+  line-height: 1.55;
+}
+
+[data-appearance="dark"] .prose-measure {
+  line-height: var(--v4-leading-prose);
+}
+
+/* High-contrast double focus ring — the one ring every interactive v4
+ * element uses. */
+.v4-focus-ring:focus-visible {
+  outline: none;
+  box-shadow: var(--v4-shadow-focus-ring);
+}
+
+@theme inline {
+  /* Grounds: washi paper floor, card surface, recessed surface. */
+  --color-washi: var(--v4-bg);
+  --color-surface: var(--v4-surface);
+  --color-surface-subtle: var(--v4-surface-subtle);
+
+  /* Inks. */
+  --color-ink: var(--v4-text);
+  --color-ink-secondary: var(--v4-text-secondary);
+
+  /* Inari vermilion accent family. */
+  --color-inari: var(--v4-accent);
+  --color-inari-pressed: var(--v4-accent-pressed);
+  --color-on-inari: var(--v4-on-accent);
+  --color-inari-soft: var(--v4-accent-soft);
+  --color-hanko: var(--v4-hanko);
+
+  /* The fox. */
+  --color-fox: var(--v4-fox);
+  --color-fox-ink: var(--v4-fox-ink);
+  --color-fox-soft: var(--v4-fox-soft);
+
+  /* Lines. */
+  --color-hairline: var(--v4-hairline);
+  --color-separator: var(--v4-separator);
+
+  /* Status family. */
+  --color-positive: var(--v4-positive);
+  --color-warning-ink: var(--v4-warning-ink);
+  --color-negative: var(--v4-negative);
+  --color-info: var(--v4-info);
+
+  /* Type + motion. */
+  --text-prose: var(--v4-text-prose);
+  --text-bodyv4: var(--v4-text-body);
+  --text-caption: var(--v4-text-caption);
+  --motion-enter: var(--v4-motion-enter);
+  --motion-exit: var(--v4-motion-exit);
+  --motion-instant: var(--v4-motion-instant);
+}

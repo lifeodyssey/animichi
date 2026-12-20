@@ -6,8 +6,23 @@ import type { ChatSession } from "../use-chat-session";
 
 /**
  * Settlement watcher shared by the fired selection turns (point recompute and
- * clarify-candidate pick): a `busy` turn settles once its chat turn went
- * active and came back — `idle` on success, `failed` on a settled error.
+ * clarify-candidate pick): a `busy` turn settles once its chat turn is over —
+ * `idle` on success, `failed` on a settled error.
+ *
+ * Settlement must never depend on having SEEN a transient intermediate
+ * render: `@ai-sdk/react` 4.0.211 consolidated `useChat` onto one batched
+ * snapshot, so a turn that begins and ends inside one React batch — an
+ * instant refusal, or a fast stream — can collapse `submitted`/`streaming`
+ * away entirely, and a watcher that demanded a visible active phase first
+ * would wait forever. Terminal evidence only, in precedence order:
+ *
+ *  - an exposed error: the SDK sets it only when the request is over;
+ *  - assistant content beyond the pick's firing point: a streamed answer
+ *    exists, so the turn is done when it is no longer active;
+ *  - an observed active phase (the un-batched common case).
+ *
+ * A `busy` render with none of the three — the render the pick's own state
+ * update commits before the send has even fired — settles nothing.
  */
 
 export type SetSelectionStatus = (status: RecomputeStatus) => void;
@@ -16,17 +31,35 @@ type WatcherStep = Readonly<{
   status: RecomputeStatus;
   chatStatus: ChatSession["status"];
   error: Error | undefined;
-  started: RefObject<boolean>;
+  evidence: TurnEvidence;
   setStatus: SetSelectionStatus;
 }>;
 
-/** A busy selection settles once its turn went active and came back. */
-function settleBusy({ chatStatus, error, started, setStatus }: WatcherStep): void {
+/** What proves the pick's turn has run, independent of render batching. */
+interface TurnEvidence {
+  readonly started: RefObject<boolean>;
+  readonly sinceIndex: RefObject<number | undefined>;
+  /** The error instance already exposed when the turn fired. Errors are only
+   * cleared on a successful send path — a turn that starts with one still
+   * carries it in the early renders — so an error is terminal evidence of
+   * THIS turn only when it differs from what was already there. */
+  readonly errorAtFire: RefObject<Error | undefined>;
+  readonly messages: readonly unknown[];
+}
+
+/** New assistant content past the pick's firing point. */
+function answerArrived(evidence: TurnEvidence): boolean {
+  return evidence.sinceIndex.current !== undefined && evidence.messages.length > evidence.sinceIndex.current;
+}
+
+/** A busy selection settles once its turn is over, on terminal evidence only. */
+function settleBusy({ chatStatus, error, evidence, setStatus }: WatcherStep): void {
   if (isTurnActive(chatStatus)) {
-    started.current = true;
+    evidence.started.current = true;
     return;
   }
-  if (started.current) setStatus(error === undefined ? "idle" : "failed");
+  if (error !== undefined && error !== evidence.errorAtFire.current) setStatus("failed");
+  else if (evidence.started.current || answerArrived(evidence)) setStatus("idle");
 }
 
 /** One watcher step; a later non-selection turn going active clears a stale verdict. */
@@ -35,14 +68,33 @@ function stepWatcher(step: WatcherStep): void {
     settleBusy(step);
     return;
   }
-  step.started.current = false;
+  step.evidence.started.current = false;
+  step.evidence.sinceIndex.current = undefined;
+  step.evidence.errorAtFire.current = undefined;
   if (step.status === "failed" && isTurnActive(step.chatStatus)) step.setStatus("idle");
+}
+
+type EvidenceRefs = Readonly<{
+  started: RefObject<boolean>;
+  sinceIndex: RefObject<number | undefined>;
+  errorAtFire: RefObject<Error | undefined>;
+}>;
+
+/** The turn's firing point, taken on the first busy render only: the message
+ * count everything after belongs to, and the error already exposed then. */
+function captureFiringPoint(status: RecomputeStatus, evidence: EvidenceRefs, messages: readonly unknown[], error: Error | undefined): void {
+  if (status !== "busy" || evidence.sinceIndex.current !== undefined || evidence.started.current) return;
+  evidence.sinceIndex.current = messages.length;
+  evidence.errorAtFire.current = error;
 }
 
 export function useSelectionSettle(status: RecomputeStatus, chat: ChatSession, setStatus: SetSelectionStatus): void {
   const started = useRef(false);
-  const { status: chatStatus, error } = chat;
+  const sinceIndex = useRef<number | undefined>(undefined);
+  const errorAtFire = useRef<Error | undefined>(undefined);
+  const { status: chatStatus, error, messages } = chat;
   useEffect(() => {
-    stepWatcher({ status, chatStatus, error, started, setStatus });
-  }, [status, chatStatus, error, setStatus]);
+    captureFiringPoint(status, { started, sinceIndex, errorAtFire }, messages, error);
+    stepWatcher({ status, chatStatus, error, evidence: { started, sinceIndex, errorAtFire, messages }, setStatus });
+  }, [status, chatStatus, error, messages, setStatus]);
 }

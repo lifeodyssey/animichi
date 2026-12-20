@@ -11,10 +11,11 @@ type ChatStub = Readonly<{
   sendSelectedPoints: ReturnType<typeof vi.fn>;
   status: string;
   error: Error | undefined;
+  messages: readonly unknown[];
 }>;
 
-function chatStub(status: string, error?: Error): ChatStub {
-  return { sendSelectedPoints: vi.fn(), status, error };
+function chatStub(status: string, error?: Error, messages: readonly unknown[] = []): ChatStub {
+  return { sendSelectedPoints: vi.fn(), status, error, messages };
 }
 
 function renderTurn(initial: ChatStub) {
@@ -76,15 +77,32 @@ describe("use-recompute-turn settlement", () => {
     expect(result.current.status).toBe("idle");
   });
 
-  // Race guard: fire() flips to busy before the SDK reports "submitted"; a
-  // settle signal seen before the turn ever went active must be ignored.
-  it("ignores a settle that arrives before the turn ever went active", () => {
+  // Race guard: fire() flips to busy before the SDK reports "submitted". An
+  // error instance that was ALREADY exposed when the turn fired is the stale
+  // residue errors are (the SDK only clears them on a successful send), never
+  // this turn's outcome, so it settles nothing.
+  it("ignores the error instance that was already exposed when the turn fired", () => {
+    const stale = new Error("stale");
+    const chat = chatStub("ready", stale);
+    const { result, rerender } = renderTurn(chat);
+    act(() => {
+      result.current.fire(["a"]);
+    });
+    rerender({ chat: { ...chat, status: "ready", error: stale } });
+    expect(result.current.status).toBe("busy");
+  });
+
+  // The inverse of the race guard: an error that appears only after the fire
+  // is terminal evidence on its own — an instant refusal completes inside one
+  // React batch since `@ai-sdk/react` 4.0.211, so no active render may ever
+  // commit for the turn that failed.
+  it("settles failed when the refusal completes without any active render", () => {
     const chat = chatStub("ready");
     const { result, rerender } = renderTurn(chat);
     act(() => {
       result.current.fire(["a"]);
     });
-    rerender({ chat: { ...chat, status: "ready", error: new Error("stale") } });
-    expect(result.current.status).toBe("busy");
+    rerender({ chat: { ...chat, status: "error", error: new Error("409") } });
+    expect(result.current.status).toBe("failed");
   });
 });

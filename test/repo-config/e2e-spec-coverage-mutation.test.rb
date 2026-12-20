@@ -20,12 +20,13 @@ class E2eSpecCoverageMutationTest < Minitest::Test
 
   ORPHAN = "probe-orphan.spec.ts"
   EXEMPTION_PATTERN = "web-*.spec.ts"
-  # The one still-parked spec: every repaired card's entry is gone from the
-  # registry, so the probe mutates the survivor (#1721–#1724 were the others).
-  OWNED_SPEC = "web-map-spike.spec.ts"
-  OWNER_CLAUSE = "#1570 owns the repair"
+  # The registry's KNOWN_FAILING table is empty since FE-T0 retired the
+  # map-spike demo spec with its surface, so the unowned-entry probe injects a
+  # synthetic entry instead of mutating a survivor (#1721–#1724 were the
+  # others, all repaired into the lane).
+  OWNED_SPEC = "probe-parked.spec.ts"
   PERF_TAG = "@perf-mobile-cold"
-  PERF_SPECS = %w[web-map-spike.spec.ts web-splash.spec.ts].freeze
+  PERF_SPECS = %w[web-splash.spec.ts].freeze
   NO_SUCH_SPEC = "EXEMPT/KNOWN_FAILING entries with no such spec on disk"
   NO_REPAIR_OWNER = "naming no repair owner"
   ORPHAN_REFUSAL = "no runnable script names"
@@ -53,10 +54,13 @@ class E2eSpecCoverageMutationTest < Minitest::Test
   end
 
   # Parking a spec demands a repair owner; without one the entry is a place
-  # failures go to be forgotten.
+  # failures go to be forgotten. The injected entry is otherwise valid — its
+  # spec exists on the fixture disk — so only the missing owner clause can be
+  # what the contract refuses.
   def test_a_known_failing_entry_without_a_repair_owner_is_refused
     with_mutated_root do |root|
-      drop_repair_owner(root, OWNER_CLAUSE)
+      write_orphan(root, OWNED_SPEC)
+      inject_known_failing(root, OWNED_SPEC, "flaky under the lane, no repair card yet")
       assert_refused(root, "a known-failing entry with no repair owner", OWNED_SPEC, NO_REPAIR_OWNER)
     end
   end
