@@ -1,7 +1,7 @@
 /**
  * @vitest-environment jsdom
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { createElement } from "react";
 import type { ReactNode } from "react";
@@ -94,6 +94,24 @@ describe("useMutation lifecycle: the saved-routes cache refreshes after a save",
     const { result } = renderHook(() => useSavedRoute(vi.fn().mockRejectedValue(new Error("down"))), { wrapper: providerWrapper(client) });
     await act(async () => { expect(await result.current.save(INPUT)).toBe("retryable"); });
     expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+});
+
+describe("useMutation lifecycle: offline saves fail fast", () => {
+  it("an offline tap reaches the transport and settles retryable instead of pending", async () => {
+    onlineManager.setOnline(false);
+    try {
+      const request = vi.fn().mockRejectedValue(new Error("offline"));
+      const { result } = renderHook(() => useSavedRoute(request));
+      await act(async () => {
+        expect(await result.current.save(INPUT)).toBe("retryable");
+        await flushNotify();
+      });
+      expect(result.current.status).toBe("retryable");
+      expect(request).toHaveBeenCalledTimes(1);
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 });
 

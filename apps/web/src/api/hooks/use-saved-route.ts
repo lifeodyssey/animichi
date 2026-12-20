@@ -102,6 +102,9 @@ function saveMutationOptions(request: SaveSavedRouteRequest, client: QueryClient
   return {
     mutationFn: (input: SaveSavedRouteInput) => request(input),
     onSuccess: () => { invalidateSavedRoutes(client); },
+    // An offline tap still calls the transport and settles retryable at once,
+    // instead of TanStack pausing the mutation until the browser reconnects.
+    networkMode: "always" as const,
   };
 }
 
