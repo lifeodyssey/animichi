@@ -20,11 +20,11 @@ ok "a package change does not carry an unowned root file through"
 
 # 2. Same for a bucket, which must also not have run.
 new_repo
-commit_change feature packages/pi-session-neon/migrations/app/x/ops.json test/repo-config-extra/y.rb
+commit_change feature packages/db-schema/migrations/app/x/ops.json test/repo-config-extra/y.rb
 run_gate < /dev/null
 expect_status "schema + stray" 1 "$STATUS"
 expect "schema + stray" "test/repo-config-extra/y.rb" "$OUT"
-refute "schema + stray" "packages/pi-session-neon/migrations/app/x/ops.json" "$OUT"
+refute "schema + stray" "packages/db-schema/migrations/app/x/ops.json" "$OUT"
 refute "schema + stray" "migrate validate" "$RECORDED"
 ok "a schema-bucket change does not carry an unowned path through"
 

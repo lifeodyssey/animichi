@@ -2,7 +2,7 @@ import { after, before, beforeEach } from "node:test";
 import { AGENT_DB_SETUP_BUDGET, createMigratedDatabase, dropCleanDatabase, startTestPostgresCluster, uniqueDatabaseName, type TestPostgresCluster } from "@animichi/test-postgres";
 import { type PostgresClient } from "@prisma/orm-postgres/runtime";
 import pg from "pg";
-import type { Contract } from "../src/contract.d.ts";
+import type { Contract } from "@animichi/db-schema/types";
 import { contractClient } from "./contract-client.ts";
 
 // `cluster` is the disposable server: its admin database is where this fixture creates and drops

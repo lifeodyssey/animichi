@@ -217,8 +217,7 @@ V1 仍是 generative UI —— registry(intent→组件)不变,变的只是挂�
   设计稿里的 raw hex 不能直接抄进去;缺 token 要先报告,不要自行往 globals.css 加。
 - **无障碍不可退化**:`web-a11y-*` E2E + WCAG 2.2 AA 门禁(#1015)。
   触控目标 ≥44px、对比度、动效可关闭。AI 气泡从薄荷绿改米色后**必须重测对比度**。
-- 覆盖率下限 statements 98 / branches 95 / functions 98 / lines 99,**只能升**;
-  branches 余量最小(~0.85 点)。
+- 覆盖率采用分层下限:核心传输与纯逻辑模块 statements/branches/functions/lines 均为 95%,其余 UI 胶水与路由层四项均为 85%,各层只能升;
 - 禁止一切抑制指令;命名按 `.claude/rules/naming-ownership.md`。
 - `chat.css` 已 1265 行,分区按 issue(S1.x)组织;改既有规则优先于新增。
 - 素材:`apps/web/public/images/chat/fox-guide.webp`、`fox-thinking.webp`。

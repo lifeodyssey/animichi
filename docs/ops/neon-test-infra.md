@@ -41,7 +41,7 @@ rails pass. The branch itself stays in Neon (it is data), but nothing in CI refe
 
 ## Migration source rule
 
-`packages/pi-session-neon/` is the integration-test and Neon data-plane **schema** source. New
+`packages/db-schema/` is the integration-test and Neon data-plane **schema** source. New
 catalog/user changes are authored in its contract, and its artifacts are regenerated in the same
 change. The
 older `supabase/migrations/` files are archived/historical (issue #1000) and are not an apply or

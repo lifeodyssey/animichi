@@ -11,13 +11,13 @@ const read = (path: string): string => readFileSync(`${ROOT}${path}`, "utf8");
 // runbook sends an operator to it, and — the part a text search would miss — that no second
 // directory of `.sql` migrations has appeared beside it.
 void test("the Prisma chain is the only Neon migration authority", () => {
-  const chain = `${ROOT}packages/pi-session-neon/migrations/app`;
+  const chain = `${ROOT}packages/db-schema/migrations/app`;
   const migrations = readdirSync(chain, { withFileTypes: true }).filter((entry) => entry.isDirectory());
   assert.notEqual(migrations.length, 0);
   for (const migration of migrations) {
     assert.ok(existsSync(`${chain}/${migration.name}/migration.json`), `${migration.name} has no manifest`);
   }
-  assert.match(read("docs/ops/migrations.md"), /packages\/pi-session-neon\/migrations/);
+  assert.match(read("docs/ops/migrations.md"), /packages\/db-schema\/migrations/);
   assert.deepEqual(readdirSync(ROOT).filter((entry) => entry === "migrations"), []);
 });
 

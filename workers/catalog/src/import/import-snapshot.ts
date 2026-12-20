@@ -16,6 +16,7 @@ import type { ValidationVerdict } from "../publish/snapshot";
 
 import type { CatalogPrisma } from "../db/prisma";
 import type { SnapshotSource } from "./snapshot-source";
+import { sanitizeSnapshotCandidate } from "./snapshot-rows";
 import { neonImportActivation, type ImportActivation } from "./switch";
 
 /** Kinds of row-bundles a snapshot carries (mirrors candidate-export kinds). */
@@ -63,7 +64,7 @@ export async function importSnapshot(
   const candidate = candidateOf(manifest, objects);
   const verdict = await validate(candidate, manifest);
   if (!verdict.valid) return { status: "invalid", reason: verdict.reason };
-  await activate.switchCatalog(query, candidate);
+  await activate.switchCatalog(query, sanitizeSnapshotCandidate(candidate));
   return { status: "imported", snapshotId: candidate.snapshotId };
 }
 

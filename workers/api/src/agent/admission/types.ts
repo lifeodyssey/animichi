@@ -1,6 +1,6 @@
 import type { LatLng } from "@animichi/contract";
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
-import type { Contract } from "@animichi/pi-session-neon/types";
+import type { Contract } from "@animichi/db-schema/types";
 import type { UserSpend } from "./user-spend.ts";
 
 export type AdmissionDatabase = PostgresClient<Contract>;

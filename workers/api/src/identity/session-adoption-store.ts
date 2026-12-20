@@ -1,5 +1,5 @@
 import { type PostgresClient } from "@prisma/orm-postgres/runtime";
-import type { Contract } from "@animichi/pi-session-neon/types";
+import type { Contract } from "@animichi/db-schema/types";
 import { readStoreOrString, type Env } from "../env.ts";
 import { nativeClient } from "../native-client.ts";
 import { ADOPT_TURN_KEY_PREFIX } from "./session-adoption-marker.ts";

@@ -25,14 +25,14 @@ class ReleaseSourceClosureTest < Minitest::Test
     commit('A')
     write('web.txt', 'B depends on catalog A')
     @selected = commit('B')
-    write('packages/pi-session-neon/migrations/app/C/ops.json', 'native C')
+    write('packages/db-schema/migrations/app/C/ops.json', 'native C')
     commit('C')
   end
 
   def write_prerequisites
     write('infra/index.ts', 'foundation A')
-    write('packages/pi-session-neon/src/contract.json', '{"storageHash":"B"}')
-    write('packages/pi-session-neon/migrations/app/B/ops.json', 'native B')
+    write('packages/db-schema/src/contract.json', '{"storageHash":"B"}')
+    write('packages/db-schema/migrations/app/B/ops.json', 'native B')
     %w[package.json pnpm-lock.yaml .pulumi.version].each { |file| write(file, file) }
     write('packages/pi-session-neon/patches/native.patch', 'selected native patch')
     write('pnpm-workspace.yaml', <<~YAML)
@@ -42,13 +42,14 @@ class ReleaseSourceClosureTest < Minitest::Test
     YAML
   end
 
-  def seal_selected_source
+  def seal_selected_source(layout = :current)
+    source = layout == :legacy ? 'packages/pi-session-neon' : 'packages/db-schema'
     FileUtils.mkdir_p(File.join(@release, 'foundation'))
     FileUtils.cp_r(File.join(@repository, 'infra'), File.join(@release, 'foundation'))
     bundle = File.join(@release, 'migrator/bundle')
     FileUtils.mkdir_p(bundle)
-    FileUtils.cp(File.join(@repository, 'packages/pi-session-neon/src/contract.json'), bundle)
-    FileUtils.cp_r(File.join(@repository, 'packages/pi-session-neon/migrations'), bundle)
+    FileUtils.cp(File.join(@repository, "#{source}/src/contract.json"), bundle)
+    FileUtils.cp_r(File.join(@repository, "#{source}/migrations"), bundle)
     FileUtils.remove_entry(File.join(bundle, 'migrations/app/C'))
     %w[package.json pnpm-lock.yaml pnpm-workspace.yaml .pulumi.version].each do |file|
       FileUtils.cp(File.join(@repository, file), File.join(@release, 'foundation', file))
@@ -56,6 +57,54 @@ class ReleaseSourceClosureTest < Minitest::Test
     patch_directory = File.join(@release, 'foundation/packages/pi-session-neon/patches')
     FileUtils.mkdir_p(patch_directory)
     FileUtils.cp(File.join(@repository, 'packages/pi-session-neon/patches/native.patch'), patch_directory)
+  end
+
+  def prepare_legacy_source
+    git('rm', '-r', 'packages/db-schema')
+    write('packages/pi-session-neon/src/contract.json', '{"storageHash":"legacy-B"}')
+    write('packages/pi-session-neon/migrations/app/B/ops.json', 'legacy B')
+    @selected = commit('legacy B')
+    write('packages/pi-session-neon/migrations/app/C/ops.json', 'legacy C')
+    commit('legacy C')
+    FileUtils.rm_rf(@release)
+    seal_selected_source(:legacy)
+  end
+
+  def test_legacy_source_uses_its_complete_prerequisites
+    prepare_legacy_source
+    assert validate
+  end
+
+  def test_legacy_source_with_missing_migration_fails
+    prepare_legacy_source
+    File.delete(File.join(@release, 'migrator/bundle/migrations/app/B/ops.json'))
+    error = assert_raises(ArgumentError) { validate }
+    assert_match(/\Amissing source closure file: packages\/pi-session-neon\/migrations\/app\/B\/ops\.json\z/, error.message)
+  end
+
+  def test_legacy_source_with_extra_migration_fails
+    prepare_legacy_source
+    directory = File.join(@release, 'migrator/bundle/migrations/app/C')
+    FileUtils.mkdir_p(directory)
+    File.write(File.join(directory, 'ops.json'), 'legacy C')
+    error = assert_raises(ArgumentError) { validate }
+    assert_match(/\Aselected migration chain is not the complete source chain\z/, error.message)
+  end
+
+  def test_source_with_both_schema_layouts_fails
+    prepare_legacy_source
+    write('packages/db-schema/src/contract.json', '{"storageHash":"new"}')
+    @selected = commit('both schema layouts')
+    error = assert_raises(ArgumentError) { validate }
+    assert_match(/\Aselected source has ambiguous database schema layout\z/, error.message)
+  end
+
+  def test_source_with_no_schema_layout_fails
+    prepare_legacy_source
+    git('rm', 'packages/pi-session-neon/src/contract.json')
+    @selected = commit('no schema layout')
+    error = assert_raises(ArgumentError) { validate }
+    assert_match(/\Aselected source has no database schema layout\z/, error.message)
   end
 
   def teardown
@@ -134,7 +183,7 @@ class ReleaseSourceClosureTest < Minitest::Test
     unpatched = commit('D without patches')
     FileUtils.cp(File.join(@repository, 'pnpm-workspace.yaml'), File.join(@release, 'foundation'))
     FileUtils.rm_r(File.join(@release, 'foundation/packages'))
-    FileUtils.cp_r(File.join(@repository, 'packages/pi-session-neon/migrations/app/C'), File.join(@release, 'migrator/bundle/migrations/app'))
+    FileUtils.cp_r(File.join(@repository, 'packages/db-schema/migrations/app/C'), File.join(@release, 'migrator/bundle/migrations/app'))
     script = File.expand_path('../../scripts/release/seal-pnpm-patches.mjs', __dir__)
     _output, error, status = Open3.capture3('node', script, unpatched, File.join(@release, 'foundation'), chdir: @repository)
     assert status.success?, error

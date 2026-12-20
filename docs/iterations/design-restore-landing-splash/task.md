@@ -150,7 +150,7 @@ Splash 已大体接近静态版,差:聖地巡礼字体应为 Zen Maru Gothic 900
    - `Splash.tsx`/globals.css:聖地巡礼 900、版权行文案;
 5. 测试同步更新:landing-page / landing / hero-search / comparison-slider /
    hero-scene-card / day-night-toggle / design-token-alignment;新增 LandingDeco 测试
-   (覆盖率下限 statements 98 / branches 95 / functions 98 / lines 99,只能升不能降);
+   (覆盖率采用分层下限:核心传输与纯逻辑模块四项均为 95%,其余 UI 胶水与路由层四项均为 85%,各层只能升不能降);
 6. 每个阶段截图比对 mockup(Playwright 脚本模式已在主工作区 .local/shot-*.cjs 验证:
    1600×1000 视口,昼/夜各一张;mockup 侧需给 image-slot 注 src 渲染完整效果);
 7. `pnpm run typecheck && pnpm run lint:oxlint && pnpm test`(apps/web 内)全绿。

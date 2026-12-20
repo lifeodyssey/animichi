@@ -4,7 +4,7 @@
  * boots this image proves the committed migrations against a database created
  * from pristine `template0`, with zero Neon credentials and zero network. The
  * chain lives with the contract that owns it — one contract, one migrations
- * directory, one identity (`packages/pi-session-neon/prisma.config.ts`) — and
+ * directory, one identity (`packages/db-schema/prisma.config.ts`) — and
  * it is applied through the same CLI entrypoint the package's own suites use,
  * so the fixture exercises the real apply instead of re-implementing it.
  *
@@ -23,7 +23,7 @@ import { promisify } from "node:util";
  * `node:path`, not from a `URL` object: a consumer compiled with Cloudflare's
  * DOM-shaped globals (`workers/catalog`) types those differently from
  * `node:url`, and this module is type-checked in every consumer. */
-export const CHAIN_PACKAGE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "pi-session-neon");
+export const CHAIN_PACKAGE = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "db-schema");
 const OUTPUT_CEILING_BYTES = 10 * 1024 * 1024;
 
 /** Apply the committed chain to `dsn`, failing on the first divergence.

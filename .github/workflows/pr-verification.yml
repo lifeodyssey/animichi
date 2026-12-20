@@ -66,7 +66,7 @@
 name: CI
 on:
   pull_request:
-    # A draft PR is the review phase (Linear spec ZDEV-48): the review happens
+    # A draft PR is the review phase: the review happens
     # on the draft PR and CI starts when it turns ready. `ready_for_review`
     # re-runs the lanes that skipped while it was a draft, and every lane below
     # carries the draft gate — `github.event_name != 'pull_request' ||
@@ -136,11 +136,12 @@ jobs:
               - 'packages/contract/**'
               - 'workers/api/**'
               - 'packages/agent/**'
+              - 'packages/db-schema/**'
               - 'packages/pi-session-neon/**'
               - 'packages/test-postgres/**'
             migrations:
-              - 'packages/pi-session-neon/migrations/**'
-              - 'packages/pi-session-neon/src/contract.prisma'
+              - 'packages/db-schema/migrations/**'
+              - 'packages/db-schema/src/contract.prisma'
               - 'infra/database-access/reset-staging-baseline*'
             deps:
               - 'pnpm-lock.yaml'
@@ -251,7 +252,7 @@ jobs:
       # which this builder sources rather than naming a copy of — the shape the
       # `e2e` job's builder already uses.
       - name: Build the hermetic Postgres+PostGIS+pgvector test image
-        if: ${{ contains(fromJSON('["catalog", "api", "@animichi/agent", "@animichi/test-postgres", "migrator", "@animichi/pi-session-neon", "@animichi/prisma-geography", "users"]'), matrix.package) }}
+        if: ${{ contains(fromJSON('["catalog", "api", "@animichi/agent", "@animichi/db-schema", "@animichi/test-postgres", "migrator", "@animichi/pi-session-neon", "@animichi/prisma-geography", "users"]'), matrix.package) }}
         run: |
           set -euo pipefail
           . packages/test-postgres/postgres-image.env
@@ -650,7 +651,7 @@ jobs:
           persist-credentials: false
       - uses: $/.github/actions/setup-workspace
       - name: Check the migration graph's integrity
-        run: pnpm --filter @animichi/pi-session-neon exec prisma migration check
+        run: pnpm --filter @animichi/db-schema exec prisma migration check
       # db-fresh-schema.sh fails closed without the offline image, and it reads
       # the tag from the same declaration this builder sources.
       - name: Build the hermetic Postgres+PostGIS+pgvector test image

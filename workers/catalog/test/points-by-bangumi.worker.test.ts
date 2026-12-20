@@ -109,6 +109,12 @@ describe("toPoint row mapping, through the use case", () => {
     const result = await pointsByBangumi(fakePort([{ ...ROW, name_cn: "", city: "" }]), "1");
     expect(result.rows[0]).toMatchObject({ name_cn: "", city: "" });
   });
+
+  it("omits non-http origin_url values from legacy rows while keeping origin", async () => {
+    const result = await pointsByBangumi(fakePort([{ ...ROW, origin_url: "data:text/html,probe" }]), "1");
+    expect(result.rows[0]?.origin).toBe("バンダイチャンネル");
+    expect(result.rows[0]?.origin_url).toBeUndefined();
+  });
 });
 
 describe("bangumiPoints outbound adapter (ONE Prisma read)", () => {

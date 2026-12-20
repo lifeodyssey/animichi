@@ -135,6 +135,14 @@ describe("nearbyPoints typed empty result", () => {
 });
 
 describe("nearbyPoints merge", () => {
+  it("drops a legacy disallowed origin_url while preserving nearby points", async () => {
+    const dirty = { ...DETAIL, origin_url: "javascript:alert(1)" };
+    const { rows } = await run(geoPort([WASHINOMIYA]), detailPort([dirty]), 10_000);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ id: "washinomiya", name: "鷲宮神社", origin: "anitabi" });
+    expect(rows[0]?.origin_url).toBeUndefined();
+  });
+
   it("merges detail columns onto the contract Point shape", async () => {
     const { rows } = await run(geoPort([WASHINOMIYA]), detailPort([DETAIL]), 10_000);
     expect(rows[0]).toMatchObject({

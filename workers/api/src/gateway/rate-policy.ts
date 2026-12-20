@@ -12,7 +12,8 @@
  *  - limiter kind  — a cell field: which guard meters the request (below).
  *  - failure mode  — follows from the limiter kind, as the guard's own policy
  *    (`protect/burst-guard.ts`): high-cost and mutation classes FAIL CLOSED
- *    (AC4); cacheable public reads FAIL OPEN with an alert.
+ *    (AC4); low-cost native reads — cacheable public reads AND authenticated
+ *    user-specific reads alike — FAIL OPEN with an alert.
  *  - identity key  — the meter the request's allowance is spent on (derived
  *    by the caller from worker-verified identity, never a header).
  *  - retry contract — a typed 429 carrying `Retry-After` + the documented
@@ -43,7 +44,15 @@ export interface RatePolicy {
 export const RATE_LIMIT_ENVELOPE_FIELDS = ["code", "message", "retry_after_seconds"] as const;
 
 export const UNMANAGED_READ: RatePolicy = Object.freeze({ cost: "low", limiter: "none" } satisfies RatePolicy);
+/** A cacheable public read whose answer is the same for every caller: the
+ * catalog reads, the image proxy. Never an authenticated, user-specific
+ * answer — those are `NATIVE_AUTHENTICATED_READ`. */
 export const NATIVE_PUBLIC_READ: RatePolicy = Object.freeze({ cost: "low", limiter: "native" } satisfies RatePolicy);
+/** An authenticated, user-specific read that is NOT cacheable across callers:
+ * the conversation index, the transcript, the stream, the users reads. The
+ * cell shares the native limiter with the public reads but is named apart so
+ * no maintainer mistakes a private answer for a cacheable public one. */
+export const NATIVE_AUTHENTICATED_READ: RatePolicy = Object.freeze({ cost: "low", limiter: "native" } satisfies RatePolicy);
 export const DURABLE_HIGH_COST: RatePolicy = Object.freeze({ cost: "high", limiter: "durable" } satisfies RatePolicy);
 /** BYOK is a high-cost durable class (AC5): a caller's own key changes who
  * pays, which the agent tier settles, but can never bypass the abuse burst

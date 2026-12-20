@@ -29,6 +29,20 @@ function routeDetails(run: string) {
     data: { itinerary: { ordered_points: routeRows(run), point_count: 2, total_walk_minutes: 20 } } };
 }
 
+type PersistedRoutePoint = Record<string, unknown>;
+
+interface PersistedRouteAnswer {
+  data: {
+    results: { rows: PersistedRoutePoint[] };
+    itinerary: { ordered_points: PersistedRoutePoint[] };
+  };
+};
+
+function routeRowsOf(projected: Record<string, unknown>): [PersistedRoutePoint[], PersistedRoutePoint[]] {
+  const answer = projected as unknown as PersistedRouteAnswer;
+  return [answer.data.results.rows, answer.data.itinerary.ordered_points];
+}
+
 void test("every turn's answer keeps its own distinct route rows, not only the latest run's", () => {
   const first = toolResult("answer-1", 1, routeDetails("one"));
   const second = toolResult("answer-2", 2, routeDetails("two"));
@@ -41,6 +55,58 @@ void test("every turn's answer keeps its own distinct route rows, not only the l
   assert.deepEqual([...answers.values()].map((answer) => answer.operation_id), ["run-1", "run-2"]);
 });
 
+void test("legacy dirty origin_url values do not remove a persisted answer", () => {
+  const rows = [
+    { ...routeRows("legacy")[0], origin_url: "javascript:alert(1)" },
+    { ...routeRows("legacy")[1], origin_url: "https://origin.invalid/legacy" },
+  ];
+  const response = { intent: "plan_route" as const, status: "ok", message: "Legacy route", success: true,
+    data: { results: { rows }, itinerary: { ordered_points: rows, point_count: 2 } } };
+  const entry = toolResult("legacy-answer", 1, response);
+  const answers = historyAnswers([entry], new Map(), new SecretScrub());
+  const answer = answers.get(entry);
+  assert.ok(answer, "the persisted answer survives legacy URL cleanup");
+  assert.ok(answer.response_data);
+  const [resultRows, itineraryRows] = routeRowsOf(answer.response_data);
+  assert.equal(resultRows.length, 2);
+  assert.equal(itineraryRows.length, 2);
+  assert.equal(resultRows[0]?.origin_url, undefined);
+  assert.equal(itineraryRows[0]?.origin_url, undefined);
+  assert.equal(resultRows[1]?.origin_url, "https://origin.invalid/legacy");
+});
+void test("legacy selection answers survive history projection", () => {
+  const point = { id: "legacy-point", name: "Station", bangumi_id: "1", screenshot_url: "", latitude: 35, longitude: 139 };
+  const result = {
+    request: { of: "points" as const, pointIds: [point.id], origin: null, locale: "en" }, step: "plan_selected" as const,
+    status: "ok" as const, clarificationId: null, rows: [point],
+    itinerary: { ordered_points: [point], point_count: 1, timed_itinerary: { stops: [], legs: [], total_minutes: 10, total_distance_m: 0, pacing: "normal" as const } },
+    omitted: [], currentAnime: null,
+    response: { intent: "plan_selected" as const, status: "ok", message: "Picked", success: true,
+      data: { results: { rows: [point] }, itinerary: { ordered_points: [point], point_count: 1 } } },
+  };
+  const persisted = JSON.parse(JSON.stringify(selectionEntryData("legacy-pick", result))) as Record<string, unknown>;
+  dirtyPointUrls(persisted);
+  const selection: Entry = { id: "legacy-selection", parentId: null, seq: 1, timestamp: 0, type: "custom",
+    customType: "animichi.selection", data: persisted as never };
+  const answer = historyAnswers([selection], new Map(), new SecretScrub()).get(selection);
+  assert.ok(answer?.response_data);
+  const data = answer.response_data.data as { results?: { rows?: Record<string, unknown>[] } };
+  const results = data.results;
+  assert.ok(results);
+  assert.equal(results.rows?.length, 1);
+  assert.equal(results.rows[0]?.origin_url, undefined);
+});
+
+function dirtyPointUrls(value: unknown): void {
+  if (Array.isArray(value)) {
+    value.forEach(dirtyPointUrls);
+    return;
+  }
+  if (!value || typeof value !== "object") return;
+  const record = value as Record<string, unknown>;
+  if ("id" in record && "latitude" in record && "longitude" in record) record.origin_url = "javascript:alert(1)";
+  Object.values(record).forEach(dirtyPointUrls);
+}
 void test("a selection answer keeps its itinerary rows and scrubs key-shaped values in its text", () => {
   const probe = ["sk", "fixture-fixture-fixture"].join("-");
   const rows = routeRows("picked");

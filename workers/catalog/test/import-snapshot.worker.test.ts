@@ -15,6 +15,7 @@ import {
   type ImportCandidate,
   type ImportObject,
 } from "../src/import/import-snapshot";
+import { sanitizeSnapshotCandidate, SNAPSHOT_ROWS } from "../src/import/snapshot-rows";
 import { MANIFEST_SCHEMA_VERSION, COMPATIBILITY, type SnapshotManifest } from "../src/publish/manifest";
 import { jsonToArrayBuffer, textToArrayBuffer } from "../src/publish/bytes";
 import { fakeSnapshotSource } from "./fakes/fake-snapshot-source";
@@ -38,7 +39,7 @@ interface Seeded {
 async function seed(): Promise<Seeded> {
   const objects = await Promise.all([
     object("works", [{ id: "w1", title: "Lucky Star" }]),
-    object("points", [{ id: "p1", bangumiId: "w1", name: "gate", latitude: 36.1, longitude: 139.6 }]),
+    object("points", [{ id: "p1", bangumiId: "w1", name: "gate", latitude: 36.1, longitude: 139.6, originUrl: "javascript:alert(1)" }]),
     object("aliases", [{ bangumiId: "w1", alias: "らき", aliasNormalized: "らき", source: "bangumi", priority: 0 }]),
     object("series", []),
     object("provenance", [{ scope: "point", entityId: "p1", workId: "w1", source: "anitabi" }]),
@@ -137,6 +138,38 @@ describe("importSnapshot orchestration (AC3/AC4)", () => {
     expect(activated).toBe(1);
   });
 
+});
+
+describe("snapshot activation sanitization", () => {
+  it("cleans legacy origin_url before activation", async () => {
+    const { source } = await seed();
+    let activated: ImportCandidate | undefined;
+    const activate = { switchCatalog: (_query: never, candidate: ImportCandidate) => {
+      activated = candidate;
+      return Promise.resolve();
+    } };
+    await expect(importSnapshot(source.source, {} as never, undefined, activate)).resolves.toEqual({
+      status: "imported", snapshotId: "snap-daily-2026-08-14",
+    });
+    const points = activated?.objects.find((entry) => entry.kind === "points")?.rows;
+    expect(points).toEqual([{ id: "p1", bangumiId: "w1", name: "gate", latitude: 36.1, longitude: 139.6, originUrl: null }]);
+  });
+
+  it("preserves non-record rows, rows without originUrl, null originUrl, and valid https links", () => {
+    const rows: unknown[] = [null, [], "raw", { id: "p0" }, { id: "p1", originUrl: null }, { id: "p2", originUrl: "https://example.invalid/ok" }];
+    const sanitized = sanitizeSnapshotCandidate({
+      snapshotId: "s", sourceRunId: "r", createdAt: "t",
+      objects: [{ kind: "points", key: "data/points.json", hash: "h", sizeBytes: 1, rows }],
+    });
+    expect(sanitized.objects[0]?.rows).toEqual(rows);
+  });
+
+  it("cleans legacy origin_url in the snapshot point write mapper", () => {
+    const [point] = SNAPSHOT_ROWS.points([{ id: "p1", bangumiId: "w1", name: "gate", latitude: 36.1, longitude: 139.6,
+      originUrl: "javascript:alert(1)" }]);
+    expect(point).toMatchObject({ id: "p1", bangumi_id: "w1", name: "gate", latitude: 36.1, longitude: 139.6, origin_url: null });
+    expect(point).toHaveProperty("location");
+  });
   it("reports invalid when an object body is malformed JSON", async () => {
     const { source } = await seed();
     const activation = { calls: 0 };

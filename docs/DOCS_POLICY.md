@@ -36,7 +36,7 @@ Sole navigation for `docs/` — no docs-level README. Paths on the post-reorg la
 | Path | Holds | Write policy |
 |---|---|---|
 | `docs/specs/` | Active, non-superseded design specs (ADRs live flat) | Superseded → `docs/archive/specs/` (one-way) |
-| `docs/adr/` | Registered ADRs 0001–0010 (canonical) | Amend via a new ADR |
+| `docs/adr/` | Registered ADRs 0001–0014 (canonical; 0012–0014 are the V4 frontend set: washi design system & UI foundation, hybrid generative UI & Agent Bridge, clean-slate cutover with contract v2 & 4-Gate pipeline) | Amend via a new ADR |
 | `docs/ops/` | Live runbooks (deployment, hardening, maintenance, …) | Update in place |
 | `docs/iterations/` | Active iteration artifacts + `README.md` pointer | Per-iteration dirs |
 | `docs/archive/` | `specs/` · `plans/` · `ops/` · `reviews/` · `design-sync/` · `mockups-demo/` · `landing-hero/` · `review-boards/` | Read-only history |
@@ -95,7 +95,7 @@ the current monorepo layout; `backend/…` and `worker/worker.js` are pre-monore
 | User-domain service | `workers/users/` + `workers/users/AGENTS.md` | Live Hono/oRPC service over Neon, `/v1/users/*`; no token verification of its own — it trusts the edge-forwarded identity (AUTH-2 #950) |
 | API Worker / auth / routing | `workers/api/src/entry.ts` (+ `src/app.ts`, `src/identity/auth.ts`) | was `worker/worker.js`, then `worker/` (iter6 C2) |
 | Deploy wiring | `workers/api/wrangler.toml` + `workers/api/src/entry.ts` + `docs/ops/deployment.md` | deployment.md = canonical runbook |
-| DB — catalog/user data (data plane) | **Neon Postgres**; one Prisma 8 chain in `packages/pi-session-neon/migrations/` is the whole migration authority (#1626, #1636). Since #1633 every catalog/users query is a builder plan over the contract that chain generates, run on a per-request runtime | data plane; no Hyperdrive; the legacy `supabase/migrations/` tree is archived/historical (issue #1000) |
+| DB — catalog/user data (data plane) | **Neon Postgres**; one Prisma 8 chain in `packages/db-schema/migrations/` is the whole migration authority (#1626, #1636). Since #1633 every catalog/users query is a builder plan over the contract that chain generates, run on a per-request runtime | data plane; no Hyperdrive; the legacy `supabase/migrations/` tree is archived/historical (issue #1000) |
 | DB — private geography extension | `packages/prisma-geography/` + `packages/prisma-geography/AGENTS.md` | Prisma 8 control/runtime extension for `geography(Point,4326)` and metre/KNN operations; the chain's Prisma config and the migrator load its control descriptor, and the catalog, users and api Workers its runtime descriptor (#1623 shipped the pack without moving them) |
 | DB — auth | **Neon Auth (Better Auth)** integrated in `apps/web`; the edge verifies Neon JWKS only (AUTH-2 #950) | `docs/ops/auth-migration-neon.md` runbook |
 | Web app (the only browser surface) | `apps/web/` + `apps/web/AGENTS.md` (TanStack Start) | Legacy `frontend/` retired in #537; spec `2026-07-06-frontend-rebuild-spec.md` |

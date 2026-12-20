@@ -71,14 +71,14 @@ for (const [cookie, identity, setCookie] of AID_READINGS) {
     const seam = entrySeam(t);
     const response = await seam.send("GET", TRANSCRIPT, { Cookie: cookie, ...SOLVED });
     assert.equal(response.status, 200);
-    assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", `tier transcript ${identity} anonymous s-42`]);
+    assert.deepEqual(seam.log, ["auth absent", "turnstile solved-token", "coarse ip:unknown", `tier transcript ${identity} anonymous s-42`]);
     assert.deepEqual(response.headers.getSetCookie(), setCookie);
   });
 }
 
 type PassReading = readonly [cookie: string, status: number, log: readonly string[]];
 
-const ADMITTED_LOG = ["auth absent", `tier transcript ${VISITOR} anonymous s-42`];
+const ADMITTED_LOG = ["auth absent", "coarse ip:unknown", `tier transcript ${VISITOR} anonymous s-42`];
 const CHALLENGED_LOG = ["auth absent", "turnstile -"];
 
 const PASS_READINGS: readonly PassReading[] = [

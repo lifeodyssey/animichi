@@ -33,6 +33,26 @@ describe("parseAnitabiPoints origin mapping", () => {
     expect(row?.origin).toBeNull();
     expect(row?.origin_url).toBeNull();
   });
+
+  it("keeps valid http and case-insensitive https origin_url values", () => {
+    const rows = parseAnitabiPoints("10380", [
+      { ...BASE, id: "p-http", origin: "Src", originURL: "http://example.invalid/watch" },
+      { ...BASE, id: "p-upper", origin: "Src", originURL: "HTTPS://EXAMPLE.INVALID/watch" },
+    ]);
+    expect(rows.map((row) => row.origin_url)).toEqual([
+      "http://example.invalid/watch",
+      "HTTPS://EXAMPLE.INVALID/watch",
+    ]);
+  });
+
+  it("drops disallowed schemes and malformed origin_url values to null", () => {
+    const rows = parseAnitabiPoints("10380", [
+      { ...BASE, id: "probe-data", origin: "Src", originURL: "data:text/html,probe" },
+      { ...BASE, id: "probe-js", origin: "Src", originURL: "javascript:void(0)" },
+      { ...BASE, id: "probe-bad", origin: "Src", origin_url: "not a valid url" },
+    ]);
+    expect(rows.map((row) => row.origin_url)).toEqual([null, null, null]);
+  });
 });
 
 describe("parseAnitabiPoints position handling", () => {

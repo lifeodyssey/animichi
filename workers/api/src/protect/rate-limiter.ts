@@ -102,6 +102,18 @@ export function authenticatedRateLimitKey(userId: string): string {
   return `${AUTH_IDENTITY_PREFIX}${userId}`;
 }
 
+const AUTH_READ_KEY_PREFIX = "authed-read:";
+
+/** The coarse key for an authenticated user's LOW-COST reads, deliberately
+ * disjoint from the high-cost write/chat key above (`wrangler.toml`: paging
+ * through session history must never 429 an unrelated chat turn, and the
+ * reverse flood isolation holds both ways — reads starve reads, never the
+ * write window). Same purity rule: a pure function of the verified identity,
+ * never of any caller-supplied input. */
+export function authenticatedReadRateLimitKey(userId: string): string {
+  return `${AUTH_READ_KEY_PREFIX}${userId}`;
+}
+
 /** An identity's window as its shard stores it: a start or a count that is not a finite number makes it no window.
  * Keys beyond the two are dropped, because a newer version may write extra fields during a rolling deploy. */
 const StoredWindow = z.object({ startedAtMs: z.number(), count: z.number() });
