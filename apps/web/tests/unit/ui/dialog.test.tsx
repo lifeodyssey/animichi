@@ -11,6 +11,7 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { Dialog, DialogClose } from "../../../src/components/ui/Dialog";
+import { Button } from "../../../src/components/ui/Button";
 
 afterEach(cleanup);
 
@@ -97,5 +98,30 @@ describe("Dialog controlled transitions", () => {
     render(<Dialog open onOpenChange={vi.fn()} title="設定" description="端末をまたぎます">x</Dialog>);
     await screen.findByRole("dialog");
     expect(screen.getByText("端末をまたぎます")).toBeTruthy();
+  });
+});
+
+function WashiButtonTriggeredDialog() {
+  const [open, setOpen] = useState(false);
+  return <Dialog open={open} onOpenChange={setOpen} title="ルートを保存" trigger={<Button>開く</Button>}>保存の本文</Dialog>;
+}
+
+describe("Dialog focus restoration", () => {
+  it("closing via the close control returns focus to the Washi Button trigger", async () => {
+    render(<WashiButtonTriggeredDialog />);
+    const trigger = screen.getByRole("button", { name: "開く" });
+    await userEvent.click(trigger);
+    await userEvent.click(screen.getByRole("button", { name: "閉じる" }));
+    await expectDialogGone();
+    await waitFor(() => { expect(document.activeElement).toBe(trigger); });
+  });
+
+  it("Escape returns focus to the Washi Button trigger", async () => {
+    render(<WashiButtonTriggeredDialog />);
+    const trigger = screen.getByRole("button", { name: "開く" });
+    await userEvent.click(trigger);
+    await userEvent.keyboard("{Escape}");
+    await expectDialogGone();
+    await waitFor(() => { expect(document.activeElement).toBe(trigger); });
   });
 });

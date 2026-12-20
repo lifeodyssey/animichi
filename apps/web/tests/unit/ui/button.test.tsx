@@ -7,6 +7,7 @@
  * reports `aria-busy`, and the control never sinks below the 44px tap floor
  * or loses the v4 double focus ring (both encoded in the shared class base).
  */
+import { createRef } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -81,5 +82,14 @@ describe("Button blocking", () => {
   it("destructive variant is still a button, not a link", () => {
     render(<Button variant="destructive">削除</Button>);
     expect(screen.getByRole("button", { name: "削除" }).tagName).toBe("BUTTON");
+  });
+});
+
+describe("Button ref forwarding", () => {
+  it("a caller ref attaches to the rendered native button", () => {
+    const ref = createRef<HTMLButtonElement>();
+    render(<Button ref={ref}>はじめる</Button>);
+    expect(ref.current).not.toBeNull();
+    expect(ref.current).toBe(renderedButton());
   });
 });

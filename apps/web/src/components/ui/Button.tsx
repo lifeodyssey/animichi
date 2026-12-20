@@ -9,7 +9,7 @@
 
 import { Button as BaseButton } from "@base-ui/react/button";
 import "./ui.css";
-import type { ComponentPropsWithoutRef } from "react";
+import type { ComponentPropsWithoutRef, Ref } from "react";
 import { cn } from "../../lib/utils";
 
 export type ButtonVariant = "primary" | "secondary" | "ghost" | "destructive" | "icon";
@@ -20,6 +20,11 @@ export type ButtonProps = Readonly<
     /** Busy state: blocks presses, shows the spinner and reports `aria-busy`. */
     loading?: boolean;
     className?: string;
+    /** React 19 passes `ref` as a plain prop; it must reach `BaseButton` or
+     * Base UI consumers rendering a `Button` as their element (e.g. a
+     * `Dialog.Trigger`) cannot attach — and focus restoration on close
+     * silently breaks. */
+    ref?: Ref<HTMLButtonElement>;
   }
 >;
 
@@ -51,11 +56,11 @@ function Spinner() {
 
 /** Busy presses never reach the handler: a native-disabled button blocks both
  * pointer and keyboard activation, so `loading` folds into `disabled`. */
-export function Button({ variant = "primary", loading = false, disabled, className, children, ...rest }: ButtonProps) {
+export function Button({ variant = "primary", loading = false, disabled, className, children, ref, ...rest }: ButtonProps) {
   const blocked = disabled === true || loading;
   const classes = cn(CONTROL_BASE, VARIANT_CLASSES[variant], className);
   return (
-    <BaseButton {...rest} disabled={blocked} aria-busy={loading || undefined} className={classes}>
+    <BaseButton {...rest} ref={ref} disabled={blocked} aria-busy={loading || undefined} className={classes}>
       {loading ? <Spinner /> : null}
       {children}
     </BaseButton>
