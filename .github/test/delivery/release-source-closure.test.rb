@@ -78,7 +78,8 @@ class ReleaseSourceClosureTest < Minitest::Test
   def test_legacy_source_with_missing_migration_fails
     prepare_legacy_source
     File.delete(File.join(@release, 'migrator/bundle/migrations/app/B/ops.json'))
-    assert_raises(ArgumentError) { validate }
+    error = assert_raises(ArgumentError) { validate }
+    assert_match(/\Amissing source closure file: packages\/pi-session-neon\/migrations\/app\/B\/ops\.json\z/, error.message)
   end
 
   def test_legacy_source_with_extra_migration_fails
@@ -86,21 +87,28 @@ class ReleaseSourceClosureTest < Minitest::Test
     directory = File.join(@release, 'migrator/bundle/migrations/app/C')
     FileUtils.mkdir_p(directory)
     File.write(File.join(directory, 'ops.json'), 'legacy C')
-    assert_raises(ArgumentError) { validate }
+    error = assert_raises(ArgumentError) { validate }
+    assert_match(/\Aselected migration chain is not the complete source chain\z/, error.message)
   end
 
   def test_source_with_both_schema_layouts_fails
     prepare_legacy_source
     write('packages/db-schema/src/contract.json', '{"storageHash":"new"}')
     @selected = commit('both schema layouts')
-    assert_raises(ArgumentError) { validate }
+    error = assert_raises(ArgumentError) { validate }
+    assert_match(/\Aselected source has ambiguous database schema layout\z/, error.message)
   end
 
   def test_source_with_no_schema_layout_fails
     prepare_legacy_source
     git('rm', 'packages/pi-session-neon/src/contract.json')
     @selected = commit('no schema layout')
-    assert_raises(ArgumentError) { validate }
+    error = assert_raises(ArgumentError) { validate }
+    assert_match(/\Aselected source has no database schema layout\z/, error.message)
+  end
+
+  def teardown
+    FileUtils.remove_entry(@directory)
   end
 
   def git(*arguments)
