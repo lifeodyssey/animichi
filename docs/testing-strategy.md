@@ -335,19 +335,29 @@ Contract (inputs/outputs):
 
 ### Enforced coverage floors
 
-The configuration files are authoritative. This table mirrors their live numeric values; change a
-floor in its config and this table in the same commit.
+The configuration files are authoritative. This table mirrors their live numeric values. The global
+floor applies to every included source file, and the core-logic and non-core globs apply in addition
+to their respective source sets. Each tier may ratchet upward independently, and an established tier
+floor must not be lowered without an explicit policy change.
 
-| Metric | Configured floor (%) | Source of truth |
-|--------|----------------------|-----------------|
-| Frontend statements | `98` | `apps/web/vitest.config.ts`, `test.coverage.thresholds.statements` |
-| Frontend branches | `95` | `apps/web/vitest.config.ts`, `test.coverage.thresholds.branches` |
-| Frontend functions | `98` | `apps/web/vitest.config.ts`, `test.coverage.thresholds.functions` |
-| Frontend lines | `99` | `apps/web/vitest.config.ts`, `test.coverage.thresholds.lines` |
+| Tier | Metric | Configured floor (%) | Source of truth |
+|------|--------|----------------------|-----------------|
+| Frontend global | statements | `85` | `apps/web/vitest.config.ts`, `test.coverage.thresholds.statements` |
+| Frontend global | branches | `85` | `apps/web/vitest.config.ts`, `test.coverage.thresholds.branches` |
+| Frontend global | functions | `85` | `apps/web/vitest.config.ts`, `test.coverage.thresholds.functions` |
+| Frontend global | lines | `85` | `apps/web/vitest.config.ts`, `test.coverage.thresholds.lines` |
+| Core logic | statements | `95` | `apps/web/vitest.config.ts`, core coverage globs |
+| Core logic | branches | `95` | `apps/web/vitest.config.ts`, core coverage globs |
+| Core logic | functions | `95` | `apps/web/vitest.config.ts`, core coverage globs |
+| Core logic | lines | `95` | `apps/web/vitest.config.ts`, core coverage globs |
+| UI and route glue | statements | `85` | `apps/web/vitest.config.ts`, non-core complement glob |
+| UI and route glue | branches | `85` | `apps/web/vitest.config.ts`, non-core complement glob |
+| UI and route glue | functions | `85` | `apps/web/vitest.config.ts`, non-core complement glob |
+| UI and route glue | lines | `85` | `apps/web/vitest.config.ts`, non-core complement glob |
 
 Frontend inclusion,
-exclusion, reporter, and ratchet details remain in `apps/web/vitest.config.ts`; this document does
-not define a second coverage policy.
+exclusion, reporter, and tiered ratchet details remain in `apps/web/vitest.config.ts`; this document
+does not define a second coverage policy.
 
 ### Affected PR CI
 
