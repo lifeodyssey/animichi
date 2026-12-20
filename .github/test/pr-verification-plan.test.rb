@@ -36,8 +36,8 @@ class PrVerificationPlanTest < Minitest::Test
   REVIEWED_PATHS_FILTERS = {
     "web" => ["apps/web/**"],
     "e2e" => ["e2e/**", "packages/contract/**", "workers/api/**", "packages/agent/**",
-              "packages/pi-session-neon/**", "packages/test-postgres/**"],
-    "migrations" => ["packages/pi-session-neon/migrations/**", "packages/pi-session-neon/src/contract.prisma",
+              "packages/db-schema/**", "packages/pi-session-neon/**", "packages/test-postgres/**"],
+    "migrations" => ["packages/db-schema/migrations/**", "packages/db-schema/src/contract.prisma",
                      "infra/database-access/reset-staging-baseline*"],
     "deps" => ["pnpm-lock.yaml", "package.json", "pnpm-workspace.yaml", ".npmrc"],
     "foundation" => ["pnpm-lock.yaml", "package.json", "pnpm-workspace.yaml", ".pulumi.version",

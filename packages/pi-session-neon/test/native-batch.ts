@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { appendList, list, prepareStorageCommit, setValue, value, validateCommittedWrites } from "@earendil-works/pi-agent-core/harness/session";
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
 import { z } from "zod";
-import type { Contract } from "../src/contract.d.ts";
+import type { Contract } from "@animichi/db-schema/types";
 import { entry, USAGE } from "./native-records.ts";
 import { database, SESSION_ID } from "./postgres.ts";
 

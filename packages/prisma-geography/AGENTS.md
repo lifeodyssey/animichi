@@ -2,7 +2,7 @@
 
 Private Prisma 8 extension pack for an SRID-constrained PostGIS geography point. Root guide:
 `../../AGENTS.md`. Its consumers: `@animichi/prisma-geography/control` is loaded by the data-plane
-chain (`packages/pi-session-neon/prisma.config.ts`) and the migrator
+chain (`packages/db-schema/prisma.config.ts`) and the migrator
 (`workers/migrator/src/prisma-control.ts`); `@animichi/prisma-geography/runtime` by
 `workers/catalog/src/db/prisma.ts`, `workers/users/src/db/prisma.ts` and
 `workers/api/src/native-client.ts`; and the catalog builds its point values with `geographyPoint`.

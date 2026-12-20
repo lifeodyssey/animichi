@@ -1,5 +1,5 @@
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
-import type { Contract } from "@animichi/pi-session-neon/types";
+import type { Contract } from "@animichi/db-schema/types";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { Storage } from "@earendil-works/pi-agent-core/harness/session";
 import { chargeUsage } from "./usage-charge.ts";

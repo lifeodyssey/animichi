@@ -10,7 +10,7 @@
  *
  * AC2 — all five roles exist in that database, and the chain's grant matrix ran
  * against them. The assertions that already read them are
- * `packages/pi-session-neon/test/acl.db.test.ts` (five roles x seven tables) and
+ * `packages/db-schema/test/acl.db.test.ts` (five roles x seven tables) and
  * `runtime-acl.db.test.ts` (`current_user = agent_svc`); they are unchanged, and
  * the fixture owning the roles is what lets them stay that way.
  *
@@ -29,7 +29,7 @@ import pg from "pg";
 import { assertServiceRoles, SERVICE_ROLES, SPIKE_SETUP_BUDGET, startTestPostgres, type TestPostgres } from "../../src/index.ts";
 
 const contractHead = (JSON.parse(
-  readFileSync(new URL("../../../pi-session-neon/src/contract.json", import.meta.url), "utf8"),
+  readFileSync(new URL("../../../db-schema/src/contract.json", import.meta.url), "utf8"),
 ) as { storage: { storageHash: string } }).storage.storageHash;
 
 /** The object set the chain owns is wide; these are one witness per family —

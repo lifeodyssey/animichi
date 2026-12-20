@@ -70,7 +70,8 @@ retired run engine and envelope paths have no forwarding modules.
 - `@animichi/agent/harness` composes the seven native tools. Catalog uses the original oRPC
   contract validators; model/web/catalog transport uses Workers-supported manual redirects
   and refuses redirects before any credential can leave the permitted origin.
-- Native business tables and runtime storage are in `packages/pi-session-neon`. The conversation
+- Native business tables and runtime storage are split between `packages/db-schema` (contract and
+  migration chain) and `packages/pi-session-neon` (Storage/SessionRepo). The conversation
   ledger (`sessions`, `turn_reservations`) and the three usage meters (`daily_usage`,
   `anon_daily_message_count`, `user_daily_message_count`) are built by that same chain as raw-SQL
   objects the data-plane contract does not declare (spec §4.12), and are queried directly through

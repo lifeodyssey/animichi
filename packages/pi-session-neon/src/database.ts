@@ -1,5 +1,5 @@
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
-import type { Contract } from "./contract.d.ts";
+import type { Contract } from "@animichi/db-schema/types";
 
 export type SessionDatabase = PostgresClient<Contract>;
 export type SessionTransaction = Parameters<Parameters<SessionDatabase["transaction"]>[0]>[0];

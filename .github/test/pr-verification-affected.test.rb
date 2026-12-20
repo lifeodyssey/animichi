@@ -12,6 +12,7 @@ class PrVerificationAffectedTest < Minitest::Test
     ["@animichi/agent", "docker build -f packages/test-postgres/Dockerfile"],
     ["api", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/test-postgres", "docker build -f packages/test-postgres/Dockerfile"],
+    ["@animichi/db-schema", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/pi-session-neon", "docker build -f packages/test-postgres/Dockerfile"],
     ["@animichi/prisma-geography", "docker build -f packages/test-postgres/Dockerfile"],
     ["users", "docker build -f packages/test-postgres/Dockerfile"],

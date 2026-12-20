@@ -1,7 +1,7 @@
 import { after, before, beforeEach } from "node:test";
 import { AGENT_DB_SETUP_BUDGET, startTestPostgresCluster } from "@animichi/test-postgres";
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
-import type { Contract } from "@animichi/pi-session-neon/types";
+import type { Contract } from "@animichi/db-schema/types";
 import pg from "pg";
 import { nativeClient } from "../src/native-client.ts";
 import { startContractDatabase, type ContractDatabase } from "../test/contract-database.ts";

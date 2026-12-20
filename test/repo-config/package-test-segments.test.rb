@@ -22,6 +22,7 @@ class PackageTestSegmentsTest < Minitest::Test
     "workers/migrator" => ["vitest run"],
     "packages/contract" => ["vitest run", "vet:baseline", "test:openapi-drift"],
     "packages/agent" => [TSX_LOADED_TEST_RUNNER],
+    "packages/db-schema" => ["node --test", "test/*.unit.test.ts"],
     "packages/pi-session-neon" => ["node --test", "test/contract-types.test.ts"],
     "packages/prisma-geography" => ["node --test", "test/*.unit.test.ts"],
     "packages/eval" => [TSX_LOADED_TEST_RUNNER],

@@ -2,8 +2,8 @@ import { geographyRuntimeDescriptor } from "@animichi/prisma-geography/runtime";
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
 import postgresClient from "@prisma/orm-postgres/runtime";
 import { contractFromJson } from "@prisma/orm-postgres/static";
-import contractJson from "../src/contract.json" with { type: "json" };
-import type { Contract } from "../src/contract.d.ts";
+import contractJson from "@animichi/db-schema/contract" with { type: "json" };
+import type { Contract } from "@animichi/db-schema/types";
 
 const contract = contractFromJson<Contract>(contractJson);
 
