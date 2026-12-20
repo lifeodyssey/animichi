@@ -19,8 +19,9 @@ edge-forwarded identity. **Do not add Supabase-auth or self-verification code**.
 - `workers/users/`     — LIVE Hono/oRPC user-data Worker over Neon; verifies nothing itself (no `jose`) — it trusts the edge-forwarded identity; `test/**/*.worker.test.ts` suites + CI lane. → `workers/users/AGENTS.md`
 - `packages/agent/`    — Platform-independent TS agent domain library (`@animichi/agent`), consumed by edge. → `packages/agent/AGENTS.md`
 - `packages/contract/` — Shared oRPC/zod contract; cross-service source of truth. → `packages/contract/AGENTS.md`
+- `packages/db-schema/` — Pure Postgres data-plane schema: the Prisma 8 contract and its one migration chain (`migrations/`), the whole migration authority (#1636); no agent runtime dependency. → `packages/db-schema/AGENTS.md`
 - `packages/eval/`     — Node native Pi task and preserved statistical oracles with `logfire/evals`. → `packages/eval/AGENTS.md`
-- `packages/pi-session-neon/` — Native Pi session storage (`NeonStorage`/`NeonSessionRepo`) and the data plane's one Prisma 8 chain (`migrations/`), the whole migration authority (#1636). → `packages/pi-session-neon/AGENTS.md`
+- `packages/pi-session-neon/` — Native Pi session storage (`NeonStorage`/`NeonSessionRepo`) over the `@animichi/db-schema` contract. → `packages/pi-session-neon/AGENTS.md`
 - `packages/prisma-geography/` — Private Prisma 8 PostGIS geography extension pack; control/runtime descriptors and disposable-DB evidence. → `packages/prisma-geography/AGENTS.md`
 - `packages/test-postgres/` — Test-only Postgres data plane (image, readiness wait, clean DB, the Prisma chain, the five service roles) shared by every database-backed suite. → `packages/test-postgres/AGENTS.md`
 - `apps/web/`          — TanStack Start SSR app; **the only browser surface** (legacy `frontend/` retired, #537). → `apps/web/AGENTS.md`

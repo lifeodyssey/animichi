@@ -38,7 +38,7 @@ const CONCURRENT_CALLS = 3;
  * written here — the head comes from the contract the chain was emitted for. */
 function chainHead(): string {
   const contract = JSON.parse(
-    readFileSync(new URL("../../../../packages/pi-session-neon/src/contract.json", import.meta.url), "utf8"),
+    readFileSync(new URL("../../../../packages/db-schema/src/contract.json", import.meta.url), "utf8"),
   ) as { storage: { storageHash: string } };
   return contract.storage.storageHash;
 }

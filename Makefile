@@ -62,11 +62,11 @@ check-full:
 test-worker:
 	pnpm run test:worker
 
-# The chain lives in packages/pi-session-neon, so every target below runs Prisma's own CLI
+# The chain lives in packages/db-schema, so every target below runs Prisma's own CLI
 # there. `db-push*` are deliberately absent: they required NEON_DATABASE_URL in a developer's
 # shell, and ADR 0006 decision 6 says the migrator Worker is the only thing that ever holds a
 # database credential. An apply goes through CD.
-PRISMA_CHAIN := --filter @animichi/pi-session-neon
+PRISMA_CHAIN := --filter @animichi/db-schema
 
 db-new:
 	@test -n "$(NAME)" || (echo "NAME is required (for example: make db-new NAME=add_routes_index)" >&2; exit 1)

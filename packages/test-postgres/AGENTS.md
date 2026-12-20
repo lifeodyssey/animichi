@@ -10,7 +10,7 @@ apply — was written three times, in three languages, and #1324 fixed the start
 them. What each arm keeps is its own database name and its own budget; everything else is here.
 
 The chain is the committed Prisma one (#1626), which lives with the contract that owns it
-(`packages/pi-session-neon/prisma.config.ts`), and the five service roles are created here because a
+(`packages/db-schema/prisma.config.ts`), and the five service roles are created here because a
 disposable container has no Pulumi to create them (#1625).
 
 ## Commands (from `packages/test-postgres/`)
@@ -64,7 +64,7 @@ creates a uniquely named database — `uniqueDatabaseName(suite)`: the suite nam
 characters, inside PostgreSQL's 63-byte identifier ceiling — by cloning the container's one
 migrated template (#1769). The `stop()` it hands back drops THAT database with
 `DROP DATABASE ... WITH (FORCE)` and leaves the server running; a failure after the database exists
-drops it too. A consumer that creates databases of its own (`workers/migrator`, `pi-session-neon`)
+drops it too. A consumer that creates databases of its own (`workers/migrator`, `db-schema`, `pi-session-neon`)
 names them with `uniqueDatabaseName` and drops them with `dropCleanDatabase`. Arms that need the
 data-plane schema without going through `startTestPostgres` call `createMigratedDatabase`.
 

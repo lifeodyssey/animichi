@@ -62,8 +62,8 @@ make check-full
 
 ## 数据库迁移
 
-Neon 数据面的 schema 在 `packages/pi-session-neon/src/contract.prisma` 里声明，作为一条 Prisma 8
-迁移链版本化在 `packages/pi-session-neon/migrations/` 下；生成的产物必须和迁移一起更新。
+Neon 数据面的 schema 在 `packages/db-schema/src/contract.prisma` 里声明，作为一条 Prisma 8
+迁移链版本化在 `packages/db-schema/migrations/` 下；生成的产物必须和迁移一起更新。
 Worker 自己不再持有 schema：这条链生成的 contract 是这个数据面唯一的映射（#1633）。`supabase/`
 是已归档的历史 Supabase 迁移树（issue #1000），不应用，也不能作为 Neon 新表的来源。
 

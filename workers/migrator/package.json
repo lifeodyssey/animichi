@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "@animichi/contract": "workspace:*",
-    "@animichi/pi-session-neon": "workspace:*",
+    "@animichi/db-schema": "workspace:*",
     "@animichi/prisma-geography": "workspace:*",
     "@neondatabase/serverless": "catalog:",
     "@prisma/orm-postgres": "catalog:",

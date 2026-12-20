@@ -8,8 +8,8 @@ separates the Neon data plane from the historical Supabase compatibility archive
 
 | Surface | Source of truth | Apply mechanism | Boundary |
 |---|---|---|---|
-| Neon catalog, user and native agent data | `packages/pi-session-neon/src/contract.prisma` plus the emitted chain under `packages/pi-session-neon/migrations/` | Prisma 8's programmatic migration API, inside the migrator Worker | The only versioned schema history for Neon. The chain is schema-only; reference/seed data (e.g. the gazetteer at `workers/catalog/data/gazetteer_seed.sql`) is loaded separately and idempotently (`make seed-gazetteer`) |
-| Catalog/users runtime access | the contract this chain generates (`@animichi/pi-session-neon/contract`) | Prisma 8 builder plans on a per-request runtime | No worker keeps a schema of its own since #1633; `workers/api/test/migration-boundary.test.ts` pins that none grows one back |
+| Neon catalog, user and native agent data | `packages/db-schema/src/contract.prisma` plus the emitted chain under `packages/db-schema/migrations/` | Prisma 8's programmatic migration API, inside the migrator Worker | The only versioned schema history for Neon. The chain is schema-only; reference/seed data (e.g. the gazetteer at `workers/catalog/data/gazetteer_seed.sql`) is loaded separately and idempotently (`make seed-gazetteer`) |
+| Catalog/users runtime access | the contract this chain generates (`@animichi/db-schema/contract`) | Prisma 8 builder plans on a per-request runtime | No worker keeps a schema of its own since #1633; `workers/api/test/migration-boundary.test.ts` pins that none grows one back |
 | Supabase auth/legacy compatibility (**HISTORICAL**) | `supabase/migrations/` | **Not applied** — archived/historical only (issue #1000); never a live apply or source surface | The Prisma chain is the single authority; never a source for new Neon catalog or user tables |
 
 The chain is append-only once a migration has reached a shared environment. Do not edit an
@@ -53,7 +53,7 @@ After this cutover, the normal append-only policy resumes for every shared envir
 
 1. Confirm that the change belongs to the Neon data plane and that an existing migration cannot
    be safely extended.
-2. Author it in the contract — `packages/pi-session-neon/src/contract.prisma` — then emit the
+2. Author it in the contract — `packages/db-schema/src/contract.prisma` — then emit the
    contract and plan the migration:
 
    ```bash
@@ -63,7 +63,7 @@ After this cutover, the normal append-only policy resumes for every shared envir
    DDL the contract planner cannot express (grants, extensions, triggers, generated columns,
    operator-class and descending indexes) goes through that migration's `rawSql` operations, each
    with a postcheck that NAMES the object it proves; see
-   [`packages/pi-session-neon/AGENTS.md`](../../packages/pi-session-neon/AGENTS.md).
+   [`packages/db-schema/AGENTS.md`](../../packages/db-schema/AGENTS.md).
 3. Review its locking, constraints, indexes, and expand/contract compatibility with the currently
    deployed readers and writers, then check the graph:
 
@@ -134,7 +134,7 @@ before promoting production. Keep the raw DSN and tokens out of logs and PRs.
 
 ## Related entry points
 
-- [`packages/pi-session-neon/AGENTS.md`](../../packages/pi-session-neon/AGENTS.md) — the chain's own conventions and commands
+- [`packages/db-schema/AGENTS.md`](../../packages/db-schema/AGENTS.md) — the chain's own conventions and commands
 - [`docs/ops/deployment.md`](./deployment.md) — deployment sequence and rollback limits
 - [`docs/ops/neon-backup-rpo.md`](./neon-backup-rpo.md) — RPO/RTO, PITR, failed-migrate + bad-migration recovery
 - [`.github/workflows/pr-verification.yml`](../../.github/workflows/pr-verification.yml) — affected PR/static gates

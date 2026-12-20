@@ -372,9 +372,9 @@ job, or adds a package pnpm would not select. The `paths` step of the workflow h
 than repeat it.
 
 - `web` (`apps/web/**`) and `e2e` (`e2e/**`, `packages/contract/**`, `packages/agent/**`,
-  `packages/pi-session-neon/**`, `packages/test-postgres/**`, `workers/api/**`): the browser job.
-- `migrations` (`packages/pi-session-neon/migrations/**`,
-  `packages/pi-session-neon/src/contract.prisma`, `infra/database-access/reset-staging-baseline*`):
+  `packages/db-schema/**`, `packages/pi-session-neon/**`, `packages/test-postgres/**`, `workers/api/**`): the browser job.
+- `migrations` (`packages/db-schema/migrations/**`,
+  `packages/db-schema/src/contract.prisma`, `infra/database-access/reset-staging-baseline*`):
   the schema job.
 - `deps` (`pnpm-lock.yaml`, `package.json`, `pnpm-workspace.yaml`, `.npmrc`): every package, because
   pnpm answers a root-lockfile change with the root project alone, plus the browser, schema and

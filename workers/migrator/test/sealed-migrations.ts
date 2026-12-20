@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 import { PRISMA_TARGET } from "../src/prisma-target";
 
 /** The sealed native graph this repository ships, as the deployed bundle carries it. */
-export const MIGRATIONS = fileURLToPath(import.meta.resolve("@animichi/pi-session-neon/migrations"));
+export const MIGRATIONS = fileURLToPath(import.meta.resolve("@animichi/db-schema/migrations"));
 export const TARGET = PRISMA_TARGET;
 /** The sealed graph's length, counted from the checked-in migrations — count assertions pin
  * this, never a literal that drifts with the next migration. */

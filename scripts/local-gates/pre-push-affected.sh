@@ -73,6 +73,7 @@ e2e package
 infra package
 packages/agent package
 packages/contract package
+packages/db-schema package
 packages/eval package
 packages/pi-session-neon package
 packages/prisma-geography package
@@ -220,7 +221,7 @@ while read -r dir name; do
     if has_bucket "$buckets" package; then packages="$packages $name"; fi
   fi
 done <<<"$projects"
-schema=$(grep -cE '^packages/pi-session-neon/migrations/' <<<"$changed" || true)
+schema=$(grep -cE '^packages/db-schema/migrations/' <<<"$changed" || true)
 docs=$(grep -cE "^(docs/|\.claude/|[^/]+\.md$)|$SPEC_REFERENCES|$AGENT_CONTEXT|$README_DOC" <<<"$changed" || true)
 contracts=$(grep -cE "$CONTRACTS" <<<"$changed" || true)
 printf 'pre-push: packages:%s | schema=%s deps=%s docs=%s contracts=%s\n' \
@@ -233,7 +234,7 @@ printf 'pre-push: packages:%s | schema=%s deps=%s docs=%s contracts=%s\n' \
 # tree, so a deleted package could never cover its own deleted files (#1607) —
 # and is waived here only: above, deletions still select packages and buckets.
 [ "$deps" = 0 ] || covered="$covered|$ROOT_MANIFEST"
-[ "$schema" = 0 ] || covered="$covered|^packages/pi-session-neon/migrations/"
+[ "$schema" = 0 ] || covered="$covered|^packages/db-schema/migrations/"
 [ "$docs" = 0 ] || covered="$covered|$AGENT_CONTEXT|$README_DOC"
 [ "$contracts" = 0 ] || covered="$covered|$CONTRACTS"
 surviving="$changed"
@@ -257,6 +258,6 @@ if [ -n "$packages" ]; then
   # package that runs no node coverage passes the check untouched.
   pnpm -r --workspace-concurrency=1 "${filters[@]}" exec ruby "$PWD/test/repo-config/check-coverage-report.rb"
 fi
-[ "$schema" = 0 ] || pnpm --filter @animichi/pi-session-neon exec prisma migration check
+[ "$schema" = 0 ] || pnpm --filter @animichi/db-schema exec prisma migration check
 [ "$docs" = 0 ] || for c in agents-refs docs-paths root-allowlist spec-references; do bash "scripts/local-gates/check-$c.sh"; done
 [ "$contracts" = 0 ] || bash scripts/local-gates/repository-contracts.sh

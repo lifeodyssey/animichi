@@ -99,7 +99,7 @@ Root guide: `../../AGENTS.md`. Template sibling: `../catalog/AGENTS.md`.
   Pulumi stack), so CI uploads no DSN. `src/index.ts` awaits the binding's `.get()`. The users
   worker no longer reads `NEON_AUTH_JWKS_URL` (identity arrives as headers).
 - Envs: `[env.staging]` = `users-staging`, `[env.production]` = `users` (routeless; binding-only).
-- DB schema changes ride the one Prisma chain in `packages/pi-session-neon/` (`make db-new`).
+- DB schema changes ride the one Prisma chain in `packages/db-schema/` (`make db-new`).
 
 ## Tests
 

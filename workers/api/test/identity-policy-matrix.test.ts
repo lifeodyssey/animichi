@@ -84,7 +84,7 @@ void test("the identity matrix is closed: an agent class is rejected by the sche
 // its contract declares no `api_keys` table, and a contract that declared one would be a
 // credential store this gateway has no code to read.
 void test("api_keys is absent from the data-plane contract", () => {
-  const contract = readFileSync(fileURLToPath(new URL("../../../packages/pi-session-neon/src/contract.json", import.meta.url)), "utf8");
+  const contract = readFileSync(fileURLToPath(new URL("../../../packages/db-schema/src/contract.json", import.meta.url)), "utf8");
   const roots = Object.keys((JSON.parse(contract) as { roots: Record<string, unknown> }).roots);
   assert.ok(!roots.some((table) => /api_keys/i.test(table)), `contract declares ${roots.join(", ")}`);
 });
