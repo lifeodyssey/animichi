@@ -1,0 +1,78 @@
+/**
+ * Washi `Dialog` — the accessible modal/drawer primitive built on
+ * `@base-ui/react` Dialog (ADR-0012 §2), ready for `DeferredAuthDrawer` and
+ * in-place Settings. Focus management, Escape dismissal and the modal focus
+ * trap are Base UI's contract; this file owns only the Kyoto washi posture:
+ * flat paper, hairline border, mobile bottom-sheet that becomes a centred
+ * modal at the `md` fold. Enter/exit read the asymmetric motion tokens and
+ * collapse to nothing under `prefers-reduced-motion`.
+ *
+ * The scrim consumes the repo's shared semantic `--color-overlay` token
+ * (registered in `globals.css` as `bg-overlay`): the v4 token layer has no
+ * scrim entry, and hardcoding a black alpha here would break the token law.
+ */
+
+import { Dialog as BaseDialog } from "@base-ui/react/dialog";
+import type { ReactNode } from "react";
+import { cn } from "../../lib/utils";
+
+export type DialogProps = Readonly<{
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** Accessible name of the dialog — always visible as its heading. */
+  title: string;
+  description?: string;
+  className?: string;
+  children: ReactNode;
+}>;
+
+export type DialogTriggerProps = Readonly<{ children: ReactNode; className?: string }>;
+export type DialogCloseProps = Readonly<{ children: ReactNode; className?: string }>;
+
+const BACKDROP_CLASSES =
+  "fixed inset-0 z-40 bg-overlay transition-opacity duration-[var(--v4-motion-exit)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none";
+
+/* Bottom sheet on the small fold, centred modal at `md` and up — one popup,
+ * two postures, chosen by width so the same dialog serves field and desk. */
+const POPUP_BASE =
+  "fixed bottom-0 inset-x-0 z-50 max-h-[85dvh] overflow-y-auto border border-hairline bg-surface p-5 text-ink rounded-t-2xl shadow-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
+
+export function DialogTrigger({ children, className }: DialogTriggerProps) {
+  return <BaseDialog.Trigger className={className}>{children}</BaseDialog.Trigger>;
+}
+
+export function DialogClose({ children, className }: DialogCloseProps) {
+  return <BaseDialog.Close className={className}>{children}</BaseDialog.Close>;
+}
+
+function CloseButton() {
+  return (
+    <BaseDialog.Close aria-label="閉じる" className="v4-focus-ring absolute right-2 top-2 flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary active:bg-surface-subtle">
+      <span aria-hidden="true">×</span>
+    </BaseDialog.Close>
+  );
+}
+
+function Description({ children }: Readonly<{ children: ReactNode }>) {
+  if (children === undefined) return null;
+  return <BaseDialog.Description className="mt-1 text-caption text-ink-secondary">{children}</BaseDialog.Description>;
+}
+
+function PopupBody({ title, description, className, children }: Readonly<{ title: string; description?: string; className?: string; children: ReactNode }>) {
+  const heading = <BaseDialog.Title className="text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
+  return (
+    <BaseDialog.Popup className={cn(POPUP_BASE, className)}>
+      {heading}<Description>{description}</Description><CloseButton /><div className="mt-4">{children}</div>
+    </BaseDialog.Popup>
+  );
+}
+
+export function Dialog({ open, onOpenChange, title, description, className, children }: DialogProps) {
+  return (
+    <BaseDialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); }}>
+      <BaseDialog.Portal>
+        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} className={className}>{children}</PopupBody>
+      </BaseDialog.Portal>
+    </BaseDialog.Root>
+  );
+}

@@ -1,0 +1,68 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * SUT: `Dialog` (`src/components/ui/Dialog`) — the accessible modal/drawer.
+ * Behavioural contracts: closed renders nothing, open renders a named
+ * `dialog` in a portal, Escape closes, the named close control closes, and
+ * `onOpenChange` reports the transition back to the caller.
+ */
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { Dialog } from "../../../src/components/ui/Dialog";
+
+afterEach(cleanup);
+
+function ControlledDialog({ initialOpen = false }: Readonly<{ initialOpen?: boolean }>) {
+  const [open, setOpen] = useState(initialOpen);
+  return <Dialog open={open} onOpenChange={setOpen} title="ルートを保存">保存の本文</Dialog>;
+}
+
+async function expectDialogGone(): Promise<void> {
+  await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+}
+
+describe("Dialog", () => {
+  it("renders nothing while closed", () => {
+    render(<ControlledDialog />);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("open renders a dialog named by its title", () => {
+    render(<ControlledDialog initialOpen />);
+    expect(screen.getByRole("dialog", { name: "ルートを保存" })).toBeTruthy();
+    expect(screen.getByText("保存の本文")).toBeTruthy();
+  });
+
+  it("Escape closes the dialog", async () => {
+    render(<ControlledDialog initialOpen />);
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("{Escape}");
+    await expectDialogGone();
+  });
+
+  it("the close control closes the dialog", async () => {
+    render(<ControlledDialog initialOpen />);
+    const dialog = await screen.findByRole("dialog");
+    await userEvent.click(await screen.findByRole("button", { name: "閉じる" }));
+    expect(dialog).toBeTruthy();
+    await expectDialogGone();
+  });
+
+  it("reports open transitions to the caller", async () => {
+    const onOpenChange = vi.fn();
+    const { rerender } = render(<Dialog open onOpenChange={onOpenChange} title="t">x</Dialog>);
+    await screen.findByRole("dialog");
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => { expect(onOpenChange).toHaveBeenCalledWith(false); });
+    rerender(<Dialog open={false} onOpenChange={onOpenChange} title="t">x</Dialog>);
+    await expectDialogGone();
+  });
+
+  it("renders the description when given", async () => {
+    render(<Dialog open onOpenChange={vi.fn()} title="設定" description="端末をまたぎます">x</Dialog>);
+    await screen.findByRole("dialog");
+    expect(screen.getByText("端末をまたぎます")).toBeTruthy();
+  });
+});

@@ -1,0 +1,85 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * SUT: `Button` (`src/components/ui/Button`) — the one interactive control
+ * shape. Behavioural contracts: a rest button activates by pointer and by
+ * keyboard, `disabled` blocks every path, `loading` blocks every path AND
+ * reports `aria-busy`, and the control never sinks below the 44px tap floor
+ * or loses the v4 double focus ring (both encoded in the shared class base).
+ */
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Button } from "../../../src/components/ui/Button";
+
+afterEach(cleanup);
+
+function renderedButton(name = "はじめる"): HTMLButtonElement {
+  const button = screen.getByRole("button", { name });
+  if (!(button instanceof HTMLButtonElement)) throw new Error("Button did not render a native button");
+  return button;
+}
+
+describe("Button activation", () => {
+  it("activates on click", async () => {
+    const onClick = vi.fn();
+    render(<Button onClick={onClick}>はじめる</Button>);
+    await userEvent.click(renderedButton());
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+
+  it("activates on keyboard Enter", async () => {
+    const onClick = vi.fn();
+    render(<Button onClick={onClick}>はじめる</Button>);
+    renderedButton().focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Button blocking", () => {
+  it("disabled blocks pointer and keyboard activation", async () => {
+    const onClick = vi.fn();
+    render(<Button disabled onClick={onClick}>はじめる</Button>);
+    const button = renderedButton();
+    expect(button.disabled).toBe(true);
+    await userEvent.click(button);
+    button.focus();
+    await userEvent.keyboard("{Enter}");
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("loading blocks activation and reports aria-busy", async () => {
+    const onClick = vi.fn();
+    render(<Button loading onClick={onClick}>保存</Button>);
+    const button = renderedButton("保存");
+    expect(button.disabled).toBe(true);
+    expect(button.getAttribute("aria-busy")).toBe("true");
+    await userEvent.click(button);
+    expect(onClick).not.toHaveBeenCalled();
+  });
+
+  it("loading hides its spinner from a screen reader", () => {
+    const { container } = render(<Button loading>保存</Button>);
+    const spinner = container.querySelector(".animate-spin");
+    expect(spinner?.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("keeps the 44px tap floor and the v4 focus ring in every variant", () => {
+    render(<Button variant="ghost">はじめる</Button>);
+    const classes = renderedButton().className;
+    expect(classes).toContain("min-h-11");
+    expect(classes).toContain("v4-focus-ring");
+  });
+
+  it("icon variant keeps the 44px square floor", () => {
+    render(<Button variant="icon" aria-label="閉じる">×</Button>);
+    const button = screen.getByRole("button", { name: "閉じる" });
+    expect(button.className).toContain("min-w-11");
+  });
+
+  it("destructive variant is still a button, not a link", () => {
+    render(<Button variant="destructive">削除</Button>);
+    expect(screen.getByRole("button", { name: "削除" }).tagName).toBe("BUTTON");
+  });
+});

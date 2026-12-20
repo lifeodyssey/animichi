@@ -1,0 +1,59 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * SUT: `StateNotice` (`src/components/ui/StateNotice`) — the empty / loading /
+ * error triad. Behavioural contracts: empty and loading are polite status
+ * regions, error is an alert with a working retry action, the skeleton rows
+ * are invisible to a screen reader, and reduced-motion readers keep the rows
+ * without the breathing (the `motion-reduce` contract on the row classes).
+ */
+import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { StateNotice } from "../../../src/components/ui/StateNotice";
+
+afterEach(cleanup);
+
+describe("StateNotice", () => {
+  it("empty is a status region carrying the title and hint", () => {
+    render(<StateNotice state="empty" title="まだ聖地がありません" hint="最初の一箇所を加えましょう" />);
+    const status = screen.getByRole("status");
+    expect(status.textContent).toContain("まだ聖地がありません");
+    expect(status.textContent).toContain("最初の一箇所を加えましょう");
+  });
+
+  it("loading is a status region named by its label", () => {
+    render(<StateNotice state="loading" label="聖地を読み込み中" />);
+    expect(screen.getByRole("status", { name: "聖地を読み込み中" })).toBeTruthy();
+  });
+
+  it("skeleton rows are hidden from a screen reader", () => {
+    const { container } = render(<StateNotice state="loading" rows={3} />);
+    const rows = container.querySelectorAll(".animate-pulse, [class*='motion-safe']");
+    expect(rows.length).toBeGreaterThan(0);
+    for (const row of rows) expect(row.getAttribute("aria-hidden")).toBe("true");
+  });
+
+  it("renders exactly the requested number of rows", () => {
+    const { container } = render(<StateNotice state="loading" rows={5} />);
+    expect(container.querySelectorAll("[aria-hidden='true']").length).toBe(5);
+  });
+
+  it("error is an alert, not a status", () => {
+    render(<StateNotice state="error" title="読み込めませんでした" />);
+    expect(screen.getByRole("alert").textContent).toContain("読み込めませんでした");
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("retry reaches the caller", async () => {
+    const onRetry = vi.fn();
+    render(<StateNotice state="error" title="読み込めませんでした" onRetry={onRetry} />);
+    await userEvent.click(screen.getByRole("button", { name: "もう一度試す" }));
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("without onRetry no retry control renders", () => {
+    render(<StateNotice state="error" title="読み込めませんでした" />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
