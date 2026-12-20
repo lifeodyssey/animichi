@@ -7,8 +7,6 @@ import { CHAT_COLUMN_CLASS } from "./chat-column";
  * and a failed turn owes the visitor their words back. */
 export type ComposerGate = Readonly<{
   locked: boolean; busy: boolean; failed: boolean;
-  /** The newest question the host has answered. */
-  answeredQuestion?: string;
   /** The question the failed turn carried, read off the messages at their
    * terminal state: a retry's intermediate send render can batch away
    * entirely since `@ai-sdk/react` 4.0.211, so the composer's own memory of
@@ -42,7 +40,7 @@ function ComposerHint({ dict }: Readonly<{ dict: ChatDict }>) {
 
 /** The pill and the hint line under it. */
 function ComposerParts({ dict, gate, quotaLocked, onSend }: Props) {
-  return <><ChatInput dict={dict} disabled={gate.locked} busy={gate.busy} quotaLocked={quotaLocked} sendFailed={gate.failed} failedQuestion={gate.failedQuestion} failedError={gate.failedError} answeredQuestion={gate.answeredQuestion} onSend={onSend} /><ComposerHint dict={dict} /></>;
+  return <><ChatInput dict={dict} disabled={gate.locked} busy={gate.busy} quotaLocked={quotaLocked} sendFailed={gate.failed} failedQuestion={gate.failedQuestion} failedError={gate.failedError} onSend={onSend} /><ComposerHint dict={dict} /></>;
 }
 
 /** The direction-E composer: the gold send disc inside the pill and the hint

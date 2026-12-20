@@ -23,7 +23,7 @@ import { useClarifyResolution, useResolveSucceededPicks } from "./selection/use-
 import type { ClarifyPickTurn } from "./selection/use-clarify-pick";
 import { useRecomputeTurn } from "./selection/use-recompute-turn";
 import type { RecomputeTurn } from "./selection/use-recompute-turn";
-import { newestAnsweredQuestion, newestQuestion } from "./lib/newest-question";
+import { newestQuestion } from "./lib/newest-question";
 import { gatedTurnEntry, isTurnActive } from "./lib/turn-gate";
 import { journeyTitle } from "./lib/journey-title";
 import { lockedClarifyPick, lockedRecompute, useLockedActions } from "./quota-lock";
@@ -185,22 +185,24 @@ type PageState = ReturnType<typeof useChatPage>;
  * A3 history gate take the field away, a running turn only takes the send key,
  * and a failed turn owes the visitor their words back. */
 /** The failed turn's G5 evidence, all read off terminal state: the question
- * the messages still carry, and the error instance itself. */
-function failureEvidenceOf(chat: ChatSession, failure: TurnFailureView | undefined) {
+ * the in-flight messages still carry, falling back to the question the saved
+ * conversation holds for the live operation — after a reload the messages are
+ * empty until hydration, but the restoration must still know its words — and
+ * the error instance itself. */
+function failureEvidenceOf(chat: ChatSession, failure: TurnFailureView | undefined, saved: string | undefined) {
   return {
-    failedQuestion: failure !== undefined ? newestQuestion(chat.messages) : undefined,
+    failedQuestion: failure !== undefined ? newestQuestion(chat.messages) ?? saved : undefined,
     failedError: failure !== undefined ? chat.error : undefined,
   };
 }
 
-function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, failure: TurnFailureView | undefined): ComposerGate {
+function composerGateOf(entry: ChatEntryState, chat: ChatSession, history: ConversationHistory, failure: TurnFailureView | undefined, saved: string | undefined): ComposerGate {
   const historyBlocked = entry === "A3" && history.status !== "success";
   return {
     locked: entry === "A5" || historyBlocked,
     busy: isTurnActive(chat.status),
     failed: failure !== undefined,
-    ...failureEvidenceOf(chat, failure),
-    answeredQuestion: newestAnsweredQuestion(chat.messages),
+    ...failureEvidenceOf(chat, failure, saved),
   };
 }
 
@@ -245,7 +247,7 @@ function shellProps(search: ChatSearch, page: PageState, entry: ChatEntryState, 
 
 function ChatPageView({ hero, page }: Readonly<{ hero: HeroSession; page: PageState }>) {
   const entry = entryStateOf(hero, page.health);
-  const gate = composerGateOf(entry, page.chat, page.history, page.failure);
+  const gate = composerGateOf(entry, page.chat, page.history, page.failure, savedQuestion(page.history, page.chat.operationIdOf()));
   return <ChatShell {...shellProps(hero.entry, page, entry, gate)} />;
 }
 

@@ -23,10 +23,6 @@ type Props = Readonly<{
    * chain can batch away every intermediate non-error render, so the boolean
    * alone never flips and a deps-keyed refill would fire only once. */
   failedError?: unknown;
-  /** The newest question the host has answered. Terminal state only — it
-   * flips when the answer arrives, never mid-flight, so nothing here depends
-   * on a batched-away intermediate render. */
-  answeredQuestion?: string;
   onSend: (text: string) => void;
 }>;
 
@@ -56,67 +52,173 @@ function makeSubmit(text: string, commit: (sent: string) => void) {
   };
 }
 
-/** G5: a failed turn took the visitor's words with it — put the trimmed payload
- * back in the field rather than making the visitor retype. The composer's own
- * memory of the handoff (`sent`) serves a failure of a text the visitor typed;
- * a retry's failure falls back to the question itself, read off the messages —
+/**
+ * The composer's restoration state machine (spec group G5 — ub-mode: the
+ * draft's ownership is the data shape, and every transition is one named
+ * step):
+ *
+ *   - `restoration` — the words the machine itself last placed, because they
+ *     belong to the failed attempt they were restored from. While the field
+ *     holds exactly those words the draft is attempt-owned; the first
+ *     keystroke of the visitor's own dissolves the restoration and the text
+ *     is visitor-owned from then on.
+ *   - `refillRefusedFor` — the restoration words the visitor dissolved. The
+ *     machine never rewrites over that dismissal: a failed retry may replace
+ *     only its own untouched restored text, never an edit.
+ *   - `armed` — a turn observed in flight while a restoration may still be
+ *     active. Only the terminal success of a turn that ran AFTER the restore
+ *     clears an untouched restoration, and it clears the underlying state —
+ *     never a mask — so a later non-composer turn has nothing stale to
+ *     resurrect. A turn that completed before the restore armed nothing, so
+ *     no unrelated success can eat the draft.
+ */
+interface RestorationMachine {
+  readonly restoration: { current: string | undefined };
+  readonly refillRefusedFor: { current: string | undefined };
+  readonly armed: { current: boolean };
+}
+
+type Refill = Readonly<
+  { kind: "restore"; words: string } | { kind: "adopt"; words: string } | { kind: "skip" }
+>;
+
+function useRestorationMachine(): RestorationMachine {
+  return {
+    restoration: useRef<string | undefined>(undefined),
+    refillRefusedFor: useRef<string | undefined>(undefined),
+    armed: useRef(false),
+  };
+}
+
+/** Where a failed attempt's words may go: into an empty field, over the
+ * machine's own untouched restoration, or as adoption of the same words a
+ * reloaded page parked from the draft store — never over anything else. A
+ * dismissal of these very words outranks even an empty field: clearing the
+ * restored draft is the visitor's decision. */
+function refillDecision(words: string, current: string, machine: RestorationMachine): Refill {
+  if (machine.refillRefusedFor.current === words) return { kind: "skip" };
+  if (machine.restoration.current === current) return { kind: "restore", words };
+  if (current === "") return { kind: "restore", words };
+  return current === words ? { kind: "adopt", words } : { kind: "skip" };
+}
+
+function applyRefill(decision: Refill, machine: RestorationMachine, setText: (text: string) => void): void {
+  if (decision.kind === "skip") return;
+  if (decision.kind === "restore") setText(decision.words);
+  machine.restoration.current = decision.words;
+}
+
+/** G5: a failed turn took the visitor's words with it — put them back. The
+ * composer's own memory of the handoff (`sent`) serves a failure of a text
+ * the visitor typed; a retry's failure falls back to the question itself,
  * since `@ai-sdk/react` 4.0.211 a fast-failing send can complete inside one
- * React batch, so the mid-flight render that used to re-arm the memory is no
- * longer guaranteed to exist. The refilled words are marked as the echo: they
- * belong to the question being retried, and once the host answers that
- * question they leave the field again. Assigning the value is what parks the
- * caret at the end (HTML: setting `value` collapses the selection there). */
-function useFailedSendRefill(sendFailed: boolean, failedError: unknown, failedQuestion: string | undefined, sent: { current: string }, echo: { current: string }, setText: (text: string) => void) {
+ * React batch and the mid-flight render that used to re-arm the memory is no
+ * longer guaranteed to exist. Adoption covers the reload: the draft store
+ * parks the restored words as plain text, and a failure surface naming the
+ * same question re-marks them as its restoration rather than visitor typing. */
+function useFailedSendRefill(sendFailed: boolean, failedError: unknown, failedQuestion: string | undefined, sent: { current: string }, machine: RestorationMachine, setText: (text: string) => void, currentRef: { current: string }) {
   useEffect(() => {
     if (!sendFailed) return;
     const words = sent.current !== "" ? sent.current : failedQuestion ?? "";
     sent.current = "";
     if (words === "") return;
-    echo.current = words;
-    setText(words);
-  }, [sendFailed, failedError, failedQuestion, sent, echo, setText]);
+    applyRefill(refillDecision(words, currentRef.current, machine), machine, setText);
+  }, [sendFailed, failedError, failedQuestion, sent, machine, setText, currentRef]);
 }
 
-/** The send itself: hand the text to the turn, clear the field, and remember
- * what left, because G5 may have to put it back. */
-function useMessageHandoff(onSend: (text: string) => void, sent: { current: string }, setText: (text: string) => void) {
+/** The one settlement step: reset the bookkeeping, then empty the field's
+ * underlying state only while it still holds exactly the machine's words. */
+function settleRestoration(machine: RestorationMachine, setText: (text: string) => void, currentRef: { current: string }): void {
+  machine.armed.current = false;
+  machine.refillRefusedFor.current = undefined;
+  const restoration = machine.restoration.current;
+  machine.restoration.current = undefined;
+  if (restoration !== undefined && currentRef.current === restoration) setText("");
+}
+
+/** An untouched restoration clears only on the terminal success of the turn
+ * it watched run: a busy observation after the restore arms the machine, the
+ * failure surface lifting with no turn in flight settles it. `busy` is
+ * checked before `sendFailed` because one retry commit can carry both. */
+function useRestorationSettlement(sendFailed: boolean, busy: boolean, machine: RestorationMachine, setText: (text: string) => void, currentRef: { current: string }) {
+  useEffect(() => {
+    if (busy) { machine.armed.current = true; return; }
+    if (!sendFailed && machine.armed.current) settleRestoration(machine, setText, currentRef);
+  }, [sendFailed, busy, machine, setText, currentRef]);
+}
+
+/** The send itself: hand the text to the turn, clear the field, remember what
+ * left because G5 may have to put it back, and drop every restoration claim —
+ * the composer emptied by its own send holds nothing the machine owns, and
+ * the dismissal resets with the new attempt: its failure owes the visitor
+ * these words back regardless of what they did with the last failure's. */
+function useMessageHandoff(onSend: (text: string) => void, sent: { current: string }, machine: RestorationMachine, setText: (text: string) => void) {
   return useCallback((value: string) => {
     sent.current = value;
+    machine.restoration.current = undefined;
+    machine.refillRefusedFor.current = undefined;
+    machine.armed.current = false;
     setText("");
     onSend(value);
-  }, [onSend, sent, setText]);
+  }, [onSend, sent, machine, setText]);
 }
 
-/** The echo the refill placed, masked once its question is answered. Derived
- * in render rather than stripped in an effect: an effect would fire one
- * commit after the answer appears, and a reader in between would see words
- * that no longer belong to anything unanswered. Any edit of the visitor's
- * own dissolves the echo first — the mask never eats new writing. */
-function echoMask(text: string, echo: string, answeredQuestion: string | undefined): string {
-  if (echo === "" || text !== echo) return text;
-  return echo.trim() === (answeredQuestion ?? "").trim() && echo.trim() !== "" ? "" : text;
+/** The visitor's own typing dissolves the restoration the machine placed:
+ * what stands in the field afterwards is visitor-owned, and no retry outcome
+ * may rewrite it. The dismissal is recorded per-word so a coincidentally
+ * identical retype does not inherit the refusal. */
+function useRestorationAwareChange(machine: RestorationMachine, setText: (text: string) => void) {
+  return useCallback((event: ChangeEvent<HTMLTextAreaElement>) => {
+    if (machine.restoration.current !== undefined) {
+      machine.refillRefusedFor.current = machine.restoration.current;
+      machine.restoration.current = undefined;
+    }
+    setText(event.target.value);
+  }, [machine, setText]);
 }
 
-/** The visitor's own typing dissolves any echo the refill left behind. */
-function useEchoAwareChange(echo: { current: string }, setText: (text: string) => void) {
-  return useCallback((event: ChangeEvent<HTMLTextAreaElement>) => { echo.current = ""; setText(event.target.value); }, [echo, setText]);
+function useRestoration(args: { sendFailed: boolean; failedError: unknown; failedQuestion: string | undefined; busy: boolean }, sent: { current: string }, machine: RestorationMachine, setText: (text: string) => void, currentRef: { current: string }): void {
+  useFailedSendRefill(args.sendFailed, args.failedError, args.failedQuestion, sent, machine, setText, currentRef);
+  useRestorationSettlement(args.sendFailed, args.busy, machine, setText, currentRef);
 }
 
-/** The refill wiring for one failure surface: the G5 effect plus the echo mask. */
-function useRefillEcho(args: { sendFailed: boolean; failedError: unknown; failedQuestion: string | undefined; answeredQuestion: string | undefined }, text: string, sent: { current: string }, echo: { current: string }, setText: (text: string) => void): string {
-  useFailedSendRefill(args.sendFailed, args.failedError, args.failedQuestion, sent, echo, setText);
-  return echoMask(text, echo.current, args.answeredQuestion);
+function useComposerView(text: string, onSend: (text: string) => void, sent: { current: string }, machine: RestorationMachine, setText: (text: string) => void) {
+  const commit = useMessageHandoff(onSend, sent, machine, setText);
+  const change = useRestorationAwareChange(machine, setText);
+  return { text, change, submit: useMemo(() => makeSubmit(text, commit), [text, commit]) };
 }
 
-function useComposer(onSend: (text: string) => void, sendFailed: boolean, failedError: unknown, failedQuestion: string | undefined, answeredQuestion: string | undefined) {
+/** The settling render shows an empty field even before the clearing effect
+ * commits: the mask is the render projection of the lifecycle the settlement
+ * effect already armed — never of question-text equality, so a partial reply
+ * or an earlier identical question cannot masquerade as this turn's success.
+ * The effect still owns the truth: it empties the underlying state, and the
+ * mask only bridges the one commit in between. */
+function settlingMask(text: string, machine: RestorationMachine, sendFailed: boolean, busy: boolean): string {
+  if (busy || sendFailed) return text;
+  const settling = machine.armed.current && machine.restoration.current !== undefined && text === machine.restoration.current;
+  return settling ? "" : text;
+}
+
+/** The field's displayed words: the underlying draft, masked in the one
+ * settling commit before the clearing effect owns the truth, and persisted
+ * exactly as displayed so the parked draft never holds what the visitor
+ * cannot see. */
+function useDisplayedDraft(text: string, machine: RestorationMachine, sendFailed: boolean, busy: boolean): string {
+  const displayed = settlingMask(text, machine, sendFailed, busy);
+  useDraftPersistence(displayed);
+  return displayed;
+}
+
+function useComposer(onSend: (text: string) => void, sendFailed: boolean, failedError: unknown, failedQuestion: string | undefined, busy: boolean) {
   const [text, setText] = useState(readChatDraft);
   const sent = useRef("");
-  const echo = useRef("");
-  const commit = useMessageHandoff(onSend, sent, setText);
-  const displayed = useRefillEcho({ sendFailed, failedError, failedQuestion, answeredQuestion }, text, sent, echo, setText);
-  useDraftPersistence(displayed);
-  const change = useEchoAwareChange(echo, setText);
-  return { text: displayed, change, submit: useMemo(() => makeSubmit(displayed, commit), [displayed, commit]) };
+  const machine = useRestorationMachine();
+  const currentRef = useRef(text);
+  currentRef.current = text;
+  useRestoration({ sendFailed, failedError, failedQuestion, busy }, sent, machine, setText, currentRef);
+  const displayed = useDisplayedDraft(text, machine, sendFailed, busy);
+  return useComposerView(displayed, onSend, sent, machine, setText);
 }
 
 /** D12 swallows the submit instead of clearing: the draft is the visitor's. */
@@ -197,8 +299,8 @@ function ComposerField({ dict, disabled, busy, quotaLocked, text, onChange, trai
  * send path is withheld, and the placeholder says why. Busy feedback belongs
  * to the send key so the visitor can still read and edit their next thought.
  */
-export function ChatInput({ dict, disabled, busy = false, quotaLocked = false, sendFailed = false, failedQuestion, failedError, answeredQuestion, onSend }: Props) {
-  const composer = useComposer(onSend, sendFailed, failedError, failedQuestion, answeredQuestion);
+export function ChatInput({ dict, disabled, busy = false, quotaLocked = false, sendFailed = false, failedQuestion, failedError, onSend }: Props) {
+  const composer = useComposer(onSend, sendFailed, failedError, failedQuestion, busy);
   const withheld = sendWithheld(composer.text, disabled, busy, quotaLocked);
   const submit = withheld ? blockSubmit : composer.submit;
   const trailing = <SendKey dict={dict} withheld={withheld} busy={busy} />;
