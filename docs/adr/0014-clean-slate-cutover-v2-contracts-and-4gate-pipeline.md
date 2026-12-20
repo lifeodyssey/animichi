@@ -19,11 +19,11 @@ v4 lands as a clean-slate rewrite on `main`: legacy third-generation UI code is 
 
 ### 2. `@animichi/contract` v2 — one breaking train, no dual exports
 
-The v4 wire language ships as `@animichi/contract` **v2**, a single breaking major: guest itinerary planning endpoints, the clean v2 chat stream, separate `transitMinutes`/`walkMinutes` on legs, ≤15-minute co-location grouping semantics, ≤3 swap candidates, the 50-Point cap, and `SavedRoute`/`Itinerary`/`Point`/`Bangumi` shapes per ADR-0002 with zero legacy aliases. Old v1 exports are removed in the same train — greenfield rules forbid long-lived dual names.
+The v4 wire language ships as `@animichi/contract` **v2**, a single breaking major: guest itinerary planning endpoints, the clean v2 chat stream, separate `transitMinutes`/`walkMinutes` on legs, ≤15-meter (`COLOCATION_RADIUS_METERS = 15`) co-location grouping semantics, ≤3 swap candidates, the 50-Point cap, and `SavedRoute`/`Itinerary`/`Point`/`Bangumi` shapes per ADR-0002 with zero legacy aliases. Old v1 exports are removed in the same train — greenfield rules forbid long-lived dual names.
 
 ### 3. Backend deep module — replace, don't layer
 
-`workers/catalog` gains one deep module, **`CatalogItineraryPlanner`**, owning guest `Itinerary` planning end to end: ≤15-minute co-location grouping (deleting the legacy alphabetical `clusterId` truncation), ≤3 nearby swap candidates, the transit/walk minute split, and the 50-Point cap. It is tested directly across its own interface — Replace, Don't Layer: no legacy planner kept underneath. `workers/api` exposes it through the v2 chat stream and oRPC edge routes.
+`workers/catalog` gains one deep module, **`CatalogItineraryPlanner`**, owning guest `Itinerary` planning end to end: ≤15-meter (`COLOCATION_RADIUS_METERS = 15`) co-location grouping (deleting the legacy alphabetical `clusterId` truncation), ≤3 nearby swap candidates, the transit/walk minute split, and the 50-Point cap. It is tested directly across its own interface — Replace, Don't Layer: no legacy planner kept underneath. `workers/api` exposes it through the v2 chat stream and oRPC edge routes.
 
 ### 4. The 4-Gate dedicated frontend pipeline
 

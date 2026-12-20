@@ -35,7 +35,7 @@ Thirteen legacy `apps/web/src/features/*` folders collapse into **four deep modu
 - **Owner model**: `omp + pi`
 - **Nature**: pure TypeScript — 0 JSX, 0 CSS.
 - **Seam** (the entire interface): `createItinerarySession` + `useItinerarySession` returning `{ snapshot, query, act, subscribe, dispose }` — natively isomorphic to the `@ui-sdk/react` Agent Bridge, with the `details.source === "agent"` guardrail blocking save/delete/retainExif mutations for agent-origin commands.
-- **Hidden implementation** (the depth): 6-Point curation; ≤15-minute co-location Point grouping; ≤3 swap candidates per Point; the 50-Point cap; separate `transitMinutes` / `walkMinutes` per leg; 6-second undo (native timer, tested with `vi.useFakeTimers()`); deterministic `Bangumi` OKLCH hue derivation; the closed 4-block Zod validation set (`WeatherRouteCompare`, `TransitWalkStrip`, `ClarifyChoiceChips`, `PointHoursNotice`); guest `IndexedDB` persistence plus the offline-mountain 巡礼済 check-in outbox; idempotent deferred Neon Auth claim on first save.
+- **Hidden implementation** (the depth): 6-Point curation; ≤15-meter (`COLOCATION_RADIUS_METERS = 15`) co-location Point grouping; ≤3 swap candidates per Point; the 50-Point cap; separate `transitMinutes` / `walkMinutes` per leg; 6-second undo (native timer, tested with `vi.useFakeTimers()`); deterministic `Bangumi` OKLCH hue derivation; the closed 4-block Zod validation set (`WeatherRouteCompare`, `TransitWalkStrip`, `ClarifyChoiceChips`, `PointHoursNotice`); guest `IndexedDB` persistence plus the offline-mountain 巡礼済 check-in outbox; idempotent deferred Neon Auth claim on first save.
 
 ### 2.2 `features/pilgrimage-stage/` — pure-props visual deep module
 
@@ -56,7 +56,7 @@ Thirteen legacy `apps/web/src/features/*` folders collapse into **four deep modu
 
 ### 2.5 Backend deep module — `CatalogItineraryPlanner` (`workers/catalog`)
 
-One deep module owns guest Itinerary planning end to end: ≤15-minute co-location grouping (**deleting** the legacy alphabetical `clusterId` truncation), ≤3 nearby swap candidates, the transit/walk minute split, and the 50-Point cap. Tested directly across its interface — Replace, Don't Layer: the legacy planner is removed, not wrapped. Exposed through `workers/api` v2 chat stream and oRPC edge routes.
+One deep module owns guest Itinerary planning end to end: ≤15-meter (`COLOCATION_RADIUS_METERS = 15`) co-location grouping (**deleting** the legacy alphabetical `clusterId` truncation), ≤3 nearby swap candidates, the transit/walk minute split, and the 50-Point cap. Tested directly across its interface — Replace, Don't Layer: the legacy planner is removed, not wrapped. Exposed through `workers/api` v2 chat stream and oRPC edge routes.
 
 ---
 
@@ -144,7 +144,7 @@ Wave 0: `FE-T0` · Wave 1: `FE-T1`, `FE-T2A` (parallel) · Wave 2: `FE-T2B`, `FE
 ### FE-T2A — Backend `CatalogItineraryPlanner` v2 + headless `itinerary-session` runtime
 
 - **Wave**: 1 · **Model**: `omp + pi` · **Depends on**: FE-T0
-- **Scope**: `workers/catalog` deep module `CatalogItineraryPlanner` (guest Itinerary planning, ≤15-minute co-location grouping replacing alphabetical `clusterId` truncation, ≤3 swap candidates, transit/walk split, 50-Point cap — Replace, Don't Layer); `workers/api` v2 chat stream and oRPC exposure; screenshot Point recognition path on the v2 stream; headless `features/itinerary-session/` runtime implementing the locked contract (`snapshot/query/act/subscribe/dispose`, 6-Point curation, 6-second undo, deterministic Bangumi hue, 4-block Zod validation, IndexedDB guest persistence + offline outbox, idempotent deferred claim); the five platform adapters incl. in-memory fakes; Port Conformance Tests.
+- **Scope**: `workers/catalog` deep module `CatalogItineraryPlanner` (guest Itinerary planning, ≤15-meter (`COLOCATION_RADIUS_METERS = 15`) co-location grouping replacing alphabetical `clusterId` truncation, ≤3 swap candidates, transit/walk split, 50-Point cap — Replace, Don't Layer); `workers/api` v2 chat stream and oRPC exposure; screenshot Point recognition path on the v2 stream; headless `features/itinerary-session/` runtime implementing the locked contract (`snapshot/query/act/subscribe/dispose`, 6-Point curation, 6-second undo, deterministic Bangumi hue, 4-block Zod validation, IndexedDB guest persistence + offline outbox, idempotent deferred claim); the five platform adapters incl. in-memory fakes; Port Conformance Tests.
 - **Acceptance**: conformance suites green against both real and memory adapters; module tests exercise `CatalogItineraryPlanner` across its interface only; `vi.useFakeTimers()` covers undo; `ub-mode` checklist.
 
 ### FE-T2B — Three pure-props Tier-1 surfaces

@@ -18,7 +18,7 @@ Published terms only, in code identifiers: **Point**, **Bangumi**, **Itinerary**
 
 | Module | Nature |
 |---|---|
-| `features/itinerary-session/` | **Headless deep module** — pure TS, 0 JSX/0 CSS. Seam: `createItinerarySession`/`useItinerarySession` → `{ snapshot, query, act, subscribe, dispose }` (Agent-Bridge isomorphic; `details.source === "agent"` blocks save/delete/retainExif). Hides curation (6 Points), ≤15m co-location grouping, ≤3 swaps, 50-Point cap, `transitMinutes`/`walkMinutes`, 6s undo, Bangumi OKLCH hue, closed 4-block Zod validation, IndexedDB guest store + offline 巡礼済 outbox, deferred Neon Auth claim. |
+| `features/itinerary-session/` | **Headless deep module** — pure TS, 0 JSX/0 CSS. Seam: `createItinerarySession`/`useItinerarySession` → `{ snapshot, query, act, subscribe, dispose }` (Agent-Bridge isomorphic; `details.source === "agent"` blocks save/delete/retainExif). Hides curation (6 Points), ≤15-meter (`COLOCATION_RADIUS_METERS = 15`) co-location grouping, ≤3 swaps, 50-Point cap, `transitMinutes`/`walkMinutes`, 6s undo, Bangumi OKLCH hue, closed 4-block Zod validation, IndexedDB guest store + offline 巡礼済 outbox, deferred Neon Auth claim. |
 | `features/pilgrimage-stage/` | **Pure-props visual deep module** — only immutable `{ view: ItinerarySessionView, onCommand }` props; zero network/storage/MCP imports (lint-enforced); enables 0-mock Storybook and <25-line file routes. |
 | `features/bangumi-directory/` | `/anime` catalog + `/anime/$bangumiId` virtualized Point directory + dynamic Bangumi theme; consolidates legacy `anime`/`seo`/`splash`/`legal`. |
 | `features/account/` | Native `<dialog>` settings, 44px BYOK, 3 themes (`torii`/`sora`/`shinryoku`); consolidates legacy `auth`/`config`/`settings`. |
