@@ -72,6 +72,8 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private claimPromise: Promise<void> | undefined;
   private claimed = false;
   private saved = false;
+  private writeGeneration = 0;
+  private activeWrite: { readonly controller: AbortController; readonly generation: number } | undefined;
 
   constructor(deps: ItinerarySessionDeps) {
     this.deps = deps; this.ports = deps.ports;
@@ -335,8 +337,34 @@ class ItinerarySessionRuntime implements ItinerarySession {
 
   private persistDraft(clusters: readonly PointClusterView[]): Promise<void> {
     if (this.disposed) return Promise.resolve();
+    const { controller, generation } = this.beginWrite();
+    const unlink = forwardAbort(this.abort.signal, controller);
     const record: GuestDraftRecord = { draftId: this.draftId, createdAt: this.createdAt, pointIds: pointIdsOf(clusters), clustersJson: JSON.stringify(clusters) };
-    return this.ports.guestStore.writeDraft(record).catch(() => undefined);
+    return this.writeDraftFenced(record, controller.signal, generation).finally(unlink);
+  }
+
+  private beginWrite(): { readonly controller: AbortController; readonly generation: number } {
+    this.activeWrite?.controller.abort();
+    const controller = new AbortController();
+    const generation = this.writeGeneration + 1;
+    this.writeGeneration = generation;
+    this.activeWrite = { controller, generation };
+    return { controller, generation };
+  }
+
+  private writeDraftFenced(record: GuestDraftRecord, signal: AbortSignal, generation: number): Promise<void> {
+    let write: Promise<void>;
+    try {
+      write = Promise.resolve(this.ports.guestStore.writeDraft(record, { signal }));
+    } catch {
+      this.finishWrite(generation);
+      return Promise.resolve();
+    }
+    return write.catch(() => undefined).finally(() => { this.finishWrite(generation); });
+  }
+
+  private finishWrite(generation: number): void {
+    if (this.activeWrite?.generation === generation) this.activeWrite = undefined;
   }
 
   private commit(patch: Partial<Omit<ItinerarySessionView, "revision">>): void {
@@ -352,6 +380,16 @@ class ItinerarySessionRuntime implements ItinerarySession {
 
 function rejected(command: ItineraryCommand, reason: string): DispatchResult {
   return { type: "rejected", command, reason };
+}
+
+function forwardAbort(parent: AbortSignal, child: AbortController): () => void {
+  if (parent.aborted) {
+    child.abort();
+    return () => undefined;
+  }
+  const forward = (): void => { child.abort(); };
+  parent.addEventListener("abort", forward, { once: true });
+  return () => { parent.removeEventListener("abort", forward); };
 }
 
 function initialSeed(seed: StageSeed | undefined): StageSeed | undefined {

@@ -6,8 +6,10 @@
 import type {
   GuestDraftRecord,
   GuestStorePort,
+  GuestStoreWriteOptions,
   OfflineCheckInEntry,
 } from "../ports";
+import { draftAbortError } from "./abort";
 
 /** The fake with an inspectable snapshot for tests and stories. */
 export interface MemoryGuestStore extends GuestStorePort {
@@ -34,7 +36,8 @@ class MemoryGuestStoreImpl implements MemoryGuestStore {
     return Promise.resolve(this.draft === undefined ? undefined : cloneDraft(this.draft));
   }
 
-  writeDraft(record: GuestDraftRecord): Promise<void> {
+  writeDraft(record: GuestDraftRecord, options: GuestStoreWriteOptions = {}): Promise<void> {
+    if (options.signal?.aborted) return Promise.reject(draftAbortError());
     this.draft = cloneDraft(record);
     return Promise.resolve();
   }

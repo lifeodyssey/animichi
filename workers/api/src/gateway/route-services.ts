@@ -30,7 +30,10 @@ import type { V2ScreenshotRecognizer } from "../v2/screenshot-recognizer.ts";
 export interface GatewayDeps extends AgentTierGates {
   sessionAdoption?: SessionAdoptionStore;
   v2Sessions: V2SessionStorePort;
-  v2CheckIns: V2CheckInStore;
+  /** Injected test seam; production resolves the durable store from each request's env. */
+  v2CheckIns?: V2CheckInStore;
+  /** Per-app in-memory fallback when a minimal unit environment has no EDGE_GUARD binding. */
+  v2CheckInFallback: V2CheckInStore;
   v2Screenshots: V2ScreenshotRecognizer;
 }
 

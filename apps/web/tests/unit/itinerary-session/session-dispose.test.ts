@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
 import type { SavedRouteSummary } from "../../../src/platform/ports";
-import { SEED, makeRuntime } from "./fixtures";
+import { DRAFT, SEED, makeRuntime } from "./fixtures";
+import { createPendingGuestStore, disposeAndSettle } from "./pending-guest-store";
 
 async function flush(): Promise<void> {
   for (let index = 0; index < 8; index += 1) await Promise.resolve();
@@ -90,5 +91,75 @@ describe("itinerary-session dispose drains in-flight save", () => {
     expect(subscriber).not.toHaveBeenCalled();
     expect(writeSpy).not.toHaveBeenCalled();
     expect(session.act({ type: "dismiss_error" }, "user")).toMatchObject({ type: "rejected", reason: "session_disposed" });
+  });
+});
+
+describe("itinerary-session dispose fences startup and stream writes", () => {
+  it("cancels the seed draft write", async () => {
+    const gated = createPendingGuestStore({ rejectOnAbort: true });
+    const { ports } = makeRuntime();
+    const session = createItinerarySession({ sessionId: "s-1", ports: { ...ports, guestStore: gated.store }, seed: SEED });
+    expect(gated.pending).toHaveLength(1);
+    const unhandled = await disposeAndSettle(gated, () => { session.dispose(); });
+    expect(gated.pending[0]?.signal?.aborted).toBe(true);
+    expect(gated.commits).toEqual([]);
+    expect(unhandled).toEqual([]);
+  });
+
+  it("cancels the stream draft write", async () => {
+    const gated = createPendingGuestStore();
+    const { ports } = makeRuntime({ streamParts: [DRAFT] });
+    const session = createItinerarySession({ sessionId: "s-1", ports: { ...ports, guestStore: gated.store } });
+    await vi.waitFor(() => { expect(gated.pending).toHaveLength(1); });
+    const unhandled = await disposeAndSettle(gated, () => { session.dispose(); });
+    expect(gated.commits).toEqual([]);
+    expect(unhandled).toEqual([]);
+  });
+});
+
+describe("itinerary-session dispose fences command draft writes", () => {
+  it("cancels the swap draft write", async () => {
+    const gated = createPendingGuestStore();
+    const { ports } = makeRuntime();
+    const session = createItinerarySession({ sessionId: "s-1", ports: { ...ports, guestStore: gated.store }, seed: SEED });
+    gated.pending[0]?.settle();
+    const committed = gated.commits.length;
+    expect(session.act({ type: "swap_anchor", groupId: "a", replacementPointId: "b" }, "user").type).toBe("accepted");
+    expect(gated.pending).toHaveLength(2);
+    const unhandled = await disposeAndSettle(gated, () => { session.dispose(); });
+    expect(gated.commits).toHaveLength(committed);
+    expect(unhandled).toEqual([]);
+  });
+
+  it("cancels the undo draft write", async () => {
+    const gated = createPendingGuestStore();
+    const { ports } = makeRuntime();
+    const session = createItinerarySession({ sessionId: "s-1", ports: { ...ports, guestStore: gated.store }, seed: SEED });
+    gated.pending[0]?.settle();
+    expect(session.act({ type: "swap_anchor", groupId: "a", replacementPointId: "b" }, "user").type).toBe("accepted");
+    gated.pending[1]?.settle();
+    const committed = gated.commits.length;
+    expect(session.act({ type: "undo" }, "user").type).toBe("accepted");
+    expect(gated.pending).toHaveLength(3);
+    const unhandled = await disposeAndSettle(gated, () => { session.dispose(); });
+    expect(gated.commits).toHaveLength(committed);
+    expect(unhandled).toEqual([]);
+  });
+});
+
+describe("itinerary-session superseded draft writes", () => {
+  it("aborts a superseded write so a late settlement cannot overwrite newer state", async () => {
+    const gated = createPendingGuestStore();
+    const { ports } = makeRuntime();
+    const session = createItinerarySession({ sessionId: "s-1", ports: { ...ports, guestStore: gated.store }, seed: SEED });
+    expect(session.act({ type: "swap_anchor", groupId: "a", replacementPointId: "b" }, "user").type).toBe("accepted");
+    expect(gated.pending).toHaveLength(2);
+    gated.pending[1]?.settle();
+    gated.pending[0]?.settle();
+    await flush();
+    expect(gated.commits).toHaveLength(1);
+    const clusters = JSON.parse(gated.commits[0]?.clustersJson ?? "[]") as { anchorPoint: { id: string } }[];
+    expect(clusters[0]?.anchorPoint.id).toBe("b");
+    session.dispose();
   });
 });

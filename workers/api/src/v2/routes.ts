@@ -5,18 +5,33 @@
  * and the client conformance suite cannot drift apart.
  */
 
+import type { Env } from "../env.ts";
 import { currentRequestId } from "../gateway/request-id.ts";
 import { authenticationRejection } from "../gateway/responses.ts";
 import type { RouteCall } from "../gateway/route-table.ts";
+import { DurableObjectV2CheckInStore, type V2CheckInStore } from "./check-in-store.ts";
 import { handleV2Request, type V2SurfaceDeps } from "./surface.ts";
 
 export { V2_MAX_BODY_BYTES, planViaCatalog } from "./surface.ts";
 
-function surfaceDeps(call: RouteCall): V2SurfaceDeps {
+function resolveCheckIns(
+  env: Env,
+  injected: V2CheckInStore | undefined,
+  fallback: V2CheckInStore,
+): V2CheckInStore {
+  if (injected !== undefined) return injected;
+  if (env.EDGE_GUARD !== undefined) return new DurableObjectV2CheckInStore(env.EDGE_GUARD);
+  if (env.APP_ENV === "production" || env.APP_ENV === "staging") {
+    throw new Error("EDGE_GUARD binding is required for durable v2 check-in persistence");
+  }
+  return fallback;
+}
+
+function surfaceDeps(call: RouteCall, checkIns?: V2CheckInStore): V2SurfaceDeps {
   return {
     env: call.env,
     sessions: call.gates.v2Sessions,
-    checkIns: call.gates.v2CheckIns,
+    checkIns: checkIns ?? call.gates.v2CheckIns ?? call.gates.v2CheckInFallback,
     screenshots: call.gates.v2Screenshots,
     authenticate: () => call.gates.authenticate(call.request, call.env, call.ctx),
     requestId: currentRequestId(),
@@ -45,7 +60,8 @@ export function v2RecognizeResponse(call: RouteCall): Promise<Response> {
 }
 
 export function v2OutboxSyncResponse(call: RouteCall): Promise<Response> {
-  return handleV2Request(call.request, surfaceDeps(call));
+  const checkIns = resolveCheckIns(call.env, call.gates.v2CheckIns, call.gates.v2CheckInFallback);
+  return handleV2Request(call.request, surfaceDeps(call, checkIns));
 }
 
 export function v2AuthStatusResponse(call: RouteCall): Promise<Response> {

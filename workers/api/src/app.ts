@@ -50,7 +50,8 @@ function resolveGates(deps: WorkerDeps): GatewayDeps {
     agentTurns: deps.agentTurns ?? neonAgentTurnTier(),
     sessionAdoption: deps.sessionAdoption,
     v2Sessions: deps.v2Sessions ?? new V2SessionStore(),
-    v2CheckIns: deps.v2CheckIns ?? new MemoryV2CheckInStore(),
+    v2CheckIns: deps.v2CheckIns,
+    v2CheckInFallback: new MemoryV2CheckInStore(),
     v2Screenshots: deps.v2Screenshots ?? EMPTY_SCREENSHOT_RECOGNIZER,
   };
 }

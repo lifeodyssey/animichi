@@ -6,6 +6,7 @@ import { gatewayEnv } from "./doubles/entry-env.ts";
 import { buildScreenshotRecognitionPart } from "../src/v2/screenshot.ts";
 import { buildStreamParts } from "../src/v2/session-stream.ts";
 import { V2SessionStore } from "../src/v2/session-store.ts";
+import { MemoryV2CheckInStore } from "../src/v2/check-in-store.ts";
 
 const POINT = { id: "a", name: "Point A", bangumi_id: "b-1", screenshot_url: "a.jpg", latitude: 35, longitude: 135 };
 const POINT_B = { ...POINT, id: "b", name: "Point B" };
@@ -145,7 +146,10 @@ void test("screenshot recognition route returns the recognition result and refus
 });
 
 void test("outbox sync validates the bounded batch, auth status reads identity, and guest claim requires a verified human", async () => {
-  const app = appWith({ authenticate: () => Promise.resolve({ ok: true, userId: "u1", userType: "human" }) });
+  const app = appWith({
+    authenticate: () => Promise.resolve({ ok: true, userId: "u1", userType: "human" }),
+    v2CheckIns: new MemoryV2CheckInStore(),
+  });
   const sync = await send(app, "/v1/v2/check-in-outbox/sync", jsonInit({
     deviceId: "dev-1", entries: [{ entryId: "e-1", pointId: "a", checkedInAt: "2026-12-20T00:00:00.000Z" }],
   }));

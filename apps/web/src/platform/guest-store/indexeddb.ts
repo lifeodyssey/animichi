@@ -7,8 +7,10 @@
 import type {
   GuestDraftRecord,
   GuestStorePort,
+  GuestStoreWriteOptions,
   OfflineCheckInEntry,
 } from "../ports";
+import { draftAbortError } from "./abort";
 
 const DB_NAME = "animichi-guest-v2";
 const DB_VERSION = 1;
@@ -39,8 +41,14 @@ class IndexedDbGuestStore implements GuestStorePort {
     return this.serial(async () => parseDraft(await readValue(await this.db(), DRAFT_STORE, DRAFT_KEY)));
   }
 
-  writeDraft(record: GuestDraftRecord): Promise<void> {
-    return this.serial(async () => writeValue(await this.db(), DRAFT_STORE, DRAFT_KEY, cloneDraft(record)));
+  writeDraft(record: GuestDraftRecord, options: GuestStoreWriteOptions = {}): Promise<void> {
+    const signal = options.signal;
+    if (signal?.aborted) return Promise.reject(draftAbortError());
+    return this.serial(async () => {
+      if (signal?.aborted) throw draftAbortError();
+      const db = await this.db();
+      await writeValue(db, DRAFT_STORE, DRAFT_KEY, cloneDraft(record), signal);
+    });
   }
 
   clearDraft(): Promise<void> {
@@ -111,11 +119,46 @@ async function readValue(db: IDBDatabase, storeName: string, key: string): Promi
   return result;
 }
 
-async function writeValue(db: IDBDatabase, storeName: string, key: string, value: unknown): Promise<void> {
+async function writeValue(db: IDBDatabase, storeName: string, key: string, value: unknown, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) throw draftAbortError();
   const tx = db.transaction(storeName, "readwrite");
-  const done = transactionComplete(tx);
+  const detach = abortOnSignal(tx, signal);
+  try {
+    await putValue(tx, storeName, key, value, signal, transactionComplete(tx));
+  } finally {
+    detach();
+  }
+}
+
+function abortOnSignal(tx: IDBTransaction, signal: AbortSignal | undefined): () => void {
+  const onAbort = (): void => { abortTransaction(tx); };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  return () => { signal?.removeEventListener("abort", onAbort); };
+}
+
+async function putValue(tx: IDBTransaction, storeName: string, key: string, value: unknown, signal: AbortSignal | undefined, done: Promise<void>): Promise<void> {
+  try {
+    putDraftValue(tx, storeName, key, value, signal);
+    await done;
+  } catch (error) {
+    abortTransaction(tx);
+    throw signal?.aborted ? draftAbortError() : error;
+  }
+}
+
+function putDraftValue(tx: IDBTransaction, storeName: string, key: string, value: unknown, signal: AbortSignal | undefined): void {
+  if (signal?.aborted) throw draftAbortError();
   tx.objectStore(storeName).put(value, key);
-  await done;
+}
+
+function abortTransaction(tx: IDBTransaction): void {
+  const abortable = tx as IDBTransaction & { abort?: () => void };
+  if (typeof abortable.abort !== "function") return;
+  try {
+    abortable.abort();
+  } catch {
+    return;
+  }
 }
 
 async function deleteValue(db: IDBDatabase, storeName: string, key: string): Promise<void> {
@@ -133,11 +176,13 @@ function requestResult(request: IDBRequest<unknown>): Promise<unknown> {
 }
 
 function transactionComplete(tx: IDBTransaction): Promise<void> {
-  return new Promise((resolve, reject) => {
+  const done = new Promise<void>((resolve, reject) => {
     tx.oncomplete = () => { resolve(); };
     tx.onabort = () => { reject(tx.error ?? new Error("IndexedDB transaction aborted")); };
     tx.onerror = () => { reject(tx.error ?? new Error("IndexedDB transaction failed")); };
   });
+  void done.catch(() => undefined);
+  return done;
 }
 
 function parseDraft(value: unknown): GuestDraftRecord | undefined {

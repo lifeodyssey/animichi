@@ -57,3 +57,15 @@ void test("outbox sync accepts a clean storage seam injection and scopes entries
   assert.deepEqual(otherDevice.body, { results: [{ entryId: "e-1", status: "accepted" }] });
   assert.equal(store.size(), 2);
 });
+
+void test("outbox sync keys entries by nested deviceId/entryId pairs without delimiter collisions", async () => {
+  const store = new MemoryV2CheckInStore();
+  const app = createWorkerApp({ v2CheckIns: store });
+  const first = await syncBatch(app, { deviceId: "a:b", entries: [{ ...ENTRY_ONE, entryId: "c" }] });
+  const second = await syncBatch(app, { deviceId: "a", entries: [{ ...ENTRY_ONE, entryId: "b:c" }] });
+  assert.deepEqual(first.body, { results: [{ entryId: "c", status: "accepted" }] });
+  assert.deepEqual(second.body, { results: [{ entryId: "b:c", status: "accepted" }] });
+  assert.equal(store.size(), 2);
+  assert.equal(store.has("a:b", "c"), true);
+  assert.equal(store.has("a", "b:c"), true);
+});

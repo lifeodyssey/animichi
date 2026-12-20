@@ -103,6 +103,10 @@ export interface OfflineCheckInEntry {
   readonly note: string | undefined;
 }
 
+export interface GuestStoreWriteOptions {
+  readonly signal?: AbortSignal;
+}
+
 /**
  * Port 2 — the guest store: the device-local record of a guest's draft
  * and check-in outbox. Implementations: IndexedDB in the browser, SQLite
@@ -110,7 +114,7 @@ export interface OfflineCheckInEntry {
  */
 export interface GuestStorePort {
   readDraft(): Promise<GuestDraftRecord | undefined>;
-  writeDraft(record: GuestDraftRecord): Promise<void>;
+  writeDraft(record: GuestDraftRecord, options?: GuestStoreWriteOptions): Promise<void>;
   clearDraft(): Promise<void>;
   appendCheckIn(entry: OfflineCheckInEntry): Promise<void>;
   readCheckInOutbox(): Promise<readonly OfflineCheckInEntry[]>;

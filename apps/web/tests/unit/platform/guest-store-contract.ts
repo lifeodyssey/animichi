@@ -27,6 +27,16 @@ export function defineGuestStoreContract(name: string, create: () => GuestStoreP
       expect(await store.readDraft()).toBeUndefined();
     });
 
+    it("rejects an aborted draft write and keeps the previous draft intact", async () => {
+      const store = await create();
+      await store.writeDraft(DRAFT);
+      const controller = new AbortController();
+      controller.abort();
+      await expect(store.writeDraft({ ...DRAFT, draftId: "draft-2" }, { signal: controller.signal }))
+        .rejects.toMatchObject({ name: "AbortError" });
+      expect(await store.readDraft()).toEqual(DRAFT);
+    });
+
     it("appends check-ins idempotently by entryId and preserves recorded order", async () => {
       const store = await create();
       await store.appendCheckIn(ENTRY_ONE);
