@@ -107,6 +107,7 @@ void test("serves valid raster images with nosniff, CSP sandbox, and allowlisted
       ETag: '"abc123"',
       "Last-Modified": "Wed, 21 Oct 2015 07:28:00 GMT",
       "Content-Length": "10",
+      "Content-Range": "bytes 0-9/10",
       "Set-Cookie": "session=evil",
       "X-Upstream-Debug": "leak",
     },
@@ -121,9 +122,40 @@ void test("serves valid raster images with nosniff, CSP sandbox, and allowlisted
   assert.equal(response.headers.get("ETag"), '"abc123"');
   assert.equal(response.headers.get("Last-Modified"), "Wed, 21 Oct 2015 07:28:00 GMT");
   assert.equal(response.headers.get("Content-Length"), "10");
+  assert.equal(response.headers.get("Content-Range"), null);
   assert.equal(response.headers.get("Set-Cookie"), null);
   assert.equal(response.headers.get("X-Upstream-Debug"), null);
   assert.equal(await response.text(), "jpeg-bytes");
+});
+
+void test("a validated 206 range cache hit preserves Content-Range alongside security framing", async (t) => {
+  let originCalls = 0;
+  const origin: typeof fetch = () => {
+    originCalls += 1;
+    return Promise.resolve(new Response("jpeg-bytes", { status: 200, headers: { "Content-Type": "image/jpeg" } }));
+  };
+  const rangeHit = new Response("jpeg-", {
+    status: 206,
+    headers: {
+      "Content-Type": "image/jpeg",
+      "Content-Range": "bytes 0-4/10",
+      "Content-Length": "5",
+      "X-Upstream-Debug": "leak",
+    },
+  });
+  const cache: CacheApiDouble = { match: () => Promise.resolve(rangeHit), put: () => Promise.resolve() };
+  const response = await withCacheDouble(cache, () =>
+    withImageOrigin(t, origin, () =>
+      edgeAppRequest("/img/warm-range.jpg?plan=h360", {}, { headers: { Range: "bytes=0-4" } })));
+  assert.equal(response.status, 206);
+  assert.equal(originCalls, 0);
+  assert.equal(response.headers.get("Content-Type"), "image/jpeg");
+  assert.equal(response.headers.get("Content-Range"), "bytes 0-4/10");
+  assert.equal(response.headers.get("Content-Length"), "5");
+  assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+  assert.equal(response.headers.get("Content-Security-Policy"), "sandbox");
+  assert.equal(response.headers.get("X-Upstream-Debug"), null);
+  assert.equal(await response.text(), "jpeg-");
 });
 
 void test("a valid raster edge-cache hit is re-framed with today's security headers, spending no origin fetch", async (t) => {

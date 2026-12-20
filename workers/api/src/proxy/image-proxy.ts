@@ -162,10 +162,10 @@ async function safeCachedHit(cached: Response): Promise<Response | null> {
     await cancelUpstreamBody(cached);
     return null;
   }
-  return new Response(cached.body, {
-    status: cached.status,
-    headers: imageHeaders(cached, contentType),
-  });
+  const headers = imageHeaders(cached, contentType);
+  const contentRange = cached.status === 206 ? cached.headers.get("Content-Range") : null;
+  if (contentRange !== null) headers.set("Content-Range", contentRange);
+  return new Response(cached.body, { status: cached.status, headers });
 }
 
 /** One upstream fetch, bounded by the named timeout and never throwing —
