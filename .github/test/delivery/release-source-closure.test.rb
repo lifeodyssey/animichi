@@ -42,13 +42,14 @@ class ReleaseSourceClosureTest < Minitest::Test
     YAML
   end
 
-  def seal_selected_source
+  def seal_selected_source(layout = :current)
+    source = layout == :legacy ? 'packages/pi-session-neon' : 'packages/db-schema'
     FileUtils.mkdir_p(File.join(@release, 'foundation'))
     FileUtils.cp_r(File.join(@repository, 'infra'), File.join(@release, 'foundation'))
     bundle = File.join(@release, 'migrator/bundle')
     FileUtils.mkdir_p(bundle)
-    FileUtils.cp(File.join(@repository, 'packages/db-schema/src/contract.json'), bundle)
-    FileUtils.cp_r(File.join(@repository, 'packages/db-schema/migrations'), bundle)
+    FileUtils.cp(File.join(@repository, "#{source}/src/contract.json"), bundle)
+    FileUtils.cp_r(File.join(@repository, "#{source}/migrations"), bundle)
     FileUtils.remove_entry(File.join(bundle, 'migrations/app/C'))
     %w[package.json pnpm-lock.yaml pnpm-workspace.yaml .pulumi.version].each do |file|
       FileUtils.cp(File.join(@repository, file), File.join(@release, 'foundation', file))
@@ -58,8 +59,48 @@ class ReleaseSourceClosureTest < Minitest::Test
     FileUtils.cp(File.join(@repository, 'packages/pi-session-neon/patches/native.patch'), patch_directory)
   end
 
-  def teardown
-    FileUtils.remove_entry(@directory)
+  def prepare_legacy_source
+    git('rm', '-r', 'packages/db-schema')
+    write('packages/pi-session-neon/src/contract.json', '{"storageHash":"legacy-B"}')
+    write('packages/pi-session-neon/migrations/app/B/ops.json', 'legacy B')
+    @selected = commit('legacy B')
+    write('packages/pi-session-neon/migrations/app/C/ops.json', 'legacy C')
+    commit('legacy C')
+    FileUtils.rm_rf(@release)
+    seal_selected_source(:legacy)
+  end
+
+  def test_legacy_source_uses_its_complete_prerequisites
+    prepare_legacy_source
+    assert validate
+  end
+
+  def test_legacy_source_with_missing_migration_fails
+    prepare_legacy_source
+    File.delete(File.join(@release, 'migrator/bundle/migrations/app/B/ops.json'))
+    assert_raises(ArgumentError) { validate }
+  end
+
+  def test_legacy_source_with_extra_migration_fails
+    prepare_legacy_source
+    directory = File.join(@release, 'migrator/bundle/migrations/app/C')
+    FileUtils.mkdir_p(directory)
+    File.write(File.join(directory, 'ops.json'), 'legacy C')
+    assert_raises(ArgumentError) { validate }
+  end
+
+  def test_source_with_both_schema_layouts_fails
+    prepare_legacy_source
+    write('packages/db-schema/src/contract.json', '{"storageHash":"new"}')
+    @selected = commit('both schema layouts')
+    assert_raises(ArgumentError) { validate }
+  end
+
+  def test_source_with_no_schema_layout_fails
+    prepare_legacy_source
+    git('rm', 'packages/pi-session-neon/src/contract.json')
+    @selected = commit('no schema layout')
+    assert_raises(ArgumentError) { validate }
   end
 
   def git(*arguments)
