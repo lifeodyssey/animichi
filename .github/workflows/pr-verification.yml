@@ -66,7 +66,7 @@
 name: CI
 on:
   pull_request:
-    # A draft PR is the review phase (Linear spec ZDEV-48): the review happens
+    # A draft PR is the review phase: the review happens
     # on the draft PR and CI starts when it turns ready. `ready_for_review`
     # re-runs the lanes that skipped while it was a draft, and every lane below
     # carries the draft gate — `github.event_name != 'pull_request' ||
