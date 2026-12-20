@@ -14,6 +14,7 @@
  * its screenshot is KEPT (image=null) rather than dropped.
  */
 
+import { parseHttpUrl } from "@animichi/contract/anitabi-display";
 import { asNum } from "./finite-number";
 import { pointCoordinates } from "./point-coordinates";
 
@@ -174,7 +175,7 @@ function pointMeta(item: Record<string, unknown>): PointMeta {
 function pointSourceMeta(item: Record<string, unknown>): Pick<PointRow, "origin" | "origin_url"> {
   return {
     origin: asStr(item.origin),
-    origin_url: pickStr(item, ["origin_url", "originURL"]),
+    origin_url: parseHttpUrl(pickStr(item, ["origin_url", "originURL"])),
   };
 }
 

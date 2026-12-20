@@ -24,8 +24,9 @@
  * bytes this Worker's own export wrote, not caller input.
  */
 import { geographyPoint } from "@animichi/prisma-geography";
+import { parseHttpUrl } from "@animichi/contract/anitabi-display";
 import { asJsonValue } from "../db/json";
-import type { ImportKind } from "./import-snapshot";
+import type { ImportCandidate, ImportKind } from "./import-snapshot";
 
 /** The public table each snapshot kind loads (staging's active Catalog). */
 export const TABLE_BY_KIND = {
@@ -91,8 +92,27 @@ function pointColumns(row: SnapshotPoint) {
     id: row.id, bangumi_id: row.bangumiId, name: row.name, name_cn: row.nameCn,
     location: geographyPoint(row.longitude, row.latitude), latitude: row.latitude, longitude: row.longitude,
     image: row.image, episode: row.episode, time_seconds: row.timeSeconds, scene_desc: row.sceneDesc,
-    origin: row.origin, origin_url: row.originUrl, city: row.city,
+    origin: row.origin, origin_url: parseHttpUrl(row.originUrl), city: row.city,
   };
+}
+
+/** Remove legacy point links before a validated snapshot reaches activation. */
+export function sanitizeSnapshotCandidate(candidate: ImportCandidate): ImportCandidate {
+  return {
+    ...candidate,
+    objects: candidate.objects.map((object) => object.kind === "points"
+      ? { ...object, rows: object.rows.map(sanitizeSnapshotPoint) }
+      : object),
+  };
+}
+
+function sanitizeSnapshotPoint(row: unknown): unknown {
+  if (!isRecord(row) || !("originUrl" in row)) return row;
+  return { ...row, originUrl: parseHttpUrl(typeof row.originUrl === "string" ? row.originUrl : null) };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /** One `aliases` row, under the column names the table declares. */

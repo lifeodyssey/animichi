@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
 import type { Point } from "@animichi/contract/models";
@@ -18,7 +19,8 @@ function pointsIn(entry: Entry): Point[] {
   const selection = readSelectionEntry(entry)?.result;
   if (selection) return selection.itinerary?.ordered_points ?? selection.rows;
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return [];
-  const search = SearchResultDetails.safeParse(entry.message.details), route = RouteDetails.safeParse(entry.message.details);
+  const persistedDetails = sanitizePersistedOriginUrls(entry.message.details);
+  const search = SearchResultDetails.safeParse(persistedDetails), route = RouteDetails.safeParse(persistedDetails);
   return search.success ? search.data.rows : route.success ? route.data.itinerary.ordered_points : [];
 }
 

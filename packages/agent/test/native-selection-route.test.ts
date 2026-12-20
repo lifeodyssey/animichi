@@ -17,6 +17,15 @@ void test("selected points retain first-occurrence order and only a valid coordi
   await repo.close(BACKGROUND_CONTEXT);
 });
 
+void test("legacy search results remain selectable after origin_url sanitization", async () => {
+  const dirty = { ...POINT_A, origin_url: "javascript:alert(1)" };
+  const { repo, entries } = await selectionFixture("search_bangumi", { kind: "bangumi", anime_id: "123", rows: [dirty], partial: false });
+  const catalog = createCatalogClient(() => Promise.resolve(Response.json(itinerary([POINT_A]))));
+  const result = await executeSelection({ of: "points", pointIds: [POINT_A.id], origin: null, locale: "en" }, entries, catalog, BACKGROUND_CONTEXT);
+  assert.equal(result.status, "ok");
+  assert.equal(result.itinerary?.ordered_points[0]?.origin_url, undefined);
+  await repo.close(BACKGROUND_CONTEXT);
+});
 void test("a point never offered on the native branch is refused before any catalog request", async () => {
   const { repo, entries } = await selectionFixture("search_bangumi", { kind: "bangumi", anime_id: "123", rows: [POINT_A], partial: false });
   const catalog = createCatalogClient(() => Promise.reject(new Error("unoffered points must not execute")));

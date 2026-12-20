@@ -71,16 +71,14 @@ const preview: Preview = {
   globalTypes: {
     locale: {
       description: "UI locale",
-      defaultValue: "ja",
       toolbar: { icon: "globe", items: [{ value: "ja", title: "日本語" }, { value: "zh", title: "中文" }, { value: "en", title: "English" }] },
     },
     theme: {
       description: "Day/night token theme",
-      defaultValue: "day",
       toolbar: { icon: "mirror", items: [{ value: "day", title: "Day" }, { value: "night", title: "Night" }] },
     },
   },
-  initialGlobals: { locale: "ja" },
+  initialGlobals: { locale: "ja", theme: "day" },
   parameters: {
     layout: "padded",
     docs: { page: null },

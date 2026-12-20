@@ -8,6 +8,7 @@
  */
 import { readSelectionEntry } from "@animichi/agent/selection-entry";
 import { ChatResponseDataPart } from "@animichi/contract";
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import { SessionHistoryMessage as SessionHistoryMessageShape } from "@animichi/contract/session-history-contract";
 import type { RunFailureReason, SessionHistoryCall, SessionHistoryMessage, SessionHistoryToolResult, SessionRunStatus } from "@animichi/contract/session-history-contract";
 import type { Entry, LaneState, OperationResultRecord, Session, Storage, UsageRow } from "@earendil-works/pi-agent-core/harness/session";
@@ -34,7 +35,7 @@ function publicToolResult(entry: Extract<Entry, { type: "message" }>, scrub: Sec
   if (entry.message.role !== "toolResult") return null;
   const details: unknown = entry.message.details;
   if (entry.message.isError || details === undefined) return null;
-  const payload = domainPayload(details);
+  const payload = sanitizePersistedOriginUrls(domainPayload(details));
   if (entry.message.toolName !== "respond") return JSON.stringify(publicValue(payload, scrub));
   const answer = ChatResponseDataPart.safeParse(payload);
   return JSON.stringify(publicValue(answer.success ? publicAnswerFields(answer.data) : null, scrub));
@@ -166,7 +167,7 @@ function answerPayload(entry: Entry): unknown {
 function historyAnswer(entry: Entry, scrub: SecretScrub): SessionHistoryMessage | undefined {
   const details = answerPayload(entry);
   if (details === undefined) return undefined;
-  const parsed = ChatResponseDataPart.safeParse(domainPayload(details));
+  const parsed = ChatResponseDataPart.safeParse(sanitizePersistedOriginUrls(domainPayload(details)));
   if (!parsed.success) return undefined;
   const answer = publicAnswerFields(parsed.data);
   const response_data = SessionHistoryMessageShape.shape.response_data.parse(
