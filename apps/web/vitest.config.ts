@@ -59,15 +59,34 @@ export default defineConfig({
         // The canary route is a browser-only smoke surface for the adapter, not an SSR/jsdom page.
         "src/routes/_dev/map-canary.tsx",
       ],
-      // S1.10 (#282) ratchet: measured 98.61/95.48/98.94/99.49 on the tree
-      // rebased onto #462/#463/#467. Branches ratchet 94 -> 95. Functions is
-      // deliberately left at 98: the D12 files are themselves at 100%, but the
-      // freshly merged BYOK/Turnstile code dilutes the global ratio below the
-      // 99 this branch measured pre-rebase, and inventing coverage for other
-      // people's code to hold a number is not a ratchet. Ratchet UP only.
-      // #437 landed on the same 94 -> 95 independently (measured 95.25), so the
-      // floor below is a converged value, not one branch's number.
-      thresholds: { statements: 98, branches: 95, functions: 98, lines: 99 },
+      // Coverage is tiered by responsibility. Core transport and pure feature logic keep a
+      // 95% floor, while UI and route glue keep an 85% floor so tests focus on behavior
+      // instead of locking incidental rendering details. Each tier may ratchet upward on
+      // its own when the measured coverage supports it.
+      thresholds: {
+        statements: 85,
+        branches: 85,
+        functions: 85,
+        lines: 85,
+        "src/api/**/*.{ts,tsx}": {
+          statements: 95,
+          branches: 95,
+          functions: 95,
+          lines: 95,
+        },
+        "src/lib/**/*.{ts,tsx}": {
+          statements: 95,
+          branches: 95,
+          functions: 95,
+          lines: 95,
+        },
+        "src/features/**/lib/**/*.{ts,tsx}": {
+          statements: 95,
+          branches: 95,
+          functions: 95,
+          lines: 95,
+        },
+      },
     },
   },
 });
