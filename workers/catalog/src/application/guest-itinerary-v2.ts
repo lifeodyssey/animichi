@@ -10,6 +10,11 @@ import type { CatalogItineraryPlanner } from "../domain/itinerary/catalog-itiner
 import { CatalogItineraryPlanner as Planner } from "../domain/itinerary/catalog-itinerary-planner";
 import type { PointsForRoutePort } from "./plan-itinerary";
 
+/** Explicit v2 guest planning outcome: a draft or a typed no-known-points refusal. */
+export type GuestItineraryV2Outcome =
+  | { readonly kind: "planned"; readonly draft: ItineraryDraftPart }
+  | { readonly kind: "no_known_points"; readonly missingPointIds: readonly string[] };
+
 /** Optional collaborators: inject a fixed draft id and/or planner for determinism. */
 export interface GuestItineraryV2Options {
   readonly draftId: string;
@@ -21,7 +26,7 @@ export async function planGuestItineraryV2(
   port: PointsForRoutePort,
   request: GuestItineraryRequest,
   options: GuestItineraryV2Options,
-): Promise<ItineraryDraftPart> {
+): Promise<GuestItineraryV2Outcome> {
   const points = await port.loadPoints(request.pointIds);
   const planner = options.planner ?? new Planner();
   return planner.plan({

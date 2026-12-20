@@ -21,8 +21,9 @@ export interface GuestItineraryV2Deps {
 export async function handleGuestItineraryV2(request: Request, deps: GuestItineraryV2Deps): Promise<Response> {
   const parsed = await parsedRequest(request);
   if (!parsed.ok) return jsonError(parsed.message, 400);
-  const draft = await planGuestItineraryV2(deps.port, parsed.request, { draftId: deps.draftId(), planner: deps.planner });
-  const checked = ItineraryDraftPartSchema.safeParse(draft);
+  const outcome = await planGuestItineraryV2(deps.port, parsed.request, { draftId: deps.draftId(), planner: deps.planner });
+  if (outcome.kind === "no_known_points") return noKnownPointsResponse(outcome.missingPointIds);
+  const checked = ItineraryDraftPartSchema.safeParse(outcome.draft);
   if (!checked.success) return jsonError("planning_failed", 500);
   return Response.json(checked.data);
 }
@@ -49,4 +50,14 @@ async function readJson(request: Request): Promise<unknown> {
 
 function jsonError(error: string, status: number): Response {
   return Response.json({ error }, { status });
+}
+
+function noKnownPointsResponse(missingPointIds: readonly string[]): Response {
+  return Response.json({
+    error: "invalid_input",
+    code: "invalid_input",
+    message: "No known Points matched the request.",
+    retryable: false,
+    missingPointIds: [...missingPointIds],
+  }, { status: 422 });
 }

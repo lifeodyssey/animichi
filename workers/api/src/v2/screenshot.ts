@@ -11,10 +11,28 @@ import {
   type RecognizedPoint,
   type ScreenshotRecognitionPart,
 } from "@animichi/contract";
+import type { V2ScreenshotImage } from "./screenshot-recognizer.ts";
 
 /** Fallback question when recognition finds no solid Point candidate. */
 export const UNRECOGNIZED_SCREENSHOT_CLARIFICATION =
   "I could not identify a Point in that screenshot. Which Bangumi or scene is it?";
+
+/** Bounded screenshot metadata/candidates input shape accepted by the route. */
+export interface ScreenshotInputShape {
+  readonly screenshotCount?: number;
+  readonly screenshots?: readonly { readonly mediaType: string; readonly byteLength: number; readonly dataBase64: string }[];
+}
+
+/** Count of screenshots the input describes, preferring the explicit payloads. */
+export function screenshotCountOf(input: ScreenshotInputShape): number {
+  return input.screenshots?.length ?? input.screenshotCount ?? 0;
+}
+
+/** Actual bounded image payloads, synthesizing metadata for legacy count-only turns. */
+export function screenshotImagesOf(input: ScreenshotInputShape, count: number): readonly V2ScreenshotImage[] {
+  if (input.screenshots !== undefined) return input.screenshots;
+  return Array.from({ length: count }, () => ({ mediaType: "application/octet-stream", byteLength: 0, dataBase64: "" }));
+}
 
 /** Build a contract-valid recognition part; counts can never contradict. */
 export function buildScreenshotRecognitionPart(

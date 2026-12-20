@@ -21,7 +21,9 @@ function points(count: number, latitude = 35): Point[] {
 }
 
 function plannerWith(pointsInput: readonly Point[], extra: Partial<Parameters<CatalogItineraryPlanner["plan"]>[0]> = {}) {
-  return new CatalogItineraryPlanner().plan({ draftId: "d-1", points: pointsInput, ...extra });
+  const outcome = new CatalogItineraryPlanner().plan({ draftId: "d-1", points: pointsInput, ...extra });
+  if (outcome.kind !== "planned") throw new Error("expected a planned draft");
+  return outcome.draft;
 }
 
 function fakePort(rows: ItineraryPoint[]): PointsForRoutePort {
@@ -86,10 +88,13 @@ describe("CatalogItineraryPlanner — caps and selection", () => {
     expect(draft.stops[0]?.group.anchorPointId).toBe("z");
   });
 
-  it("ignores a named-place origin string and returns an empty draft for no Points", () => {
+  it("ignores a named-place origin string and reports no_known_points for empty or all-unknown requests", () => {
     const named = plannerWith([point("a", 35, 135)], { origin: "Kyoto" });
     expect(named.stops[0]?.group.anchorPointId).toBe("a");
-    expect(plannerWith([])).toMatchObject({ stops: [], totalPointCount: 0, duration: { transitMinutes: 0, walkMinutes: 0, dwellMinutes: 0 } });
+    const planner = new CatalogItineraryPlanner();
+    expect(planner.plan({ draftId: "d-1", points: [] })).toEqual({ kind: "no_known_points", missingPointIds: [] });
+    expect(planner.plan({ draftId: "d-1", points: [point("a")], pointIds: ["ghost", "missing", "ghost"] }))
+      .toEqual({ kind: "no_known_points", missingPointIds: ["ghost", "missing"] });
   });
 });
 
@@ -126,10 +131,10 @@ describe("CatalogItineraryPlanner — transit/walk split and swap", () => {
 });
 
 describe("guest itinerary v2 application and HTTP boundary", () => {
-  it("loads Points through the port and returns a validated draft", async () => {
+  it("loads Points through the port and returns a validated draft outcome", async () => {
     const rows: ItineraryPoint[] = [point("b"), point("a", 35.00005)];
-    const draft = await planGuestItineraryV2(fakePort(rows), { pointIds: ["a", "b"] }, { draftId: "d-9" });
-    expect(draft).toMatchObject({ type: "itinerary_draft", draftId: "d-9", totalPointCount: 2 });
+    const outcome = await planGuestItineraryV2(fakePort(rows), { pointIds: ["a", "b"] }, { draftId: "d-9" });
+    expect(outcome).toMatchObject({ kind: "planned", draft: { type: "itinerary_draft", draftId: "d-9", totalPointCount: 2 } });
   });
 
   it("answers 400 for invalid JSON and invalid schema, and 200 for a valid plan", async () => {
@@ -144,11 +149,24 @@ describe("guest itinerary v2 application and HTTP boundary", () => {
     expect(ok.status).toBe(200);
     expect(await ok.json()).toMatchObject({ type: "itinerary_draft", totalPointCount: 1 });
     const planner = new CatalogItineraryPlanner();
-    vi.spyOn(planner, "plan").mockReturnValue({ ...plannerWith([point("a")]), totalPointCount: 51 });
+    vi.spyOn(planner, "plan").mockReturnValue({
+      kind: "planned", draft: { ...plannerWith([point("a")]), totalPointCount: 51 },
+    });
     const invalid = await handleGuestItineraryV2(new Request("https://catalog.test/catalog/v2/itinerary", {
       method: "POST", body: JSON.stringify({ pointIds: ["a"] }),
     }), { ...deps, planner });
     expect(invalid.status).toBe(500);
+  });
+
+  it("answers a non-retryable invalid_input boundary for all-unknown pointIds", async () => {
+    const deps = { port: fakePort([point("a")]), draftId: () => "d-1" };
+    const response = await handleGuestItineraryV2(new Request("https://catalog.test/catalog/v2/itinerary", {
+      method: "POST", body: JSON.stringify({ pointIds: ["ghost", "missing"] }),
+    }), deps);
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      error: "invalid_input", retryable: false, missingPointIds: ["ghost", "missing"],
+    });
   });
 
   it("returns 503 when the catalog database is not configured", async () => {

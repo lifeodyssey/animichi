@@ -111,7 +111,7 @@ describe("itinerary-session subscriptions and lifecycle", () => {
     const close = vi.fn();
     const transport = {
       parts: { [Symbol.asyncIterator]: () => ({ next: () => Promise.resolve({ done: true as const, value: undefined }) }) },
-      send: () => undefined,
+      send: () => Promise.resolve(),
       close,
     };
     const session = createItinerarySession({ sessionId: "s-1", ports, transport });
@@ -123,7 +123,7 @@ describe("itinerary-session subscriptions and lifecycle", () => {
     const { ports, workbench } = makeRuntime();
     vi.spyOn(workbench, "openSessionStream").mockResolvedValue({
       parts: { [Symbol.asyncIterator]: () => ({ next: () => Promise.reject(new Error("dropped")) }) },
-      send: () => undefined,
+      send: () => Promise.resolve(),
       close: () => undefined,
     });
     const session = createItinerarySession({ sessionId: "s-1", ports });
@@ -164,4 +164,3 @@ describe("itinerary-session command rejections and query surface", () => {
     session.dispose();
   });
 });
-

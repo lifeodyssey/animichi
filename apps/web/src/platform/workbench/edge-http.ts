@@ -8,6 +8,7 @@ import { z } from "zod";
 import {
   ItineraryDraftPartSchema,
   ListSavedRoutesResult,
+  MAX_ITINERARY_POINTS,
   RecognizedPointSchema,
   SavedRoute,
   SessionStreamPartV2Schema,
@@ -20,7 +21,14 @@ import {
   type SwapStopRequest,
   type SwapStopResponse,
 } from "@animichi/contract";
-import type { AuthStatusView, SavedRouteSummary, ScreenshotRecognitionResult, SessionStreamTransport, WorkbenchGatewayPort } from "../ports";
+import type {
+  AuthStatusView,
+  CheckInOutboxSyncResult,
+  SavedRouteSummary,
+  ScreenshotRecognitionResult,
+  SessionStreamTransport,
+  WorkbenchGatewayPort,
+} from "../ports";
 
 const PLAN_PATH = "/v1/v2/itinerary/plan";
 const SWAP_PATH = "/v1/v2/itinerary/swap";
@@ -29,6 +37,7 @@ const OUTBOX_SYNC_PATH = "/v1/v2/check-in-outbox/sync";
 const AUTH_STATUS_PATH = "/v1/v2/auth/status";
 const GUEST_CLAIM_PATH = "/v1/v2/guest/claim";
 const SAVED_ROUTES_PATH = "/v1/users/saved-routes";
+const MAX_SCREENSHOT_SAMPLE_BYTES = 512;
 
 const AuthStatusViewSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("pending") }),
@@ -39,6 +48,12 @@ const RecognitionResultSchema = z.object({
   candidates: z.array(RecognizedPointSchema),
   clarification: z.string().optional(),
 }).strict();
+const OutboxEntryResultSchema = z.object({
+  entryId: z.string().min(1),
+  status: z.enum(["accepted", "already_applied", "failed"]),
+  reason: z.string().optional(),
+}).strict();
+const OutboxSyncResultSchema = z.object({ results: z.array(OutboxEntryResultSchema) }).strict();
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type HeaderSource = () => Promise<Readonly<Record<string, string>>> | Readonly<Record<string, string>>;
@@ -55,6 +70,12 @@ interface GatewayContext {
   readonly headers: HeaderSource | undefined;
 }
 
+interface ScreenshotPayload {
+  readonly mediaType: string;
+  readonly byteLength: number;
+  readonly dataBase64: string;
+}
+
 /** Create the production edge gateway adapter. */
 export function createEdgeHttpWorkbenchGateway(options: EdgeHttpWorkbenchOptions = {}): WorkbenchGatewayPort {
   return new EdgeHttpWorkbenchGateway({
@@ -67,6 +88,7 @@ export function createEdgeHttpWorkbenchGateway(options: EdgeHttpWorkbenchOptions
 class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   private readonly ctx: GatewayContext;
   private readonly draftPoints = new Map<string, readonly string[]>();
+  private lastRequest: GuestItineraryRequest | undefined;
 
   constructor(ctx: GatewayContext) {
     this.ctx = ctx;
@@ -75,6 +97,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   async planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart> {
     const draft = await jsonRequest(this.ctx, PLAN_PATH, "POST", request, ItineraryDraftPartSchema);
     this.draftPoints.set(draft.draftId, uniqueIds(request.pointIds));
+    this.lastRequest = request;
     return draft;
   }
 
@@ -82,21 +105,25 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return jsonRequest(this.ctx, SWAP_PATH, "POST", request, SwapStopResponseSchema);
   }
 
-  async openSessionStream(sessionId: string): Promise<SessionStreamTransport> {
+  async openSessionStream(sessionId: string, signal?: AbortSignal): Promise<SessionStreamTransport> {
     const controller = new AbortController();
+    const unlink = linkAbort(signal, controller);
     const response = await gatewayFetch(this.ctx, sessionPath(sessionId, "/stream"), { signal: controller.signal });
-    if (!response.ok) throw new Error(`Session stream answered ${String(response.status)}`);
-    return streamTransport(this.ctx, sessionId, response, controller);
+    if (response.ok) return this.streamFor(sessionId, response, controller, unlink);
+    unlink();
+    throw new Error(`Session stream answered ${String(response.status)}`);
   }
 
   async recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult> {
     if (images.length === 0) return { candidates: [], clarification: UNRECOGNIZED_CLARIFICATION };
-    const parsed = await jsonRequest(this.ctx, RECOGNIZE_PATH, "POST", { screenshotCount: images.length }, RecognitionResultSchema);
+    const screenshots = await screenshotPayloads(images);
+    const parsed = await jsonRequest(this.ctx, RECOGNIZE_PATH, "POST", { screenshots }, RecognitionResultSchema);
     return { candidates: parsed.candidates, clarification: parsed.clarification };
   }
 
-  async saveRoute(draftId: string, title: string): Promise<SavedRouteSummary> {
-    const saved = await saveRouteRequest(this.ctx, draftId, title, this.draftPoints.get(draftId) ?? []);
+  async saveRoute(draftId: string, title: string, pointIds?: readonly string[], signal?: AbortSignal): Promise<SavedRouteSummary> {
+    const ids = resolvedPointIds(pointIds, this.draftPoints.get(draftId));
+    const saved = await saveRouteRequest(this.ctx, draftId, title, ids, signal);
     return summaryOf(saved);
   }
 
@@ -110,16 +137,38 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     ensureOk(response, "deleteSavedRoute");
   }
 
-  syncCheckInOutbox(batch: CheckInOutboxBatchRequest): Promise<void> {
-    return postNoContent(this.ctx, OUTBOX_SYNC_PATH, batch);
+  syncCheckInOutbox(batch: CheckInOutboxBatchRequest, signal?: AbortSignal): Promise<CheckInOutboxSyncResult> {
+    return jsonRequest(this.ctx, OUTBOX_SYNC_PATH, "POST", batch, OutboxSyncResultSchema, {}, signal);
   }
 
   async readAuthStatus(): Promise<AuthStatusView> {
     return await jsonRequest(this.ctx, AUTH_STATUS_PATH, "GET", undefined, AuthStatusViewSchema);
   }
 
-  claimGuestDraft(deviceId: string): Promise<void> {
-    return postNoContent(this.ctx, GUEST_CLAIM_PATH, { deviceId });
+  claimGuestDraft(deviceId: string, signal?: AbortSignal): Promise<void> {
+    return postNoContent(this.ctx, GUEST_CLAIM_PATH, { deviceId }, signal);
+  }
+
+  private streamFor(
+    sessionId: string, response: Response, controller: AbortController, unlink: () => void,
+  ): SessionStreamTransport {
+    const parts = response.body === null ? emptyIterable() : this.recordDraftParts(sseParts(response.body, controller.signal));
+    return {
+      parts,
+      send: (text) => sendSessionMessage(this.ctx, sessionId, this.messageBody(text)),
+      close: () => { controller.abort(); unlink(); },
+    };
+  }
+
+  private messageBody(text: string): Record<string, unknown> {
+    return this.lastRequest === undefined ? { text } : { text, request: this.lastRequest };
+  }
+
+  private async* recordDraftParts(parts: AsyncIterable<SessionStreamPartV2>): AsyncGenerator<SessionStreamPartV2> {
+    for await (const part of parts) {
+      if (part.type === "itinerary_draft") this.draftPoints.set(part.draftId, draftPointIds(part));
+      yield part;
+    }
   }
 }
 
@@ -130,17 +179,29 @@ function defaultFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Res
 const UNRECOGNIZED_CLARIFICATION = "I could not identify a Point in that screenshot. Which Bangumi or scene is it?";
 
 function uniqueIds(ids: readonly string[]): string[] {
-  return [...new Set(ids)].slice(0, 50);
+  return [...new Set(ids)].slice(0, MAX_ITINERARY_POINTS);
+}
+
+function resolvedPointIds(explicit: readonly string[] | undefined, recorded: readonly string[] | undefined): readonly string[] {
+  const ids = uniqueIds(explicit ?? recorded ?? []);
+  if (ids.length === 0) throw new RangeError("saveRoute requires at least one point ID");
+  return ids;
+}
+
+function draftPointIds(draft: ItineraryDraftPart): string[] {
+  return uniqueIds(draft.stops.flatMap((stop) => stop.group.points.map((point) => point.id)));
 }
 
 function summaryOf(saved: SavedRouteDto): SavedRouteSummary {
   return { routeId: saved.id, title: saved.title, pointCount: saved.point_ids.length, updatedAt: saved.updated_at };
 }
 
-function saveRouteRequest(ctx: GatewayContext, draftId: string, title: string, pointIds: readonly string[]): Promise<SavedRouteDto> {
+function saveRouteRequest(
+  ctx: GatewayContext, draftId: string, title: string, pointIds: readonly string[], signal?: AbortSignal,
+): Promise<SavedRouteDto> {
   const body = { title, point_ids: [...pointIds] };
   const headers = { "Idempotency-Key": fnvKey(`${draftId}:${title}`) };
-  return jsonRequest(ctx, SAVED_ROUTES_PATH, "POST", body, SavedRoute, headers);
+  return jsonRequest(ctx, SAVED_ROUTES_PATH, "POST", body, SavedRoute, headers, signal);
 }
 
 function fnvKey(input: string): string {
@@ -172,8 +233,11 @@ async function gatewayFetch(ctx: GatewayContext, path: string, init: RequestInit
   return ctx.fetch(resolveUrl(ctx.baseUrl, path), { ...init, headers });
 }
 
-async function jsonRequest<T>(ctx: GatewayContext, path: string, method: string, body: unknown, schema: z.ZodType<T>, extraHeaders: Readonly<Record<string, string>> = {}): Promise<T> {
-  const response = await gatewayFetch(ctx, path, jsonInit(method, body, extraHeaders));
+async function jsonRequest<T>(
+  ctx: GatewayContext, path: string, method: string, body: unknown, schema: z.ZodType<T>,
+  extraHeaders: Readonly<Record<string, string>> = {}, signal?: AbortSignal,
+): Promise<T> {
+  const response = await gatewayFetch(ctx, path, withSignal(jsonInit(method, body, extraHeaders), signal));
   ensureOk(response, `${method} ${path}`);
   const parsed = schema.safeParse(await response.json());
   if (!parsed.success) throw new Error(`Invalid response from ${method} ${path}`);
@@ -185,8 +249,12 @@ function jsonInit(method: string, body: unknown, extraHeaders: Readonly<Record<s
   return { method, headers: { "Content-Type": "application/json", ...extraHeaders }, body: JSON.stringify(body) };
 }
 
-async function postNoContent(ctx: GatewayContext, path: string, body: unknown): Promise<void> {
-  const response = await gatewayFetch(ctx, path, jsonInit("POST", body, {}));
+function withSignal(init: RequestInit, signal: AbortSignal | undefined): RequestInit {
+  return signal === undefined ? init : { ...init, signal };
+}
+
+async function postNoContent(ctx: GatewayContext, path: string, body: unknown, signal?: AbortSignal): Promise<void> {
+  const response = await gatewayFetch(ctx, path, withSignal(jsonInit("POST", body, {}), signal));
   ensureOk(response, `POST ${path}`);
 }
 
@@ -194,19 +262,16 @@ function ensureOk(response: Response, label: string): void {
   if (!response.ok) throw new Error(`${label} answered ${String(response.status)}`);
 }
 
-function streamTransport(
-  ctx: GatewayContext, sessionId: string, response: Response, controller: AbortController,
-): SessionStreamTransport {
-  const parts = response.body === null ? emptyIterable() : sseParts(response.body, controller.signal);
-  return {
-    parts,
-    send: (text) => { sendSessionMessage(ctx, sessionId, text); },
-    close: () => { controller.abort(); },
-  };
+function linkAbort(signal: AbortSignal | undefined, controller: AbortController): () => void {
+  if (signal === undefined) return () => undefined;
+  const abort = (): void => { controller.abort(); };
+  if (signal.aborted) { abort(); return () => undefined; }
+  signal.addEventListener("abort", abort, { once: true });
+  return () => { signal.removeEventListener("abort", abort); };
 }
 
-function sendSessionMessage(ctx: GatewayContext, sessionId: string, text: string): void {
-  void postNoContent(ctx, sessionPath(sessionId, "/messages"), { text }).catch(() => undefined);
+function sendSessionMessage(ctx: GatewayContext, sessionId: string, body: Record<string, unknown>): Promise<void> {
+  return postNoContent(ctx, sessionPath(sessionId, "/messages"), body).catch(() => undefined);
 }
 
 function emptyIterable(): AsyncIterable<SessionStreamPartV2> {
@@ -286,3 +351,18 @@ function ssePayload(frame: string): string | undefined {
   return payload === "" ? undefined : payload;
 }
 
+async function screenshotPayloads(images: readonly Blob[]): Promise<readonly ScreenshotPayload[]> {
+  return await Promise.all(images.slice(0, MAX_ITINERARY_POINTS).map(toScreenshotPayload));
+}
+
+async function toScreenshotPayload(image: Blob): Promise<ScreenshotPayload> {
+  const sample = await image.slice(0, MAX_SCREENSHOT_SAMPLE_BYTES).arrayBuffer();
+  const mediaType = image.type === "" ? "application/octet-stream" : image.type;
+  return { mediaType, byteLength: image.size, dataBase64: encodeBase64(new Uint8Array(sample)) };
+}
+
+function encodeBase64(bytes: Uint8Array): string {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary);
+}

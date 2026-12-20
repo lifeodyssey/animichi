@@ -52,13 +52,19 @@ function boundCluster(
 ): { readonly cluster: PointClusterView; readonly pointCount: number } | undefined {
   if (remaining < 1) return undefined;
   const memberPoints = cluster.memberPoints.slice(0, remaining - 1);
-  const swapCandidates = boundedCandidates(cluster.swapCandidates, memberPoints);
+  const swapCandidates = boundedCandidates(cluster.swapCandidates, cluster.anchorPoint);
   return { cluster: { ...cluster, memberPoints, swapCandidates }, pointCount: 1 + memberPoints.length };
 }
 
-function boundedCandidates(candidates: readonly Point[], members: readonly Point[]): Point[] {
-  const memberIds = new Set(members.map((point) => point.id));
-  return candidates.filter((candidate) => memberIds.has(candidate.id)).slice(0, MAX_SWAP_CANDIDATES);
+function boundedCandidates(candidates: readonly Point[], anchor: Point): Point[] {
+  const seen = new Set<string>([anchor.id]);
+  return candidates.filter((candidate) => admitCandidate(candidate, seen)).slice(0, MAX_SWAP_CANDIDATES);
+}
+
+function admitCandidate(candidate: Point, seen: Set<string>): boolean {
+  if (seen.has(candidate.id)) return false;
+  seen.add(candidate.id);
+  return true;
 }
 
 function uniquePoints(points: readonly Point[]): Point[] {

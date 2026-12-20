@@ -7,7 +7,9 @@ import { authenticate as realAuthenticate } from "./identity/auth.ts";
 import type { GatewayDeps } from "./gateway/route-services.ts";
 import { routeGateway, routingPath, type GatewayApp, type GatewayEnv } from "./gateway/router.ts";
 import { createTurnstileGate, type TurnstileGate } from "./protect/turnstile.ts";
-import { V2SessionStore } from "./v2/session-store.ts";
+import { V2SessionStore, type V2SessionStorePort } from "./v2/session-store.ts";
+import { MemoryV2CheckInStore, type V2CheckInStore } from "./v2/check-in-store.ts";
+import { EMPTY_SCREENSHOT_RECOGNIZER, type V2ScreenshotRecognizer } from "./v2/screenshot-recognizer.ts";
 import { neonAgentTurnTier, type AgentTurnTier } from "./gateway/agent-turn.ts";
 import { requestIdScope } from "./gateway/request-id.ts";
 import type { SessionAdoptionStore } from "./identity/session-adopt.ts";
@@ -30,8 +32,12 @@ export interface WorkerDeps {
    * and two Durable Object stubs, so tests substitute it to stay hermetic. */
   agentTurns?: AgentTurnTier;
   sessionAdoption?: SessionAdoptionStore;
-  /** Injectable v2 Session registry; defaults to one per app instance. */
-  v2Sessions?: V2SessionStore;
+  /** Injectable v2 Session storage seam; defaults to one per app instance. */
+  v2Sessions?: V2SessionStorePort;
+  /** Injectable idempotent check-in outbox persistence seam. */
+  v2CheckIns?: V2CheckInStore;
+  /** Injectable screenshot recognition seam; defaults to honest zero candidates. */
+  v2Screenshots?: V2ScreenshotRecognizer;
 }
 
 function resolveGates(deps: WorkerDeps): GatewayDeps {
@@ -44,6 +50,8 @@ function resolveGates(deps: WorkerDeps): GatewayDeps {
     agentTurns: deps.agentTurns ?? neonAgentTurnTier(),
     sessionAdoption: deps.sessionAdoption,
     v2Sessions: deps.v2Sessions ?? new V2SessionStore(),
+    v2CheckIns: deps.v2CheckIns ?? new MemoryV2CheckInStore(),
+    v2Screenshots: deps.v2Screenshots ?? EMPTY_SCREENSHOT_RECOGNIZER,
   };
 }
 

@@ -79,22 +79,28 @@ export type CatalogSwapResult =
   | { readonly outcome: "swapped"; readonly group: CatalogCoLocatedStopGroup; readonly undoToken: string }
   | { readonly outcome: "rejected"; readonly reason: "not_a_candidate" };
 
+/** The planning outcome: a bounded draft, or an explicit no-known-points refusal. */
+export type CatalogItineraryPlanOutcome =
+  | { readonly kind: "planned"; readonly draft: CatalogItineraryDraft }
+  | { readonly kind: "no_known_points"; readonly missingPointIds: readonly string[] };
+
 /** v2 guest Itinerary planner. Stateless: every call is deterministic in its input. */
 export class CatalogItineraryPlanner {
   /** Plan a curated, bounded v2 guest Itinerary draft from already-loaded Points. */
-  plan(input: CatalogItineraryPlanInput): CatalogItineraryDraft {
+  plan(input: CatalogItineraryPlanInput): CatalogItineraryPlanOutcome {
     const selected = selectPoints(input.points, input.pointIds);
-    if (selected.length === 0) return emptyPlan(input.draftId);
+    if (selected.length === 0) return noKnownPoints(input);
     const clusters = clusterByLocation(selected, COLOCATION_RADIUS_METERS + COLOCATION_EPSILON_METERS);
     const ordered = orderNearestNeighbor(clusters, coordinateOrigin(input.origin));
     const stops = buildStops(ordered.slice(0, CURATED_STOP_LIMIT), input.pacing ?? "normal");
-    return {
+    const draft: CatalogItineraryDraft = {
       type: "itinerary_draft",
       draftId: input.draftId,
       stops,
       duration: sumDurations(stops),
       totalPointCount: selected.length,
     };
+    return { kind: "planned", draft };
   }
 
   /** Swap a stop group's anchor for one of its bounded swap candidates. */
@@ -136,8 +142,14 @@ function coordinateOrigin(origin: Origin | undefined): { lat: number; lng: numbe
   return typeof origin === "object" ? origin : undefined;
 }
 
-function emptyPlan(draftId: string): CatalogItineraryDraft {
-  return { type: "itinerary_draft", draftId, stops: [], duration: zeroDuration(), totalPointCount: 0 };
+function noKnownPoints(input: CatalogItineraryPlanInput): CatalogItineraryPlanOutcome {
+  return { kind: "no_known_points", missingPointIds: missingPointIdsOf(input.points, input.pointIds) };
+}
+
+function missingPointIdsOf(points: readonly Point[], pointIds: readonly string[] | undefined): string[] {
+  if (pointIds === undefined) return [];
+  const known = new Set(points.map((point) => point.id));
+  return [...new Set(pointIds)].filter((id) => !known.has(id));
 }
 
 function buildStops(clusters: readonly LocationCluster<Point>[], pacing: Pacing): CatalogCuratedStop[] {

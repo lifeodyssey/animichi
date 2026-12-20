@@ -9,6 +9,7 @@ import {
   MAX_SWAP_CANDIDATES,
   SwapStopResponseSchema,
   type CheckInOutboxBatchRequest,
+  type CheckInOutboxEntry,
   type CoLocatedStopGroup,
   type GuestItineraryRequest,
   type ItineraryDraftPart,
@@ -19,6 +20,8 @@ import {
 } from "@animichi/contract";
 import type {
   AuthStatusView,
+  CheckInOutboxEntryResult,
+  CheckInOutboxSyncResult,
   SavedRouteSummary,
   ScreenshotRecognitionResult,
   SessionStreamTransport,
@@ -35,6 +38,8 @@ export interface MemoryWorkbenchOptions {
   readonly recognition?: ScreenshotRecognitionResult;
   readonly savedRoutes?: readonly SavedRouteSummary[];
   readonly now?: () => number;
+  /** Optional failure injector for per-entry outbox replay tests. */
+  readonly failSyncEntry?: (deviceId: string, entry: CheckInOutboxEntry) => string | undefined;
 }
 
 /** The fake with observable call records for assertions. */
@@ -61,7 +66,10 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
   private readonly recognition: ScreenshotRecognitionResult | undefined;
   private readonly now: () => number;
   private readonly drafts = new Map<string, ItineraryDraftPart>();
+  private readonly draftPoints = new Map<string, readonly string[]>();
   private readonly routeKeys = new Map<string, string>();
+  private readonly appliedCheckIns = new Map<string, CheckInOutboxEntry>();
+  private readonly failSyncEntry: MemoryWorkbenchOptions["failSyncEntry"];
   private sequence = 0;
 
   constructor(options: MemoryWorkbenchOptions) {
@@ -70,12 +78,14 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
     this.streamParts = options.streamParts ?? [];
     this.recognition = options.recognition;
     this.now = options.now ?? (() => Date.now());
+    this.failSyncEntry = options.failSyncEntry;
     for (const route of options.savedRoutes ?? []) this.savedRoutes.push({ ...route });
   }
 
   planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart> {
     const draft = this.configuredDraft ?? defaultDraft(request, this.nextId("draft"));
     this.drafts.set(draft.draftId, draft);
+    this.draftPoints.set(draft.draftId, uniquePointIds(request.pointIds));
     return Promise.resolve(draft);
   }
 
@@ -93,7 +103,7 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
     return SwapStopResponseSchema.parse({ outcome: "swapped", group: swappedGroup(group, request.replacementPointId), undoToken });
   }
 
-  openSessionStream(sessionId: string): Promise<SessionStreamTransport> {
+  openSessionStream(sessionId: string, _signal?: AbortSignal): Promise<SessionStreamTransport> {
     return Promise.resolve(this.transportFor(sessionId));
   }
 
@@ -102,11 +112,13 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
     return Promise.resolve({ candidates: [], clarification: FALLBACK_CLARIFICATION });
   }
 
-  saveRoute(draftId: string, title: string): Promise<SavedRouteSummary> {
+  saveRoute(draftId: string, title: string, pointIds?: readonly string[], _signal?: AbortSignal): Promise<SavedRouteSummary> {
+    const ids = resolvePointIds(pointIds, this.draftPoints.get(draftId));
+    if (ids.length === 0) return Promise.reject(new RangeError("saveRoute requires at least one point ID"));
     const key = `${draftId}:${title}`;
     const existing = this.routeKeys.get(key);
-    if (existing !== undefined) return Promise.resolve(this.routeById(existing) ?? this.createRoute(draftId, title, key));
-    return Promise.resolve(this.createRoute(draftId, title, key));
+    if (existing !== undefined) return Promise.resolve(this.routeById(existing) ?? this.createRoute(title, key, ids.length));
+    return Promise.resolve(this.createRoute(title, key, ids.length));
   }
 
   listSavedRoutes(): Promise<readonly SavedRouteSummary[]> {
@@ -119,24 +131,33 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
     return Promise.resolve();
   }
 
-  syncCheckInOutbox(batch: CheckInOutboxBatchRequest): Promise<void> {
+  syncCheckInOutbox(batch: CheckInOutboxBatchRequest, _signal?: AbortSignal): Promise<CheckInOutboxSyncResult> {
     this.outboxBatches.push({ deviceId: batch.deviceId, entries: batch.entries.map((entry) => ({ ...entry })) });
-    return Promise.resolve();
+    const results = batch.entries.map((entry) => this.applyCheckIn(batch.deviceId, entry));
+    return Promise.resolve({ results });
   }
 
   readAuthStatus(): Promise<AuthStatusView> {
     return Promise.resolve({ ...this.auth });
   }
 
-  claimGuestDraft(deviceId: string): Promise<void> {
+  claimGuestDraft(deviceId: string, _signal?: AbortSignal): Promise<void> {
     if (!this.claimedDevices.includes(deviceId)) this.claimedDevices.push(deviceId);
     return Promise.resolve();
   }
 
-  private createRoute(draftId: string, title: string, key: string): SavedRouteSummary {
+  private applyCheckIn(deviceId: string, entry: CheckInOutboxEntry): CheckInOutboxEntryResult {
+    const reason = this.failSyncEntry?.(deviceId, entry);
+    if (reason !== undefined) return { entryId: entry.entryId, status: "failed", reason };
+    const key = `${deviceId}:${entry.entryId}`;
+    if (this.appliedCheckIns.has(key)) return { entryId: entry.entryId, status: "already_applied" };
+    this.appliedCheckIns.set(key, { ...entry });
+    return { entryId: entry.entryId, status: "accepted" };
+  }
+
+  private createRoute(title: string, key: string, pointCount: number): SavedRouteSummary {
     const route: SavedRouteSummary = {
-      routeId: this.nextId("route"), title, pointCount: this.drafts.get(draftId)?.totalPointCount ?? 0,
-      updatedAt: new Date(this.now()).toISOString(),
+      routeId: this.nextId("route"), title, pointCount, updatedAt: new Date(this.now()).toISOString(),
     };
     this.savedRoutes.push(route);
     this.routeKeys.set(key, route.routeId);
@@ -161,15 +182,26 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
   }
 
   private transportFor(_sessionId: string): SessionStreamTransport {
-    const parts = this.streamParts;
-    const sent = this.sentMessages;
     let closed = false;
-    const iterator = async function* (): AsyncGenerator<SessionStreamPartV2> {
-      await Promise.resolve();
-      for (const part of parts) { if (closed) return; yield part; }
+    const sent = this.sentMessages;
+    return {
+      parts: partsIterable(this.streamParts, () => closed),
+      send: (text) => { sent.push(text); return Promise.resolve(); },
+      close: () => { closed = true; },
     };
-    return { parts: { [Symbol.asyncIterator]: iterator }, send: (text) => { sent.push(text); }, close: () => { closed = true; } };
   }
+}
+
+function partsIterable(parts: readonly SessionStreamPartV2[], isClosed: () => boolean): AsyncIterable<SessionStreamPartV2> {
+  const iterator = async function* (): AsyncGenerator<SessionStreamPartV2> {
+    await Promise.resolve();
+    for (const part of parts) { if (isClosed()) return; yield part; }
+  };
+  return { [Symbol.asyncIterator]: iterator };
+}
+
+function resolvePointIds(explicit: readonly string[] | undefined, recorded: readonly string[] | undefined): string[] {
+  return explicit === undefined ? uniquePointIds(recorded ?? []) : uniquePointIds(explicit);
 }
 
 function defaultDraft(request: GuestItineraryRequest, draftId: string): ItineraryDraftPart {
@@ -199,4 +231,3 @@ function swappedGroup(group: CoLocatedStopGroup, replacementPointId: string): Co
     .slice(0, MAX_SWAP_CANDIDATES);
   return { ...group, anchorPointId: replacementPointId, swapCandidates };
 }
-

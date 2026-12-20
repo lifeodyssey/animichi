@@ -42,6 +42,33 @@ describe("itinerary-session curation", () => {
     const dense = Array.from({ length: 5 }, (_, index) => clusterOf(`d${String(index)}`, 12));
     const curated = curateClusters(dense);
     expect(totalPoints(curated)).toBe(50);
-    expect(curated.every((cluster) => cluster.swapCandidates.every((candidate) => cluster.memberPoints.some((member) => member.id === candidate.id)))).toBe(true);
+    expect(curated).toHaveLength(4);
+    expect(curated[3]?.memberPoints).toHaveLength(10);
+    expect(curated[3]?.swapCandidates).toHaveLength(3);
+  });
+
+  it("keeps swap candidates that fall past the 50-Point member truncation boundary", () => {
+    const full = clusterOf("big", 55);
+    const tail = full.memberPoints.slice(-3);
+    const withTail = { ...full, swapCandidates: tail };
+    const [curated] = curateClusters([withTail]);
+    expect(totalPoints(curated === undefined ? [] : [curated])).toBe(50);
+    expect(curated?.memberPoints).toHaveLength(49);
+    expect(curated?.swapCandidates.map((point) => point.id)).toEqual(tail.map((point) => point.id));
+  });
+
+  it("retains a rotated-in old anchor as a swap candidate when member truncation removes it", () => {
+    const first = clusterOf("first", 48, { swapCandidates: [] });
+    const oldAnchor = { ...POINT_A, id: "old" };
+    const newAnchor = { ...POINT_A, id: "new" };
+    const swapped: PointClusterView = {
+      groupId: "g", anchorPoint: newAnchor, memberPoints: [oldAnchor], swapCandidates: [oldAnchor],
+      duration: { transitMinutes: 1, walkMinutes: 2, dwellMinutes: 3 },
+    };
+    const curated = curateClusters([first, swapped]);
+    expect(totalPoints(curated)).toBe(50);
+    expect(curated[1]?.anchorPoint.id).toBe("new");
+    expect(curated[1]?.memberPoints).toEqual([]);
+    expect(curated[1]?.swapCandidates.map((point) => point.id)).toEqual(["old"]);
   });
 });

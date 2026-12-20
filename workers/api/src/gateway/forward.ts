@@ -2,7 +2,6 @@ import type { Env } from "../env.ts";
 import {
   AUTHORIZATION_HEADER, CATALOG_ITINERARY_PATH, REQUEST_ID_HEADER, USER_IDENTITY_HEADER, USER_TYPE_HEADER,
 } from "@animichi/contract/internal-binding";
-import type { GuestItineraryRequest } from "@animichi/contract";
 import type { RoutePlanningInput } from "@animichi/contract/route-planning";
 import { currentRequestId } from "./request-id.ts";
 
@@ -90,15 +89,5 @@ export function forwardItinerary(env: Env, plan: RoutePlanningInput): Promise<Re
   applyRequestId(headers);
   return env.CATALOG.fetch(new Request(new URL(CATALOG_ITINERARY_PATH, "https://catalog.internal"), {
     method: "POST", headers, body: JSON.stringify(plan),
-  }));
-}
-
-/** Forward a validated v2 guest planning request to the catalog's private v2
- * planner door, with the gateway's own headers and request ID. */
-export function forwardGuestItineraryV2(env: Env, request: GuestItineraryRequest): Promise<Response> {
-  const headers = new Headers({ "Content-Type": "application/json", Accept: "application/json" });
-  applyRequestId(headers);
-  return env.CATALOG.fetch(new Request(new URL("/catalog/v2/itinerary", "https://catalog.internal"), {
-    method: "POST", headers, body: JSON.stringify(request),
   }));
 }

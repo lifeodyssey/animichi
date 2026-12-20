@@ -1,6 +1,6 @@
 import { createMemoryWorkbenchGateway } from "../../../src/platform/workbench/memory";
 import { createEdgeHttpWorkbenchGateway } from "../../../src/platform/workbench/edge-http";
-import { createFakeEdgeFetch } from "./_fake-edge-fetch";
+import { createRealWorkerEdge } from "./_real-worker-edge";
 import { TEST_DRAFT, TEST_STREAM_PARTS } from "./fixtures";
 import { defineWorkbenchContract } from "./workbench-contract";
 
@@ -16,7 +16,7 @@ function memoryWorkbench() {
 }
 
 defineWorkbenchContract("memory workbench", () => memoryWorkbench());
-defineWorkbenchContract("edge-http workbench", () => {
-  const memory = memoryWorkbench();
-  return createEdgeHttpWorkbenchGateway({ baseUrl: "https://edge.test", fetchImpl: createFakeEdgeFetch(memory) });
+defineWorkbenchContract("edge-http workbench over the real workers/api v2 handler", () => {
+  const edge = createRealWorkerEdge({ draft: TEST_DRAFT });
+  return createEdgeHttpWorkbenchGateway({ baseUrl: "https://edge.test", fetchImpl: edge.fetchImpl });
 });

@@ -98,13 +98,21 @@ void test("stream POST emits fox stages, screenshot recognition, draft, micro-bl
   assert.deepEqual(sseParts(await reconnect.text()), parts);
 });
 
-void test("stream route rejects an invalid body and reports session_expired on an unknown GET stream", async () => {
+void test("stream route rejects an invalid body and keeps fresh GET streams healthy until explicitly expired", async () => {
   const app = appWith();
   const invalid = await send(app, "/v1/v2/sessions/s-1/stream", jsonInit({ screenshots: { screenshotCount: 0 } }));
   assert.equal(invalid.status, 400);
-  const unknown = await send(app, "/v1/v2/sessions/nope/stream", { method: "GET" });
-  const parts = sseParts(await unknown.text());
-  assert.equal((parts.at(-1) as { type: string; code?: string }).code, "session_expired");
+  const fresh = await send(app, "/v1/v2/sessions/nope/stream", { method: "GET" });
+  assert.equal(fresh.status, 200);
+  const parts = sseParts(await fresh.text());
+  assert.equal(parts.some((part) => (part as { type: string }).type === "session_error"), false);
+  assert.equal(SessionStreamPartV2Schema.safeParse(parts[0]).success, true);
+  const store = new V2SessionStore();
+  const expiring = createWorkerApp({ v2Sessions: store });
+  store.expire("nope");
+  const expired = await send(expiring, "/v1/v2/sessions/nope/stream", { method: "GET" });
+  const expiredParts = sseParts(await expired.text());
+  assert.equal((expiredParts.at(-1) as { type: string; code?: string }).code, "session_expired");
 });
 
 void test("swap route uses the recorded session group and rejects missing groups or candidates", async () => {
@@ -141,7 +149,8 @@ void test("outbox sync validates the bounded batch, auth status reads identity, 
   const sync = await send(app, "/v1/v2/check-in-outbox/sync", jsonInit({
     deviceId: "dev-1", entries: [{ entryId: "e-1", pointId: "a", checkedInAt: "2026-12-20T00:00:00.000Z" }],
   }));
-  assert.equal(sync.status, 204);
+  assert.equal(sync.status, 200);
+  assert.deepEqual(await sync.json(), { results: [{ entryId: "e-1", status: "accepted" }] });
   const badSync = await send(app, "/v1/v2/check-in-outbox/sync", jsonInit({ deviceId: "dev-1", entries: [] }));
   assert.equal(badSync.status, 400);
   const status = await send(app, "/v1/v2/auth/status", { method: "GET" });

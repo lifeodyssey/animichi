@@ -1,13 +1,17 @@
 /**
- * In-isolate v2 Session state for the edge gateway: the last stream emitted
- * for a session and the colocated stop groups its draft carried, so a swap can
- * answer from the same group identity the stream announced.
+ * v2 Session state seam for the edge gateway: the last stream emitted for a
+ * session, the colocated stop groups its draft carried, explicit expiry and
+ * the last planning request. `V2SessionStorePort` is the storage seam — the
+ * in-memory `V2SessionStore` is the default for one isolate and tests; a
+ * Durable Object or KV-backed implementation can satisfy the same interface
+ * so non-sticky isolates share one session cleanly.
  */
 
 import {
   MAX_SWAP_CANDIDATES,
   SwapStopResponseSchema,
   type CoLocatedStopGroup,
+  type GuestItineraryRequest,
   type ItineraryDraftPart,
   type SessionStreamPartV2,
   type SwapStopRequest,
@@ -19,10 +23,23 @@ interface GroupEntry {
   readonly group: CoLocatedStopGroup;
 }
 
-/** Ephemeral per-app Session registry. */
-export class V2SessionStore {
+/** Storage seam for v2 Session state. */
+export interface V2SessionStorePort {
+  streamOf(sessionId: string): readonly SessionStreamPartV2[] | undefined;
+  record(sessionId: string, parts: readonly SessionStreamPartV2[]): void | Promise<void>;
+  swap(request: SwapStopRequest): SwapStopResponse;
+  isExpired?(sessionId: string): boolean;
+  expire?(sessionId: string): void;
+  rememberRequest?(sessionId: string, request: GuestItineraryRequest): void;
+  lastRequest?(sessionId: string): GuestItineraryRequest | undefined;
+}
+
+/** Ephemeral per-isolate Session registry (default seam implementation). */
+export class V2SessionStore implements V2SessionStorePort {
   private readonly streams = new Map<string, readonly SessionStreamPartV2[]>();
   private readonly groups = new Map<string, GroupEntry>();
+  private readonly expired = new Set<string>();
+  private readonly requests = new Map<string, GuestItineraryRequest>();
 
   record(sessionId: string, parts: readonly SessionStreamPartV2[]): void {
     this.streams.set(sessionId, [...parts]);
@@ -33,14 +50,35 @@ export class V2SessionStore {
     return this.streams.get(sessionId);
   }
 
+  expire(sessionId: string): void {
+    this.expired.add(sessionId);
+  }
+
+  isExpired(sessionId: string): boolean {
+    return this.expired.has(sessionId);
+  }
+
+  rememberRequest(sessionId: string, request: GuestItineraryRequest): void {
+    this.requests.set(sessionId, request);
+  }
+
+  lastRequest(sessionId: string): GuestItineraryRequest | undefined {
+    return this.requests.get(sessionId);
+  }
+
   swap(request: SwapStopRequest): SwapStopResponse {
-    const key = groupKey(request.sessionId, request.groupId);
-    const entry = this.groups.get(key);
-    if (entry === undefined) return SwapStopResponseSchema.parse({ outcome: "rejected", reason: "session_expired" });
+    const entry = this.groups.get(groupKey(request.sessionId, request.groupId));
+    if (entry === undefined || this.expired.has(request.sessionId)) {
+      return SwapStopResponseSchema.parse({ outcome: "rejected", reason: "session_expired" });
+    }
+    return this.swappedResponse(request, entry);
+  }
+
+  private swappedResponse(request: SwapStopRequest, entry: GroupEntry): SwapStopResponse {
     const replacement = entry.group.swapCandidates.find((point) => point.id === request.replacementPointId);
     if (replacement === undefined) return SwapStopResponseSchema.parse({ outcome: "rejected", reason: "not_a_candidate" });
     const group = swappedGroup(entry.group, replacement.id);
-    this.groups.set(key, { sessionId: request.sessionId, group });
+    this.groups.set(groupKey(request.sessionId, request.groupId), { sessionId: request.sessionId, group });
     return SwapStopResponseSchema.parse({
       outcome: "swapped", group, undoToken: `${request.sessionId}:${group.groupId}:${replacement.id}`,
     });

@@ -61,6 +61,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private readonly deviceId: string;
   private readonly createdAt: string;
   private readonly subscribers = new Set<SessionSubscriber>();
+  private readonly abort = new AbortController();
   private draftId: string;
   private view: ItinerarySessionView;
   private disposed = false;
@@ -117,6 +118,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.abort.abort();
     this.clearUndoTimer();
     this.undoState = undefined;
     this.transport?.close();
@@ -185,7 +187,9 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private saveRoute(command: Extract<ItineraryCommand, { type: "save_route" }>, origin: CommandOrigin): DispatchResult {
     const title = command.title.trim();
     if (title === "") return rejected(command, "title_required");
-    this.startDeferredSave(title);
+    const pointIds = pointIdsOf(this.view.clusters);
+    if (pointIds.length === 0) return rejected(command, "no_points");
+    this.startDeferredSave(title, pointIds);
     this.commit({});
     return this.accepted(command, origin);
   }
@@ -195,22 +199,29 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return this.accepted(command, origin);
   }
 
-  private startDeferredSave(title: string): void {
+  private startDeferredSave(title: string, pointIds: readonly string[]): void {
     if (this.savePromise !== undefined || this.saved) return;
-    const work = this.performSave(title);
+    const work = this.performSave(title, pointIds);
     this.savePromise = work;
     void work.catch(() => { this.savePromise = undefined; });
   }
 
-  private async performSave(title: string): Promise<void> {
+  private async performSave(title: string, pointIds: readonly string[]): Promise<void> {
+    if (this.isDisposed()) return;
     await this.claimGuestDraft();
-    await this.ports.workbench.saveRoute(this.draftId, title);
+    if (this.isDisposed()) return;
+    await this.ports.workbench.saveRoute(this.draftId, title, pointIds, this.abort.signal);
+    if (this.isDisposed()) return;
     this.saved = true;
+  }
+
+  private isDisposed(): boolean {
+    return this.disposed;
   }
 
   private claimGuestDraft(): Promise<void> {
     if (this.claimed) return Promise.resolve();
-    this.claimPromise ??= this.ports.workbench.claimGuestDraft(this.deviceId).then(
+    this.claimPromise ??= this.ports.workbench.claimGuestDraft(this.deviceId, this.abort.signal).then(
       () => { this.finishClaim(); },
       (error: unknown) => { this.claimPromise = undefined; throw error; },
     );
@@ -223,7 +234,9 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   private startStream(provided: SessionStreamTransport | undefined): void {
-    const opening = provided === undefined ? this.ports.workbench.openSessionStream(this.deps.sessionId) : Promise.resolve(provided);
+    const opening = provided === undefined
+      ? this.ports.workbench.openSessionStream(this.deps.sessionId, this.abort.signal)
+      : Promise.resolve(provided);
     void opening.then((transport) => { this.attach(transport); }, () => { if (!this.disposed) this.setError("upstream_unavailable"); });
   }
 
@@ -252,6 +265,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   private applyPart(raw: unknown): void {
+    if (this.disposed) return;
     const parsed = SessionStreamPartV2Schema.safeParse(raw);
     if (!parsed.success) return;
     const part = parsed.data;
@@ -320,11 +334,13 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   private persistDraft(clusters: readonly PointClusterView[]): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     const record: GuestDraftRecord = { draftId: this.draftId, createdAt: this.createdAt, pointIds: pointIdsOf(clusters), clustersJson: JSON.stringify(clusters) };
     return this.ports.guestStore.writeDraft(record).catch(() => undefined);
   }
 
   private commit(patch: Partial<Omit<ItinerarySessionView, "revision">>): void {
+    if (this.disposed) return;
     this.view = { ...this.view, ...patch, revision: this.view.revision + 1 };
     for (const subscriber of [...this.subscribers]) subscriber(this.view);
   }
