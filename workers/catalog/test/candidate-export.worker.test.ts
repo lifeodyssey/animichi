@@ -55,6 +55,14 @@ describe("candidate export content (AC1 support)", () => {
     ]);
   });
 
+  it("sanitizes legacy origin_url values before snapshot export", async () => {
+    const query = fakeTableRows({ ...ROWS, points: [{ ...ROWS.points[0], originUrl: "javascript:alert(1)" }] });
+    const exported = await exportCandidate(query, "snapshots/snap-a/data");
+    const points = exported.objects.find((object) => object.kind === "points");
+    if (!points) throw new Error("points export missing");
+    const rows = JSON.parse(new TextDecoder().decode(points.body)) as { originUrl?: string | null }[];
+    expect(rows[0]?.originUrl).toBeNull();
+  });
   it("produces identical hashes for two exports of the same rows (deterministic order)", async () => {
     const query = fakeTableRows(ROWS);
     const first = await exportCandidate(query, "snapshots/snap-a/data");

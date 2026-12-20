@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import { ExecutionWitness } from "./execution-witness.ts";
 import { Point } from "@animichi/contract/models";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
@@ -25,7 +26,7 @@ export async function readSearchResult(session: Session, branchName: string, ref
   if (entry.type === "custom") return selectedPoints(entry);
   if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return undefined;
   if (!["search_bangumi", "search_nearby"].includes(entry.message.toolName)) return undefined;
-  const parsed = SearchResultDetails.safeParse(entry.message.details);
+  const parsed = SearchResultDetails.safeParse(sanitizePersistedOriginUrls(entry.message.details));
   return parsed.success ? parsed.data : undefined;
 }
 
@@ -39,7 +40,7 @@ function selectedPoints(entry: Entry) {
 export function committedSearches(entries: readonly Entry[]): z.infer<typeof SearchResultDetails>[] {
   return entries.flatMap((entry) => {
     if (entry.type !== "message" || entry.message.role !== "toolResult" || entry.message.isError) return [];
-    const parsed = SearchResultDetails.safeParse(entry.message.details);
+    const parsed = SearchResultDetails.safeParse(sanitizePersistedOriginUrls(entry.message.details));
     return parsed.success ? [parsed.data] : [];
   });
 }

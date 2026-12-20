@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import type { Context } from "@earendil-works/pi-agent-core/harness/context";
 import { Type } from "typebox";
@@ -45,7 +46,7 @@ function fetchOnce(tools: PilgrimageToolContext, params: { bangumi_id: string },
 /** The turn's first result, so every repeat hands the model the same ref and a plan on it reads as a repeat too. */
 async function priorResult(tools: PilgrimageToolContext, bangumiId: string, context: Context) {
   for (const entry of (await turnEntries(tools.session, tools.branch, context)).reverse()) {
-    const parsed = SearchResultDetails.safeParse(committedDetails(entry, "search_bangumi"));
+    const parsed = SearchResultDetails.safeParse(sanitizePersistedOriginUrls(committedDetails(entry, "search_bangumi")));
     if (parsed.success && parsed.data.kind === "bangumi" && parsed.data.anime_id === bangumiId) return { entryId: entry.id, rows: parsed.data.rows, partial: parsed.data.partial };
   }
   return undefined;
