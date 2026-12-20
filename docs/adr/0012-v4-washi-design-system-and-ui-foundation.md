@@ -5,6 +5,8 @@
 **Supersedes**: the third-generation `animal-island-ui-tailwind` foundation (deleted by FE-T4).
 **Relationship**: keeps [ADR-0001](0001-map-stack-maplibre-protomaps.md) (MapLibre GL + Protomaps PMTiles unchanged) and enforces [ADR-0002](0002-published-language-point-bangumi-itinerary.md) strictly in every new identifier. Implementation detail: `docs/specs/2026-12-20-v4-codebase-design-and-tickets.md`.
 
+**Effective authority / cutover**: ADR-0012 is accepted as the V4 target visual and architectural authority. It takes effect in `apps/web` once **FE-T0** lands the V4 tokens and updates `apps/web/AGENTS.md`. Until FE-T0 merges, the existing `apps/web/AGENTS.md` remains authoritative for the legacy third-generation code on `main`; `animal-island-ui-tailwind` and the third-generation stylesheets are retired only as the Wave 3/4 cutover completes (final sweep in FE-T4).
+
 ## Context
 
 The third-generation UI accumulated across `animal-island-ui-tailwind`, scattered page stylesheets (`chat.css`, `shiori.css`, `settings.css`, …), and thirteen legacy `apps/web/src/features/*` folders. There is no shared primitive layer with a tested interaction contract, no single visual token authority, and no workshop where a UI surface can be built and reviewed without a live backend. Meanwhile the product direction (conversational itinerary workbench with agent-originated UI) needs primitives that an agent can drive programmatically, not just styled divs.
@@ -46,7 +48,7 @@ Thirteen legacy `apps/web/src/features/*` folders collapse into four clean deep 
 | `GuestStorePort` | `indexeddb` (draft + mountain outbox) ‖ `memory` fake ‖ MCP ephemeral sandbox |
 | `MapSurfacePort` | client-only dynamic-import `maplibre-gl@6.23.0` with `addLayer(itineraryLine, firstSymbolId)`, 60fps camera kept internal ‖ headless accessible-list stub — **retires all 8 legacy `MAP_PRIMITIVE_EDGES` exemptions** |
 | `ShareExportPort` | Browser Canvas 9:16 + WebShare behind the pure fail-closed `platform/share/exif-strip.ts` ‖ capture stub ‖ MCP host |
-| `GeoPlatform` | `BrowserGeoAdapter` (production `navigator.geolocation` in `apps/web/src/platform/geo.ts`) ‖ `FakeGeoAdapter` (deterministic fixed/denied coordinates for Storybook 11, Vitest, and staging QA proximity verification without hardware GPS) ‖ `McpDeniedGeoAdapter` (V1.1 sandboxed MCP Apps iframe fallback where browser geolocation permission is unavailable) |
+| `GeoPlatform` | `BrowserGeoAdapter` — production `navigator.geolocation` in `apps/web/src/platform/geo.ts`, **exists on `main` today** ‖ `FakeGeoAdapter` — deterministic fixed/denied coordinates for Storybook 11, Vitest, and staging QA proximity verification without hardware GPS, **delivered in FE-T2A** alongside the other four ports' in-memory adapters (satisfying the 2-adapter rule for V4) ‖ `McpDeniedGeoAdapter` — sandboxed MCP Apps iframe fallback where browser geolocation permission is unavailable, **scheduled for V1.1** |
 
 **Seven fake single-adapter seams are audited and killed** — they are named constants and pure functions inside their modules, not ports: `ClockPort`, `ExifStripPort`, `CurationPort`/`CoLocationPort`/`UndoPort`, `BangumiHuePort`, `MicroBlockRegistryPort`, `RouterPort`/`QueryCachePort`, and any split of `WorkbenchGatewayPort` into six separate client ports.
 
