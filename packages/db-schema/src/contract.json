@@ -2368,6 +2368,16 @@
               "indexes": [
                 {
                   "columns": [
+                    "session_id",
+                    "kind",
+                    "id"
+                  ],
+                  "name": "agent_admissions_session_pending_a2805a6f",
+                  "prefix": "agent_admissions_session_pending",
+                  "unique": false
+                },
+                {
+                  "columns": [
                     "kind",
                     "created_at"
                   ],
@@ -2658,7 +2668,16 @@
                 }
               },
               "foreignKeys": [],
-              "indexes": [],
+              "indexes": [
+                {
+                  "columns": [
+                    "rating"
+                  ],
+                  "name": "idx_bangumi_popular_fcb0b199",
+                  "prefix": "idx_bangumi_popular",
+                  "unique": false
+                }
+              ],
               "primaryKey": {
                 "columns": [
                   "id"
@@ -3890,9 +3909,11 @@
               "indexes": [
                 {
                   "columns": [
-                    "user_id"
+                    "user_id",
+                    "updated_at",
+                    "id"
                   ],
-                  "name": "idx_saved_routes_user",
+                  "name": "idx_saved_routes_user_updated",
                   "unique": false
                 }
               ],
@@ -3955,7 +3976,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "6c3fe696c2909582f730a9487d35ef60ccd5472749c2b926135376a335f3d20e"
+    "storageHash": "94a88debbd3193ff81fa3c85d29640fc723dc808b89aa7dce524a2b4695603cf"
   },
   "capabilities": {
     "postgres": {

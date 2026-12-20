@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import pg from "pg";
-import { nearbyDetailsPort } from "../src/adapters/outbound/nearby-points";
+import { nearbyGeoPort } from "../src/adapters/outbound/nearby-points";
 import { acquireCatalogRuntime, catalogPrisma } from "../src/db/prisma";
 import { catalogRequest } from "./catalog-request";
 import { WASHINOMIYA_ORIGIN } from "./nearby-points.fixtures";
@@ -95,9 +95,9 @@ databaseDescribe("the nearby request owns its Prisma runtime (#1628)", () => {
 
   it("closes a disposed runtime instead of pooling it", async () => {
     const runtime = await acquireCatalogRuntime(planeDatabaseUrl());
-    const details = nearbyDetailsPort(catalogPrisma(runtime));
-    await expect(details.detailsFor(["washinomiya"])).resolves.toBeInstanceOf(Map);
+    const geo = nearbyGeoPort(catalogPrisma(runtime));
+    await expect(geo.pointsWithin(WASHINOMIYA_ORIGIN.lat, WASHINOMIYA_ORIGIN.lng, 1_000)).resolves.toBeInstanceOf(Array);
     await runtime[Symbol.asyncDispose]();
-    await expect(details.detailsFor(["washinomiya"])).rejects.toThrow();
+    await expect(geo.pointsWithin(WASHINOMIYA_ORIGIN.lat, WASHINOMIYA_ORIGIN.lng, 1_000)).rejects.toThrow();
   });
 });
