@@ -14,11 +14,14 @@
  * - The Anitabi image arm proxies GET and HEAD as an upstream GET, answers
  *   OPTIONS with the 204 preflight the private asset arms answer, and refuses
  *   every other method 405 with `Allow: GET, HEAD, OPTIONS`, in the shared JSON
- *   envelope, before the origin is asked.
+ *   envelope, before the origin is asked. Only a valid path on a served method
+ *   is metered: the preflight and every refused method cost no quota, so a
+ *   cheap junk burst cannot drain a shared address's real image allowance.
  * - The two `/v1/users/` contract paths answer OPTIONS themselves with a 204,
  *   before identity. Their declared methods forward (HEAD as GET), GET and HEAD
- *   are charged nothing, and POST/DELETE are charged to the durable limiter;
- *   any undeclared method or unknown path is the shared 404.
+ *   are charged to the native damper on the caller's read key (`authed-read:`),
+ *   and POST/DELETE are charged to the durable limiter on the write key
+ *   (`authed:`); any undeclared method or unknown path is the shared 404.
  *
  * A variant of the private `/img/docs` name (`/img/Docs/…`) is no route, so
  * every method answers the shared 404, a HEAD with no body, and none reaches the
@@ -42,7 +45,7 @@ const DOCS_VARIANT = "/img/Docs/archive/a.png";
 const POPULAR = "/catalog/public/popular";
 const OVERVIEW = "/catalog/public/anime-overview/3302";
 const USERS = "/v1/users/saved-routes";
-const ORIGIN_READ = ["origin https://image.anitabi.cn/a.jpg?plan=h160"];
+const ORIGIN_READ = ["coarse img:no-ip", "origin https://image.anitabi.cn/a.jpg?plan=h160"];
 
 const NEIGHBOURS: readonly Neighbour[] = [
   ["HEAD", "/healthz", 200, "", []],
@@ -57,7 +60,7 @@ const NEIGHBOURS: readonly Neighbour[] = [
   ["PUT", STYLE, 405, TILE_METHOD_NOT_ALLOWED, []],
   ["PATCH", STYLE, 405, TILE_METHOD_NOT_ALLOWED, []],
   ["DELETE", STYLE, 405, TILE_METHOD_NOT_ALLOWED, []],
-  ["HEAD", DOCS, 200, "", ["docs archive/a.png"]],
+  ["HEAD", DOCS, 200, "", ["coarse img:no-ip", "docs archive/a.png"]],
   ["OPTIONS", DOCS, 204, "", []],
   ["POST", DOCS, 405, IMAGE_METHOD_NOT_ALLOWED, []],
   ["PUT", DOCS, 405, IMAGE_METHOD_NOT_ALLOWED, []],
@@ -84,7 +87,7 @@ const NEIGHBOURS: readonly Neighbour[] = [
   ["PATCH", OVERVIEW, 404, NOT_FOUND, []],
   ["DELETE", OVERVIEW, 404, NOT_FOUND, []],
   ["OPTIONS", OVERVIEW, 404, NOT_FOUND, []],
-  ["HEAD", USERS, 200, "", ["auth u1", `users GET ${USERS} as u1/human`]],
+  ["HEAD", USERS, 200, "", ["auth u1", "coarse authed-read:u1", `users GET ${USERS} as u1/human`]],
   ["PUT", USERS, 404, NOT_FOUND, []],
   ["PATCH", USERS, 404, NOT_FOUND, []],
   ["DELETE", USERS, 404, NOT_FOUND, []],
@@ -116,19 +119,19 @@ const NEIGHBOURS: readonly Neighbour[] = [
   ["PATCH", "/v1/byok/probe", 404, NOT_FOUND, []],
   ["DELETE", "/v1/byok/probe", 404, NOT_FOUND, []],
   ["OPTIONS", "/v1/byok/probe", 404, NOT_FOUND, []],
-  ["HEAD", "/v1/conversations", 200, "", ["auth u1", "tier list u1 human -"]],
+  ["HEAD", "/v1/conversations", 200, "", ["auth u1", "coarse authed-read:u1", "tier list u1 human -"]],
   ["POST", "/v1/conversations", 404, NOT_FOUND, []],
   ["PUT", "/v1/conversations", 404, NOT_FOUND, []],
   ["PATCH", "/v1/conversations", 404, NOT_FOUND, []],
   ["DELETE", "/v1/conversations", 404, NOT_FOUND, []],
   ["OPTIONS", "/v1/conversations", 404, NOT_FOUND, []],
-  ["HEAD", "/v1/conversations/s-42/messages", 200, "", ["auth u1", "tier transcript u1 human s-42"]],
+  ["HEAD", "/v1/conversations/s-42/messages", 200, "", ["auth u1", "coarse authed-read:u1", "tier transcript u1 human s-42"]],
   ["POST", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
   ["PUT", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
   ["PATCH", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
   ["DELETE", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
   ["OPTIONS", "/v1/conversations/s-42/messages", 404, NOT_FOUND, []],
-  ["HEAD", "/v1/conversations/s-42/stream", 200, "", ["auth u1", "tier stream u1 human s-42"]],
+  ["HEAD", "/v1/conversations/s-42/stream", 200, "", ["auth u1", "coarse authed-read:u1", "tier stream u1 human s-42"]],
   ["POST", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],
   ["PUT", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],
   ["PATCH", "/v1/conversations/s-42/stream", 404, NOT_FOUND, []],

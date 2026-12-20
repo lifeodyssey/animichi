@@ -15,7 +15,7 @@ void test("stream reconnection passes verified identity and query without submit
   const app = createWorkerApp({
     authenticate: () => Promise.resolve({ ok: true, userId: "owner", userType: "human" }),
     agentTurns: { ...nativeAgentReceiver(), stream: (_env, request, identity, id) => {
-      calls.push({ request, identity, sessionId: id });
+      calls.push({ request, identity, handler: "stream", sessionId: id });
       return Promise.resolve(new Response(null, { status: 204 }));
     } },
   });

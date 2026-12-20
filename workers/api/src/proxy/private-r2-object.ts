@@ -39,6 +39,11 @@ export interface R2ObjectBucket {
   get(key: string, options?: Readonly<{ range?: ByteRange }>): Promise<R2Object | null>;
 }
 
+/** What a caller may run the moment a read falls past the edge cache: a meter
+ * returning a refusal, or null to proceed with the real storage work. It never
+ * fires for a warm hit. */
+export type CacheMissHook = () => Promise<Response | null>;
+
 /** The asset an arm resolved: the key it is stored under, and the content type
  * to answer with when the object carries none of its own. */
 export type R2Asset = Readonly<{ key: string; contentType: string }>;
@@ -222,12 +227,19 @@ const guardedStoredResponse = async <Asset extends R2Asset>(
 
 /** The answer for one read that passed admission: the edge cache first — a warm
  * entry answers without touching the binding — then the object itself, with a
- * read that throws answered by the arm's retryable storage refusal (EG-05). */
+ * read that throws answered by the arm's retryable storage refusal (EG-05).
+ * `onCacheMiss` fires only when the cache could not answer: a meter that must
+ * charge real storage work alone never runs for a warm hit. */
 const cachedOrStoredResponse = async <Asset extends R2Asset>(
-  read: R2AssetRead<Asset>, missing: PrivateR2Arm<Asset>["missing"],
+  read: R2AssetRead<Asset>, missing: PrivateR2Arm<Asset>["missing"], onCacheMiss?: CacheMissHook,
 ): Promise<Response> => {
   const cached = await cachedResponse(read);
-  return cached ?? guardedStoredResponse(read, missing);
+  if (cached) return cached;
+  if (onCacheMiss !== undefined) {
+    const refused = await onCacheMiss();
+    if (refused !== null) return refused;
+  }
+  return guardedStoredResponse(read, missing);
 };
 
 /** The answer for one approved asset: the admission both refusal gates grant
@@ -236,10 +248,11 @@ const cachedOrStoredResponse = async <Asset extends R2Asset>(
  * a detached binding cannot keep serving the entries it left warm. */
 export async function privateR2AssetResponse<Asset extends R2Asset>(
   asset: Asset, request: Request, bucket: R2ObjectBucket | undefined, ctx: CacheWriteContext, arm: PrivateR2Arm<Asset>,
+  onCacheMiss?: CacheMissHook,
 ): Promise<Response> {
   const decision = parseByteRange(request.headers.get("Range"));
   if (decision.kind === "unsatisfiable") return errorResponse(416, arm.rangeCode, request);
   if (!bucket) return errorResponse(503, arm.storageCode, request);
   const read: R2AssetRead<Asset> = { asset, request, bucket, decision, ctx, policy: arm };
-  return cachedOrStoredResponse(read, arm.missing);
+  return cachedOrStoredResponse(read, arm.missing, onCacheMiss);
 }

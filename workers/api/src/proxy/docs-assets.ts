@@ -25,7 +25,7 @@ import type { CacheWriteContext } from "./cache-write.ts";
 import { IMAGE_CACHE_CONTROL } from "./image-cache-control.ts";
 import {
   errorResponse, methodResponse, privateR2AssetResponse,
-  type PrivateR2Arm, type R2Asset, type R2ObjectBucket,
+  type CacheMissHook, type PrivateR2Arm, type R2Asset, type R2ObjectBucket,
 } from "./private-r2-object.ts";
 
 /** The one `/img/` namespace this module owns: `/img/docs` and everything
@@ -100,8 +100,9 @@ export function resolveDocsAsset(imagePath: string): DocsAssetResolution {
  * shared private-R2 read. */
 export async function docsAssetResponse(
   request: Request, asset: DocsAsset, bucket: R2ObjectBucket | undefined, ctx: CacheWriteContext,
+  onCacheMiss?: CacheMissHook,
 ): Promise<Response> {
   const method = methodResponse(request, DOCS_ASSET_ARM);
   if (method) return method;
-  return privateR2AssetResponse(asset, request, bucket, ctx, DOCS_ASSET_ARM);
+  return privateR2AssetResponse(asset, request, bucket, ctx, DOCS_ASSET_ARM, onCacheMiss);
 }

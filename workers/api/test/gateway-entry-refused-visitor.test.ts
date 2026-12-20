@@ -86,8 +86,10 @@ function returnedCookies(answer: Response): string {
 for (const expected of REFUSALS) {
   void test(`a new visitor refused by ${expected.by} gets the identity it was issued, as a served read writes it`, async (t) => {
     t.mock.method(crypto, "randomUUID", () => "01234567-89ab-cdef-0123-456789abcdef" as const);
+    const open = entrySeam(t, UNLIMITED, expected.vars, expected.seams);
+    const served = await open.send("GET", TRANSCRIPT, SOLVED);
+    t.mock.timers.reset();
     const seam = entrySeam(t, expected.plan, expected.vars, expected.seams);
-    const served = await seam.send("GET", TRANSCRIPT, SOLVED);
     const refused = await seam.send("POST", expected.path, expected.headers);
     assert.equal(refused.status, expected.status);
     assert.equal(await refused.text(), expected.body);
@@ -102,7 +104,9 @@ for (const expected of REFUSALS) {
     const seam = entrySeam(t, expected.plan, expected.vars, expected.seams);
     const refused = await seam.send("POST", expected.path, expected.headers);
     uuid.mock.mockImplementation(() => "fedcba98-7654-3210-fedc-ba9876543210" as const);
-    const next = await seam.send("GET", TRANSCRIPT, { Cookie: returnedCookies(refused), ...SOLVED });
+    t.mock.timers.reset();
+    const reopened = entrySeam(t, UNLIMITED, expected.vars, expected.seams);
+    const next = await reopened.send("GET", TRANSCRIPT, { Cookie: returnedCookies(refused), ...SOLVED });
     assert.equal(await next.text(), READ_BACK);
     assert.deepEqual(next.headers.getSetCookie(), []);
   });

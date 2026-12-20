@@ -2,14 +2,16 @@
 
 import { verifyAnonymousEntry } from "../identity/turnstile-entry.ts";
 import { handleSessionAdopt, type SessionAdoptionStore } from "../identity/session-adopt.ts";
-import { handleImageProxy } from "../proxy/image-proxy.ts";
+import { handleImageProxy, imagePathOf } from "../proxy/image-proxy.ts";
+import { resolveDocsAsset } from "../proxy/docs-assets.ts";
+import { parseAnitabiImagePlan } from "@animichi/contract/anitabi-display";
 import { handleTiles } from "../proxy/tiles.ts";
 import { unexpectedPublicCatalogQueryParam } from "@animichi/contract/public-catalog";
-import { authenticatedRateLimitKey, authRateLimitConfigFrom } from "../protect/rate-limiter.ts";
+import { authenticatedRateLimitKey, authenticatedReadRateLimitKey, authRateLimitConfigFrom } from "../protect/rate-limiter.ts";
 import { guardPolicy } from "../protect/burst-guard.ts";
 import { forwardPublicCatalog, forwardUsers } from "./forward.ts";
 import { authenticationRejection, gatewayRejection, methodNotAllowed } from "./responses.ts";
-import { publicReadKey } from "./read-key.ts";
+import { imageReadKey, publicReadKey } from "./read-key.ts";
 import { USERS_ALLOW } from "./users-allow.ts";
 import type { AgentTierGates } from "./agent-tier-route.ts";
 import type { RouteCall } from "./route-table.ts";
@@ -40,8 +42,31 @@ export function tilesResponse({ env, request, ctx }: RouteCall): Promise<Respons
   return handleTiles(request, env.MAP_TILES, ctx);
 }
 
-export function imageResponse({ env, request, ctx }: RouteCall): Promise<Response> {
-  return handleImageProxy(request, ctx, env.DOCS_ASSETS);
+export async function imageResponse({ env, request, ctx, route }: RouteCall): Promise<Response> {
+  // Validity BEFORE any charge: an invalid path, a method the arms refuse or
+  // an undeclared plan (400/405 answers) performs no proxy work, so charging
+  // it would let cheap junk bursts exhaust a shared IP's real image quota.
+  const imagePath = imagePathOf(request);
+  // OPTIONS is the locally-answered preflight (`methodGate`): no asset read,
+  // no upstream call — charging it would make it the cheapest possible drain.
+  const methodServed = request.method === "GET" || request.method === "HEAD";
+  // A path INSIDE the reserved docs namespace that names no approved asset —
+  // the bare prefix, a traversal-shaped key — is refused before any read, so
+  // it performs no proxy work either and must not be charged.
+  const docs = imagePath === null ? null : resolveDocsAsset(imagePath);
+  // The origin arm answers 400 `image_plan_required` without fetching: that
+  // refusal is no upstream work either. The docs arm ignores the plan.
+  const planOk = docs?.kind === "asset" || parseAnitabiImagePlan(new URL(request.url).searchParams.get("plan")) !== null;
+  const doesProxyWork = imagePath !== null && docs !== null && docs.kind !== "refused" && planOk;
+  // The meter itself rides the cache-miss hook: an edge-cache HIT is answered
+  // without touching the damper, and only a miss — the request that is about
+  // to reach the Anitabi origin or the docs bucket — spends the image quota.
+  // The key is the image family's own (`img:`), never the shared public-read
+  // address bucket the catalog reads and anonymous verification ride on.
+  const onCacheMiss = doesProxyWork && methodServed
+    ? () => guardPolicy(env, route.rate, imageReadKey(request), authRateLimitConfigFrom(env))
+    : undefined;
+  return handleImageProxy(request, ctx, env.DOCS_ASSETS, onCacheMiss);
 }
 
 export async function publicCatalogResponse({ env, request, route, timing }: RouteCall): Promise<Response> {
@@ -60,9 +85,14 @@ export async function usersResponse({ env, request, ctx, gates, route }: RouteCa
   const auth = await gates.authenticate(request, env, ctx);
   if (!auth.ok) return authenticationRejection(route.requestClass, auth);
   // User-account mutations are an exact durable fail-closed write class
-  // (AC2/AC4) and GET reads are unmanaged and never metered: the table gives the
+  // (AC2/AC4) and GET reads ride the coarse native limiter: the table gives the
   // users read and the users writes an entry each, and this meters by its cell.
-  const guarded = await guardPolicy(env, route.rate, authenticatedRateLimitKey(auth.userId), authRateLimitConfigFrom(env));
+  // The key follows the cell as in the agent tier: GET reads meter on the
+  // caller's READ window, mutations on the write window they share with chat.
+  const key = route.rate.limiter === "native"
+    ? authenticatedReadRateLimitKey(auth.userId)
+    : authenticatedRateLimitKey(auth.userId);
+  const guarded = await guardPolicy(env, route.rate, key, authRateLimitConfigFrom(env));
   if (guarded !== null) return guarded;
   return forwardUsers(env, request, auth);
 }
@@ -88,9 +118,19 @@ export async function adoptResponse({ env, request, ctx, gates, route }: RouteCa
 export async function turnstileVerifyResponse({ env, request, ctx, gates, route }: RouteCall): Promise<Response> {
   if (request.method !== "POST") return methodNotAllowed();
   const auth = await gates.authenticate(request, env, ctx);
-  if (auth.ok) return new Response(null, { status: 204 });
+  if (auth.ok) {
+    // The guard runs BEFORE the authenticated early return: otherwise a
+    // verified caller could hammer verification unmetered. The key is the
+    // caller's READ window — never the write window chat rides on, so a
+    // verification burst cannot starve a turn (nor vice versa).
+    const guarded = await guardPolicy(env, route.rate, authenticatedReadRateLimitKey(auth.userId), authRateLimitConfigFrom(env));
+    if (guarded !== null) return guarded;
+    return new Response(null, { status: 204 });
+  }
   // Only an ABSENT credential may reach the anonymous entry (#441/#452); a
   // rejected one and one we could not check are both answered here.
   if (auth.reason !== "absent") return authenticationRejection(route.requestClass, auth);
+  const guarded = await guardPolicy(env, route.rate, publicReadKey(request), authRateLimitConfigFrom(env));
+  if (guarded !== null) return guarded;
   return verifyAnonymousEntry(env, request, gates.turnstileGate);
 }

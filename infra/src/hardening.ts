@@ -48,6 +48,10 @@ function provisionApiRateLimit(zoneId: string): void {
   // brute-force damper on the API surface — `/v1/*` — keyed by IP + colo,
   // challenging bursts past 60 requests per 10s for 10s. Turnstile and
   // per-route quotas do fine-grained control; this only shaves floods.
+  // `/img/*` is deliberately OUTSIDE this rule (docs/ops/cloudflare-hardening.md):
+  // the managed challenge is an HTML page an <img> element can never pass,
+  // and a thumbnail burst would 403 the same address's /v1/* traffic with it
+  // — its burst control is the cache-miss metering inside the Worker instead.
   // Scoped to the zone WITHOUT a host match, so it covers every hostname on
   // the zone that serves `/v1/*`: the apex, and also the staging hostname,
   // which lives in the same zone with its own `/v1/*` edge route

@@ -35,7 +35,7 @@ import type { Env, WorkerExecutionContext } from "../env.ts";
 import type { AuthResult } from "../identity/auth.ts";
 import { handleAnonymousV1 } from "../identity/anonymous-flow.ts";
 import type { TurnstileGate } from "../protect/turnstile.ts";
-import { authenticatedRateLimitKey, authRateLimitConfigFrom } from "../protect/rate-limiter.ts";
+import { authenticatedRateLimitKey, authenticatedReadRateLimitKey, authRateLimitConfigFrom } from "../protect/rate-limiter.ts";
 import { guardPolicy } from "../protect/burst-guard.ts";
 import { rawParameter } from "./path-template.ts";
 import { authenticationRejection, credentialsRequired, notFoundResponse } from "./responses.ts";
@@ -75,14 +75,19 @@ function servedByTier(call: RouteCall, identity: TurnIdentity, route: EdgeTierRo
 
 /** The authenticated limiter still runs first: moving a turn onto this tier
  * must not be a way to stop metering it (`#680` AC4 — a high-cost write that
- * cannot be metered does not run). It meters by the matched entry's cell. */
+ * cannot be metered does not run). It meters by the matched entry's cell, and
+ * the key follows the cell: a durable high-cost/write cell meters on the
+ * caller's write window, a native low-cost READ cell on the caller's read
+ * window, so flooding history or the index can never starve a chat turn
+ * (`wrangler.toml`'s isolation guarantee) — nor a chat flood the reads. */
 async function authenticatedTierResponse(
   call: RouteCall, auth: { userId: string; userType: string }, route: EdgeTierRoute,
 ): Promise<Response> {
   const { env } = call;
-  const guarded = await guardPolicy(
-    env, call.route.rate, authenticatedRateLimitKey(auth.userId), authRateLimitConfigFrom(env),
-  );
+  const key = call.route.rate.limiter === "native"
+    ? authenticatedReadRateLimitKey(auth.userId)
+    : authenticatedRateLimitKey(auth.userId);
+  const guarded = await guardPolicy(env, call.route.rate, key, authRateLimitConfigFrom(env));
   const identity = { userId: auth.userId, userType: auth.userType };
   return guarded ?? servedByTier(call, identity, route);
 }

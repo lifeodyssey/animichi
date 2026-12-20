@@ -9,7 +9,7 @@ import { gatewayRejection, methodNotAllowed } from "../gateway/responses.ts";
 import { cacheWrite } from "./cache-write.ts";
 import { DOCS_NAMESPACE, docsAssetResponse, resolveDocsAsset } from "./docs-assets.ts";
 import { IMAGE_CACHE_CONTROL } from "./image-cache-control.ts";
-import { ASSET_ARM_METHODS, methodGate, type R2ObjectBucket } from "./private-r2-object.ts";
+import { ASSET_ARM_METHODS, methodGate, type CacheMissHook, type R2ObjectBucket } from "./private-r2-object.ts";
 
 const IMAGE_PREFIX = "/img/";
 const ENCODED_SEPARATOR = /%2f|%5c/i;
@@ -45,7 +45,7 @@ function namesTraversal(imagePath: string): boolean {
  * segment is refused before routing, and a second encoding level with it. The
  * runtime has already resolved the dot segments of the request line itself, so
  * this is the last boundary at which the path is still ours to judge. */
-function imagePathOf(request: Request): string | null {
+export function imagePathOf(request: Request): string | null {
   const pathname = new URL(request.url).pathname;
   if (!pathname.startsWith(IMAGE_PREFIX)) return null;
   const imagePath = pathname.slice(IMAGE_PREFIX.length);
@@ -110,11 +110,12 @@ async function imageResponse(imagePath: string, request: Request): Promise<Respo
  * refused here — it is never a reason to consult the origin. */
 function sourceResponse(
   request: Request, imagePath: string, docsAssets: R2ObjectBucket | undefined, ctx: WorkerExecutionContext,
+  onCacheMiss?: CacheMissHook,
 ): Promise<Response> {
   const docs = resolveDocsAsset(imagePath);
   if (docs.kind === "refused") return Promise.resolve(refusedPath());
-  if (docs.kind === "asset") return docsAssetResponse(request, docs.asset, docsAssets, ctx);
-  return proxiedImageResponse(request, imagePath, ctx);
+  if (docs.kind === "asset") return docsAssetResponse(request, docs.asset, docsAssets, ctx, onCacheMiss);
+  return proxiedImageResponse(request, imagePath, ctx, onCacheMiss);
 }
 
 /** Image proxy + cache. `/img/<path>` is served from one of two sources: an
@@ -122,10 +123,10 @@ function sourceResponse(
  * or `image.anitabi.cn` (ported from entry.js), which answers GET, HEAD and
  * OPTIONS only. */
 export async function handleImageProxy(
-  request: Request, ctx: WorkerExecutionContext, docsAssets?: R2ObjectBucket,
+  request: Request, ctx: WorkerExecutionContext, docsAssets?: R2ObjectBucket, onCacheMiss?: CacheMissHook,
 ): Promise<Response> {
   const imagePath = imagePathOf(request);
-  return imagePath === null ? refusedPath() : sourceResponse(request, imagePath, docsAssets, ctx);
+  return imagePath === null ? refusedPath() : sourceResponse(request, imagePath, docsAssets, ctx, onCacheMiss);
 }
 
 /** What the origin arm answers a method it does not serve: the shared 405,
@@ -137,13 +138,19 @@ function refusedMethod(): Response {
 /** The Anitabi origin arm: its method gate, the asset arms' own, in front of
  * its cache, and its cache in front of the origin. An OPTIONS is answered with
  * the preflight the private asset arms answer, and never reaches the origin. */
-async function proxiedImageResponse(request: Request, imagePath: string, ctx: WorkerExecutionContext): Promise<Response> {
+async function proxiedImageResponse(
+  request: Request, imagePath: string, ctx: WorkerExecutionContext, onCacheMiss?: CacheMissHook,
+): Promise<Response> {
   const gated = methodGate(request, IMAGE_CACHE_CONTROL, refusedMethod);
   if (gated) return gated;
   const cacheKey = new Request(request.url, request);
   const cache: Cache = caches.default;
   const cached: Response | undefined = await cache.match(cacheKey);
   if (cached) return cached;
+  if (onCacheMiss !== undefined) {
+    const refused = await onCacheMiss();
+    if (refused !== null) return refused;
+  }
   const response = await imageResponse(imagePath, request);
   if (response.ok) cacheWrite(ctx, cache.put(cacheKey, response.clone()), "edge_image_cache_write_failed");
   return response;
