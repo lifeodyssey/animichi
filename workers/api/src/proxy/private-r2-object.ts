@@ -147,8 +147,19 @@ const setEntityHeaders = (headers: Headers, asset: R2Asset, object: R2Object): v
   if (object.httpMetadata?.contentEncoding) headers.set("Content-Encoding", object.httpMetadata.contentEncoding);
 };
 
+/** The security framing every served private object carries: the stored bytes
+ * render inert when they are navigated to directly, whatever their content
+ * type claims. The edge cache stores bytes, not policy — entries written
+ * before this framing shipped carry whatever headers they had, so a hit is
+ * re-framed rather than trusted, exactly as a fresh read is framed. */
+const OBJECT_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "sandbox",
+};
+
 const objectHeaders = (read: R2AssetRead, object: R2Object): Headers => {
   const headers = responseHeaders(read.request, read.policy.cacheControl);
+  for (const [name, value] of Object.entries(OBJECT_SECURITY_HEADERS)) headers.set(name, value);
   headers.set("Accept-Ranges", "bytes");
   setEntityHeaders(headers, read.asset, object);
   setRangeHeaders(headers, object, read.decision);
@@ -182,7 +193,9 @@ const cachedResponse = async (read: R2AssetRead): Promise<Response | null> => {
   const storage = read.decision.kind === "whole" ? edgeCache() : null;
   const hit = storage === null ? null : await storage.match(cacheKey(read.request));
   if (!hit) return null;
-  return new Response(read.request.method === "HEAD" ? null : hit.body, { status: hit.status, headers: hit.headers });
+  const headers = new Headers(hit.headers);
+  for (const [name, value] of Object.entries(OBJECT_SECURITY_HEADERS)) headers.set(name, value);
+  return new Response(read.request.method === "HEAD" ? null : hit.body, { status: hit.status, headers });
 };
 
 const cachePut = (read: R2AssetRead, response: Response): void => {

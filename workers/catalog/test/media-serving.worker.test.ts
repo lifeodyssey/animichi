@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { ANITABI_THUMBNAIL_PLAN } from "@animichi/contract/anitabi-display";
-import { catalogClient, type CatalogPrisma } from "../src/db/prisma";
-import { serveImage, type ImageFetchLike } from "../src/media/img";
-import { makeImageBucketStub } from "./media-doubles";
+import { serveImage } from "../src/media/img";
+import { makeImageBucketStub, makeMediaQuery, stubOrigin } from "./media-doubles";
 
 /**
  * Security boundary of `serveImage` (`src/media/img.ts`): raster Content-Type
@@ -10,43 +9,6 @@ import { makeImageBucketStub } from "./media-doubles";
  * nosniff` and `Content-Security-Policy: sandbox` on every served image.
  */
 
-const sql = catalogClient().sql;
-
-/** Minimal CatalogPrisma fake answering the three queries `serveImage` issues. */
-function makeMediaQuery(
-  asset: { r2_key: string | null; tombstoned: boolean } | null,
-  pointImage: string | null,
-): { query: CatalogPrisma; writes: number[] } {
-  const writes: number[] = [];
-  let selectCount = 0;
-  const executor = {
-    query: (plan: { ast: { kind: string } }) => {
-      if (plan.ast.kind !== "select") {
-        writes.push(1);
-        return Promise.resolve([]);
-      }
-      selectCount += 1;
-      if (selectCount === 1) return Promise.resolve(asset ? [asset] : []);
-      return Promise.resolve(pointImage ? [{ image: pointImage }] : []);
-    },
-  };
-  return { query: { builder: sql, executor } as unknown as CatalogPrisma, writes };
-}
-
-function stubOrigin(
-  status: number,
-  contentType: string | null,
-  body?: { cancel(): Promise<unknown> },
-): ImageFetchLike {
-  const bytes = new Uint8Array([1, 2, 3]);
-  return () => Promise.resolve({
-    ok: status >= 200 && status < 300,
-    status,
-    headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? contentType : null) },
-    body,
-    arrayBuffer: () => Promise.resolve(bytes.buffer.slice(0)),
-  });
-}
 
 describe("serveImage raster Content-Type allowlist and security headers", () => {
   it.each([
@@ -93,13 +55,16 @@ describe("serveImage cached R2 validation and upstream status handling", () => {
     expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
   });
 
-  it("rejects a cached R2 object whose stored contentType is disallowed", async () => {
-    const { query } = makeMediaQuery({ r2_key: "points/p-svg", tombstoned: false }, null);
+  it("never serves a cached R2 object whose stored contentType is disallowed: it re-pulls, and answers 502 when the healing pull fails", async () => {
+    const { query, writes } = makeMediaQuery({ r2_key: "points/p-svg", tombstoned: false }, "https://image.anitabi.cn/retry.jpg");
     const { bucket, store } = makeImageBucketStub();
     store.set("points/p-svg", { body: new Uint8Array([1]).buffer, contentType: "image/svg+xml" });
     const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(500, null) }, "p-svg", ANITABI_THUMBNAIL_PLAN);
     expect(res.status).toBe(502);
     expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(writes).toHaveLength(0);
+    // The stored svg bytes were never the answer in any of this: a 502 is the
+    // upstream's failure, not the dirtied object dressed up as a response.
   });
 
   it("tombstones and cancels the body when origin responds 404", async () => {

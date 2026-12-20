@@ -11,6 +11,25 @@ import { DOCS_NAMESPACE, docsAssetResponse, resolveDocsAsset } from "./docs-asse
 import { IMAGE_CACHE_CONTROL } from "./image-cache-control.ts";
 import { ASSET_ARM_METHODS, methodGate, type CacheMissHook, type R2ObjectBucket } from "./private-r2-object.ts";
 
+/** One upstream exchange's bound, in milliseconds, carried by the fetch's
+ * `AbortSignal.timeout`. The signal bounds the WHOLE exchange: connection,
+ * response headers, and — because the body is STREAMED straight through —
+ * the body itself, which a stalled origin has aborted mid-stream rather than
+ * allowed to hold one of the invocation's connections open forever.
+ *
+ * What that means for the two failure shapes, exactly:
+ * - A failure BEFORE headers (timeout, DNS, transport) rejects the fetch
+ *   promise: it resolves here to null and is answered with the static 502
+ *   envelope, before anything is committed.
+ * - A failure AFTER headers — a truncated or stalled body — cannot become a
+ *   502: the 200 has been committed and the bytes are already flowing. That
+ *   is the deliberate price of streaming: large images are never buffered
+ *   whole in Worker memory. The timeout still owns the stream, so a stalled
+ *   body is aborted rather than hung; the caller sees a truncated response,
+ *   and the edge cache never stores it — `cache.put` rejects with the errored
+ *   body, `cacheWrite` records the failure, and the next read re-fetches. */
+export const IMAGE_ORIGIN_FETCH_TIMEOUT_MS = 12_000;
+
 const IMAGE_PREFIX = "/img/";
 const ENCODED_SEPARATOR = /%2f|%5c/i;
 const RASTER_IMAGE_TYPES = new Set([
@@ -103,13 +122,20 @@ function imageRejection(code: string, status: number, message: string): Response
   return response;
 }
 
+/** The security framing every served image carries, fresh or cached: the
+ * sniffing refusal and the sandbox that keep a raster payload inert when it is
+ * navigated to directly. Two static single headers. */
+const IMAGE_SECURITY_HEADERS: Readonly<Record<string, string>> = {
+  "X-Content-Type-Options": "nosniff",
+  "Content-Security-Policy": "sandbox",
+};
+
 function imageHeaders(upstream: Response, contentType: string): Headers {
   const headers = new Headers({
     "Content-Type": contentType,
     "Cache-Control": IMAGE_CACHE_CONTROL,
     "Access-Control-Allow-Origin": "*",
-    "X-Content-Type-Options": "nosniff",
-    "Content-Security-Policy": "sandbox",
+    ...IMAGE_SECURITY_HEADERS,
   });
   for (const name of PASSTHROUGH_HEADERS) {
     const value = upstream.headers.get(name);
@@ -118,9 +144,40 @@ function imageHeaders(upstream: Response, contentType: string): Headers {
   return headers;
 }
 
-async function fetchImage(imagePath: string, plan: AnitabiImagePlan): Promise<Response> {
+/** The hit today's policy makes of a cached entry, or null when the entry is
+ * not fit to serve. The cache is a byte store, not a policy engine: entries
+ * written before the raster allowlist and the security framing shipped carry
+ * whatever headers they were stored with, so a hit is re-judged against the
+ * SAME allowlist a fresh fetch answers through, and re-framed with today's
+ * security headers. An entry whose stored Content-Type is not a raster type —
+ * one written before the allowlist existed, or an upstream drift a former
+ * policy admitted — is refused rather than served: the hit is no hit at all,
+ * and the read falls through to the origin, which re-validates and overwrites
+ * the entry with today's framing.
+ *
+ * A fit entry costs exactly what a hit cost before: no quota, no origin work. */
+async function safeCachedHit(cached: Response): Promise<Response | null> {
+  const contentType = rasterContentType(cached.headers.get("Content-Type"));
+  if (contentType === null) {
+    await cancelUpstreamBody(cached);
+    return null;
+  }
+  return new Response(cached.body, {
+    status: cached.status,
+    headers: imageHeaders(cached, contentType),
+  });
+}
+
+/** One upstream fetch, bounded by the named timeout and never throwing —
+ * for the part of the exchange BEFORE response headers. A pre-headers
+ * timeout, DNS failure or transport error all resolve to null, which the
+ * caller answers with the same static 502 envelope a bad status gets; a body
+ * that fails after headers is the streaming contract documented on
+ * `IMAGE_ORIGIN_FETCH_TIMEOUT_MS`, never this promise. */
+async function fetchImage(imagePath: string, plan: AnitabiImagePlan): Promise<Response | null> {
   const url = withAnitabiImagePlan(`https://image.anitabi.cn/${imagePath}`, plan);
-  return fetch(url, { headers: { "User-Agent": ANITABI_USER_AGENT }, redirect: "manual" });
+  const init = { headers: { "User-Agent": ANITABI_USER_AGENT }, redirect: "manual" as const, signal: AbortSignal.timeout(IMAGE_ORIGIN_FETCH_TIMEOUT_MS) };
+  return fetch(url, init).catch(() => null);
 }
 
 async function upstreamError(upstream: Response): Promise<Response> {
@@ -144,6 +201,7 @@ async function imageResponse(imagePath: string, request: Request): Promise<Respo
   const plan = parseAnitabiImagePlan(new URL(request.url).searchParams.get("plan"));
   if (plan === null) return refusedFullResolution();
   const upstream = await fetchImage(imagePath, plan);
+  if (upstream === null) return imageRejection("image_upstream_error", 502, "The image origin returned an invalid response.");
   return upstream.ok ? await cacheableResponse(upstream) : await upstreamError(upstream);
 }
 
@@ -188,12 +246,19 @@ async function proxiedImageResponse(
   const cacheKey = new Request(request.url, request);
   const cache: Cache = caches.default;
   const cached: Response | undefined = await cache.match(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    const hit = await safeCachedHit(cached);
+    if (hit !== null) return hit;
+  }
   if (onCacheMiss !== undefined) {
     const refused = await onCacheMiss();
     if (refused !== null) return refused;
   }
   const response = await imageResponse(imagePath, request);
+  // A streamed body that fails after headers makes the cache PUT reject as
+  // the clone is consumed; `cacheWrite` catches exactly that rejection into
+  // its own record, so the waitUntil promise settles cleanly and the errored
+  // bytes are never the entry a later hit would serve.
   if (response.ok) cacheWrite(ctx, cache.put(cacheKey, response.clone()), "edge_image_cache_write_failed");
   return response;
 }

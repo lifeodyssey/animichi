@@ -5,6 +5,7 @@
  * use them (`.claude/rules/naming-ownership.md`).
  */
 import type { ImageFetchLike } from "../src/media/img";
+import { catalogClient, type CatalogPrisma } from "../src/db/prisma";
 import { unanswered } from "./fakes/unanswered-request";
 
 /** What the stub bucket holds for one key. */
@@ -121,4 +122,45 @@ function heldOrigin(answer: (signal: AbortSignal) => ReturnType<ImageFetchLike>)
     return answer(signal);
   };
   return { fetchImpl, reached, urls };
+}
+
+const sql = catalogClient().sql;
+
+/** Minimal CatalogPrisma fake for one serving scenario: its SELECTs are
+ * answered from a fixed queue in the order the scenario's contract issues
+ * them — the asset row first, the point image second — and nothing about the
+ * answer depends on the query's content. A write is counted, never answered
+ * with rows. */
+export function makeMediaQuery(
+  asset: { r2_key: string | null; tombstoned: boolean } | null,
+  pointImage: string | null,
+): { query: CatalogPrisma; writes: number[] } {
+  const writes: number[] = [];
+  const selects = [asset ? [asset] : [], pointImage ? [{ image: pointImage }] : []];
+  const executor = {
+    query: (plan: { ast: { kind: string } }) => {
+      if (plan.ast.kind !== "select") {
+        writes.push(1);
+        return Promise.resolve([]);
+      }
+      return Promise.resolve(selects.shift() ?? []);
+    },
+  };
+  return { query: { builder: sql, executor } as unknown as CatalogPrisma, writes };
+}
+
+
+export function stubOrigin(
+  status: number,
+  contentType: string | null,
+  body?: { cancel(): Promise<unknown> },
+): ImageFetchLike {
+  const bytes = new Uint8Array([1, 2, 3]);
+  return () => Promise.resolve({
+    ok: status >= 200 && status < 300,
+    status,
+    headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? contentType : null) },
+    body,
+    arrayBuffer: () => Promise.resolve(bytes.buffer.slice(0)),
+  });
 }
