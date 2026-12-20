@@ -69,7 +69,7 @@ export async function previewPrisma(dsn: string, ref: string, directory = PRISMA
 }
 
 /** Prisma owns graph traversal, locking and markers. Its runner wraps an apply in one transaction.
- * pi-session-neon's `drop-cluster-version-tables.db.test.ts` pins the rollback for one migration;
+ * db-schema's `drop-cluster-version-tables.db.test.ts` pins the rollback for one migration;
  * applies of several migrations or contract spaces are read from the runner, not tested. */
 export async function migratePrisma(dsn: string, ref: string, directory = PRISMA_MIGRATIONS_DIR): Promise<NativeResult<PrismaReceipt>> {
   assertDirectDsn(dsn);

@@ -1,4 +1,4 @@
-import contract from "@animichi/pi-session-neon/contract";
+import contract from "@animichi/db-schema/contract";
 import { snapshotStore } from "./prisma-first-use";
 
 export const PRISMA_TARGET = contract.storage.storageHash;

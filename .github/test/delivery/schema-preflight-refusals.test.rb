@@ -35,7 +35,7 @@ class ReleaseSchemaGateTest < SchemaPreflightCase
   end
 
   def test_native_preflight_reads_the_real_generated_contract
-    source = File.expand_path('../../../packages/pi-session-neon/src/contract.json', __dir__)
+    source = File.expand_path('../../../packages/db-schema/src/contract.json', __dir__)
     FileUtils.cp(source, File.join(@directory, 'release/migrator/bundle/contract.json'))
     target = JSON.parse(File.read(source)).fetch('storage').fetch('storageHash')
     @served['prismaTarget'] = target

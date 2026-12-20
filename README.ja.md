@@ -62,8 +62,8 @@ make check-full
 
 ## データベースマイグレーション
 
-Neon データ面のスキーマは `packages/pi-session-neon/src/contract.prisma` で宣言し、
-`packages/pi-session-neon/migrations/` の 1 本の Prisma 8 チェーンとして版管理します。生成物は
+Neon データ面のスキーマは `packages/db-schema/src/contract.prisma` で宣言し、
+`packages/db-schema/migrations/` の 1 本の Prisma 8 チェーンとして版管理します。生成物は
 マイグレーションと同じ変更で再生成してください。Worker は独自のスキーマを持ちません。
 このチェーンが生成する contract がこのデータ面の唯一の地図です（#1633）。`supabase/` は
 アーカイブ対象の歴史的 Supabase マイグレーションツリー（issue #1000）で、適用されず

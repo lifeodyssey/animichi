@@ -19,7 +19,7 @@ import { URL, fileURLToPath } from "node:url";
 // test-type: unit (reads the checked-in migration modules; no network, no clock, no mocks).
 
 const ROOT = fileURLToPath(new URL("../../../", import.meta.url));
-const CHAIN = `${ROOT}packages/pi-session-neon/migrations/app/`;
+const CHAIN = `${ROOT}packages/db-schema/migrations/app/`;
 const RUNTIME_ROLES = ["catalog_svc", "users_svc", "agent_svc", "jobs_svc", "readonly"];
 
 /** Every authored module of the chain, joined: the emitted `ops.json` beside them is derived

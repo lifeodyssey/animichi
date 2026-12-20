@@ -1,5 +1,5 @@
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
-import type { Contract } from "@animichi/pi-session-neon/types";
+import type { Contract } from "@animichi/db-schema/types";
 
 const PAGE_SIZE = 50;
 

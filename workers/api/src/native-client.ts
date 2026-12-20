@@ -21,8 +21,8 @@
  * deploy starts new isolates.
  */
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
-import contractJson from "@animichi/pi-session-neon/contract" with { type: "json" };
-import type { Contract } from "@animichi/pi-session-neon/types";
+import contractJson from "@animichi/db-schema/contract" with { type: "json" };
+import type { Contract } from "@animichi/db-schema/types";
 
 type NativeClientFactory = (url: string) => PostgresClient<Contract>;
 

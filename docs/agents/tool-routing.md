@@ -18,7 +18,7 @@ Read before picking a skill, an MCP server or a dispatch channel for a task.
 
   | Server | Use it for |
   |---|---|
-  | Neon (`mcp__Neon__*`) | The **data plane** (catalog/user tables). Prisma 8 owns the schema — one chain in `packages/pi-session-neon/migrations/` is the whole migration authority (#1636) — and since #1633 every catalog/users query is a builder plan over that contract. Branch/query Neon. |
+  | Neon (`mcp__Neon__*`) | The **data plane** (catalog/user tables). Prisma 8 owns the schema — one chain in `packages/db-schema/migrations/` is the whole migration authority (#1636) — and since #1633 every catalog/users query is a builder plan over that contract. Branch/query Neon. |
   | Cloudflare (`cloudflare-*`) | Workers/Wrangler docs, bindings, builds, observability for the api/catalog Workers. |
   | context7 | Current library docs for the exact stack (Hono, Prisma 8, oRPC, AI SDK, TanStack Start). Prefer over memory. |
   | serena | LSP-backed semantic code nav/edits when codegraph isn't enough. |
