@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import { ExecutionWitness } from "@animichi/agent/execution-witness";
 import type { RunFailureReason } from "@animichi/contract/session-history-contract";
 import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
@@ -24,7 +25,7 @@ function toolOutput(id: string, name: string, details: unknown, isError: boolean
 }
 function toolBadge(id: string, name: string, details: unknown, isError: boolean, scrub: SecretScrub): UIMessageChunk[] {
   if (name === "respond") return [];
-  return isError ? [{ type: "tool-output-error", toolCallId: id, errorText: SAFE_FAILURE }] : [{ type: "tool-output-available", toolCallId: id, output: publicValue(details, scrub) }];
+  return isError ? [{ type: "tool-output-error", toolCallId: id, errorText: SAFE_FAILURE }] : [{ type: "tool-output-available", toolCallId: id, output: publicValue(sanitizePersistedOriginUrls(details), scrub) }];
 }
 /** Every answer reuses the fixed "response" id, so the client merges repeats and the newest one wins. */
 function toolAnswer(name: string, details: unknown, isError: boolean, sessionId: string, scrub: SecretScrub): UIMessageChunk[] {

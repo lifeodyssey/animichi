@@ -2,7 +2,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { AnimeOverviewCircle, LatLng } from "@animichi/contract";
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { attachMapLibre, mountMapLibre, type MapLibreHandle, type MapLibreMountOptions } from "../maplibre/maplibre-adapter";
-import { createMapStyle } from "../map-spike/map-style";
+import { createMapStyle } from "../../lib/map/map-style";
 import { closeUp, overview, type BasemapView } from "./basemap-camera";
 import type { PointPlacement } from "./bubble-geometry";
 

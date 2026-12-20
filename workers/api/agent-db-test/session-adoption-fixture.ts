@@ -5,7 +5,7 @@
 import { before, beforeEach } from "node:test";
 import type { PostgresClient } from "@prisma/orm-postgres/runtime";
 import pg from "pg";
-import type { Contract } from "@animichi/pi-session-neon/types";
+import type { Contract } from "@animichi/db-schema/types";
 import { handleSessionAdopt, ADOPT_TURN_KEY_PREFIX } from "../src/identity/session-adopt.ts";
 import { TEST_ANON_SECRET } from "../test/doubles/signed-anonymous-cookie.ts";
 import { laneClient, laneDsn, lanePool } from "./lane-contract-database.ts";

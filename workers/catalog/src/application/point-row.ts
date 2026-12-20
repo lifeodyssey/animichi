@@ -13,6 +13,7 @@
  * title, title_cn and cover_url arrive only from the reads that join `bangumi`.
  */
 
+import { parseHttpUrl } from "@animichi/contract/anitabi-display";
 import { optional } from "./optional";
 import type { Point } from "../types";
 
@@ -57,6 +58,6 @@ function optionalFields(row: PointRow): Partial<Point> {
   return optional({
     name_cn: row.name_cn, episode: row.episode, time_seconds: row.time_seconds,
     title: row.title, title_cn: row.title_cn, cover_url: row.cover_url,
-    city: row.city, origin: row.origin, origin_url: row.origin_url,
+    city: row.city, origin: row.origin, origin_url: parseHttpUrl(row.origin_url),
   });
 }

@@ -12,9 +12,9 @@
 OLD_HASH="$(printf 'e%.0s' {1..64})"
 OLD_AT="2026-11-20T03:55:12.345678Z"
 OLD_BACKUP="staging-before-rebuild-${OLD_HASH:0:12}"
-CHAIN_FIRST="$(jq -r .to "$(printf '%s\n' "$ROOT"/packages/pi-session-neon/migrations/app/*/migration.json | head -1)")"
+CHAIN_FIRST="$(jq -r .to "$(printf '%s\n' "$ROOT"/packages/db-schema/migrations/app/*/migration.json | head -1)")"
 # The directory of the edge into the committed head, the edge today's marker stands at.
-HEAD_STEP="$(basename "$(dirname "$(printf '%s\n' "$ROOT"/packages/pi-session-neon/migrations/app/*/migration.json | tail -1)")")"
+HEAD_STEP="$(basename "$(dirname "$(printf '%s\n' "$ROOT"/packages/db-schema/migrations/app/*/migration.json | tail -1)")")"
 # What staging's `public` holds since the chain built it (#1915): the chain's tables, migrator's, in
 # the schema the September rebuild recreated as neondb_owner's, with rows in a table the 2026-09-18
 # approval never named — so the Atlas path's approved rows would refuse them.
@@ -81,7 +81,7 @@ expect "and the chain's table stands" works "$(relation public.works)"
 # the owner's rebuild record for the wrong reason.
 new_case "today's marker, with the manifest of the edge into it emptied" "$(prisma_contract "$CHAIN_HEAD" 2026-11-20T03:55:00Z 0) $CHAIN_PUBLIC"
 GRAPH="$WORK/graph-$CASE_DB"
-cp -R "$ROOT/packages/pi-session-neon/migrations/app" "$GRAPH"
+cp -R "$ROOT/packages/db-schema/migrations/app" "$GRAPH"
 : > "$GRAPH/$HEAD_STEP/migration.json"
 run_script_recorded 1 "$WORK/no-record-$CASE_DB" "$GRAPH"
 expect "and it names the manifest it cannot read" yes "$(said "refusing reset: $GRAPH/$HEAD_STEP/migration.json is not one migration edge")"

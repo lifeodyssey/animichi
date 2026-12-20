@@ -7,9 +7,11 @@
 /**
  * Cross-feature runtime edges that predate this gate. Every entry is one
  * "shared map primitive" hop: chat maps reuse `bubble-map` geometry/controller
- * (#842 documented exception), and bubble-map/map-spike both mount the shared
- * `maplibre-adapter` + map-style primitives. The #842 `src/lib/map/` extract
- * deletes this list. Paths are src-relative, extensionless. There is no
+ * (#842 documented exception), and bubble-map mounts the shared
+ * `maplibre-adapter`. The shared map style itself completed the #842
+ * `src/lib/map/` extract in FE-T0 (the retired map-spike demo was its only
+ * other consumer), which is why no map-style edge appears here anymore.
+ * Paths are src-relative, extensionless. There is no
  * feature→UI list: shared UI primitives are themselves feature-owned — the
  * turnstile gate stays inside chat, and the magic-link login wall moved to the
  * independent `features/auth/ui` boundary (SHARED_UI_FEATURE) that any feature
@@ -21,9 +23,7 @@ export const MAP_PRIMITIVE_EDGES: readonly string[] = [
   "features/chat/components/SearchMap.tsx -> features/bubble-map/bubble-geometry",
   "features/chat/components/SearchMap.tsx -> features/bubble-map/bubble-map-controller",
   "features/chat/components/SearchResult.tsx -> features/bubble-map/bubble-map-controller",
-  "features/bubble-map/bubble-map-controller.ts -> features/map-spike/map-style",
   "features/bubble-map/bubble-map-controller.ts -> features/maplibre/maplibre-adapter",
-  "features/map-spike/map-controller.ts -> features/maplibre/maplibre-adapter",
 ];
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createMapStyle, createOfflineMapStyle } from "../../src/features/map-spike/map-style";
+import { createMapStyle, createOfflineMapStyle } from "../../src/lib/map/map-style";
 
 const source = (style: ReturnType<typeof createMapStyle>) => {
   return style.sources.protomaps;

@@ -19,6 +19,7 @@
  * keys (`titleCn`, `coverUrl`, `bangumiId`, …) — the shape every reader of a
  * published snapshot already has, not a rename.
  */
+import { parseHttpUrl } from "@animichi/contract/anitabi-display";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { jsonToArrayBuffer } from "./bytes";
@@ -172,7 +173,8 @@ function worksPlan(query: CatalogPrisma): SqlOrmPlan {
 }
 
 async function readPoints(query: CatalogPrisma): Promise<readonly ExportedSpotRow[]> {
-  return query.executor.query(pointsPlan(query));
+  const rows = await query.executor.query(pointsPlan(query));
+  return rows.map((row) => ({ ...row, originUrl: parseHttpUrl(row.originUrl) }));
 }
 
 /** The spot row: `latitude`/`longitude` are generated columns on this plane, and read back here. */

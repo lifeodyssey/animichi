@@ -36,8 +36,12 @@ describe("P1-1: concurrent saves collapse to one request", () => {
     const { result } = renderHook(() => useSavedRoute(request));
     const first = result.current.save(INPUT);
     const second = result.current.save(INPUT);
+    // useMutation starts the mutationFn asynchronously, so the held promise —
+    // and with it the real `release` — exists one microtask after the tap.
+    await vi.waitFor(() => { expect(request).toHaveBeenCalledTimes(1); });
     release();
-    await Promise.all([first, second]);
+    expect(await first).toBe("saved");
+    expect(await second).toBe("saving");
     expect(request).toHaveBeenCalledTimes(1);
   });
 });

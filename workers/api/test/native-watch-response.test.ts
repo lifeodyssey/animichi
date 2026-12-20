@@ -1,4 +1,5 @@
 import { ChatResponseDataPart } from "@animichi/contract";
+import type { LaneSnapshot } from "@earendil-works/pi-agent-core";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/pi-agent-core/harness/context";
@@ -6,7 +7,9 @@ import { fauxAssistantMessage, fauxToolCall } from "@earendil-works/pi-ai";
 import { respond } from "@animichi/agent/tools";
 import { fixture, harnessFor } from "../../../packages/agent/test/native-tool-fixture.ts";
 import { nativeWatchResponse } from "../src/agent/views/watch-response.ts";
+import { closurePayload, responseChunks } from "../src/agent/views/public-content.ts";
 import { SecretScrub } from "../src/agent/egress/secret-scrub.ts";
+import { snapshotChunks } from "../src/agent/views/event-chunks.ts";
 
 async function prepared() {
   const native = await fixture(() => Promise.reject(new Error("No catalog traffic expected")));
@@ -17,6 +20,24 @@ async function prepared() {
   return { ...native, harness, lane };
 }
 
+void test("legacy closure and watch replay sanitize origin_url before strict decoding", () => {
+  const rows = [{ id: "legacy-point", name: "Station", lat: 35, lng: 139, screenshot_url: "", origin_url: "javascript:alert(1)" }];
+  const answer = { intent: "search_bangumi" as const, success: true, message: "Search", data: { results: { rows } } };
+  const details = { closure: answer };
+  const closure = closurePayload(details) as Record<string, unknown> | undefined;
+  assert.ok(closure);
+  assert.doesNotMatch(JSON.stringify(closure), /javascript:/);
+  const response = responseChunks(answer, "session", new SecretScrub());
+  assert.equal(response.some((chunk) => chunk.type === "error"), false);
+  const entry = { id: "entry", parentId: null, seq: 1, timestamp: 0, type: "message" as const,
+    message: { role: "toolResult" as const, toolCallId: "call", toolName: "search_bangumi", isError: false,
+      timestamp: 0, content: [], details } };
+  const snapshot = { transcript: [entry], lastResult: { operationId: "operation", tipId: "entry", fromTipId: null } } as unknown as LaneSnapshot;
+  const replay = snapshotChunks(snapshot, "session", "operation", new SecretScrub());
+  assert.equal(replay.some((chunk) => chunk.type === "error"), false);
+  assert.doesNotMatch(JSON.stringify(replay), /javascript:/);
+  assert.equal(replay.some((chunk) => chunk.type === "tool-output-available"), true);
+});
 void test("native snapshot/live pairing emits the actual respond answer using AI SDK framing", async () => {
   const { harness, lane } = await prepared();
   const watch = await lane.watch(BACKGROUND_CONTEXT);

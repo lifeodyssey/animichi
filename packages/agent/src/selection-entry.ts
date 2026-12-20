@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import type { Entry, EntryProjector } from "@earendil-works/pi-agent-core/harness/session";
 import { z } from "zod";
 import { SelectionResult } from "./selection-result.ts";
@@ -12,7 +13,7 @@ export function selectionEntryData(requestKey: string, result: SelectionResult) 
 
 export function readSelectionEntry(entry: Entry): SelectionEntry | undefined {
   if (entry.type !== "custom" || entry.customType !== SELECTION_ENTRY) return undefined;
-  return SelectionEntry.parse(entry.data);
+  return SelectionEntry.parse(sanitizePersistedOriginUrls(entry.data));
 }
 
 /** Native context projection only; the persisted record remains a server-origin custom entry. */

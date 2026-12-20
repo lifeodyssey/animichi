@@ -19,10 +19,10 @@ it("copies the complete native graph and contract without translating their byte
   const directory = await mkdtemp(join(tmpdir(), "native-migration-assets-"));
   temporary.push(directory);
   await prepareMigrations(directory);
-  const source = fileURLToPath(import.meta.resolve("@animichi/pi-session-neon/migrations"));
+  const source = fileURLToPath(import.meta.resolve("@animichi/db-schema/migrations"));
   expect(await snapshot(join(directory, "migrations"))).toEqual(await snapshot(source));
   expect(await readFile(join(directory, "contract.json"), "utf8")).toBe(
-    await readFile(fileURLToPath(import.meta.resolve("@animichi/pi-session-neon/contract")), "utf8"));
+    await readFile(fileURLToPath(import.meta.resolve("@animichi/db-schema/contract")), "utf8"));
 });
 
 it("refuses to overwrite an already prepared migration graph", async () => {

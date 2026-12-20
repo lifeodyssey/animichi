@@ -1,3 +1,4 @@
+import { sanitizePersistedOriginUrls } from "@animichi/contract/anitabi-display";
 import { ChatResponseDataPart } from "@animichi/contract";
 import type { AgentHarnessTool } from "@earendil-works/pi-agent-core";
 import type { Entry } from "@earendil-works/pi-agent-core/harness/session";
@@ -29,7 +30,7 @@ function answer(params: Static<typeof parameters>, entries: Entry[], locale: str
 }
 function search(message: string, entries: Entry[], locale: string) {
   const latest = entries.find((entry) => isToolResult(entry, ["search_bangumi", "search_nearby"]));
-  const result = SearchResultDetails.safeParse(latest?.type === "message" && latest.message.role === "toolResult" ? latest.message.details : undefined);
+  const result = SearchResultDetails.safeParse(sanitizePersistedOriginUrls(latest?.type === "message" && latest.message.role === "toolResult" ? latest.message.details : undefined));
   if (!result.success) throw new Error("search requires a successful search result in this turn");
   if (result.data.partial && result.data.rows.length === 0) return partialClosureAnswer(locale, []);
   return { intent: result.data.kind === "nearby" ? "search_nearby" : "search_bangumi", message,
@@ -37,10 +38,10 @@ function search(message: string, entries: Entry[], locale: string) {
 }
 function route(message: string, turn: Entry[], locale: string) {
   const latest = turn.find((entry) => isToolResult(entry, ["plan_route"]));
-  const result = RouteDetails.safeParse(latest?.type === "message" && latest.message.role === "toolResult" ? latest.message.details : undefined);
+  const result = RouteDetails.safeParse(sanitizePersistedOriginUrls(latest?.type === "message" && latest.message.role === "toolResult" ? latest.message.details : undefined));
   if (result.success) return { intent: "plan_route", message, data: { itinerary: result.data.itinerary } };
   const partialEntry = turn.find((entry) => isToolResult(entry, ["search_bangumi", "search_nearby"]));
-  const partial = SearchResultDetails.safeParse(partialEntry?.type === "message" && partialEntry.message.role === "toolResult" ? partialEntry.message.details : undefined);
+  const partial = SearchResultDetails.safeParse(sanitizePersistedOriginUrls(partialEntry?.type === "message" && partialEntry.message.role === "toolResult" ? partialEntry.message.details : undefined));
   if (partial.success && partial.data.partial) return searchesClosureAnswer(locale, committedSearches([...turn].reverse()));
   throw new Error("route requires a successful route result in this turn");
 }
