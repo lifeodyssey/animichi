@@ -8,6 +8,12 @@ import {
 } from "./cost-breaker.ts";
 import { z } from "zod";
 import { durableGuardStore, type GuardStore } from "./guard-store.ts";
+import { V2_CHECK_IN_OWNER_PATH, V2_CHECK_IN_PATH } from "../v2/check-in-store.ts";
+import { handleV2CheckInOwnerRequest, handleV2CheckInsRequest } from "../v2/check-in-do.ts";
+import { V2_GUEST_CLAIM_PATH } from "../v2/guest-claim-store.ts";
+import { handleV2GuestClaimRequest } from "../v2/guest-claim-do.ts";
+import { V2_SESSION_PATH } from "../v2/session-constants.ts";
+import { handleV2SessionRequest } from "../v2/session-do.ts";
 import {
   consumeRateLimit,
   parseWindowState,
@@ -27,8 +33,9 @@ import {
  * Rate-limit shards are keyed by identity (`rate:<id>`), so each check is a
  * single-key transaction on one object; the breaker latch uses one global shard.
  */
-function jsonResponse(payload: unknown): Response {
+function jsonResponse(payload: unknown, status = 200): Response {
   return new Response(JSON.stringify(payload), {
+    status,
     headers: { "Content-Type": "application/json" },
   });
 }
@@ -122,11 +129,13 @@ function reclaimWindowSeconds(applied: RateLimitConfig, fallback: RateLimitConfi
 
 export class EdgeGuard {
   private readonly storage: DurableObjectStorage;
+  private readonly sql: SqlStorage | undefined;
   private readonly store: GuardStore;
   private readonly fallback: RateLimitConfig;
 
   constructor(ctx: DurableObjectState, env: Record<string, unknown>) {
     this.storage = ctx.storage;
+    this.sql = ctx.storage.sql;
     this.store = durableGuardStore(ctx.storage);
     this.fallback = rateLimitConfigFrom(env);
   }
@@ -135,9 +144,15 @@ export class EdgeGuard {
    * the check and the reclaim alarm. A body that is not JSON rejects here,
    * before anything is stored or armed. */
   async fetch(request: Request): Promise<Response> {
-    if (!isRateLimitPath(new URL(request.url).pathname)) return handleGuardRequest(request, this.store, Date.now(), this.fallback);
+    const pathname = new URL(request.url).pathname;
+    const nowMs = Date.now();
+    if (pathname === V2_CHECK_IN_PATH) return handleV2CheckInsRequest(request, this.sql, nowMs);
+    if (pathname === V2_CHECK_IN_OWNER_PATH) return handleV2CheckInOwnerRequest(request, this.sql, nowMs);
+    if (pathname === V2_SESSION_PATH) return handleV2SessionRequest(request, this.sql, nowMs);
+    if (pathname === V2_GUEST_CLAIM_PATH) return handleV2GuestClaimRequest(request, this.sql, nowMs);
+    if (!isRateLimitPath(pathname)) return handleGuardRequest(request, this.store, nowMs, this.fallback);
     const applied = parseConfig(await request.json(), this.fallback);
-    const response = await rateLimitAnswer(this.store, Date.now(), applied);
+    const response = await rateLimitAnswer(this.store, nowMs, applied);
     await this.armReclaim(reclaimWindowSeconds(applied, this.fallback));
     return response;
   }

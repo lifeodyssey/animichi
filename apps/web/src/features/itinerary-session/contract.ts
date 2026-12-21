@@ -18,7 +18,14 @@ export type { MicroBlock } from "@animichi/contract";
 export type { SessionStreamErrorCode } from "@animichi/contract";
 
 /** Who issued a command: the visitor, the fox agent, or the host itself. */
-export type CommandOrigin = "user" | "agent" | "host";
+export type CommandOrigin =
+  | "user"
+  | "agent"
+  | "host"
+  | {
+      readonly source?: unknown;
+      readonly details?: { readonly source?: unknown };
+    };
 
 /** One colocated cluster as the Stage sees it: an anchor plus its members. */
 export interface PointClusterView {
