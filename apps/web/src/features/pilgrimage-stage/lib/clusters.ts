@@ -15,9 +15,19 @@ import {
   POINT_FOCUS_ZOOM,
 } from "./constants";
 
+/* The real ItinerarySession puts the primary stop ONLY in `anchorPoint` and
+ * the other co-located points in `memberPoints` — a single-point stop carries
+ * `memberPoints: []`. This helper is the one honest read of the pair: the
+ * anchor first, then every member, deduplicated by id so it is correct both
+ * for the real session shape and defensively for any caller that includes
+ * the anchor inside memberPoints. */
+export function clusterDistinctPoints(cluster: PointClusterView): readonly Point[] {
+  return [cluster.anchorPoint, ...cluster.memberPoints.filter((point) => point.id !== cluster.anchorPoint.id)];
+}
+
 /** Every Point of every cluster, anchors first inside each cluster, in stop order. */
 export function collectClusterPoints(clusters: readonly PointClusterView[]): readonly Point[] {
-  return clusters.flatMap((cluster) => cluster.memberPoints);
+  return clusters.flatMap((cluster) => clusterDistinctPoints(cluster));
 }
 
 /** One index per distinct Point id — duplicates inside a cluster list once. */

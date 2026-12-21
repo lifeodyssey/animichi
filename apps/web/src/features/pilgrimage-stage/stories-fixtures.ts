@@ -105,7 +105,7 @@ export function clusterOfUjiBridge(): PointClusterView {
   return {
     groupId: "group-uji-bridge",
     anchorPoint: UJI_BRIDGE,
-    memberPoints: [UJI_BRIDGE, BYODOIN],
+    memberPoints: [BYODOIN],
     swapCandidates: [BYODOIN],
     duration: { transitMinutes: 0, walkMinutes: 4, dwellMinutes: 30 },
   };
@@ -115,7 +115,7 @@ export function clusterOfShrines(): PointClusterView {
   return {
     groupId: "group-uji-shrines",
     anchorPoint: UJI_SHRINE,
-    memberPoints: [UJI_SHRINE, UJIGAMI_SHRINE],
+    memberPoints: [UJIGAMI_SHRINE],
     swapCandidates: [UJIGAMI_SHRINE, AGATA_SHRINE, UJI_BRIDGE],
     duration: { transitMinutes: 0, walkMinutes: 7, dwellMinutes: 40 },
   };
@@ -125,7 +125,7 @@ export function clusterOfStation(): PointClusterView {
   return {
     groupId: "group-keihan-uji",
     anchorPoint: KEIHAN_UJI_STATION,
-    memberPoints: [KEIHAN_UJI_STATION],
+    memberPoints: [],
     swapCandidates: [],
     duration: { transitMinutes: 12, walkMinutes: 9, dwellMinutes: 5 },
   };
@@ -135,7 +135,7 @@ export function clusterOfOmiJingu(): PointClusterView {
   return {
     groupId: "group-omi-jingu",
     anchorPoint: OMI_JINGU,
-    memberPoints: [OMI_JINGU],
+    memberPoints: [],
     swapCandidates: [],
     duration: { transitMinutes: 34, walkMinutes: 12, dwellMinutes: 60 },
   };

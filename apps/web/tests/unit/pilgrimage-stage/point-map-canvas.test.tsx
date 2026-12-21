@@ -74,6 +74,39 @@ describe("PointMapCanvas list activation branches", () => {
   });
 });
 
+describe("PointMapCanvas real session cluster shape (Thread 1 differential)", () => {
+  it("single-point stops with empty memberPoints still render in the accessible list and never in the empty state", () => {
+    render(<PointMapCanvas {...propsOf()} />);
+    expect(screen.queryByText(/no points|nothing yet|empty/i)).toBeNull();
+    const rows = screen.getAllByRole("button", { pressed: false });
+    expect(rows.length).toBeGreaterThanOrEqual(4);
+    expect(screen.getByText("京阪宇治駅")).toBeTruthy();
+  });
+
+  it("the map input receives every anchor even when memberPoints is empty", async () => {
+    const surface = fakeMapSurface();
+    const syncSpy = vi.spyOn(surface, "syncPoints");
+    render(<PointMapCanvas {...propsOf({ mapSurface: surface })} />);
+    await waitFor(() => { expect(syncSpy).toHaveBeenCalled(); });
+    const lastCall = syncSpy.mock.calls[syncSpy.mock.calls.length - 1];
+    const syncedPoints = lastCall?.[0] as readonly { id: string }[];
+    expect(syncedPoints.some((point) => point.id === "point-keihan-uji")).toBe(true);
+    expect(syncedPoints.some((point) => point.id === "point-omi-jingu")).toBe(true);
+  });
+});
+
+describe("PointMapCanvas error overlay reachability (Thread 2 differential)", () => {
+  it("the retry button lifts above the absolute map layer and receives the click", async () => {
+    const onRetry = vi.fn();
+    render(<PointMapCanvas {...propsOf({ clusters: [], error: "upstream_unavailable", onRetry })} />);
+    const retry = screen.getByRole("button", { name: "Try again" });
+    const overlay = retry.closest("div.relative");
+    expect(overlay?.className ?? "").toContain("z-10");
+    await userEvent.click(retry);
+    expect(onRetry).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("PointMapCanvas map seam", () => {
   it("mounts the surface once and unmounts on cleanup", async () => {
     const surface = fakeMapSurface();

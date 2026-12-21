@@ -10,7 +10,7 @@
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { UNDO_WINDOW_MS, UndoBanner } from "../../../src/components/ui/UndoBanner";
+import { UNDO_WINDOW_MS, UndoBanner, usePressUndo } from "../../../src/components/ui/UndoBanner";
 
 afterEach(cleanup);
 
@@ -100,5 +100,49 @@ describe("UndoBanner mutual exclusivity", () => {
     expect(secondExpire).toHaveBeenCalledTimes(1);
     expect(firstExpire).not.toHaveBeenCalled();
     vi.useRealTimers();
+  });
+});
+
+describe("UndoBanner disabled (host surface disabled)", () => {
+  it("the undo button is disabled and a click never reaches the caller", () => {
+    const { onUndo } = renderBanner({ disabled: true });
+    const undo = screen.getByRole("button", { name: "元に戻す" });
+    expect(undo.getAttribute("disabled")).not.toBeNull();
+    fireEvent.click(undo);
+    expect(onUndo).not.toHaveBeenCalled();
+  });
+
+  it("an open banner without the disabled prop still undoes", async () => {
+    const { onUndo } = renderBanner();
+    await userEvent.click(screen.getByRole("button", { name: "元に戻す" }));
+    expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it("the window still expires while disabled, ending the countdown honestly", () => {
+    vi.useFakeTimers();
+    const { onExpire } = renderBanner({ disabled: true, windowMs: 100 });
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(onExpire).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+  });
+});
+
+describe("usePressUndo guard branches", () => {
+  it("the disabled guard returns before settling or calling back", () => {
+    const settled: string[] = [];
+    const calls: number[] = [];
+    const press = usePressUndo(true, (next) => { settled.push(next); }, { current: () => { calls.push(1); } });
+    press();
+    expect(settled).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+
+  it("the enabled path settles undone and calls back exactly once", () => {
+    const settled: string[] = [];
+    const calls: number[] = [];
+    const press = usePressUndo(false, (next) => { settled.push(next); }, { current: () => { calls.push(1); } });
+    press();
+    expect(settled).toEqual(["undone"]);
+    expect(calls).toEqual([1]);
   });
 });

@@ -140,10 +140,18 @@ describe("ItineraryDraftList edge behavior", () => {
     }
   });
 
+});
+
+describe("ItineraryDraftList undo edge behavior", () => {
   it("an active undo window expires quietly when it lapses", () => {
     vi.useFakeTimers();
-    render(<ItineraryDraftList view={sessionViewOf({ undoAvailableUntil: 1000 })} nowMs={0} onCommand={vi.fn()} labels={draftListLabels("en")} />);
-    expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+    const onCommand = vi.fn();
+    render(<ItineraryDraftList view={sessionViewOf({ undoAvailableUntil: 1000 })} nowMs={0} onCommand={onCommand} labels={draftListLabels("en")} />);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    expect(undo.getAttribute("disabled")).toBeNull();
+    act(() => { vi.advanceTimersByTime(1500); });
+    expect(screen.getByRole("button", { name: "Undo" }).getAttribute("disabled")).not.toBeNull();
+    expect(onCommand).not.toHaveBeenCalled();
     vi.useRealTimers();
   });
 

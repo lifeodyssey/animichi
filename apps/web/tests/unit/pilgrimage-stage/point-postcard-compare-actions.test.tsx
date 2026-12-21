@@ -64,6 +64,24 @@ describe("PointPostcardCompare actions", () => {
   });
 });
 
+describe("PointPostcardCompare frame layering (Thread 3 differential)", () => {
+  it("the anime frame carries the left-half clip-path while the field photo stays unclipped", () => {
+    render(<PointPostcardCompare {...propsOf({ initialPosition: 50 })} />);
+    const animeImg = screen.getByAltText(/anime reference frame/i);
+    const fieldImg = screen.getByAltText(/field photo/i);
+    expect(animeImg.style.clipPath).toBe("inset(0 50% 0 0)");
+    expect(fieldImg.style.clipPath).toBe("");
+  });
+
+  it("the anime layer sits above the field layer in document order", () => {
+    render(<PointPostcardCompare {...propsOf()} />);
+    const animeImg = screen.getByAltText(/anime reference frame/i);
+    const fieldImg = screen.getByAltText(/field photo/i);
+    const order = animeImg.compareDocumentPosition(fieldImg);
+    expect(order & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+});
+
 describe("PointPostcardCompare states", () => {
   it("a missing field photo renders the washi placeholder in its layer", () => {
     render(<PointPostcardCompare {...propsOf({ fieldPhotoUrl: undefined })} />);

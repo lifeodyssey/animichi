@@ -14,7 +14,7 @@ import { StateNotice } from "../../components/ui/StateNotice";
 import { UndoBanner } from "../../components/ui/UndoBanner";
 import { cn } from "../../lib/utils";
 import type { ItineraryCommand, ItinerarySessionView, PointClusterView } from "../itinerary-session/contract";
-import { bangumiHueOf, bangumiLabelOf } from "./lib/clusters";
+import { bangumiHueOf, bangumiLabelOf, clusterDistinctPoints } from "./lib/clusters";
 import { CURATED_STOP_LIMIT, MAX_SWAP_CANDIDATES, UNDO_WINDOW_MS } from "./lib/constants";
 import { durationHasTravel } from "./lib/duration";
 
@@ -128,8 +128,9 @@ function AnchorText({ cluster, selected, coLocated }: Readonly<{ cluster: PointC
 }
 
 function coLocatedTextOf(cluster: PointClusterView, labels: ItineraryDraftListLabels): string | undefined {
-  if (cluster.memberPoints.length <= 1) return undefined;
-  return `${labels.colocatedLabel} · ${String(cluster.memberPoints.length)} ${labels.pointsUnit}`;
+  const distinctPoints = clusterDistinctPoints(cluster);
+  if (distinctPoints.length <= 1) return undefined;
+  return `${labels.colocatedLabel} · ${String(distinctPoints.length)} ${labels.pointsUnit}`;
 }
 
 function pressAnchor(onSelectPoint: ((pointId: string) => void) | undefined, pointId: string): () => void {
@@ -178,34 +179,34 @@ function emitUndo(onCommand: (command: ItineraryCommand) => void): () => void {
   };
 }
 
-function UndoStrip({ view, nowMs, labels, onCommand }: Readonly<{ view: ItinerarySessionView; nowMs: number; labels: ItineraryDraftListLabels; onCommand: (command: ItineraryCommand) => void }>) {
+function UndoStrip({ view, nowMs, labels, disabled, onCommand }: Readonly<{ view: ItinerarySessionView; nowMs: number; labels: ItineraryDraftListLabels; disabled: boolean; onCommand: (command: ItineraryCommand) => void }>) {
   if (!undoIsActive(view.undoAvailableUntil, nowMs)) return null;
   return (
     <div className="border-b border-separator px-3 py-2">
-      <UndoBanner key={String(view.undoAvailableUntil)} message={labels.undoMessage} undoLabel={labels.undoLabel} windowMs={undoWindowMsOf(view.undoAvailableUntil, nowMs)} onUndo={emitUndo(onCommand)} onExpire={() => undefined} />
+      <UndoBanner key={String(view.undoAvailableUntil)} message={labels.undoMessage} undoLabel={labels.undoLabel} windowMs={undoWindowMsOf(view.undoAvailableUntil, nowMs)} disabled={disabled} onUndo={emitUndo(onCommand)} onExpire={() => undefined} />
     </div>
   );
 }
 
-function DismissButton({ labels, onCommand }: Readonly<{ labels: ItineraryDraftListLabels; onCommand: (command: ItineraryCommand) => void }>) {
+function DismissButton({ labels, disabled, onCommand }: Readonly<{ labels: ItineraryDraftListLabels; disabled: boolean; onCommand: (command: ItineraryCommand) => void }>) {
   const dismiss = () => {
     onCommand({ type: "dismiss_error" });
   };
-  return <button type="button" onClick={dismiss} className="ui-tap v4-focus-ring shrink-0 rounded-full border border-hairline bg-washi px-4 text-caption font-semibold text-ink active:bg-surface-subtle">{labels.dismissLabel}</button>;
+  return <button type="button" disabled={disabled} onClick={dismiss} className="ui-tap v4-focus-ring shrink-0 rounded-full border border-hairline bg-washi px-4 text-caption font-semibold text-ink active:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50">{labels.dismissLabel}</button>;
 }
 
-function errorStripBody(labels: ItineraryDraftListLabels, onCommand: (command: ItineraryCommand) => void) {
+function errorStripBody(labels: ItineraryDraftListLabels, disabled: boolean, onCommand: (command: ItineraryCommand) => void) {
   return (
     <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-hairline bg-surface px-3 py-2">
       <span className="min-w-0 flex-1 text-caption text-negative">{`${labels.errorTitle} — ${labels.errorHint}`}</span>
-      <DismissButton labels={labels} onCommand={onCommand} />
+      <DismissButton labels={labels} disabled={disabled} onCommand={onCommand} />
     </div>
   );
 }
 
-function ErrorStrip({ view, labels, onCommand }: Readonly<{ view: ItinerarySessionView; labels: ItineraryDraftListLabels; onCommand: (command: ItineraryCommand) => void }>) {
+function ErrorStrip({ view, labels, disabled, onCommand }: Readonly<{ view: ItinerarySessionView; labels: ItineraryDraftListLabels; disabled: boolean; onCommand: (command: ItineraryCommand) => void }>) {
   if (view.error === undefined) return null;
-  return <div className="border-b border-separator px-3 py-2">{errorStripBody(labels, onCommand)}</div>;
+  return <div className="border-b border-separator px-3 py-2">{errorStripBody(labels, disabled, onCommand)}</div>;
 }
 
 function StopList({ stops, props }: Readonly<{ stops: readonly PointClusterView[]; props: ItineraryDraftListProps }>) {
@@ -236,11 +237,11 @@ function SaveFooter({ stops, props }: Readonly<{ stops: readonly PointClusterVie
 }
 
 function draftSectionBody(props: ItineraryDraftListProps, stops: readonly PointClusterView[], nowMs: number) {
-  const { view, labels, onCommand } = props;
+  const { view, labels, disabled = false, onCommand } = props;
   return (
     <>
-      <UndoStrip view={view} nowMs={nowMs} labels={labels} onCommand={onCommand} />
-      <ErrorStrip view={view} labels={labels} onCommand={onCommand} />
+      <UndoStrip view={view} nowMs={nowMs} labels={labels} disabled={disabled} onCommand={onCommand} />
+      <ErrorStrip view={view} labels={labels} disabled={disabled} onCommand={onCommand} />
       <ListBody stops={stops} props={props} /><SaveFooter stops={stops} props={props} />
     </>
   );

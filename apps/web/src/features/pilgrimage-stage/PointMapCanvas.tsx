@@ -178,9 +178,13 @@ function canvasNoticeBody(props: PointMapCanvasProps, notice: string) {
   return <StateNotice state="loading" label={labels.loadingLabel} rows={2} className="m-4" />;
 }
 
+/* The absolute inset-0 map layer precedes the notice in document order and
+ * wins every pointer event at default stacking — the overlay must lift itself
+ * above it or the Retry button is visually present but physically dead. */
 function CanvasNotice({ props, pointCount }: Readonly<{ props: PointMapCanvasProps; pointCount: number }>) {
   const notice = canvasNoticeOf(props, pointCount);
-  return notice === undefined ? null : canvasNoticeBody(props, notice);
+  if (notice === undefined) return null;
+  return <div className="relative z-10 flex w-full items-center justify-center">{canvasNoticeBody(props, notice)}</div>;
 }
 
 function MapFailedHint({ props, pointCount }: Readonly<{ props: PointMapCanvasProps; pointCount: number }>) {

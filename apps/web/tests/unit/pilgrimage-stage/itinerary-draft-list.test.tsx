@@ -37,6 +37,14 @@ describe("ItineraryDraftList rows", () => {
     expect(text).toContain("walk 9 min");
   });
 
+  it("a two-point colocated stop badges 2 while a single-point stop hides the badge (Thread 4 differential)", () => {
+    render(<ItineraryDraftList {...propsOf()} />);
+    expect(screen.getAllByText(/same place · 2 points/u).length).toBe(2);
+    expect(screen.queryByText(/same place · 1 points/u)).toBeNull();
+    const stationRow = screen.getByText("京阪宇治駅").closest("li");
+    expect(stationRow?.textContent ?? "").not.toContain("same place");
+  });
+
   it("shows the co-located member count only for multi-member clusters", () => {
     render(<ItineraryDraftList {...propsOf()} />);
     expect(screen.getAllByText(/same place · 2 points/u).length).toBe(2);
@@ -118,6 +126,21 @@ describe("ItineraryDraftList undo window", () => {
     expect(screen.getByRole("button", { name: "Save the itinerary" }).getAttribute("disabled")).not.toBeNull();
   });
 
+  it("a disabled list dispatches zero commands from undo or dismiss (Thread 5 differential)", () => {
+    const onCommand = vi.fn();
+    render(<ItineraryDraftList {...propsOf({ view: sessionViewOf({ undoAvailableUntil: Date.now() + 5000, error: "planning_failed" }), disabled: true, onCommand })} />);
+    const undo = screen.getByRole("button", { name: "Undo" });
+    const dismiss = screen.getByRole("button", { name: "Dismiss" });
+    expect(undo.getAttribute("disabled")).not.toBeNull();
+    expect(dismiss.getAttribute("disabled")).not.toBeNull();
+    fireEvent.click(undo);
+    fireEvent.click(dismiss);
+    expect(onCommand).not.toHaveBeenCalled();
+  });
+
+});
+
+describe("ItineraryDraftList error strip", () => {
   it("the error strip announces itself and dismisses through dismiss_error", async () => {
     const onCommand = vi.fn();
     render(<ItineraryDraftList {...propsOf({ view: sessionViewOf({ error: "planning_failed" }), onCommand })} />);

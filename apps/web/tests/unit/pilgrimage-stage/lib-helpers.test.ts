@@ -27,7 +27,7 @@ describe("collectClusterPoints / distinctClusterPoints", () => {
   it("flattens every member point in cluster order", () => {
     const points = collectClusterPoints(ujiClusters());
     expect(points.length).toBeGreaterThanOrEqual(5);
-    expect(points[0]?.id).toBe(ujiClusters()[0]?.memberPoints[0]?.id);
+    expect(points[0]?.id).toBe(ujiClusters()[0]?.anchorPoint.id);
   });
 
   it("deduplicates repeated point ids, keeping the first occurrence", () => {

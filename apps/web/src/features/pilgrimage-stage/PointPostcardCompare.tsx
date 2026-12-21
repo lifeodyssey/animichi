@@ -165,12 +165,15 @@ function ShareSection({ props }: Readonly<{ props: PointPostcardCompareProps }>)
   return <Button variant="primary" loading={sharing} disabled={disabled} onClick={share}>{sharing ? labels.sharingLabel : labels.shareLabel}</Button>;
 }
 
+/* The field photo is the unclipped base layer so it stays visible on the
+ * RIGHT under the 現地 tag; the anime frame rides on top clipped from the
+ * right by the slider position, so it shows on the LEFT under アニメ. */
 function frameLayersOf(props: PointPostcardCompareProps, position: number) {
   const { point, animeFrameUrl, animeFrameAlt, fieldPhotoUrl, fieldPhotoAlt, labels } = props;
   return (
     <>
-      <FrameLayer url={animeFrameUrlOf(point, animeFrameUrl)} alt={animeFrameAlt ?? labels.animeFrameAlt} placeholder={labels.animePlaceholder} clipped={undefined} />
-      <FrameLayer url={nonEmptyUrl(fieldPhotoUrl)} alt={fieldPhotoAlt ?? labels.fieldPhotoAlt} placeholder={labels.fieldPlaceholder} clipped={sliderValueNow(position)} />
+      <FrameLayer url={nonEmptyUrl(fieldPhotoUrl)} alt={fieldPhotoAlt ?? labels.fieldPhotoAlt} placeholder={labels.fieldPlaceholder} clipped={undefined} />
+      <FrameLayer url={animeFrameUrlOf(point, animeFrameUrl)} alt={animeFrameAlt ?? labels.animeFrameAlt} placeholder={labels.animePlaceholder} clipped={sliderValueNow(position)} />
     </>
   );
 }

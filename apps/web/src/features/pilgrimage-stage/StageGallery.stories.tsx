@@ -1,11 +1,12 @@
 /**
  * Stage Gallery — the three Tier-1 pilgrimage-stage surfaces across all 8
  * interaction states (rest / hover / active / focus / disabled / loading /
- * error / empty) in one responsive canvas, zero mocks. Hover and active are
- * pinned through the same `*-pressed` utility the real interaction applies
- * (flat washi shares that step, per the primitives gallery); focus rides the
- * `.ui-force-focus` gallery helper; loading/error/empty come from the
- * surfaces' own props. This is the canvas the pixel baselines are taken on.
+ * error / empty) in one responsive canvas, zero mocks. Hover and active pin
+ * the `.ui-force-hover` / `.ui-force-pressed` gallery helpers — exactly what
+ * the real interaction applies (the subtle wash on interactive elements,
+ * pressed adding the sunken step); focus rides `.ui-force-focus`;
+ * loading/error/empty come from the surfaces' own props. This is the canvas
+ * the pixel baselines are taken on.
  */
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
@@ -68,11 +69,23 @@ function RestRow({ locale }: Readonly<{ locale: ReturnType<typeof stageLocaleOf>
 }
 
 function HoverRow({ locale }: Readonly<{ locale: ReturnType<typeof stageLocaleOf> }>) {
-  return <>{mapOf(locale, "hover")}{listOf(locale, "hover")}{compareOf(locale, "hover")}</>;
+  return (
+    <>
+      <div className="ui-force-hover rounded-2xl">{mapOf(locale, "hover")}</div>
+      <div className="ui-force-hover rounded-2xl">{listOf(locale, "hover")}</div>
+      <div className="ui-force-hover rounded-2xl">{compareOf(locale, "hover")}</div>
+    </>
+  );
 }
 
 function ActiveRow({ locale }: Readonly<{ locale: ReturnType<typeof stageLocaleOf> }>) {
-  return <>{mapOf(locale, "active")}{listOf(locale, "active")}{compareOf(locale, "active")}</>;
+  return (
+    <>
+      <div className="ui-force-pressed rounded-2xl">{mapOf(locale, "active")}</div>
+      <div className="ui-force-pressed rounded-2xl">{listOf(locale, "active")}</div>
+      <div className="ui-force-pressed rounded-2xl">{compareOf(locale, "active")}</div>
+    </>
+  );
 }
 
 function FocusRow({ locale }: Readonly<{ locale: ReturnType<typeof stageLocaleOf> }>) {
