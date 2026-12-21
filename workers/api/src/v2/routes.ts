@@ -85,13 +85,18 @@ function surfaceDeps(call: RouteCall, auth: V2AuthResult): V2SurfaceDeps {
   };
 }
 
-async function guardedV2Response(call: RouteCall): Promise<Response> {
-  const auth = await call.gates.authenticate(call.request, call.env, call.ctx);
+async function limitedV2Response(call: RouteCall, auth: V2AuthResult): Promise<Response> {
   const key = await v2RateLimitKey(call.request, auth);
   const config = auth.ok ? authRateLimitConfigFrom(call.env) : rateLimitConfigFrom(call.env);
   const guarded = await guardPolicy(call.env, call.route.rate, key, config);
   if (guarded !== null) return guarded;
   return handleV2Request(call.request, surfaceDeps(call, auth));
+}
+
+async function guardedV2Response(call: RouteCall): Promise<Response> {
+  const auth = await call.gates.authenticate(call.request, call.env, call.ctx);
+  if (!auth.ok && auth.reason !== "absent") return authenticationRejection(call.route.requestClass, auth);
+  return limitedV2Response(call, auth);
 }
 
 export function v2PlanResponse(call: RouteCall): Promise<Response> {
@@ -118,8 +123,9 @@ export function v2OutboxSyncResponse(call: RouteCall): Promise<Response> {
   return guardedV2Response(call);
 }
 
-export function v2AuthStatusResponse(call: RouteCall): Promise<Response> {
-  return guardedV2Response(call);
+export async function v2AuthStatusResponse(call: RouteCall): Promise<Response> {
+  const auth = await call.gates.authenticate(call.request, call.env, call.ctx);
+  return limitedV2Response(call, auth);
 }
 
 export function v2GuestClaimResponse(call: RouteCall): Promise<Response> {

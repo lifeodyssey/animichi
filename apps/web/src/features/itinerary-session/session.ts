@@ -80,6 +80,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private writeGeneration = 0;
   private activeWrite: { readonly controller: AbortController; readonly generation: number } | undefined;
   private readonly groupSwapQueues = new Map<string, Promise<void>>();
+  private pendingSwap = Promise.resolve();
   private readonly confirmedAnchors = new Map<string, string>();
   private readonly swapGenerations = new Map<string, number>();
 
@@ -198,7 +199,9 @@ class ItinerarySessionRuntime implements ItinerarySession {
 
   private enqueueSwap(groupId: string, work: () => Promise<void>): void {
     const previous = this.groupSwapQueues.get(groupId) ?? Promise.resolve();
-    this.groupSwapQueues.set(groupId, previous.then(work, work).catch(() => undefined));
+    const next = previous.then(work, work).catch(() => undefined);
+    this.groupSwapQueues.set(groupId, next);
+    this.pendingSwap = Promise.all([this.pendingSwap, next]).then(() => undefined);
   }
 
   private async persistSwap(groupId: string, replacementPointId: string, previousCluster: PointClusterView, generation: number): Promise<void> {
@@ -319,9 +322,8 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private saveRoute(command: Extract<ItineraryCommand, { type: "save_route" }>, origin: CommandOrigin): DispatchResult {
     const title = command.title.trim();
     if (title === "") return rejected(command, "title_required");
-    const pointIds = pointIdsOf(this.view.clusters);
-    if (pointIds.length === 0) return rejected(command, "no_points");
-    this.startDeferredSave(title, pointIds);
+    if (pointIdsOf(this.view.clusters).length === 0) return rejected(command, "no_points");
+    this.startDeferredSave(title);
     this.commit({});
     return this.accepted(command, origin);
   }
@@ -331,14 +333,17 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return this.accepted(command, origin);
   }
 
-  private startDeferredSave(title: string, pointIds: readonly string[]): void {
+  private startDeferredSave(title: string): void {
     if (this.savePromise !== undefined || this.saved) return;
-    const work = this.performSave(title, pointIds);
+    const work = this.performSave(title);
     this.savePromise = work;
     void work.catch(() => { this.savePromise = undefined; });
   }
 
-  private async performSave(title: string, pointIds: readonly string[]): Promise<void> {
+  private async performSave(title: string): Promise<void> {
+    await this.pendingSwap;
+    if (this.isDisposed()) return;
+    const pointIds = pointIdsOf(this.view.clusters);
     await this.claimGuestDraft();
     if (this.isDisposed()) return;
     await this.ports.workbench.saveRoute(this.draftId, title, pointIds, this.abort.signal);

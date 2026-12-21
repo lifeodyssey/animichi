@@ -146,7 +146,7 @@ void test("guest claim forwards the saved route to the users worker once and ret
   assert.equal(calls.length, 1);
 });
 
-void test("guest claim fails upstream when the users binding cannot persist the route", async () => {
+void test("guest claim reserves ownership and fails upstream when the users binding cannot persist the route", async () => {
   const guard = persistentSqliteGuard();
   const env = {
     EDGE_GUARD: guard.namespace,
@@ -162,5 +162,5 @@ void test("guest claim fails upstream when the users binding cannot persist the 
   assert.equal(claim.status, 502);
   const row = guard.shardDb(v2CheckInShardName("dev-1"))?.prepare("SELECT claimed_user_id FROM v2_check_in_owners").get() as
     Record<string, unknown> | undefined;
-  assert.equal(row?.claimed_user_id, null);
+  assert.equal(row?.claimed_user_id, "u1");
 });

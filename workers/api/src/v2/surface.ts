@@ -162,6 +162,8 @@ async function requestAuth(request: Request, deps: V2SurfaceDeps): Promise<Reque
 }
 
 async function v2PlanResponse(request: Request, deps: V2SurfaceDeps): Promise<Response> {
+  const authFailure = await authGate(deps);
+  if (authFailure !== null) return authFailure;
   const parsed = await parseRequest(request, GuestItineraryRequestSchema, false);
   if (!parsed.ok) return parsed.response;
   try {
@@ -238,6 +240,8 @@ async function messageParts(
 }
 
 async function v2RecognizeResponse(request: Request, deps: V2SurfaceDeps): Promise<Response> {
+  const authFailure = await authGate(deps);
+  if (authFailure !== null) return authFailure;
   const parsed = await parseRequest(request, V2ScreenshotInputSchema, false, V2_MAX_SCREENSHOT_BODY_BYTES);
   if (!parsed.ok) return parsed.response;
   const count = screenshotCountOf(parsed.data);
@@ -292,6 +296,8 @@ async function persistAndClaim(
   deps: V2SurfaceDeps, userId: string, body: GuestClaimBody, tokenDigest: string,
   guestDraftId: string, existing: { readonly claimedRouteId: string } | undefined,
 ): Promise<Response> {
+  const ownership = await updateClaimOwnership(deps, body, userId, tokenDigest);
+  if (!ownership.ok) return ownership.response;
   const persisted = await persistClaimedRoute(deps, userId, body, guestDraftId);
   if (!persisted.ok) return persisted.response;
   const record = await deps.claims.claim({
@@ -299,8 +305,7 @@ async function persistAndClaim(
     claimedRouteId: persisted.routeId ?? existing?.claimedRouteId ?? crypto.randomUUID(),
     routePersisted: persisted.routeId !== undefined,
   });
-  const ownership = await updateClaimOwnership(deps, body, userId, tokenDigest);
-  return ownership.ok ? Response.json({ claimedRouteId: record.claimedRouteId }) : ownership.response;
+  return Response.json({ claimedRouteId: record.claimedRouteId });
 }
 
 async function verifiesClaimOwnership(
@@ -369,6 +374,12 @@ async function persistClaimedRoute(
   } catch {
     return { ok: false, response: rejection("upstream_unavailable", 502, "The saved route could not be persisted.") };
   }
+}
+
+async function authGate(deps: V2SurfaceDeps): Promise<Response | null> {
+  const auth = await deps.authenticate();
+  if (auth.ok || auth.reason === "absent") return null;
+  return rejectedAuth(deps, auth);
 }
 
 function rejectedAuth(deps: V2SurfaceDeps, auth: V2AuthFailure): Response {
