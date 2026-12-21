@@ -26,6 +26,19 @@ function overflow(page: Page): Promise<number> {
 
 const stops = (page: Page) => page.getByRole("list").getByRole("listitem");
 
+/** The interactive elements under the tap floor, described for the failure message. */
+async function smallTapTargets(page: Page): Promise<string[]> {
+  const bad: string[] = [];
+  for (const handle of await page.locator("button, a").elementHandles()) {
+    const rect = await handle.boundingBox();
+    if (rect === null || rect.width === 0 || rect.height === 0 || rect.height >= 44) continue;
+    const text = ((await handle.textContent()) ?? "").trim().slice(0, 20);
+    const tag = await handle.evaluate((el): string => el instanceof HTMLElement ? el.tagName : "element");
+    bad.push(`${tag} ${String(Math.round(rect.height))}px "${text}"`);
+  }
+  return bad;
+}
+
 test.describe("the stops of a saved route", () => {
   test("a three-stop route lists every stop in walking order with its dwell", async ({ page }) => {
     await openSavedRoute(page, { places: THREE_PLACES });
@@ -77,15 +90,6 @@ test.describe("the stops of a saved route", () => {
   test("every interactive control meets the 44px tap floor on a phone", async ({ page }) => {
     await page.setViewportSize(PHONE);
     await openSavedRoute(page, { places: THREE_PLACES });
-    const small = await page.evaluate(() => {
-      const bad: string[] = [];
-      for (const el of document.querySelectorAll("button, a")) {
-        const rect = el.getBoundingClientRect();
-        if (rect.width === 0 || rect.height === 0) continue;
-        if (rect.height < 44) bad.push(`${el.tagName} ${Math.round(rect.height)}px "${(el.textContent ?? "").trim().slice(0, 20)}"`);
-      }
-      return bad;
-    });
-    expect(small).toEqual([]);
+    expect(await smallTapTargets(page)).toEqual([]);
   });
 });

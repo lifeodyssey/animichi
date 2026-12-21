@@ -50,6 +50,7 @@ async function loadOverview(queryClient: QueryClient, bangumiId: string) {
 }
 
 export const Route = createFileRoute("/anime/$bangumiId")({
+  codeSplitGroupings: [["component", "loader", "pendingComponent", "errorComponent"]],
   validateSearch: parseSearch,
   loaderDeps: ({ search }) => ({ hl: search.hl }),
   loader: async ({ params, deps, context }) => {

@@ -64,15 +64,18 @@ function inboundLegOf(stop: TimedStop, index: number, legs: ReadonlyMap<string, 
   return folded === undefined ? undefined : { ...folded, legIndex: index - 1 };
 }
 
+function stopIdentity(stop: TimedStop, index: number, points: readonly Point[]): Pick<TimetableStop, "stopIndex" | "clusterId" | "name" | "bangumiTitles"> {
+  return { stopIndex: index, clusterId: stop.cluster_id, name: stop.name, bangumiTitles: stopBangumiTitles(stop, points) };
+}
+
+/** The stop's clock window, present only when the planner timed it — the wire
+ * always emits it, but a view model never invents times the wire lacks. */
+function stopClock(stop: TimedStop): Pick<TimetableStop, "dwellMinutes" | "arrive" | "depart"> {
+  return { dwellMinutes: stop.dwell_minutes, arrive: stop.arrive, depart: stop.depart };
+}
+
 function toStop(stop: TimedStop, index: number, legs: ReadonlyMap<string, readonly TransitLeg[]>, points: readonly Point[]): TimetableStop {
-  return {
-    stopIndex: index,
-    clusterId: stop.cluster_id,
-    name: stop.name,
-    bangumiTitles: stopBangumiTitles(stop, points),
-    dwellMinutes: stop.dwell_minutes,
-    inboundLeg: inboundLegOf(stop, index, legs),
-  };
+  return { ...stopIdentity(stop, index, points), ...stopClock(stop), inboundLeg: inboundLegOf(stop, index, legs) };
 }
 
 function sumMinutes(stops: readonly TimetableStop[], read: (leg: TimetableLeg) => number): number {

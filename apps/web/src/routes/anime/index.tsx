@@ -17,6 +17,7 @@ function parseSearch(search: Record<string, unknown>): { readonly hl?: Locale } 
 }
 
 export const Route = createFileRoute("/anime/")({
+  codeSplitGroupings: [["component", "loader", "pendingComponent", "errorComponent"]],
   validateSearch: parseSearch,
   loaderDeps: ({ search }) => ({ hl: search.hl }),
   loader: async ({ deps, context }) => {

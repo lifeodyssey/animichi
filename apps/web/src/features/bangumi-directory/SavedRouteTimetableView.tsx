@@ -64,11 +64,20 @@ function StopDwell({ minutes, copy }: Readonly<{ minutes: number; copy: Director
   );
 }
 
+/* The stop's clock window sits before its dwell so the column reads as a
+ * timeline: when you arrive, when you leave, then how long you stay. Both
+ * facts, never one blurred into the other. */
+function StopClockRange({ stop }: Readonly<{ stop: TimetableStop }>) {
+  if (stop.arrive === undefined || stop.depart === undefined) return null;
+  return <span className="tabular-nums text-caption font-medium text-ink-secondary">{stop.arrive}–{stop.depart}</span>;
+}
+
 function StopHeading({ stop, copy }: Readonly<{ stop: TimetableStop; copy: DirectoryCopy }>) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <span className="tabular-nums text-caption font-semibold text-inari">{String(stop.stopIndex + 1)}</span>
       <span lang="ja" className="min-w-0 text-body font-semibold text-ink">{stop.name}</span>
+      <StopClockRange stop={stop} />
       <StopDwell minutes={stop.dwellMinutes} copy={copy} />
     </div>
   );

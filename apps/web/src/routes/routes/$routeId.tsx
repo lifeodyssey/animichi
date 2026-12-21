@@ -17,6 +17,7 @@ function parseSearch(search: Record<string, unknown>): { readonly hl?: Locale } 
 }
 
 export const Route = createFileRoute("/routes/$routeId")({
+  codeSplitGroupings: [["component", "loader", "pendingComponent", "errorComponent"]],
   // The session lives in the browser (a Worker has no cookie jar), so the
   // loader runs there: on the server every visitor would look signed out.
   ssr: false,

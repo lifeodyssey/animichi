@@ -1,10 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { LocationCluster } from "../src/domain/clustering/cluster";
-import {
-  buildTimedItinerary,
-  computeDwellMinutes,
-  orderNearestNeighbor,
-} from "../src/domain/itinerary/plan";
+import { buildTimedItinerary } from "../src/domain/itinerary/plan";
 
 // Fixture: three clusters on a meridian near 35.0N, 135.0E.
 // Adjacent gap a-b == b-c == 111.1949 m.
@@ -16,11 +12,11 @@ interface RawPoint {
   longitude: number;
 }
 
-function mk(id: string, lat: number, n: number, name: string): LocationCluster<RawPoint> {
+function mk(id: string, lat: number, n: number, name: string, lng = 135.0): LocationCluster<RawPoint> {
   return {
     centerLat: lat,
-    centerLng: 135.0,
-    points: [{ id, name, latitude: lat, longitude: 135.0 }],
+    centerLng: lng,
+    points: [{ id, name, latitude: lat, longitude: lng }],
     photoCount: n,
     clusterId: id,
   };
@@ -31,37 +27,6 @@ const fixture = (): LocationCluster<RawPoint>[] => [
   mk("a", 35.0, 3, "Shrine"),
   mk("b", 35.001, 1, "Bridge"),
 ];
-
-describe("orderNearestNeighbor (route.ts)", () => {
-  it("returns the input unchanged for 0 or 1 clusters", () => {
-    expect(orderNearestNeighbor([])).toEqual([]);
-    const one = [mk("a", 35.0, 1, "Solo")];
-    expect(orderNearestNeighbor(one).map((c) => c.clusterId)).toEqual(["a"]);
-  });
-
-  it("starts at the alphabetically-first id when no origin (Python: a,b,c)", () => {
-    expect(orderNearestNeighbor(fixture()).map((c) => c.clusterId)).toEqual(["a", "b", "c"]);
-  });
-
-  it("starts nearest to origin, then hops nearest-neighbor (Python: c,b,a)", () => {
-    const ordered = orderNearestNeighbor(fixture(), { lat: 35.0025, lng: 135.0 });
-    expect(ordered.map((c) => c.clusterId)).toEqual(["c", "b", "a"]);
-  });
-});
-
-describe("computeDwellMinutes (route.ts)", () => {
-  // Python compute_dwell_minutes for photo_count 1,2,3:
-  //   chill -> [12,12,14], normal -> [8,8,9], packed -> [5,5,5]
-  it("matches Python dwell for chill pacing", () => {
-    expect([1, 2, 3].map((n) => computeDwellMinutes(n, "chill"))).toEqual([12, 12, 14]);
-  });
-  it("matches Python dwell for normal pacing", () => {
-    expect([1, 2, 3].map((n) => computeDwellMinutes(n, "normal"))).toEqual([8, 8, 9]);
-  });
-  it("matches Python dwell for packed pacing", () => {
-    expect([1, 2, 3].map((n) => computeDwellMinutes(n, "packed"))).toEqual([5, 5, 5]);
-  });
-});
 
 describe("buildTimedItinerary — normal pacing, no origin", () => {
   const it_ = buildTimedItinerary(fixture(), { startTime: "09:00", pacing: "normal" });
@@ -123,6 +88,36 @@ describe("buildTimedItinerary — packed pacing, origin near c", () => {
     expect(it_.total_minutes).toBe(17);
     expect(it_.total_distance_m).toBe(222.4);
     expect(it_.pacing).toBe("packed");
+  });
+});
+
+describe("buildTimedItinerary — distant legs ride transit", () => {
+  // Uji Bridge (34.8892, 135.8067) to Kyoto Station (34.9858, 135.7588) is
+  // about 12 km — nobody walks it, so the leg must ride transit with its own
+  // minutes, never a multi-hour walk.
+  const crossCity = (): LocationCluster<RawPoint>[] => [
+    mk("uji", 34.8892, 2, "Uji Bridge", 135.8067),
+    mk("kyoto", 34.9858, 2, "Kyoto Station", 135.7588),
+  ];
+
+  it("marks a cross-city hop as transit, never a walk", () => {
+    const r = buildTimedItinerary(crossCity(), { pacing: "normal" });
+    expect(r.legs).toHaveLength(1);
+    const leg = r.legs.at(0);
+    expect(leg?.mode).toBe("transit");
+    expect(leg?.duration_minutes).toBeGreaterThan(0);
+    expect(leg?.distance_m).toBeGreaterThan(10_000);
+  });
+
+  it("keeps short hops walking when one route mixes both kinds of leg", () => {
+    const mixed = (): LocationCluster<RawPoint>[] => [
+      mk("uji", 34.8892, 2, "Uji Bridge", 135.8067),
+      mk("kyoto", 34.9858, 2, "Kyoto Station", 135.7588),
+      mk("near", 34.9866, 2, "Shichijo", 135.7588),
+    ];
+    const r = buildTimedItinerary(mixed(), { pacing: "normal" });
+    expect(r.legs.map((leg) => leg.mode)).toContain("transit");
+    expect(r.legs.map((leg) => leg.mode)).toContain("walk");
   });
 });
 

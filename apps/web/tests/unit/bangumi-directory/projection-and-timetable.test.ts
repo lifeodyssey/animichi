@@ -168,6 +168,8 @@ describe("projectTimetable", () => {
     expect(data.stops[1]?.inboundLeg?.transitMinutes).toBe(20);
     expect(data.stops[1]?.inboundLeg?.walkMinutes).toBe(12);
     expect(data.stops[1]?.dwellMinutes).toBe(45);
+    expect(data.stops[1]?.arrive).toBe("09:00");
+    expect(data.stops[1]?.depart).toBe("09:30");
   });
 
   it("totals transit and walk separately across the whole route", () => {

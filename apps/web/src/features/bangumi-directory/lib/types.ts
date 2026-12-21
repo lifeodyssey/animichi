@@ -68,6 +68,10 @@ export interface TimetableStop {
   readonly bangumiTitles: readonly string[];
   /** Minutes spent at the stop itself. */
   readonly dwellMinutes: number;
+  /** The stop's clock window when the planner timed it ("09:25" arrive,
+   * "09:45" depart) — absent for untimed projections. */
+  readonly arrive?: string;
+  readonly depart?: string;
   /** The travel leg that leads INTO this stop; absent on the first stop. */
   readonly inboundLeg: TimetableLeg | undefined;
 }

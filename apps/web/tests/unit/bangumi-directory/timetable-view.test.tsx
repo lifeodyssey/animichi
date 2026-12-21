@@ -16,13 +16,15 @@ function data(overrides: Partial<SavedRouteTimetableData> = {}): SavedRouteTimet
     title: "Suga loop",
       bangumiTitles: ["Kimi no Na wa"],
     stops: [
-      { stopIndex: 0, clusterId: "p1", name: "Suga Shrine", bangumiTitles: ["Kimi no Na wa"], dwellMinutes: 30, inboundLeg: undefined },
+      { stopIndex: 0, clusterId: "p1", name: "Suga Shrine", bangumiTitles: ["Kimi no Na wa"], dwellMinutes: 30, arrive: "09:00", depart: "09:30", inboundLeg: undefined },
       {
         stopIndex: 1,
         clusterId: "p2",
         name: "Hie Shrine",
         bangumiTitles: ["Kimi no Na wa"],
         dwellMinutes: 45,
+        arrive: "09:55",
+        depart: "10:40",
         inboundLeg: { transitMinutes: 20, walkMinutes: 12, legIndex: 0 },
       },
     ],
@@ -63,6 +65,20 @@ describe("SavedRouteTimetableView — per-leg segments", () => {
     render(<SavedRouteTimetableView {...baseProps()} />);
     // one inbound leg in the list (plus the totals row) — not one per stop
     expect(screen.getAllByText("20").length).toBeLessThanOrEqual(2);
+  });
+
+  it("renders the timed stop's clock range as a crisp tabular figure alongside its dwell", () => {
+    render(<SavedRouteTimetableView {...baseProps()} />);
+    expect(screen.getByText("09:00–09:30")).toBeTruthy();
+    expect(screen.getByText("09:55–10:40")).toBeTruthy();
+    // the clock complements the dwell, never replaces it
+    expect(screen.getAllByText(new RegExp(copy.dwellLabel)).length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("omits the clock range cleanly when the projection carries no clock times", () => {
+    const untimed = data({ stops: data().stops.map(({ arrive: _a, depart: _d, ...stop }) => stop) });
+    render(<SavedRouteTimetableView {...baseProps(untimed)} />);
+    expect(screen.queryByText(/\d{2}:\d{2}–\d{2}:\d{2}/)).toBeNull();
   });
 
   it("the walk handoff is a real link to the walk surface", () => {

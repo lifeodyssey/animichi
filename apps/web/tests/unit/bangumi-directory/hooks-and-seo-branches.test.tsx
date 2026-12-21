@@ -110,13 +110,11 @@ describe("SavedRouteTimetablePage — the composed timetable", () => {
     expect(await screen.findByText(savedRoute.title)).toBeTruthy();
   });
 
-  it("the walk handoff renders live as a link to the route's walk surface", async () => {
+  it("renders no walk CTA while /walk/$savedRouteId does not exist on main", async () => {
     server.use(usersSavedRoutesAllStagesHandler, routePlanningItineraryHandler);
     renderHome(<SavedRouteTimetablePage routeId={savedRoute.id} locale="ja" />);
     await screen.findByText(savedRoute.title);
-    const link = screen.getByText("歩くモードで開く").closest("a");
-    if (link === null) throw new Error("walk CTA is not a link");
-    expect(link.getAttribute("href")).toBe(`/walk/${savedRoute.id}`);
+    expect(screen.queryByText("歩くモードで開く")).toBeNull();
   });
 
   it("an unknown route id surfaces the ownership failure through the error boundary, never invented stops", async () => {

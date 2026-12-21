@@ -51,7 +51,7 @@ export function virtualWindowFor(
   return { startIndex, endIndex, offsetTopPx: startIndex * VIRTUAL_ROW_HEIGHT_PX, totalHeightPx: rowCount * VIRTUAL_ROW_HEIGHT_PX };
 }
 
-/** The largest index the window renders, or -1 when the list is empty. */
+/** How many rows the window renders — zero when the list is empty. */
 export function windowRowCount(window: VirtualWindow): number {
   return Math.max(window.endIndex - window.startIndex, 0);
 }
