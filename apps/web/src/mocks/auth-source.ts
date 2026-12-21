@@ -60,4 +60,5 @@ export const mockAuthSource: AuthSessionSource = {
   sendMagicLink: () => Promise.resolve("sent"),
   redeemAuthToken: () => Promise.resolve(isMockSignedIn() ? { token: MOCK_AUTH_TOKEN } : notSignedIn()),
   fetchAuthToken: () => Promise.resolve(isMockSignedIn() ? MOCK_AUTH_TOKEN : undefined),
+  signOut: () => Promise.resolve(true),
 };

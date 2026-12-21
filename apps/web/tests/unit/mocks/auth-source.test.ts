@@ -73,6 +73,12 @@ describe("mock auth source", () => {
   });
 });
 
+describe("mock auth source sign-out", () => {
+  it("always resolves true — the mock has no server session to invalidate", async () => {
+    await expect(mockAuthSource.signOut()).resolves.toBe(true);
+  });
+});
+
 describe("mock auth source server fallback", () => {
   it("resolves signed-in on the server when window is unavailable", () => {
     vi.stubGlobal("window", undefined);

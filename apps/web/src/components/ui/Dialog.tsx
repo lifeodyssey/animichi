@@ -44,9 +44,13 @@ const BACKDROP_CLASSES =
   "fixed inset-0 z-40 bg-overlay transition-opacity duration-[var(--v4-motion-exit)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none";
 
 /* Bottom sheet on the small fold, centred modal at `md` and up — one popup,
- * two postures, chosen by width so the same dialog serves field and desk. */
+ * two postures, chosen by width so the same dialog serves field and desk.
+ * The popup is a flex column bounded by `max-h-[85dvh]`: the header row
+ * (title, description, close) stays pinned while the content body below it
+ * owns the scrollport, so a long dialog never slices a control against the
+ * clipping edge — the body scrolls inside a clean rounded sheet. */
 const POPUP_BASE =
-  "fixed bottom-0 inset-x-0 z-50 max-h-[85dvh] overflow-y-auto border border-hairline bg-surface p-5 text-ink rounded-t-2xl shadow-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
+  "fixed bottom-0 inset-x-0 z-50 flex max-h-[85dvh] flex-col border border-hairline bg-surface p-5 text-ink md:p-4 rounded-t-2xl shadow-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
 
 export function DialogClose({ children, className }: DialogCloseProps) {
   return <BaseDialog.Close className={className}>{children}</BaseDialog.Close>;
@@ -74,7 +78,7 @@ function PopupBody({ title, description, closeLabel, className, children }: Read
   const heading = <BaseDialog.Title className="text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
   return (
     <BaseDialog.Popup className={cn(POPUP_BASE, className)}>
-      {heading}<Description>{description}</Description><CloseButton label={closeLabel} /><div className="mt-4">{children}</div>
+      <div className="shrink-0">{heading}<Description>{description}</Description><CloseButton label={closeLabel} /></div><div className="mt-2 min-h-0 overflow-y-auto">{children}</div>
     </BaseDialog.Popup>
   );
 }

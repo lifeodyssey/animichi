@@ -1,0 +1,154 @@
+/**
+ * `ByokSection` — the 44px zero-jump BYOK controls of the in-place Settings
+ * dialog (FE-T3C). Pure props only: the host owns the form state, the probe
+ * lifecycle and the credential storage; this surface renders the state and
+ * reports the visitor's actions.
+ *
+ * The zero-jump contract, by construction:
+ * - every interactive control (provider pills, the key input, the show/hide
+ *   toggle, save/test and clear) carries the 44px `ui-tap` floor;
+ * - the status/error slot reserves a fixed two-line height (`min-h`) whether
+ *   empty, showing a validation message, the probe spinner, or the saved
+ *   state — toggling any of those swaps text inside the slot and never moves
+ *   a single control below it;
+ * - the key visibility toggle swaps ONLY the input's `type` attribute, so
+ *   the input's box is identical in both postures;
+ * - the base-URL field never unmounts: it collapses in place (`invisible`,
+ *   `aria-hidden`, untabbable, no border) outside the openai-compatible
+ *   family, so switching provider pills shifts nothing vertically.
+ *
+ * The raw key is never rendered back from storage — the form state is the
+ * input's only source, exactly as the legacy Task-6 settings established.
+ */
+
+import "../../components/ui/ui.css";
+import type { ByokProvider } from "../../lib/byok/byok-storage";
+import { cn } from "../../lib/utils";
+import type { AccountCopyKey } from "./copy";
+import type { ByokCredentialStatus } from "./lib/byok-view";
+import { providerCopyKey } from "./lib/byok-view";
+import { ByokStatusSlot } from "./ByokStatusSlot";
+
+type Copy = Record<AccountCopyKey, string>;
+
+export interface ByokFormValues {
+  readonly provider: ByokProvider;
+  readonly apiKey: string;
+  readonly model: string;
+  readonly baseUrl: string;
+}
+
+export interface ByokSectionProps {
+  readonly form: ByokFormValues;
+  readonly status: ByokCredentialStatus;
+  readonly testing: boolean;
+  readonly showKey: boolean;
+  readonly keyErrorKey: AccountCopyKey | null;
+  readonly onProvider: (provider: ByokProvider) => void;
+  readonly onApiKey: (value: string) => void;
+  readonly onModel: (value: string) => void;
+  readonly onBaseUrl: (value: string) => void;
+  readonly onToggleShowKey: () => void;
+  readonly onSave: () => void;
+  readonly onClear: () => void;
+  readonly copy: Copy;
+}
+
+export const PROVIDERS: readonly ByokProvider[] = ["openai-compatible", "anthropic", "gemini"];
+
+const PILL = "ui-tap v4-focus-ring inline-flex items-center justify-center rounded-full border px-4 text-caption font-medium transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
+const INPUT = "ui-tap-input v4-focus-ring block w-full rounded-xl border border-hairline bg-surface px-4 text-body text-ink placeholder:text-ink-secondary";
+/* Field rows go horizontal at `md`: the label takes a fixed gutter beside
+ * the control instead of its own line, the compaction that lets the whole
+ * dialog rest unsliced inside `85dvh` on the desk. */
+const LABEL = "mb-1 block text-caption font-medium text-ink md:mb-0 md:w-24 md:shrink-0 md:self-center";
+const FIELD_ROW = "flex flex-col md:flex-row md:gap-3";
+
+function ProviderPills({ form, testing, onProvider, copy }: Readonly<Pick<ByokSectionProps, "form" | "testing" | "onProvider" | "copy">>) {
+  const pill = (provider: ByokProvider) => {
+    const choose = () => { onProvider(provider); };
+    const active = form.provider === provider;
+    const classes = cn(PILL, active ? "border-inari bg-inari-soft text-ink" : "border-hairline bg-washi text-ink hover:bg-surface-subtle");
+    return <button key={provider} type="button" aria-pressed={active} disabled={testing} onClick={choose} className={classes}>{copy[providerCopyKey(provider)]}</button>;
+  };
+  return <div role="group" aria-label={copy.byokProviderLabel} className="flex flex-wrap gap-2">{PROVIDERS.map(pill)}</div>;
+}
+
+function KeyInput(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "onApiKey" | "copy">>) {
+  const onChange = (event: React.ChangeEvent<HTMLInputElement>) => { props.onApiKey(event.target.value); };
+  const invalid = props.keyErrorKey !== null;
+  return <input id="byok-key-input" type={props.showKey ? "text" : "password"} value={props.form.apiKey} autoComplete="off" placeholder={props.copy.apiKeyPlaceholder} aria-invalid={invalid} aria-describedby="byok-status-slot" disabled={props.testing} onChange={onChange} className={cn(INPUT, "min-w-0 flex-1", invalid ? "border-negative" : "")} />;
+}
+
+function KeyRow(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "onApiKey" | "onToggleShowKey" | "copy">>) {
+  return <div className="flex items-stretch gap-2"><KeyInput {...props} /><KeyVisibilityToggle showKey={props.showKey} testing={props.testing} onToggleShowKey={props.onToggleShowKey} copy={props.copy} /></div>;
+}
+
+function KeyField(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "onApiKey" | "onToggleShowKey" | "copy">>) {
+  return <div className={FIELD_ROW}><label className={LABEL} htmlFor="byok-key-input">{props.copy.apiKeyLabel}</label><KeyRow {...props} /></div>;
+}
+
+function KeyVisibilityToggle({ showKey, testing, onToggleShowKey, copy }: Readonly<Pick<ByokSectionProps, "showKey" | "testing" | "onToggleShowKey" | "copy">>) {
+  const label = showKey ? copy.hideKeyLabel : copy.showKeyLabel;
+  return <button type="button" aria-pressed={showKey} disabled={testing} onClick={onToggleShowKey} className={cn(PILL, "border-hairline bg-washi text-ink shrink-0")}>{label}</button>;
+}
+
+function ModelField({ form, testing, onModel, copy }: Readonly<Pick<ByokSectionProps, "form" | "testing" | "onModel" | "copy">>) {
+  const onChange = (event: React.ChangeEvent<HTMLInputElement>) => { onModel(event.target.value); };
+  return (
+    <div className={FIELD_ROW}>
+      <label className={LABEL} htmlFor="byok-model-input">{copy.modelLabel}</label>
+      <input id="byok-model-input" type="text" value={form.model} autoComplete="off" disabled={testing} onChange={onChange} className={INPUT} />
+    </div>
+  );
+}
+
+function BaseUrlInput({ form, testing, visible, onBaseUrl }: Readonly<{ form: ByokFormValues; testing: boolean; visible: boolean; onBaseUrl: (value: string) => void }>) {
+  const onChange = (event: React.ChangeEvent<HTMLInputElement>) => { onBaseUrl(event.target.value); };
+  return <input id="byok-base-url-input" type="text" value={form.baseUrl} autoComplete="off" disabled={testing || !visible} tabIndex={visible ? undefined : -1} onChange={onChange} className={cn(INPUT, "tabular-nums")} />;
+}
+
+function BaseUrlField({ form, testing, onBaseUrl, copy }: Readonly<Pick<ByokSectionProps, "form" | "testing" | "onBaseUrl" | "copy">>) {
+  const visible = form.provider === "openai-compatible";
+  const inputColumn = <div className="min-w-0 flex-1"><BaseUrlInput form={form} testing={testing} visible={visible} onBaseUrl={onBaseUrl} /><p className="text-caption leading-snug text-ink-secondary">{copy.baseUrlHelp}</p></div>;
+  return (
+    <div aria-hidden={!visible} className={cn(FIELD_ROW, visible ? "" : "invisible")}>
+      <label className={LABEL} htmlFor="byok-base-url-input">{copy.baseUrlLabel}</label>
+      {inputColumn}
+    </div>
+  );
+}
+
+function ActionRow({ testing, status, onSave, onClear, copy }: Readonly<Pick<ByokSectionProps, "testing" | "status" | "onSave" | "onClear" | "copy">>) {
+  const hasKey = status.kind !== "none";
+  return (
+    <div className="flex flex-wrap gap-2">
+      <button type="button" disabled={testing} onClick={onSave} className={cn(PILL, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed disabled:opacity-50")}>{copy.saveKeyLabel}</button>
+      <ClearButton visible={hasKey} testing={testing} onClear={onClear} copy={copy} />
+    </div>
+  );
+}
+
+function ClearButton({ visible, testing, onClear, copy }: Readonly<{ visible: boolean; testing: boolean; onClear: () => void; copy: Copy }>) {
+  const classes = cn(PILL, "border-hairline bg-washi text-negative", visible ? "" : "invisible");
+  return <button type="button" disabled={testing || !visible} tabIndex={visible ? undefined : -1} onClick={onClear} className={classes}>{copy.clearKeyLabel}</button>;
+}
+
+function CredentialFields(props: ByokSectionProps) {
+  return <><KeyField {...props} /><ModelField {...props} /><BaseUrlField {...props} /></>;
+}
+
+function SectionFields(props: ByokSectionProps) {
+  const actions = <ActionRow testing={props.testing} status={props.status} onSave={props.onSave} onClear={props.onClear} copy={props.copy} />;
+  return <><ProviderPills form={props.form} testing={props.testing} onProvider={props.onProvider} copy={props.copy} /><CredentialFields {...props} /><ByokStatusSlot status={props.status} testing={props.testing} copy={props.copy} />{actions}</>;
+}
+
+export function ByokSection(props: ByokSectionProps) {
+  return (
+    <section aria-label={props.copy.byokSection} className="flex flex-col gap-2">
+      <h3 className="text-caption font-semibold text-ink">{props.copy.byokSection}</h3>
+      <SectionFields {...props} />
+      <p className="text-caption leading-snug text-ink-secondary">{props.copy.keySavedHint}</p>
+    </section>
+  );
+}

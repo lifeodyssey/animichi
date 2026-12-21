@@ -1,0 +1,126 @@
+/**
+ * `SettingsDialogHost` — the composition layer between the app's services
+ * and the pure-props `SettingsDialog` (FE-T3C). This is where every effect
+ * lives: credential storage + probe (`features/chat`'s `useByokSettings`,
+ * consumed through the UI → feature direction), theme persistence
+ * (`useThemeSwitcher`), locale (`LocaleProvider`), and Neon Auth auth.
+ * It is a `components/` module precisely so it may compose multiple
+ * features; nothing here has visual design of its own.
+ */
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { SettingsDialog } from "../../features/account/SettingsDialog";
+import { useAccountCopy } from "../../features/account/copy";
+import { accountViewOf, emailClaimOf } from "../../features/account/lib/account-identity";
+import { useThemeSwitcher } from "../../features/config/lib/theme-hooks";
+import type { AccountCopyKey } from "../../features/account/copy";
+import type { ByokCredentialStatus } from "../../features/account/lib/byok-view";
+import type { ByokFormValues, ByokSectionProps } from "../../features/account/ByokSection";
+import { currentChatConfig } from "../../features/chat/config";
+import { useByokSettings } from "../../features/chat/use-byok-settings";
+import type { ByokInlineError, ByokSettingsView } from "../../features/chat/use-byok-settings";
+import { LoginModal } from "../../features/auth/ui/LoginModal";
+import { useLocale, useSetLocale } from "../../i18n/LocaleProvider";
+import { getAuthToken } from "../../lib/auth/auth-session";
+import { useAuthStatus } from "../../lib/auth/session";
+
+export interface SettingsDialogHostProps {
+  readonly open: boolean;
+  readonly onOpenChange: (open: boolean) => void;
+}
+
+/** The dialog's credential status, derived from the panel state: a validation
+ * or probe failure reads as `failed`, a probed key as `valid`, a saved but
+ * unprobed one as `stored`, and nothing as `none`. `egress_blocked` /
+ * `invalid_request` collapse into `unreachable` — the server refuses to leak
+ * provider specifics and the dialog's copy mirrors that refusal. */
+function credentialStatus(saved: boolean, vision: boolean | null, error: ByokInlineError | null): ByokCredentialStatus {
+  if (error === null) return saved ? storedOrValid(vision) : { kind: "none" };
+  const failure = error === "egress_blocked" || error === "invalid_request" ? "unreachable" : error;
+  return { kind: "failed", failure };
+}
+
+function storedOrValid(vision: boolean | null): ByokCredentialStatus {
+  return vision !== null ? { kind: "valid", vision } : { kind: "stored", vision };
+}
+
+function keyErrorKey(error: ByokInlineError | null): AccountCopyKey | null {
+  if (error === "key_required") return "errorKeyRequired";
+  return error === "key_invalid" ? "errorKeyInvalid" : null;
+}
+
+/** The email of the live session, decoded locally off the cached JWT. */
+function useAccountEmail(status: string): string | undefined {
+  const [email, setEmail] = useState<string | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    if (status === "authenticated") void getAuthToken().then((token) => { if (active) setEmail(token === undefined ? undefined : emailClaimOf(token)); });
+    return () => { active = false; };
+  }, [status]);
+  return email;
+}
+
+async function performSignOut(): Promise<void> {
+  const { signOutSession } = await import("../../lib/auth/neon-auth");
+  await signOutSession();
+  window.location.reload();
+}
+
+/** Sign-out through the SDK client binding, then a reload so every
+ * in-memory cache (the JWT cache included) is gone with the page. A failed
+ * sign-out request keeps the visitor exactly where they are. */
+function useSignOut(): () => void {
+  return useCallback(() => { void performSignOut().catch(() => undefined); }, []);
+}
+
+function useSignInDisclosure(): { readonly open: boolean; readonly show: () => void; readonly hide: () => void } {
+  const [open, setOpen] = useState(false);
+  const show = useCallback(() => { setOpen(true); }, []);
+  const hide = useCallback(() => { setOpen(false); }, []);
+  return { open, show, hide };
+}
+
+function useShowKey(): readonly [boolean, () => void] {
+  const [showKey, setShowKey] = useState(false);
+  const toggle = useCallback(() => { setShowKey((previous) => !previous); }, []);
+  return [showKey, toggle];
+}
+
+function formValues(form: ByokSettingsView["form"]): ByokFormValues {
+  return { provider: form.provider, apiKey: form.apiKey, model: form.model, baseUrl: form.baseUrl };
+}
+
+function byokHandlers(view: ByokSettingsView, onToggleShowKey: () => void): Pick<ByokSectionProps, "onProvider" | "onApiKey" | "onModel" | "onBaseUrl" | "onToggleShowKey" | "onSave" | "onClear"> {
+  return { onProvider: view.setProvider, onApiKey: view.setApiKey, onModel: view.setModel, onBaseUrl: view.setBaseUrl, onToggleShowKey, onSave: view.save, onClear: view.clear };
+}
+
+function byokProps(view: ByokSettingsView, showKey: boolean, onToggleShowKey: () => void): Omit<ByokSectionProps, "copy"> {
+  const status = { status: credentialStatus(view.saved, view.vision, view.error), testing: view.phase === "checking", showKey, keyErrorKey: keyErrorKey(view.error) };
+  return { form: formValues(view.form), ...status, ...byokHandlers(view, onToggleShowKey) };
+}
+
+function useHostServices() {
+  const status = useAuthStatus();
+  return { theme: useThemeSwitcher(), status, email: useAccountEmail(status), signIn: useSignInDisclosure(), signOut: useSignOut(), showKey: useShowKey(), locale: useLocale(), setLocale: useSetLocale() };
+}
+
+function dialogProps(open: boolean, onOpenChange: (open: boolean) => void, copy: ReturnType<typeof useAccountCopy>, services: ReturnType<typeof useHostServices>, byok: ByokSettingsView) {
+  return { open, onOpenChange, copy, ...bridgeProps(services, byok) };
+}
+
+function bridgeProps(services: ReturnType<typeof useHostServices>, byok: ByokSettingsView) {
+  const [showKey, toggleShowKey] = services.showKey;
+  return {
+    byok: byokProps(byok, showKey, toggleShowKey),
+    theme: { palette: services.theme.preference.palette, appearance: services.theme.preference.appearance, onPalette: services.theme.setPalette, onAppearance: services.theme.setAppearance },
+    language: { locale: services.locale, onLocale: services.setLocale },
+    account: { view: accountViewOf(services.status, services.email), onSignIn: services.signIn.show, onSignOut: services.signOut },
+  };
+}
+
+export function SettingsDialogHost({ open, onOpenChange }: SettingsDialogHostProps) {
+  const services = useHostServices();
+  const byok = useByokSettings(useMemo(() => currentChatConfig().baseUrl, []));
+  const dialog = <SettingsDialog {...dialogProps(open, onOpenChange, useAccountCopy(), services, byok)} />;
+  return <>{dialog}<LoginModal open={services.signIn.open} onClose={services.signIn.hide} returnTarget="/settings" /></>;
+}
