@@ -77,7 +77,14 @@ export async function redeemAuthToken(): Promise<AuthTokenResult> {
   return (await authSessionSource()).redeemAuthToken();
 }
 
+/* The token probe rides every gateway request through `authHeaders`, so an
+ * unconfigured deployment must never pay for the SDK: no `neonAuthBaseUrl`
+ * means no session can ever exist, and importing `./neon-auth-client`
+ * (75 KB of better-auth machinery) to learn that would tax every anonymous
+ * visit. SSR and mock mode keep their own bindings — the SSR fold is
+ * build-time, and the mock source is the point of mock mode. */
 export async function fetchAuthToken(): Promise<string | undefined> {
+  if (!import.meta.env.SSR && !MOCK_MODE_ENABLED && !isNeonAuthConfigured()) return undefined;
   return (await authSessionSource()).fetchAuthToken();
 }
 

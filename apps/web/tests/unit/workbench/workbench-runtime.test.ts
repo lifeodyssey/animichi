@@ -43,17 +43,19 @@ describe("sendWorkbenchMagicLink", () => {
 });
 
 
-describe("the failed map-surface load", () => {
-  it("falls back to the no-map surface instead of breaking the workbench mount", async () => {
-    /* The pmtiles/maplibre chunks are load-bearing but not mount-blocking:
-     * a network failure loading them degrades the pane to its schematic
-     * preview (status "failed"), exactly as a basemap outage does. */
+describe("the lazy map-surface proxy", () => {
+  it("degrades to status failed when the chunk cannot load, without breaking the workbench mount", async () => {
+    /* The pmtiles/maplibre chunks load when the canvas mounts, not with the
+     * ports bundle: a network failure there degrades the pane to its
+     * schematic preview (status "failed"), exactly as a basemap outage does,
+     * and calls against the degraded surface are no-ops rather than throws. */
     vi.doMock("../../../src/platform/map-surface/maplibre", () => { throw new Error("chunk offline"); });
     vi.resetModules();
     const runtime = await import("../../../src/components/workbench/workbench-runtime");
-    const ports = await runtime.createBrowserWorkbenchPorts();
-    expect(ports.mapSurface.status()).toBe("failed");
+    const ports = runtime.createBrowserWorkbenchPorts();
+    expect(ports.mapSurface.status()).toBe("loading");
     await ports.mapSurface.mount(document.createElement("div"));
+    expect(ports.mapSurface.status()).toBe("failed");
     ports.mapSurface.syncPoints([], undefined);
     ports.mapSurface.focus({ center: [135, 35], zoom: 12 });
     ports.mapSurface.fitBounds({ west: 134, south: 34, east: 136, north: 36 });
@@ -63,9 +65,64 @@ describe("the failed map-surface load", () => {
   });
 });
 
+describe("the lazy proxy attaches and replays", () => {
+  function fakeSurface() {
+    const calls: string[] = [];
+    return {
+      calls,
+      surface: {
+        mount: () => { calls.push("mount"); return Promise.resolve(); },
+        unmount: () => { calls.push("unmount"); },
+        status: () => "ready" as const,
+        syncPoints: () => { calls.push("syncPoints"); },
+        focus: () => { calls.push("focus"); },
+        fitBounds: () => { calls.push("fitBounds"); },
+      },
+    };
+  }
+
+  async function lazyPorts() {
+    const { surface, calls } = fakeSurface();
+    vi.doMock("../../../src/platform/map-surface/maplibre", () => ({ createMapLibreSurfaceAdapter: () => surface }));
+    vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyle: () => ({}) }));
+    vi.resetModules();
+    const runtime = await import("../../../src/components/workbench/workbench-runtime");
+    return { ports: runtime.createBrowserWorkbenchPorts(), calls };
+  }
+
+  function cleanup() {
+    vi.doUnmock("../../../src/platform/map-surface/maplibre");
+    vi.doUnmock("../../../src/lib/map/map-style");
+    vi.resetModules();
+  }
+
+  it("replays queued camera and point calls on the real surface once attached", async () => {
+    const { ports, calls } = await lazyPorts();
+    ports.mapSurface.syncPoints([], undefined);
+    ports.mapSurface.focus({ center: [135, 35], zoom: 12 });
+    await ports.mapSurface.mount(document.createElement("div"));
+    expect(ports.mapSurface.status()).toBe("ready");
+    expect(calls).toEqual(["syncPoints", "focus", "mount"]);
+    ports.mapSurface.fitBounds({ west: 134, south: 34, east: 136, north: 36 });
+    expect(calls.at(-1)).toBe("fitBounds");
+    cleanup();
+  });
+
+  it("an unmount before the import resolves cancels the mount — no dead container attaches", async () => {
+    const { ports, calls } = await lazyPorts();
+    const mounting = ports.mapSurface.mount(document.createElement("div"));
+    ports.mapSurface.unmount();
+    await mounting;
+    /* Nothing was attached yet, so unmount is honestly a no-op on the real
+     * surface — the cancel contract is that the pending mount never lands. */
+    expect(calls).not.toContain("mount");
+    cleanup();
+  });
+});
+
 describe("createBrowserWorkbenchPorts", () => {
-  it("assembles the browser port bundle with the map surface loading on demand", async () => {
-    const ports = await createBrowserWorkbenchPorts();
+  it("assembles the browser port bundle synchronously, with the map surface loading on demand", () => {
+    const ports = createBrowserWorkbenchPorts();
     expect(ports.mapSurface.status()).toBe("loading");
     expect(typeof ports.workbench.planGuestItinerary).toBe("function");
     expect(typeof ports.guestStore.readDraft).toBe("function");

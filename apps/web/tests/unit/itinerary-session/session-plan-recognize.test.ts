@@ -10,13 +10,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
 import type { V4RuntimePorts } from "../../../src/platform/ports";
-import { DRAFT, SEED, makeRuntime } from "./fixtures";
+import { CANDIDATE_POINT, DRAFT, SEED, makeRuntime, png, recognitionRuntime } from "./fixtures";
 
 const USER = { details: { source: "user" as const } };
-
-function png(size = 4): File {
-  return new File([new Uint8Array(size)], "scene.png", { type: "image/png" });
-}
 
 function unseeded() {
   const { ports, workbench } = makeRuntime({ draft: DRAFT });
@@ -59,17 +55,6 @@ describe("planPoints", () => {
     session.dispose();
   });
 });
-
-const CANDIDATE_POINT = { id: "cand-1", name: "宇治橋", bangumi_id: "eupho", screenshot_url: "u.jpg", latitude: 34.9, longitude: 135.8 };
-
-function recognitionRuntime() {
-  const recognition = {
-    candidates: [{ point: CANDIDATE_POINT, confidence: 0.87 }],
-    clarification: "宇治橋で合っていますか？",
-  };
-  const { ports, workbench } = makeRuntime({ draft: DRAFT, recognition });
-  return { ports, workbench };
-}
 
 describe("recognizeScreenshots acceptance", () => {
   it("feeds real candidates AND the clarification into the Session state", async () => {

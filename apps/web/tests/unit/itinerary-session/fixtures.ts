@@ -98,3 +98,20 @@ export function streamingGatewayOf(base: MemoryWorkbenchGateway, parts: readonly
     openSessionStream: { value: () => Promise.resolve(responsiveTransport(parts, sent)) },
   }) as MemoryWorkbenchGateway;
 }
+
+/** A tiny PNG-shaped file for screenshot-recognition verb tests. */
+export function png(size = 4): File {
+  return new File([new Uint8Array(size)], "scene.png", { type: "image/png" });
+}
+
+export const CANDIDATE_POINT = { id: "cand-1", name: "宇治橋", bangumi_id: "eupho", screenshot_url: "u.jpg", latitude: 34.9, longitude: 135.8 };
+
+/** A memory runtime whose gateway recognizes the Uji candidate with a clarification. */
+export function recognitionRuntime() {
+  const recognition = {
+    candidates: [{ point: CANDIDATE_POINT, confidence: 0.87 }],
+    clarification: "宇治橋で合っていますか？",
+  };
+  const { ports, workbench } = makeRuntime({ draft: DRAFT, recognition });
+  return { ports, workbench };
+}

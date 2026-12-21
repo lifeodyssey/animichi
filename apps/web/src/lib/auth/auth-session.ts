@@ -8,7 +8,7 @@ import { fetchAuthToken, redeemAuthToken } from "./neon-auth";
  * re-derives it from the SDK session (cookie and/or verifier).
  */
 interface CachedToken {
-  readonly token: string;
+  readonly token: string | undefined;
   readonly expiresAt: number;
 }
 
@@ -48,10 +48,26 @@ function cacheToken(token: string): void {
   cached = expiry === undefined ? undefined : { token, expiresAt: expiry };
 }
 
-async function refreshToken(): Promise<string | undefined> {
+/** How long a settled signed-out verdict holds before the next probe:
+ * long enough to collapse a burst of same-page gateway requests into one
+ * `/get-session` round trip, short enough that a sign-in completed in
+ * another tab surfaces within half a minute. */
+export const SIGNED_OUT_CACHE_MS = 30_000;
+
+/* Without this, an anonymous visitor paid one `/get-session` round trip for
+ * EVERY gateway request — auth status, stream, message, plan, save — because
+ * only positive tokens ever entered the cache. The verdict is negative-cacheable
+ * for the same reason a token is positive-cacheable: within the TTL the answer
+ * cannot have changed in ways this tab is responsible for, and `clearAuthToken`
+ * plus `establishAuthSession` still invalidate it the moment one happens. */
+function cacheSignedOut(now: number): void {
+  cached = { token: undefined, expiresAt: now + SIGNED_OUT_CACHE_MS };
+}
+
+async function refreshToken(now: number): Promise<string | undefined> {
   const token = await fetchAuthToken();
   if (token === undefined) {
-    cached = undefined;
+    cacheSignedOut(now);
     return undefined;
   }
   cacheToken(token);
@@ -61,7 +77,7 @@ async function refreshToken(): Promise<string | undefined> {
 /** The current session's bearer token, refetched once the cache goes stale. */
 export async function getAuthToken(now: number = Date.now()): Promise<string | undefined> {
   if (isFresh(cached, now)) return cached.token;
-  return refreshToken();
+  return refreshToken(now);
 }
 
 /**
@@ -83,9 +99,10 @@ export function clearAuthToken(): void {
   cached = undefined;
 }
 
-/** Whether the last token lookup found the visitor signed in. */
+/** Whether the last token lookup found the visitor signed in — a cached
+ * signed-out verdict is a cache hit, not a session. */
 export function hasAuthSession(): boolean {
-  return cached !== undefined;
+  return cached?.token !== undefined;
 }
 
 /** `{}` when signed out, `{ Authorization: "Bearer <jwt>" }` when signed in. */

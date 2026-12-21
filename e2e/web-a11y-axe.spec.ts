@@ -93,6 +93,9 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
   test("settings dialog", async ({ page, workbenchVisitor }) => {
     await workbenchVisitor.stubSignedOutSession();
     await page.goto("/settings#api-key");
+    const splash = page.locator(".app-splash");
+    await expect(splash).toHaveCount(1);
+    await expect(splash).toBeHidden();
     const dialog = page.getByRole("dialog", { name: "設定" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("heading", { level: 3, name: "APIキー (BYOK)" })).toBeVisible();

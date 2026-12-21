@@ -50,6 +50,9 @@ describe("MyRoutes while the read is in flight", () => {
     expect(status.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(1);
     expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
     read.answer();
+    /* The released answer settles after this synchronous case ends — the
+     * read is in flight across the boundary by design. */
+    expectAbandonedRequests(1);
   });
 
   it("keeps the placeholders, not the retry, until the deadline passes", async () => {
@@ -102,5 +105,6 @@ describe("the placeholder's motion", () => {
     expect(pulsing.length).toBeGreaterThan(0);
     expect(pulsing.filter((element) => element.getAttribute("data-slot") !== "skeleton")).toEqual([]);
     read.answer();
+    expectAbandonedRequests(1);
   });
 });

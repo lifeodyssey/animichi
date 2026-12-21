@@ -17,6 +17,7 @@
  */
 
 import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import BridgeModule from "./bridge-module";
 import type { CommandOrigin, ItineraryCommand, ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { useItinerarySession } from "../../features/itinerary-session/use-itinerary-session";
 import type { AuthStatusView, V4RuntimePorts } from "../../platform/ports";
@@ -26,16 +27,11 @@ import { deferredAuthLabelsFor } from "./workbench-copy";
 import type { WorkbenchMessage } from "./ChatTranscript";
 import type { WorkbenchAgentBridge } from "./bridge-module";
 
-/* Two subsystems load strictly on demand — neither is needed for the
- * interactive first paint of `/chat`:
- * - the agent bridge (`@ui-sdk` agent kernel + primitive renderer) is
- *   agent-facing chrome: a visually-hidden handle the fox agent reaches;
- *   the visitor's workbench runs entirely on direct Session verbs.
- * - the deferred-auth drawer opens only when a guest taps Save.
- * Both arrive within milliseconds in practice (prefetch heuristics aside),
- * and the ui-sdk act tests await the bridge handle through `waitFor`. */
-const LazyBridgeModule = lazy(async () => import("./bridge-module"));
-
+/* The deferred-auth drawer loads strictly on demand — a guest who never
+ * taps Save never pays for it. The agent bridge is NOT split out: it mounts
+ * with the workbench on every visit anyway (a lazy boundary here only added
+ * a post-mount waterfall for bytes the visitor always downloads), so it
+ * ships inside the budgeted `chat-*.js` entry where its cost is measured. */
 const LazyDeferredAuthDrawer = lazy(async () => {
   const module = await import("../../features/deferred-auth/DeferredAuthDrawer");
   return { default: module.DeferredAuthDrawer };
@@ -269,7 +265,7 @@ function bridgePropsOf(props: AgentBridgeHostProps, host: ReturnType<typeof useH
 function hostBody(props: AgentBridgeHostProps, host: ReturnType<typeof useHostComposition>) {
   return (
     <>
-      <Suspense fallback={null}><LazyBridgeModule {...bridgePropsOf(props, host)} /></Suspense>
+      <BridgeModule {...bridgePropsOf(props, host)} />
       <ChatWorkbench {...workbenchProps(props, host.view, host.messages, host.state, host.callbacks)} />
     </>
   );

@@ -57,6 +57,21 @@ describe("neon auth configuration", () => {
   });
 });
 
+describe("unconfigured short-circuit", () => {
+  it("fetchAuthToken resolves undefined without constructing the SDK client when unconfigured", async () => {
+    expect(isNeonAuthConfigured()).toBe(false);
+    expect(await fetchAuthToken()).toBeUndefined();
+    expect(createAuthClient).not.toHaveBeenCalled();
+  });
+
+  it("fetchAuthToken still reads through the SDK client once configured", async () => {
+    configure();
+    getSession.mockResolvedValue({ data: { session: { token: "aaa.bbb.ccc" } }, error: null });
+    expect(await fetchAuthToken()).toBe("aaa.bbb.ccc");
+    expect(createAuthClient).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("browser binding", () => {
   it("reads a token through the Neon Auth SDK client", async () => {
     configure();

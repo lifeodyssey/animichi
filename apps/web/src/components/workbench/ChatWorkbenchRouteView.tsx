@@ -88,9 +88,11 @@ async function buildRuntime(initial: ChatWorkbenchRouteViewProps): Promise<Mount
   return { ports, session: (initial.buildSession ?? createWorkbenchSession)(sessionId, ports) };
 }
 
-/* Ports construction is async (the map surface loads on demand), so the
- * build may resolve after an unmount: a stale build is disposed on arrival
- * and never rendered — a Session must never outlive its mount. */
+/* Ports construction is injectable and may be async in tests, so the build
+ * may resolve after an unmount: a stale build is disposed on arrival and
+ * never rendered — a Session must never outlive its mount. In production
+ * the bundle is synchronous (the map surface attaches behind its own lazy
+ * proxy), so the runtime lands with the first effect flush. */
 function settleRuntime(state: { live: boolean; mounted: MountedRuntime | undefined }, runtime: MountedRuntime, initial: ChatWorkbenchRouteViewProps, setRuntime: (next: MountedRuntime | undefined) => void): void {
   if (!state.live) { runtime.session.dispose(); return; }
   state.mounted = runtime;
@@ -141,9 +143,15 @@ function inertNoop(): void {
 }
 const INERT = Object.freeze({ command: inertNoop, nothing: inertNoop, pane: inertNoop });
 
+/* The prelude composer is DISABLED, not merely inert: an enabled textarea
+ * whose send is a no-op would silently wipe whatever the visitor typed in
+ * the milliseconds before the runtime attaches. `busy` is the composer's
+ * own disabled contract — the same one a live turn uses — so the swap to
+ * the live host flips it to interactive with zero visual difference. */
 function shellPropsOf(copy: WorkbenchCopy, className: string | undefined) {
   return {
     copy, view: INERT_VIEW, messages: [], guidance: "guidanceIdle" as const, activePane: "conversation" as const,
+    busy: true,
     onPaneChange: INERT.pane, onCommand: INERT.command, onSendMessage: INERT.nothing, onAttachScreenshots: INERT.nothing, className,
   };
 }

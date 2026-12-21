@@ -7,8 +7,7 @@
  * serve an empty suspended hole).
  */
 
-import { act, cleanup, render, screen } from "@testing-library/react";
-import userEvent from "@testing-library/user-event";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChatWorkbenchRouteView } from "../../../src/components/workbench/ChatWorkbenchRouteView";
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
@@ -50,20 +49,26 @@ describe("the SSR shell posture", () => {
     sessions[0]?.dispose();
   });
 
-  it("the inert shell ignores input without erroring — the prelude is read-only, not broken", async () => {
-    /* A visitor typing in the few hundred milliseconds before the runtime
-     * attaches meets the inert composition; pressing keys there must neither
-     * throw nor pretend a message went out. The exercise also pins the
-     * prelude's no-op callbacks as exactly that. */
-    const gate = new Promise<void>(() => undefined);
+  it("the inert prelude renders the composer disabled — it cannot discard input — and enabled once attached", async () => {
+    /* A visitor typing in the milliseconds before the runtime attaches would
+     * meet an enabled textarea whose send is a no-op, silently wiping their
+     * message. The prelude therefore marks the composer busy — its own
+     * disabled contract — and the live host flips it interactive on attach. */
+    let releasePorts: (() => void) | undefined;
+    const gate = new Promise<void>((resolve) => { releasePorts = resolve; });
     const buildPorts = async (): Promise<V4RuntimePorts> => { await gate; return makeRuntime().ports; };
-    render(<ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={() => { throw new Error("unused"); }} magicLink={() => Promise.resolve()} />);
-    const input = screen.getAllByRole("textbox", { name: "Ask the fox" })[0];
-    if (input === undefined) throw new Error("composer missing");
-    (input as HTMLTextAreaElement).focus();
-    expect(document.activeElement).toBe(input);
+    render(<ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={(id, ports) => createItinerarySession({ sessionId: id, ports, deviceId: "dev-1" })} magicLink={() => Promise.resolve()} />);
+    const prelude = screen.getAllByRole("textbox", { name: "Ask the fox" })[0];
+    if (prelude === undefined) throw new Error("composer missing");
+    expect((prelude as HTMLTextAreaElement).disabled).toBe(true);
     expect(document.querySelector("[data-workbench]")).not.toBeNull();
-    for (const tab of screen.getAllByRole("tab")) await userEvent.click(tab);
-    expect(screen.getAllByRole("tablist").length).toBeGreaterThan(0);
+    /* The pane tabs are not disabled in the prelude — only the composer is —
+     * and their no-op callbacks must survive a click without erroring. */
+    for (const tab of screen.getAllByRole("tab")) fireEvent.click(tab);
+    if (releasePorts === undefined) throw new Error("ports gate missing");
+    releasePorts();
+    await act(async () => { await Promise.resolve(); });
+    const live = screen.getAllByRole("textbox", { name: "Ask the fox" })[0];
+    expect((live as HTMLTextAreaElement).disabled).toBe(false);
   });
 });

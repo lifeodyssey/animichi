@@ -18,6 +18,7 @@ import {
   usersSavedRoutesHeldHandler,
   usersSavedRoutesOutageHandler,
 } from "../../msw/users";
+import { expectAbandonedRequests } from "../../msw/in-flight-requests";
 import { setLanguages } from "../_i18n";
 import { renderHome } from "./_render";
 
@@ -33,6 +34,10 @@ describe("MyRoutes read states", () => {
     server.use(usersSavedRoutesAllStagesHandler);
     renderHome(<MyRoutes />);
     expect(screen.getByRole("status").textContent).toContain("読み込んでいます");
+    /* The read is genuinely in flight now — the unconfigured-auth short
+     * circuit lets `authHeaders` resolve instead of dying inside the SDK
+     * mock — so the case ends mid-read by design. */
+    expectAbandonedRequests(1);
   });
 
   it("shows the newest route first with its stage and next step", async () => {

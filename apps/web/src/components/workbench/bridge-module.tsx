@@ -1,11 +1,12 @@
 /**
- * `bridge-module` — the agent-facing half of the workbench host, loaded on
- * demand (dynamic import from `AgentBridgeHost`). Everything here is chrome
- * the fox AGENT reaches, not the visitor: the `createAgent` instance, the
- * custom `workbenchSessionHandle` primitive, and the hidden handle element.
- * Splitting it keeps the `@ui-sdk` agent kernel and primitive renderer out
- * of the `/chat` entry without changing any visitor behavior — the
- * workbench itself never depends on this module being present.
+ * `bridge-module` — the agent-facing half of the workbench host, statically
+ * composed into `AgentBridgeHost`. Everything here is chrome the fox AGENT
+ * reaches, not the visitor: the `createAgent` instance, the custom
+ * `workbenchSessionHandle` primitive, and the hidden handle element. It
+ * ships inside the `/chat` entry deliberately: the bridge mounts on every
+ * workbench visit, so a dynamic-import boundary only added a waterfall for
+ * bytes the visitor always downloads — inside the entry its cost is
+ * measured by the chat chunk budget instead of hiding behind it.
  */
 
 import { useEffect, useMemo, type ReactNode } from "react";
