@@ -7,7 +7,7 @@
  * which only mints collision-free ids when the host injects none).
  */
 
-import type { PointClusterView } from "../../../features/itinerary-session/contract";
+import type { ItinerarySessionView, PointClusterView } from "../../../features/itinerary-session/contract";
 import type { OfflineCheckInEntry } from "../../../platform/ports";
 import type { WalkRouteDeps } from "./walk-deps";
 import type { WalkSelection } from "./walk-state";
@@ -28,7 +28,7 @@ export function parseSeedClusters(clustersJson: string): readonly PointClusterVi
 function isClusterLike(value: unknown): value is PointClusterView {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Record<string, unknown>;
-  return typeof candidate["groupId"] === "string" && typeof candidate["anchorPoint"] === "object" && candidate["anchorPoint"] !== null;
+  return typeof candidate.groupId === "string" && typeof candidate.anchorPoint === "object" && candidate.anchorPoint !== null;
 }
 
 export function hydrationPatch(
@@ -72,4 +72,11 @@ export function mintEntryId(deps: WalkRouteDeps): string {
   if (deps.mintEntryId !== undefined) return deps.mintEntryId();
   fallbackEntryCounter += 1;
   return `walk-entry-${String(fallbackEntryCounter)}-${String(Math.random())}`;
+}
+
+/** The session-shaped view the surface renders, derived from the snapshot. */
+export function sessionViewOf(snapshot: WalkControllerSnapshot, routeId: string): ItinerarySessionView {
+  const stage = snapshot.clusters.length === 0 ? "curating" : "settled";
+  const error = snapshot.hydrationFailed ? "upstream_unavailable" as const : undefined;
+  return { sessionId: routeId, stage, seed: undefined, clusters: snapshot.clusters, microBlocks: [], error, undoAvailableUntil: undefined, revision: snapshot.revision };
 }

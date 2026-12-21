@@ -12,6 +12,7 @@
  */
 
 import { useMemo } from "react";
+import type { WelcomePhase } from "./lib/welcome-phase";
 import "./walk-frame.css";
 import type { WalkLocale } from "./lib/walk-copy";
 import { walkCopy } from "./lib/walk-copy";
@@ -23,6 +24,11 @@ export interface SenbonToriiWelcomeProps {
   readonly locale?: WalkLocale;
   /** Fires exactly once when the welcome settles at 900ms (instantly under reduced motion). */
   readonly onComplete?: () => void;
+  /** Pin one static frame — no timers, no completion. Hosts whose own
+   * dismissal contract is shorter than the welcome clock (the splash) pin
+   * `"converged"` so the crisp lockup is legible from frame zero instead of
+   * being truncated mid-animation (B5). */
+  readonly pinnedPhase?: WelcomePhase;
   readonly className?: string;
 }
 
@@ -38,8 +44,8 @@ export function welcomeFrameCopy(locale: WalkLocale): WelcomeFrameCopy {
 }
 
 /** The timed welcome: owns only the phase clock, rendering the pure frame. */
-export function SenbonToriiWelcome({ locale = "ja", onComplete, className }: SenbonToriiWelcomeProps) {
-  const phase = useWelcomePhase({ onComplete });
+export function SenbonToriiWelcome({ locale = "ja", onComplete, pinnedPhase, className }: SenbonToriiWelcomeProps) {
+  const phase = useWelcomePhase({ onComplete, pinnedPhase });
   const copy = useMemo(() => welcomeFrameCopy(locale), [locale]);
   return <WelcomeFrame phase={phase} copy={copy} className={className} />;
 }

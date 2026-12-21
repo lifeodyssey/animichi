@@ -60,15 +60,20 @@ describe("walk controller mountain offline scenario", () => {
     controller.dispose();
   });
 
-  it("ignores a double-tap: one outbox entry per point", async () => {
+  it("ignores a double-tap offline: exactly one outbox entry per point", async () => {
+    /* The idempotency invariant only means anything offline: online the
+     * replay drains the entry before the second tap lands, so the test
+     * drops connectivity first and the outbox must stay length 1. */
     const rig = makeWalkDeps();
     const controller = startController(rig);
     await flushAsync();
+    rig.connectivity.setOnline(false);
     controller.checkIn(UJI_BRIDGE.id);
     controller.checkIn(UJI_BRIDGE.id);
     await flushAsync();
-    expect((await rig.guestStore.readCheckInOutbox())).toHaveLength(0);
-    expect(controller.snapshot().syncedPointIds.has(UJI_BRIDGE.id)).toBe(true);
+    expect((await rig.guestStore.readCheckInOutbox())).toHaveLength(1);
+    expect(controller.snapshot().queuedPointIds.has(UJI_BRIDGE.id)).toBe(true);
+    expect(controller.snapshot().pendingOutboxCount).toBe(1);
     controller.dispose();
   });
 });

@@ -35,6 +35,11 @@ export class FakeConnectivity {
     return () => { this.listeners.delete(listener); };
   }
 
+  /** Observable subscription count — the disposal proof reads it directly. */
+  listenerCount(): number {
+    return this.listeners.size;
+  }
+
   setOnline(online: boolean): void {
     this.onlineNow = online;
     for (const listener of [...this.listeners]) listener();

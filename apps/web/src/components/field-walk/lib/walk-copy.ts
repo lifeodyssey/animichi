@@ -44,7 +44,7 @@ export function walkCopy(key: WalkCopyKey, locale: WalkLocale): string {
 export function offlinePillText(count: number, locale: WalkLocale): string {
   const suffix = walkCopy("offlineQueuedSuffix", locale);
   const parts = [walkCopy("offlineQueuedPrefix", locale), String(count)];
-  return suffix === "" ? `${parts.join(" ")}` : `${parts.join(" ")}${suffix}`;
+  return suffix === "" ? parts.join(" ") : `${parts.join(" ")}${suffix}`;
 }
 
 /** The walk progress text: 2 / 6 巡礼済 in tabular figures. */

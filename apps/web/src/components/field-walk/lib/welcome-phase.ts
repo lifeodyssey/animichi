@@ -2,16 +2,20 @@
  * The welcome convergence phase machine: deterministic timer phases —
  * `"gates"` at 0ms, `"converged"` at WELCOME_CONVERGENCE_MS (540ms), `"done"`
  * at WELCOME_DURATION_MS (900ms) — with `prefers-reduced-motion: reduce`
- * jumping straight to the settled frame and firing `onComplete` exactly once.
+ * jumping straight to the settled frame and `onComplete` firing exactly once.
  *
- * Structure note (ub-mode: encode lessons in structure): the exactly-once
- * completion guarantee is NOT a runtime guard. The effect installs once per
- * mount and completion lives inside the cleanup-cancelled timer closure, so
- * a second firing is structurally impossible rather than filtered — there is
- * no dead defensive branch to cover or to lie about.
+ * Exactly-once is structural (B3): the completion callback lives in a
+ * `latestRef` — never in effect deps, so a fresh inline parent closure can
+ * never restart the timers — and a `completedRef` survives StrictMode's
+ * double effect pass, so the reduced-motion settle fires once per mount.
+ *
+ * SSR/hydration safety (B4): the initial state is always `"gates"` on server
+ * and client alike; `prefers-reduced-motion` is only evaluated inside the
+ * effect, so the first client render byte-matches the server render.
  */
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { RefObject } from "react";
 import { WELCOME_CONVERGENCE_MS, WELCOME_DURATION_MS } from "./constants";
 
 export type WelcomePhase = "gates" | "converged" | "done";
@@ -19,6 +23,8 @@ export type WelcomePhase = "gates" | "converged" | "done";
 export interface WelcomePhaseOptions {
   /** Fires exactly once when the welcome settles (`"done"` reached). */
   readonly onComplete?: () => void;
+  /** Pin one static phase (splash hosts, stories): no timers, no completion. */
+  readonly pinnedPhase?: WelcomePhase;
 }
 
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -37,34 +43,43 @@ export function welcomePhaseAt(elapsedMs: number, reducedMotion: boolean): Welco
   return "gates";
 }
 
-/** Subscribe the phase state to the two timers; reduced motion settles in
- * the same synchronous effect pass and `onComplete` fires exactly once per
- * mount — structurally, because completion lives in the one closure the
- * effect's cleanup alone can cancel. */
-export function useWelcomePhase(options: WelcomePhaseOptions): WelcomePhase {
-  const reduced = prefersReducedMotionNow();
-  const [phase, setPhase] = useState<WelcomePhase>(() => (reduced ? "done" : "gates"));
-  useEffect(() => installWelcomeTimers(setPhase, reduced, options.onComplete), [reduced, options.onComplete]);
-  return phase;
+function fireCompleteOnce(completedRef: RefObject<boolean>, latestRef: RefObject<(() => void) | undefined>): void {
+  if (completedRef.current) return;
+  completedRef.current = true;
+  latestRef.current?.();
+}
+
+function reducedMotionSettle(setPhase: (phase: WelcomePhase) => void, completedRef: RefObject<boolean>, latestRef: RefObject<(() => void) | undefined>): () => void {
+  setPhase("done");
+  fireCompleteOnce(completedRef, latestRef);
+  return () => undefined;
 }
 
 function installWelcomeTimers(
   setPhase: (phase: WelcomePhase) => void,
-  reduced: boolean,
-  onComplete: (() => void) | undefined,
+  completedRef: RefObject<boolean>,
+  latestRef: RefObject<(() => void) | undefined>,
 ): () => void {
-  if (reduced) {
-    setPhase("done");
-    onComplete?.();
-    return () => undefined;
-  }
+  if (prefersReducedMotionNow()) return reducedMotionSettle(setPhase, completedRef, latestRef);
   const converge = setTimeout(() => { setPhase("converged"); }, WELCOME_CONVERGENCE_MS);
-  const settle = setTimeout(() => {
-    setPhase("done");
-    onComplete?.();
-  }, WELCOME_DURATION_MS);
-  return () => {
-    clearTimeout(converge);
-    clearTimeout(settle);
-  };
+  const settle = setTimeout(() => { setPhase("done"); fireCompleteOnce(completedRef, latestRef); }, WELCOME_DURATION_MS);
+  return () => { clearTimeout(converge); clearTimeout(settle); };
+}
+
+/** Subscribe the phase state to the two timers — or hold the pinned phase
+ * statically. The effect depends only on the pin, so neither an inline
+ * callback identity nor StrictMode can ever restart the clock. */
+function pinOrTime(pinned: WelcomePhase | undefined, setPhase: (phase: WelcomePhase) => void, completedRef: RefObject<boolean>, latestRef: RefObject<(() => void) | undefined>): () => void {
+  if (pinned === undefined) return installWelcomeTimers(setPhase, completedRef, latestRef);
+  setPhase(pinned);
+  return () => undefined;
+}
+
+export function useWelcomePhase(options: WelcomePhaseOptions): WelcomePhase {
+  const [phase, setPhase] = useState<WelcomePhase>(options.pinnedPhase ?? "gates");
+  const completedRef = useRef(false);
+  const latestRef = useRef(options.onComplete);
+  latestRef.current = options.onComplete;
+  useEffect(() => pinOrTime(options.pinnedPhase, setPhase, completedRef, latestRef), [options.pinnedPhase]);
+  return phase;
 }

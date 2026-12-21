@@ -40,6 +40,10 @@ export interface WalkSurfaceState {
   readonly fieldPhotoUrls: Readonly<Record<string, string>>;
   readonly title: string;
   readonly sharing: boolean;
+  /** True only while the first hydration read is in flight — absent or
+   * false means hydration settled and an empty draft renders the honest
+   * empty state, never a perpetual spinner (B6). */
+  readonly hydrating?: boolean;
 }
 
 /** The stamp state of one anchor point: synced, queued, or unstamped. */
@@ -77,7 +81,7 @@ function anchorHasPoint(cluster: PointClusterView, pointId: string): boolean {
 
 /** Meters from the geo fix to one cluster's anchor, or undefined without a fix. */
 export function clusterDistanceMeters(geo: WalkGeo, cluster: PointClusterView): number | undefined {
-  if (geo === undefined || geo.status !== "granted") return undefined;
+  if (geo?.status !== "granted") return undefined;
   return distanceMeters({ latitude: geo.latitude, longitude: geo.longitude }, cluster.anchorPoint);
 }
 
@@ -85,4 +89,3 @@ export function clusterDistanceMeters(geo: WalkGeo, cluster: PointClusterView): 
 export function withinArrival(distance: number | undefined): boolean {
   return distance !== undefined && distance <= ARRIVAL_PROXIMITY_METERS;
 }
-

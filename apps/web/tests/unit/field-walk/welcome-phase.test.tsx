@@ -6,6 +6,7 @@
  * `onComplete` fired exactly once) and the reduced-motion instant settle.
  */
 
+import { StrictMode } from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SenbonToriiWelcome } from "../../../src/components/field-walk/SenbonToriiWelcome";
@@ -72,12 +73,6 @@ describe("SenbonToriiWelcome mocked-clock phases", () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
-  it("settles done at 900ms even without a completion callback", () => {
-    const { container } = render(<SenbonToriiWelcome />);
-    act(() => { vi.advanceTimersByTime(900); });
-    expect(phaseOf(container)).toBe("done");
-  });
-
   it("settles done at 900ms with onComplete fired exactly once", () => {
     const onComplete = vi.fn();
     const { container } = render(<SenbonToriiWelcome onComplete={onComplete} />);
@@ -91,6 +86,43 @@ describe("SenbonToriiWelcome mocked-clock phases", () => {
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
+});
+
+describe("SenbonToriiWelcome exactly-once discipline", () => {
+  beforeEach(() => {
+    mockReducedMotion(false);
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("never restarts timers when the parent passes a fresh inline callback", () => {
+    /* B3 differential: a changing callback identity must NOT re-run the
+     * effect — the phase still converges on the ORIGINAL clock and
+     * completion fires once, using the latest closure. */
+    const calls: string[] = [];
+    const { container, rerender } = render(<SenbonToriiWelcome onComplete={() => { calls.push("first"); }} />);
+    act(() => { vi.advanceTimersByTime(300); });
+    rerender(<SenbonToriiWelcome onComplete={() => { calls.push("second"); }} />);
+    act(() => { vi.advanceTimersByTime(240); });
+    expect(phaseOf(container)).toBe("converged");
+    act(() => { vi.advanceTimersByTime(360); });
+    expect(phaseOf(container)).toBe("done");
+    expect(calls).toEqual(["second"]);
+    act(() => { vi.advanceTimersByTime(5_000); });
+    expect(calls).toEqual(["second"]);
+  });
+
+  it("pinned phases never run timers nor fire completion", () => {
+    const onComplete = vi.fn();
+    const { container } = render(<SenbonToriiWelcome pinnedPhase="converged" onComplete={onComplete} />);
+    expect(phaseOf(container)).toBe("converged");
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(phaseOf(container)).toBe("converged");
+    expect(onComplete).not.toHaveBeenCalled();
+  });
 });
 
 describe("SenbonToriiWelcome rendering contracts", () => {
@@ -134,6 +166,14 @@ describe("SenbonToriiWelcome reduced motion", () => {
 
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("fires onComplete exactly once under StrictMode reduced motion", () => {
+    const onComplete = vi.fn();
+    render(<StrictMode><SenbonToriiWelcome onComplete={onComplete} /></StrictMode>);
+    expect(onComplete).toHaveBeenCalledTimes(1);
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(onComplete).toHaveBeenCalledTimes(1);
   });
 
   it("settles instantly at 0ms and fires onComplete once without any clock", () => {

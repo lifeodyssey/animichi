@@ -6,19 +6,36 @@ import { SenbonToriiWelcome } from "./field-walk/SenbonToriiWelcome";
  * initial viewport is mobile, where `/` hands off until chat paints and releases
  * it. Desktop gets the plain dismissal and stays on the clickable doorway.
  *
- * FE-T3B (2026-12-21): the visual body is now the Kyoto Washi over-shoulder
+ * FE-T3B (2026-12-21): the visual body is the Kyoto Washi over-shoulder
  * Senbon Torii (千本鳥居) welcome — the inline-vector vermilion gate tunnel
- * converging into the crisp あにみち wordmark over its own 0.9s deterministic
- * phase clock. The dismissal contract is unchanged: the `.app-splash` CSS
- * animation owns when the whole layer lifts; the welcome inside owns only how
- * it reads while it is up. Reduced-motion readers get the settled frame
- * instantly, per the welcome's own contract. */
+ * and the crisp あにみち wordmark. Because the `.app-splash` dismissal in
+ * globals.css lifts the layer far earlier than the welcome's own 900ms
+ * clock, the welcome mounts with `pinnedPhase="converged"`: the settled
+ * composition is legible from frame zero and no truncated timer ever runs
+ * behind the splash's back. The full timed convergence still belongs to
+ * `SenbonToriiWelcome` mounted without a pin. */
+function SplashWelcomeBody(): ReactElement {
+  return (
+    <div className="absolute inset-0">
+      <SenbonToriiWelcome pinnedPhase="converged" />
+    </div>
+  );
+}
+
+function SplashAttributionFooter(): ReactElement {
+  return (
+    <div className="app-splash__footer">
+      <span className="app-splash__bar" />
+      <small>画像・座標:Anitabi (CC BY-NC-SA 4.0)</small>
+    </div>
+  );
+}
+
 export function Splash({ hold = false }: { readonly hold?: boolean }): ReactElement {
   return (
     <div className="app-splash" data-splash="static" data-splash-hold={hold ? "handoff" : undefined} aria-hidden="true">
-      <div className="absolute inset-0">
-        <SenbonToriiWelcome />
-      </div>
+      <SplashWelcomeBody />
+      <SplashAttributionFooter />
     </div>
   );
 }

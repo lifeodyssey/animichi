@@ -122,7 +122,7 @@ function stopButtonOf(view: ItinerarySessionView, walk: WalkSurfaceState, handle
 
 function StopSwitcher({ view, walk, handlers, locale }: Readonly<{ view: ItinerarySessionView; walk: WalkSurfaceState; handlers: WalkSurfaceHandlers; locale: WalkLocale }>) {
   return (
-    <nav aria-label={walkCopy("stopSwitcherLabel", locale)} className="overflow-x-auto border-t border-hairline bg-washi">
+    <nav aria-label={walkCopy("stopSwitcherLabel", locale)} className="walk-stop-strip sticky bottom-0 overflow-x-auto border-t border-hairline bg-surface">
       <div className="flex w-max min-w-full items-center gap-2 px-3 py-2">
         {view.clusters.map((cluster) => stopButtonOf(view, walk, handlers, cluster))}
       </div>
@@ -146,20 +146,20 @@ function PhotoInput({ inputRef, handlers }: Readonly<{ inputRef: RefObject<HTMLI
   return <input ref={inputRef} type="file" accept="image/*" capture="environment" onChange={onChange} className="sr-only" aria-hidden="true" tabIndex={-1} />;
 }
 
-function heroBodyState(view: ItinerarySessionView): { loading: boolean; error: string | undefined } {
-  const loading = view.clusters.length === 0 && view.error === undefined;
+function heroBodyState(view: ItinerarySessionView, hydrating: boolean): { loading: boolean; error: string | undefined } {
+  const loading = hydrating && view.error === undefined;
   return { loading, error: view.error };
 }
 
 function HeroPostcard({ view, walk, locale, handlers }: Readonly<{ view: ItinerarySessionView; walk: WalkSurfaceState; locale: WalkLocale; handlers: WalkSurfaceHandlers }>) {
   const cluster = selectedCluster(view, walk.selection);
-  if (cluster === undefined) return <HeroEmpty view={view} locale={locale} handlers={handlers} />;
+  if (cluster === undefined) return <HeroEmpty view={view} walk={walk} locale={locale} handlers={handlers} />;
   return <ComparePostcard cluster={cluster} view={view} walk={walk} locale={locale} handlers={handlers} />;
 }
 
-function HeroEmpty({ view, locale, handlers }: Readonly<{ view: ItinerarySessionView; locale: WalkLocale; handlers: WalkSurfaceHandlers }>) {
+function HeroEmpty({ view, walk, locale, handlers }: Readonly<{ view: ItinerarySessionView; walk: WalkSurfaceState; locale: WalkLocale; handlers: WalkSurfaceHandlers }>) {
   const labels = compareLabelsFor(locale);
-  const state = heroBodyState(view);
+  const state = heroBodyState(view, walk.hydrating ?? false);
   if (state.loading) return <StateNotice state="loading" label={labels.loadingLabel} rows={4} className="m-3" />;
   if (state.error !== undefined) return <StateNotice state="error" title={labels.errorTitle} hint={labels.errorHint} retryLabel={labels.retryLabel} onRetry={handlers.onRetry} className="m-3" />;
   return <StateNotice state="empty" title={labels.emptyTitle} hint={labels.emptyHint} className="m-3" />;
@@ -182,7 +182,7 @@ function postcardCompareNode(point: Point, walk: WalkSurfaceState, view: Itinera
     <PointPostcardCompare point={point} fieldPhotoUrl={photoUrlOf(point, walk)} labels={compareLabelsFor(locale)}
       className="walk-field-compare shrink-0"
       checkedIn={stamps.checkedIn} offlineQueued={stamps.offlineQueued} sharing={walk.sharing}
-      loading={heroBodyState(view).loading} error={view.error}
+      loading={heroBodyState(view, walk.hydrating ?? false).loading} error={view.error}
       onCheckIn={handlers.onCheckIn} onShare={handlers.onShare} onRetry={handlers.onRetry} />
   );
 }
@@ -199,7 +199,7 @@ function mainRowOf(locale: WalkLocale, walk: WalkSurfaceState, inputRef: RefObje
 function SurfaceMain(props: FieldWalkSurfaceProps) {
   const { view, walk, locale, handlers, photoInputRef } = props;
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto px-3 py-2">
+    <main className="flex min-h-0 flex-1 flex-col gap-1 px-3 py-2">
       <HeroPostcard view={view} walk={walk} locale={locale} handlers={handlers} />
       {mainRowOf(locale, walk, photoInputRef)}
     </main>
@@ -218,6 +218,6 @@ function surfaceContent(props: FieldWalkSurfaceProps): ReactNode {
 }
 
 export function FieldWalkSurface(props: FieldWalkSurfaceProps) {
-  const frame = cn("flex h-full min-h-0 w-full flex-col overflow-hidden bg-washi", props.className);
+  const frame = cn("flex min-h-[100dvh] w-full flex-col bg-washi text-ink", props.className);
   return <div className={frame}>{surfaceContent(props)}</div>;
 }

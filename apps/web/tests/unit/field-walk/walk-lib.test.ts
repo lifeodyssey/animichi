@@ -5,7 +5,8 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { toriiGateFrames, toriiGateShapes, tunnelRoadPoints, TUNNEL_VIEWBOX_WIDTH } from "../../../src/components/field-walk/lib/torii-gates";
+import { toriiGateFrames, toriiGateShapes, tunnelRoadPoints, TUNNEL_VIEWBOX_HEIGHT, TUNNEL_VIEWBOX_WIDTH } from "../../../src/components/field-walk/lib/torii-gates";
+import type { ToriiRect, ToriiShape } from "../../../src/components/field-walk/lib/torii-gates";
 import { TORII_GATE_COUNT, ARRIVAL_PROXIMITY_METERS } from "../../../src/components/field-walk/lib/constants";
 import { distanceMeters } from "../../../src/components/field-walk/lib/distance";
 import { connectivityOffline, pointStamp, selectedCluster, walkProgress, withinArrival, clusterDistanceMeters } from "../../../src/components/field-walk/lib/walk-state";
@@ -25,21 +26,37 @@ function gateFrameAt(index: number) {
 const CHECKED = { syncedPointIds: new Set(["point-uji-bridge"]), queuedPointIds: new Set<string>() };
 const VIEW = stageSessionViewOf();
 
+function rectsOf(shapes: readonly ToriiShape[]): ToriiRect[] {
+  return shapes.filter((shape): shape is ToriiRect => shape.kind === "rect");
+}
+
 describe("torii tunnel geometry", () => {
   it("renders the owner-locked gate count receding toward the horizon", () => {
     const frames = toriiGateFrames();
     expect(frames).toHaveLength(TORII_GATE_COUNT);
-    expect(frames[0]?.scale).toBeGreaterThan(frames[TORII_GATE_COUNT - 1]?.scale ?? 0);
+    expect(frames[0]?.depth).toBeGreaterThan(frames[TORII_GATE_COUNT - 1]?.depth ?? 0);
     expect(frames.every((frame) => frame.mistMix >= 0 && frame.mistMix < 1)).toBe(true);
     expect(frames[0]?.mistMix).toBeLessThan(frames[TORII_GATE_COUNT - 1]?.mistMix ?? 1);
   });
 
-  it("shapes five readable parts per gate, all inside the viewbox", () => {
-    for (const shape of toriiGateShapes(gateFrameAt(2))) {
-      expect(shape.x).toBeGreaterThanOrEqual(0);
-      expect(shape.x + shape.width).toBeLessThanOrEqual(TUNNEL_VIEWBOX_WIDTH + 40);
+  it("shapes the authentic gate anatomy: curved kasagi, tablet, tie, grounded columns", () => {
+    const shapes = toriiGateShapes(gateFrameAt(2));
+    expect(shapes.some((shape) => shape.kind === "path")).toBe(true);
+    const rects = rectsOf(shapes);
+    expect(rects.length).toBeGreaterThanOrEqual(4);
+    for (const shape of rects) {
       expect(shape.height).toBeGreaterThan(0);
+      expect(shape.x + shape.width).toBeLessThanOrEqual(TUNNEL_VIEWBOX_WIDTH + 40);
     }
+  });
+
+  it("stands every column base on the road perspective, never floating", () => {
+    const frame = gateFrameAt(0);
+    const shapes = toriiGateShapes(frame);
+    const columns = rectsOf(shapes).slice(0, 2);
+    const bases = columns.map((shape) => shape.y + shape.height);
+    expect(Math.abs((bases[0] ?? 0) - (bases[1] ?? 0))).toBeLessThanOrEqual(1);
+    expect(bases[0]).toBeGreaterThan(TUNNEL_VIEWBOX_HEIGHT / 2);
   });
 
   it("spans the road from the shoulder bottom to the horizon", () => {
@@ -120,13 +137,13 @@ describe("draft cluster boundary parsing", () => {
   });
 
   it("derives the session-shaped view the surface renders", () => {
-    const view = sessionViewOf({ phase: "ready", hydrationFailed: false, clusters: [clusterOfUjiBridge()], draftId: "d", selection: undefined,
+    const view = sessionViewOf({ phase: "ready", hydrating: false, hydrationFailed: false, clusters: [clusterOfUjiBridge()], draftId: "d", selection: undefined,
       online: true, pendingOutboxCount: 0, syncing: false, syncedPointIds: new Set(), queuedPointIds: new Set(),
       geo: undefined, fieldPhotoUrls: {}, sharing: false, revision: 7 }, "route-x");
     expect(view.sessionId).toBe("route-x");
     expect(view.stage).toBe("settled");
     expect(view.revision).toBe(7);
-    expect(sessionViewOf({ phase: "hydrating", hydrationFailed: false, clusters: [], draftId: undefined, selection: undefined, online: true,
+    expect(sessionViewOf({ phase: "hydrating", hydrating: true, hydrationFailed: false, clusters: [], draftId: undefined, selection: undefined, online: true,
       pendingOutboxCount: 0, syncing: false, syncedPointIds: new Set(), queuedPointIds: new Set(),
       geo: undefined, fieldPhotoUrls: {}, sharing: false, revision: 0 }, "r").stage).toBe("curating");
   });

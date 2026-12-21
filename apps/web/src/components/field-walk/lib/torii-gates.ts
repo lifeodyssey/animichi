@@ -1,6 +1,9 @@
 /**
  * The over-shoulder Senbon Torii (千本鳥居) tunnel geometry: a deterministic
- * perspective row of vermilion gates receding over the walker's shoulder.
+ * perspective row of vermilion gates receding over the walker's road, drawn
+ * in authentic Fushimi Inari proportions — the kasagi's upward sori curve at
+ * the ends, the gakuzuka center tablet, the nuki tie beam — with every
+ * column standing firmly on the road's own perspective line, never floating.
  * Inline vector SVG only — zero raster downloads, zero layout shift; colors
  * resolve through CSS custom properties so the dark token layer flips the
  * whole tunnel in the same frame.
@@ -8,41 +11,40 @@
 
 import { TORII_GATE_COUNT } from "./constants";
 
-/** One torii frame: scale, rise above the road, and atmospheric opacity. */
+/** One torii frame: depth fraction (1 = nearest over the shoulder) and mist. */
 export interface ToriiGateFrame {
   readonly index: number;
-  readonly scale: number;
-  readonly translateY: number;
-  /** Atmospheric depth, 0 (nearest vermilion) to ~0.72 (horizon mist). */
+  /** Depth fraction: 1 nearest, decaying toward the horizon with the index. */
+  readonly depth: number;
+  /** Atmospheric depth, 0 (nearest vermilion) toward MIST_MIX_MAX at the horizon. */
   readonly mistMix: number;
 }
 
 export const TUNNEL_VIEWBOX_WIDTH = 375;
 export const TUNNEL_VIEWBOX_HEIGHT = 667;
-const NEAREST_SCALE = 1.06;
-const SCALE_DECAY_RATIO = 0.72;
-const GATE_BASE_Y = 620;
-const HORIZON_CONVERGENCE_RATIO = 0.44;
-/* Depth reads through color, not transparency: a solid-opaque gate fades
- * toward the washi mist by depth, so layered gates never wash each other
- * out — the near colonnade stays deep vermilion like the real tunnel. */
+const TUNNEL_CENTER_X = TUNNEL_VIEWBOX_WIDTH / 2;
+const HORIZON_Y = 268;
+const ROAD_BOTTOM_Y = TUNNEL_VIEWBOX_HEIGHT;
+const ROAD_BOTTOM_HALF_WIDTH = 165;
+const DEPTH_DECAY_RATIO = 0.76;
+const NEAREST_GATE_WIDTH = 356;
+const GATE_HEIGHT_RATIO = 0.78;
 const NEAREST_MIST_MIX = 0;
-const MIST_MIX_DEPTH_STEP = 0.07;
-const MIST_MIX_MAX = 0.72;
-/* Columns stand at 82% of the gate width, center to center: the real
- * Inari proportion — the kasagi overhangs them by ~9% on each side. */
-const COLUMN_EDGE_RATIO = 0.82;
-const COLUMN_WIDTH_RATIO = 0.052;
-const LINEL_WIDTH_RATIO = 1.04;
-const LINEL_HEIGHT_RATIO = 0.048;
-const KASUKA_WIDTH_RATIO = 0.82;
-const KASUKA_HEIGHT_RATIO = 0.036;
-const INNER_LINEL_Y_RATIO = 0.18;
-const INNER_LINEL_WIDTH_RATIO = 0.72;
-const INNER_LINEL_HEIGHT_RATIO = 0.03;
-const ROAD_HALF_BOTTOM_RATIO = 0.42;
-const ROAD_HALF_HORIZON_RATIO = 0.05;
-const ROAD_TOP_Y_RATIO = 0.44;
+const MIST_MIX_DEPTH_STEP = 0.075;
+const MIST_MIX_MAX = 0.7;
+const COLUMN_SPAN_RATIO = 0.82;
+const COLUMN_WIDTH_RATIO = 0.06;
+const COLUMN_TOP_RATIO = 0.16;
+const KASAGI_WIDTH_RATIO = 1.04;
+const KASAGI_THICK_RATIO = 0.052;
+const KASAGI_SORI_RATIO = 0.028;
+const SHIMAKI_WIDTH_RATIO = 0.88;
+const SHIMAKI_THICK_RATIO = 0.038;
+const SHIMAKI_DROP_RATIO = 0.085;
+const GAKUZUKA_WIDTH_RATIO = 0.07;
+const NUKI_WIDTH_RATIO = 0.9;
+const NUKI_THICK_RATIO = 0.034;
+const NUKI_DROP_RATIO = 0.18;
 
 /** The deterministic frame list, nearest over-the-shoulder gate first. */
 export function toriiGateFrames(count: number = TORII_GATE_COUNT): readonly ToriiGateFrame[] {
@@ -52,81 +54,129 @@ export function toriiGateFrames(count: number = TORII_GATE_COUNT): readonly Tori
 }
 
 function frameAt(index: number): ToriiGateFrame {
-  const scale = NEAREST_SCALE * SCALE_DECAY_RATIO ** index;
-  /* Receding gates converge on the horizon: the base line rises as the gate
-   * shrinks, exactly like the road trapezoid narrows — the tunnel depth is
-   * the classic vermilion colonnade of Fushimi Inari, not a stacked row. */
-  const translateY = Math.round((1 - scale) * HORIZON_CONVERGENCE_RATIO * GATE_BASE_Y);
+  const depth = Number((DEPTH_DECAY_RATIO ** index).toFixed(4));
   const mistMix = Math.min(MIST_MIX_MAX, Number((NEAREST_MIST_MIX + MIST_MIX_DEPTH_STEP * index).toFixed(3)));
-  return { index, scale, translateY, mistMix };
+  return { index, depth, mistMix };
 }
 
-interface ToriiBox {
+export interface ToriiRect {
+  readonly kind: "rect";
   readonly x: number;
   readonly y: number;
   readonly width: number;
   readonly height: number;
 }
 
-/** One vermilion torii gate: two columns, the double kasuka lintel pair and
- * the inner nuki tie — the smallest readable silhouette of the shrine row. */
-export function toriiGateShapes(frame: ToriiGateFrame): readonly ToriiBox[] {
-  const base = gateBaseRect(frame);
-  return [
-    columnRect(base, -1),
-    columnRect(base, 1),
-    lintelRect(base),
-    kasukaRect(base),
-    nukiRect(base),
-  ];
+export interface ToriiPath {
+  readonly kind: "path";
+  readonly d: string;
 }
 
-function gateBaseRect(frame: ToriiGateFrame): ToriiBox {
-  const width = Math.round((TUNNEL_VIEWBOX_WIDTH / 2) * frame.scale);
-  const height = Math.round(120 * frame.scale);
-  const x = Math.round(TUNNEL_VIEWBOX_WIDTH / 2 - width / 2);
-  /* The base (bottom of the columns) sits on the rising colonnade line:
-   * near gates at GATE_BASE_Y, far ones at the horizon. */
-  const y = Math.round(GATE_BASE_Y - frame.translateY - height);
-  return { x, y, width, height };
+export type ToriiShape = ToriiRect | ToriiPath;
+
+interface GateMetrics {
+  readonly width: number;
+  readonly baseY: number;
+  readonly height: number;
 }
 
-function columnRect(base: ToriiBox, side: -1 | 1): ToriiBox {
-  /* Columns stand inside the lintel span — the nuki ties them, the kasagi
-   * overhangs them: the silhouette of every Inari gate. */
-  const span = base.width * COLUMN_EDGE_RATIO;
-  const columnWidth = Math.max(2, Math.round(base.width * COLUMN_WIDTH_RATIO));
-  const center = base.x + base.width / 2;
-  const x = side === -1 ? center - span / 2 : center + span / 2 - columnWidth;
-  return { x: Math.round(x), y: base.y + Math.round(base.height * 0.16), width: columnWidth, height: Math.round(base.height * 0.84) };
+/* Linear perspective: the gate's base line sits exactly on the road depth
+ * the fraction names, so columns never float — they stand where the road's
+ * perspective lines cross that depth. */
+function gateMetrics(depth: number): GateMetrics {
+  const width = Math.round(NEAREST_GATE_WIDTH * depth);
+  /* Vertical convergence compresses hyperbolically — equal physical
+   * gate spacing reads smaller with depth, the signature rhythm of the
+   * thousand-gate colonnade receding into the mountain. */
+  const baseY = Math.round(HORIZON_Y + (ROAD_BOTTOM_Y - HORIZON_Y) * depth ** 1.3);
+  const height = Math.round(width * GATE_HEIGHT_RATIO);
+  return { width, baseY, height };
 }
 
-function lintelRect(base: ToriiBox): ToriiBox {
-  const width = Math.round(base.width * LINEL_WIDTH_RATIO);
-  return { x: Math.round(base.x + base.width / 2 - width / 2), y: base.y, width, height: Math.max(2, Math.round(base.height * LINEL_HEIGHT_RATIO)) };
+function rect(x: number, y: number, width: number, height: number): ToriiRect {
+  return { kind: "rect", x: round2(x), y: round2(y), width: round2(width), height: round2(height) };
 }
 
-function kasukaRect(base: ToriiBox): ToriiBox {
-  const width = Math.round(base.width * KASUKA_WIDTH_RATIO);
-  return { x: Math.round(base.x + base.width / 2 - width / 2), y: base.y + Math.round(base.height * 0.1), width, height: Math.max(1, Math.round(base.height * KASUKA_HEIGHT_RATIO)) };
+function round2(value: number): number {
+  return Math.round(value * 100) / 100;
 }
 
-function nukiRect(base: ToriiBox): ToriiBox {
-  const width = Math.round(base.width * INNER_LINEL_WIDTH_RATIO);
-  const y = base.y + Math.round(base.height * INNER_LINEL_Y_RATIO);
-  return { x: Math.round(base.x + base.width / 2 - width / 2), y, width, height: Math.max(1, Math.round(base.height * INNER_LINEL_HEIGHT_RATIO)) };
+/* The kasagi carries the sori — the gentle upward lift at both ends that
+ * makes a vermilion Inari gate read as a gate rather than a goalpost: the
+ * beam's underside is one smooth quadratic, its top edge another. */
+function kasagiPath(left: number, top: number, width: number, thick: number, sori: number): ToriiPath {
+  const points = kasagiPoints(left, top, width, thick, sori);
+  return { kind: "path", d: points.join(" ") + " Z" };
+}
+
+/* The sori curve: underside arcs up at both ends through one quadratic, the
+ * top edge through a shallower one — the gentle lift that makes the lintel
+ * read as a shrine kasagi rather than a straight bar. */
+function kasagiPoints(left: number, top: number, width: number, thick: number, sori: number): readonly string[] {
+  const right = left + width;
+  const mid = left + width / 2;
+  const low = round2(top + thick + sori);
+  const high = round2(top + sori - thick * 0.2);
+  const underside = `Q ${String(round2(mid))} ${String(round2(top + thick - sori * 0.4))} ${String(round2(right))} ${String(low)}`;
+  const crown = `Q ${String(round2(mid))} ${String(round2(top - sori * 0.5))} ${String(round2(left))} ${String(high)}`;
+  return [`M ${String(round2(left))} ${String(low)}`, underside, `L ${String(round2(right))} ${String(high)}`, crown];
+}
+
+/** One vermilion torii gate in authentic proportions: two columns standing
+ * on the road, the curved kasagi with the shimaki beneath it, the centered
+ * gakuzuka tablet between them, and the nuki tie passing through. */
+export function toriiGateShapes(frame: ToriiGateFrame): readonly ToriiShape[] {
+  const metrics = gateMetrics(frame.depth);
+  const left = TUNNEL_CENTER_X - metrics.width / 2;
+  const top = metrics.baseY - metrics.height;
+  const beams = [kasagiOf(left, top, metrics), shimakiOf(left, top, metrics), nukiOf(left, top, metrics)];
+  return [...columnRects(left, top, metrics), ...beams.slice(0, 1), gakuzukaOf(left, top, metrics), ...beams.slice(1)];
+}
+
+function columnRects(left: number, top: number, metrics: GateMetrics): readonly ToriiRect[] {
+  const span = metrics.width * COLUMN_SPAN_RATIO;
+  const columnWidth = Math.max(2, metrics.width * COLUMN_WIDTH_RATIO);
+  const columnTop = top + metrics.height * COLUMN_TOP_RATIO;
+  const height = metrics.baseY - columnTop;
+  const centerX = left + metrics.width / 2;
+  return [rect(centerX - span / 2 - columnWidth / 2, columnTop, columnWidth, height), rect(centerX + span / 2 - columnWidth / 2, columnTop, columnWidth, height)];
+}
+
+function kasagiOf(left: number, top: number, metrics: GateMetrics): ToriiPath {
+  const width = metrics.width * KASAGI_WIDTH_RATIO;
+  const thick = Math.max(2, metrics.height * KASAGI_THICK_RATIO);
+  const sori = Math.max(1.5, metrics.width * KASAGI_SORI_RATIO);
+  return kasagiPath(left + metrics.width / 2 - width / 2, top, width, thick, sori);
+}
+
+function shimakiOf(left: number, top: number, metrics: GateMetrics): ToriiRect {
+  const width = metrics.width * SHIMAKI_WIDTH_RATIO;
+  const thick = Math.max(1.5, metrics.height * SHIMAKI_THICK_RATIO);
+  return rect(left + metrics.width / 2 - width / 2, top + metrics.height * SHIMAKI_DROP_RATIO, width, thick);
+}
+
+function gakuzukaOf(left: number, top: number, metrics: GateMetrics): ToriiRect {
+  const width = Math.max(1.5, metrics.width * GAKUZUKA_WIDTH_RATIO);
+  const shimakiY = top + metrics.height * SHIMAKI_DROP_RATIO;
+  const thick = Math.max(1, shimakiY - top);
+  return rect(left + metrics.width / 2 - width / 2, top + 1, width, thick);
+}
+
+function nukiOf(left: number, top: number, metrics: GateMetrics): ToriiRect {
+  const width = metrics.width * NUKI_WIDTH_RATIO;
+  const thick = Math.max(1.5, metrics.height * NUKI_THICK_RATIO);
+  return rect(left + metrics.width / 2 - width / 2, top + metrics.height * NUKI_DROP_RATIO, width, thick);
+}
+
+/** The road the tunnel recedes over: a trapezoid grounded at the bottom
+ * corners of the frame, narrowing to the vanishing point — the continuous
+ * ground every column stands on. */
+export function tunnelRoadPoints(): string {
+  const horizonHalf = Math.round(ROAD_BOTTOM_HALF_WIDTH * 0.06);
+  return `0,${String(ROAD_BOTTOM_Y)} ${String(round2(TUNNEL_CENTER_X - horizonHalf))},${String(HORIZON_Y)} ${String(round2(TUNNEL_CENTER_X + horizonHalf))},${String(HORIZON_Y)} ${String(TUNNEL_VIEWBOX_WIDTH)},${String(ROAD_BOTTOM_Y)}`;
 }
 
 /** The depth-mixed vermilion of one gate: washi mist creeps in with depth. */
 export function toriiMistFill(mistMix: number): string {
   return `color-mix(in oklch, var(--v4-accent) ${String(Math.round((1 - mistMix) * 100))}%, var(--v4-bg))`;
-}
-
-/** The road the tunnel recedes over: a trapezoid wide at the shoulder, narrow at the horizon. */
-export function tunnelRoadPoints(): string {
-  const center = TUNNEL_VIEWBOX_WIDTH / 2;
-  const bottomHalf = TUNNEL_VIEWBOX_WIDTH * ROAD_HALF_BOTTOM_RATIO;
-  const horizonHalf = TUNNEL_VIEWBOX_WIDTH * ROAD_HALF_HORIZON_RATIO;
-  const horizonY = TUNNEL_VIEWBOX_HEIGHT * ROAD_TOP_Y_RATIO;
-  return `${String(center - bottomHalf)},${String(TUNNEL_VIEWBOX_HEIGHT)} ${String(center - horizonHalf)},${String(horizonY)} ${String(center + horizonHalf)},${String(horizonY)} ${String(center + bottomHalf)},${String(TUNNEL_VIEWBOX_HEIGHT)}`;
 }

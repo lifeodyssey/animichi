@@ -37,8 +37,10 @@ describe("/walk/$id route composition", () => {
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:jsdom-photo");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     await mountWalkRoute();
-    expect(screen.getByText("巡礼の道")).toBeTruthy();
-    expect(screen.getByText(/巡礼済$/u)).toBeTruthy();
+    /* jsdom's navigator.languages is en-US, so the route's LocaleProvider
+     * adopts English — the wiring proof IS the localized copy. */
+    expect(screen.getByText("Pilgrimage walk")).toBeTruthy();
+    expect(screen.getByText(/visited$/u)).toBeTruthy();
   });
 });
 
@@ -57,6 +59,21 @@ describe("browser dependency seams", () => {
 
   it("connectivity reads online when the navigator seam is absent (SSR posture)", () => {
     vi.stubGlobal("navigator", undefined);
+    expect(browserConnectivity().online()).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("subscribe is a no-op pair when the window seam is absent (SSR posture)", () => {
+    vi.stubGlobal("window", undefined);
+    const connectivity = browserConnectivity();
+    const unsubscribe = connectivity.subscribe(() => undefined);
+    expect(typeof unsubscribe).toBe("function");
+    unsubscribe();
+    vi.unstubAllGlobals();
+  });
+
+  it("online answers true when the navigator exposes no onLine fact", () => {
+    vi.stubGlobal("navigator", { userAgent: "ssr-host" });
     expect(browserConnectivity().online()).toBe(true);
     vi.unstubAllGlobals();
   });

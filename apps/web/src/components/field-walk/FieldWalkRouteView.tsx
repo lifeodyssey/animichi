@@ -5,6 +5,12 @@
  * selection-binding photo-input ref — and nothing else: the mountain offline
  * outbox, geo fix, object URLs and EXIF-stripped share all live in
  * `lib/walk-controller.ts`, testable without a renderer.
+ *
+ * B1/B4 discipline: the controller is created, started and disposed STRICTLY
+ * inside `useEffect` — render carries zero side effects, SSR never starts
+ * one, and navigating `/walk/A` → `/walk/B` remounts the keyed runtime so
+ * controller A is disposed (listeners dropped, object URLs revoked) before
+ * controller B hydrates fresh.
  */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -23,15 +29,19 @@ export interface FieldWalkRouteViewProps {
   readonly locale?: WalkLocale;
 }
 
-function useWalkController(routeId: string, deps: WalkRouteDeps): WalkController {
-  const [controller] = useState(() => createWalkController({ routeId, deps }));
-  useEffect(() => () => { controller.dispose(); }, [controller]);
-  return controller;
+function useWalkController(routeId: string, deps: WalkRouteDeps): WalkController | undefined {
+  const [instance, setInstance] = useState<WalkController | undefined>(undefined);
+  useEffect(() => {
+    const created = createWalkController({ routeId, deps });
+    setInstance(created);
+    return () => { created.dispose(); };
+  }, [routeId, deps]);
+  return instance;
 }
 
-function useControllerSnapshot(controller: WalkController): WalkControllerSnapshot {
-  const subscribe = useMemo(() => (listener: () => void) => controller.subscribe(listener), [controller]);
-  return useSyncExternalStore(subscribe, () => controller.snapshot(), () => controller.snapshot());
+function useControllerSnapshot(instance: WalkController): WalkControllerSnapshot {
+  const subscribe = useMemo(() => (listener: () => void) => instance.subscribe(listener), [instance]);
+  return useSyncExternalStore(subscribe, () => instance.snapshot(), () => instance.snapshot());
 }
 
 function checkInsOf(snapshot: WalkControllerSnapshot): WalkSurfaceState["checkIns"] {
@@ -44,7 +54,7 @@ function connectivityOf(snapshot: WalkControllerSnapshot): WalkSurfaceState["con
 
 function surfaceStateOf(snapshot: WalkControllerSnapshot, locale: WalkLocale): WalkSurfaceState {
   const selection = snapshot.selection ?? { pointId: "" };
-  const fixed = { selection, connectivity: connectivityOf(snapshot), checkIns: checkInsOf(snapshot) };
+  const fixed = { selection, connectivity: connectivityOf(snapshot), checkIns: checkInsOf(snapshot), hydrating: snapshot.hydrating };
   const media = { geo: snapshot.geo, fieldPhotoUrls: snapshot.fieldPhotoUrls, sharing: snapshot.sharing };
   return { ...fixed, ...media, title: walkCopy("routeTitleFallback", locale) };
 }
@@ -59,12 +69,22 @@ function handlersOf(controller: WalkController): WalkSurfaceHandlers {
   };
 }
 
-/** The composition root `/walk/$id` mounts: session-shaped view in, field
- * surface out — every async truth already resolved by the controller. */
-export function FieldWalkRouteView({ routeId, deps, locale = "ja" }: FieldWalkRouteViewProps) {
+function FieldWalkRuntime({ routeId, deps, locale }: FieldWalkRouteViewProps) {
   const controller = useWalkController(routeId, deps);
-  const snapshot = useControllerSnapshot(controller);
+  if (controller === undefined) return null;
+  return <ControllerBoundWalk routeId={routeId} locale={locale ?? "ja"} controller={controller} />;
+}
+
+function ControllerBoundWalk({ routeId, locale, controller: instance }: Readonly<{ routeId: string; locale: WalkLocale; controller: WalkController }>) {
+  const snapshot = useControllerSnapshot(instance);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const view = sessionViewOf(snapshot, routeId);
-  return <FieldWalkSurface view={view} walk={surfaceStateOf(snapshot, locale)} locale={locale} handlers={handlersOf(controller)} photoInputRef={photoInputRef} />;
+  return <FieldWalkSurface view={view} walk={surfaceStateOf(snapshot, locale)} locale={locale} handlers={handlersOf(instance)} photoInputRef={photoInputRef} />;
+}
+
+/** The composition root `/walk/$id` mounts. `key={routeId}` is load-bearing:
+ * it is the single mechanism that guarantees route switching disposes the
+ * previous controller wholesale instead of reusing its stale session. */
+export function FieldWalkRouteView(props: FieldWalkRouteViewProps) {
+  return <FieldWalkRuntime key={props.routeId} {...props} />;
 }

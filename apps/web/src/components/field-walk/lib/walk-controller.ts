@@ -1,20 +1,18 @@
 /**
  * The headless field-walk controller — the one owner of every async flow the
  * `/walk/$id` field mode runs: guest-draft hydration, the mountain offline
- * outbox (enqueue on the hanko tap, replay through `syncCheckInOutbox` on
- * reconnect), the one-shot geo proximity fix, field-photo object URLs with
- * disciplined revocation, and the EXIF-stripped share. Pure TypeScript over
- * the injected `WalkRouteDeps` seams — zero React, zero DOM — so the whole
- * mountain scenario is unit-testable without a renderer in the loop.
- *
- * State ownership: ONE immutable snapshot, ONE subscriber channel. Async
- * continuations never write stale truth — the sync loop is serialized and
- * every completion re-reads the outbox before applying it.
+ * outbox (enqueue on the hanko tap, replay on reconnect), the one-shot geo
+ * proximity fix, object URLs with disciplined revocation, EXIF-stripped
+ * share. Pure TypeScript over the injected `WalkRouteDeps` seams — zero
+ * React, zero DOM. State ownership: ONE immutable snapshot, ONE subscriber
+ * channel; continuations never write stale truth — the sync loop is
+ * serialized and every completion re-reads the outbox before applying it.
  */
 
-import type { ItinerarySessionView, PointClusterView } from "../../../features/itinerary-session/contract";
+import type { PointClusterView } from "../../../features/itinerary-session/contract";
 import { enqueueOfflineCheckIn, replayCheckInOutbox } from "../../../features/itinerary-session/outbox";
 import { deviceIdOf, hydrationPatch, mintEntryId, outboxPatch, parseSeedClusters, withoutPoint } from "./walk-ledger";
+export { sessionViewOf } from "./walk-ledger";
 import { stripExif } from "../../../platform/share/exif-strip";
 import type { OfflineCheckInEntry } from "../../../platform/ports";
 import type { WalkRouteDeps } from "./walk-deps";
@@ -22,6 +20,10 @@ import type { WalkGeo, WalkSelection } from "./walk-state";
 
 export interface WalkControllerSnapshot {
   readonly phase: "hydrating" | "ready";
+  /** True only while the first store read is in flight — the loading state
+   * never outlives hydration, so an empty draft settles into the empty
+   * state instead of spinning forever (B6). */
+  readonly hydrating: boolean;
   /** Honest degraded-storage signal: the draft/outbox could not even be read. */
   readonly hydrationFailed: boolean;
   readonly clusters: readonly PointClusterView[];
@@ -54,13 +56,6 @@ export interface WalkControllerOptions {
   readonly deps: WalkRouteDeps;
 }
 
-/** The session-shaped view the surface renders, derived from the snapshot. */
-export function sessionViewOf(snapshot: WalkControllerSnapshot, routeId: string): ItinerarySessionView {
-  const stage = snapshot.clusters.length === 0 ? "curating" : "settled";
-  const error = snapshot.hydrationFailed ? "upstream_unavailable" as const : undefined;
-  return { sessionId: routeId, stage, seed: undefined, clusters: snapshot.clusters, microBlocks: [], error, undoAvailableUntil: undefined, revision: snapshot.revision };
-}
-
 /** Create and start one field-walk controller. */
 export function createWalkController(options: WalkControllerOptions): WalkController {
   const controller = new WalkControllerImpl(options);
@@ -74,7 +69,7 @@ interface PhotoLedger {
 }
 
 const EMPTY_SNAPSHOT: WalkControllerSnapshot = {
-  phase: "hydrating", hydrationFailed: false, clusters: [], draftId: undefined, selection: undefined,
+  phase: "hydrating", hydrating: true, hydrationFailed: false, clusters: [], draftId: undefined, selection: undefined,
   online: true, pendingOutboxCount: 0, syncing: false,
   syncedPointIds: new Set(), queuedPointIds: new Set(),
   geo: undefined, fieldPhotoUrls: {}, sharing: false, revision: 0,
@@ -87,6 +82,7 @@ class WalkControllerImpl implements WalkController {
   private photos: PhotoLedger = { urls: {}, blobs: new Map() };
   private disposed = false;
   private hydrated = false;
+  private hydrationInFlight = false;
   private syncChain = Promise.resolve();
   private unsubscribeConnectivity: (() => void) | undefined;
 
@@ -138,7 +134,7 @@ class WalkControllerImpl implements WalkController {
   }
 
   retrySync(): void {
-    if (this.disposed) return;
+    if (this.disposed || this.hydrationInFlight) return;
     if (this.state.hydrationFailed) {
       void this.hydrate();
       return;
@@ -160,9 +156,10 @@ class WalkControllerImpl implements WalkController {
   }
 
   private replacePhoto(pointId: string, file: File): void {
+    const created = this.options.deps.objectUrls.create(file);
     const previous = this.photos.urls[pointId];
     if (previous !== undefined) this.options.deps.objectUrls.revoke(previous);
-    const urls = { ...this.photos.urls, [pointId]: this.options.deps.objectUrls.create(file) };
+    const urls = { ...this.photos.urls, [pointId]: created };
     const blobs = new Map(this.photos.blobs);
     blobs.set(pointId, file);
     this.photos = { urls, blobs };
@@ -180,7 +177,9 @@ class WalkControllerImpl implements WalkController {
    * the field surface still renders, and a check-in's own enqueue failure
    * rolls its stamp back honestly. */
   private async hydrate(): Promise<void> {
+    this.hydrationInFlight = true;
     const read = await this.readStoreSnapshot();
+    this.hydrationInFlight = false;
     if (this.disposed) return;
     this.hydrated = true;
     this.applyHydration(read.draft?.clustersJson, read.draft?.draftId, read.outbox, read.failed);
@@ -200,19 +199,27 @@ class WalkControllerImpl implements WalkController {
   private applyHydration(clustersJson: string | undefined, draftId: string | undefined, outbox: readonly OfflineCheckInEntry[], failed: boolean): void {
     const clusters = clustersJson === undefined ? [] : parseSeedClusters(clustersJson);
     const patch = hydrationPatch(this.state, clusters, draftId, outbox);
-    this.commit({ ...patch, phase: "ready", hydrationFailed: failed });
+    this.commit({ ...patch, phase: "ready", hydrating: false, hydrationFailed: failed });
   }
 
   private async persistCheckIn(pointId: string): Promise<void> {
     const entry = this.mintEntry(pointId);
-    try {
-      await enqueueOfflineCheckIn(this.options.deps.guestStore, entry);
-    } catch {
-      this.commitQuiet({ queuedPointIds: withoutPoint(this.state.queuedPointIds, pointId) });
-      return;
-    }
+    const enqueued = await this.tryEnqueue(pointId, entry);
+    if (!enqueued) return;
     await this.refreshOutbox();
     if (this.state.online) this.enqueueSync();
+  }
+
+  /* A refused enqueue rolls the optimistic stamp back honestly — the hanko
+   * never claims a check-in the outbox does not hold. */
+  private async tryEnqueue(pointId: string, entry: OfflineCheckInEntry): Promise<boolean> {
+    try {
+      await enqueueOfflineCheckIn(this.options.deps.guestStore, entry);
+      return true;
+    } catch {
+      this.commitQuiet({ queuedPointIds: withoutPoint(this.state.queuedPointIds, pointId) });
+      return false;
+    }
   }
 
   private mintEntry(pointId: string): OfflineCheckInEntry {
@@ -240,10 +247,13 @@ class WalkControllerImpl implements WalkController {
     return { workbench: this.options.deps.workbench, guestStore: this.options.deps.guestStore };
   }
 
+  /* No pre-await guard here: the only correctness boundary is AFTER the
+   * read resolves — a disposal landing mid-read must silence the commit,
+   * and the pre-check would only shave one harmless read while inviting
+   * narrowing analysis to lie about the post-await one. */
   private async refreshOutbox(): Promise<void> {
-    if (this.disposed) return;
-    const remaining = await this.options.deps.guestStore.readCheckInOutbox().catch(() => undefined);
-    if (this.disposed || remaining === undefined) return;
+    const remaining = await this.options.deps.guestStore.readCheckInOutbox().catch(() => "failed" as const);
+    if (this.disposed || remaining === "failed") return;
     this.commit(outboxPatch(this.state, remaining));
   }
 

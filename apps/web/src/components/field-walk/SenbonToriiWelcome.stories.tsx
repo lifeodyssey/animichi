@@ -27,7 +27,7 @@ type PinnedRender = NonNullable<Story["render"]>;
 
 function pinnedRender(phase: "gates" | "converged" | "done"): PinnedRender {
   const render: PinnedRender = (_args, context) => (
-    <div style={{ width: "100%", maxWidth: 430, height: 667 }}>
+    <div style={{ width: "100%", maxWidth: 430, height: "100dvh" }}>
       <WelcomeFrame phase={phase} copy={welcomeFrameCopy(walkLocaleOf(context.globals))} />
     </div>
   );
@@ -61,7 +61,7 @@ export const ReducedMotion: Story = pinFrame("done");
 export const TimedLive: Story = {
   args: { phase: "done", copy: welcomeFrameCopy("ja") },
   render: (_args, context) => (
-    <div style={{ width: "100%", maxWidth: 430, height: 667 }}>
+    <div style={{ width: "100%", maxWidth: 430, height: "100dvh" }}>
       <SenbonToriiWelcome locale={walkLocaleOf(context.globals)} />
     </div>
   ),

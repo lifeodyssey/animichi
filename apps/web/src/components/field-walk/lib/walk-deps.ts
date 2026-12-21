@@ -35,24 +35,24 @@ export interface WalkRouteDeps {
   readonly mintEntryId?: () => string;
 }
 
-/** The production browser connectivity seam. */
+/** The production browser connectivity seam. The `online`/`offline` window
+ * listeners attach inside `subscribe` — never at factory creation — and are
+ * removed by the returned unsubscribe, so a mounted → unmounted walk leaves
+ * exactly zero listeners behind (B2: StrictMode included). */
 export function browserConnectivity(): ConnectivitySource {
-  const listeners = new Set<() => void>();
-  const notify = (): void => {
-    for (const listener of [...listeners]) listener();
-  };
-  if (typeof window !== "undefined") {
-    window.addEventListener("online", notify);
-    window.addEventListener("offline", notify);
-  }
   return {
     online: () => navigatorOnline(),
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
+    subscribe: (listener) => attachConnectivity(listener),
+  };
+}
+
+function attachConnectivity(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => undefined;
+  window.addEventListener("online", listener);
+  window.addEventListener("offline", listener);
+  return () => {
+    window.removeEventListener("online", listener);
+    window.removeEventListener("offline", listener);
   };
 }
 
@@ -61,7 +61,8 @@ export function browserConnectivity(): ConnectivitySource {
  * both must read as online — never as a false offline claim. */
 function navigatorOnline(): boolean {
   if (typeof navigator === "undefined") return true;
-  return navigator.onLine !== false;
+  const onLine: unknown = navigator.onLine;
+  return onLine === undefined ? true : onLine === true;
 }
 
 /** The production object-URL seam over `URL.createObjectURL`. */
