@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { stubBasemapOutage, stubBlankBasemap } from "./fixtures/blank-basemap";
 import { openSavedRoute } from "./fixtures/saved-route";
 
 /**
@@ -45,10 +44,10 @@ async function expectOnly(page: Page, { lang, spoken, foreign }: PageLanguage): 
   expect(read).not.toMatch(foreign);
 }
 
-/** A route whose own names belong to no language. */
-async function openWordlessRoute(page: Page, search = "", stubBasemap = stubBasemapOutage): Promise<void> {
-  await stubBasemap(page);
-  await openSavedRoute(page, { places: [{ name: "S1" }, { name: "S2", screenshot: "" }, { name: "S3", screenshot: "/img/gone.png" }], route: { title: "R1" }, search });
+/** A route whose own names belong to no language. The v4 timetable carries no
+ * basemap: what the page speaks is its chrome copy alone. */
+async function openWordlessRoute(page: Page, search = ""): Promise<void> {
+  await openSavedRoute(page, { places: [{ name: "S1" }, { name: "S2" }, { name: "S3" }], route: { title: "R1" }, search });
   await expect(page.getByRole("listitem")).toHaveCount(3);
 }
 
@@ -72,13 +71,6 @@ for (const language of LANGUAGES) {
 
     test("reads the route page in that language", async ({ page }) => {
       await openWordlessRoute(page);
-      await expect(page.locator(".chat-map-fallback")).toContainText(language.fallback);
-      await expectOnly(page, language);
-    });
-
-    test("reads the route's map in that language", async ({ page }) => {
-      await openWordlessRoute(page, "", stubBlankBasemap);
-      await expect(page.locator(".chat-route-pin")).toHaveCount(3);
       await expectOnly(page, language);
     });
 

@@ -89,6 +89,20 @@ export interface AnimeSampleItinerary {
   point_ids: string[];
 }
 
+/** One row of the public Point directory — mirrors `BangumiDirectoryPoint`. */
+export interface BangumiDirectoryPoint {
+  id: string;
+  name: string;
+  screenshot_url: string | null;
+  episode: number | null;
+  time_seconds: number | null;
+  lat: number;
+  lng: number;
+  city?: string;
+  origin?: string;
+  origin_url?: string;
+}
+
 /** The public anime overview payload — mirrors `AnimeOverview`. */
 export interface AnimeOverview {
   bangumi_id: string;
@@ -96,6 +110,7 @@ export interface AnimeOverview {
   circles: AnimeOverviewCircle[];
   scenes: AnimeScene[];
   sample_itineraries: AnimeSampleItinerary[];
+  points?: BangumiDirectoryPoint[];
 }
 
 /** Stable anime identity and trusted display metadata — mirrors `AnimeCandidate`. */

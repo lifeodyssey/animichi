@@ -142,7 +142,7 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
 });
 
 test.describe("WCAG 2.2 AA axe scan of catalog journeys", () => {
-  test("anime (empty overview)", async ({ page, anonymousVisitor }) => {
+  test("bangumi directory (empty overview)", async ({ page, anonymousVisitor }) => {
     await page.route("**/catalog/public/anime-overview/*", (route) =>
       route.fulfill({
         json: {
@@ -157,14 +157,14 @@ test.describe("WCAG 2.2 AA axe scan of catalog journeys", () => {
     await anonymousVisitor.stubSignedOutSession();
     await anonymousVisitor.enterChat();
     await expect(page.getByRole("textbox")).toBeVisible();
-    await enterRoute(page, "/anime/999", ".anime-empty");
+    await enterRoute(page, "/anime/999", "main");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-    await expectNoSeriousOrCritical(page, "anime empty");
+    await expectNoSeriousOrCritical(page, "bangumi directory empty");
   });
 });
 
 test.describe("WCAG 2.2 AA axe scan of route journeys", () => {
-  test("route-detail (empty route)", async ({ page, anonymousVisitor }) => {
+  test("saved-route timetable (empty route)", async ({ page, anonymousVisitor }) => {
     await page.route("**/v1/users/saved-routes", (route) =>
       route.fulfill({
         json: {
@@ -194,8 +194,8 @@ test.describe("WCAG 2.2 AA axe scan of route journeys", () => {
     await anonymousVisitor.stubSignedOutSession();
     await anonymousVisitor.enterChat();
     await expect(page.getByRole("textbox")).toBeVisible();
-    await enterRoute(page, "/routes/22222222-2222-4222-8222-222222222222", ".route-panel");
+    await enterRoute(page, "/routes/22222222-2222-4222-8222-222222222222", "main");
     await expect(page.getByRole("main")).toBeVisible();
-    await expectNoSeriousOrCritical(page, "route-detail empty");
+    await expectNoSeriousOrCritical(page, "saved-route timetable empty");
   });
 });

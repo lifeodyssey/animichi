@@ -7,7 +7,7 @@ import { HOME_URL, LOGO_URL, SAME_AS, SITE_DESCRIPTION, SITE_NAME } from "./site
  * `FAQPage` is deliberately absent — the port from `frontend/lib/structured-data.ts`
  * drops it, because rich results for FAQ have been discontinued for non-authoritative
  * sites and the markup is now pure payload. `BreadcrumbList` belongs to content
- * pages and already ships from `features/anime/structured-data.ts`.
+ * pages and already ships from the Bangumi directory.
  */
 const SCHEMA = "https://schema.org";
 

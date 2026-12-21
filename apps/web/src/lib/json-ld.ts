@@ -7,7 +7,7 @@
  * sequence inside any string value can never break out of the tag.
  *
  * This module owns the JSON-LD node types and the serializer only; per-page
- * builders live in their features (`features/anime/structured-data.ts`,
+ * builders live in their features (`features/bangumi-directory`,
  * `features/seo/home-structured-data.ts`). It is the shared home that keeps
  * the anime and seo features from importing each other (issue #1009 AC1).
  */

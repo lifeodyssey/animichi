@@ -29,6 +29,7 @@ const overview: AnimeOverview = {
   circles: [],
   scenes: [],
   sample_itineraries: [],
+  points: [],
 };
 os.animeOverview.handler(() => overview);
 
