@@ -31,6 +31,10 @@ function useWalkDeps(): WalkRouteDeps {
 function WalkRouteContent() {
   const { id } = Route.useParams();
   const locale = useLocale();
+  /* The warm path derives from the route param, never `globalThis.location`:
+   * the render must survive the Worker where no location object exists, and
+   * the param IS the walk's own canonical path. */
+  useWarmWalkShell(`/walk/${encodeURIComponent(id)}`);
   return <FieldWalkRouteView routeId={id} deps={useWalkDeps()} locale={locale} />;
 }
 
@@ -42,6 +46,5 @@ function WalkRoute() {
    * per origin, and `/walk/*` navigations need its offline shell. The warm
    * covers the client-side-navigation visit the document fetch never saw. */
   useRegisterDirectorySw();
-  useWarmWalkShell(globalThis.location.pathname);
   return <LocaleProvider><WalkRouteContent /></LocaleProvider>;
 }
