@@ -22,6 +22,9 @@ export interface AccountSectionProps {
   readonly account: AccountView;
   readonly onSignIn?: () => void;
   readonly onSignOut?: () => void;
+  /** True after a failed sign-out attempt: renders the failure notice and
+   * keeps the visitor exactly where they are. */
+  readonly signOutFailed?: boolean;
   readonly copy: Copy;
 }
 
@@ -51,6 +54,10 @@ function GuestRow({ onSignIn, copy }: Readonly<{ onSignIn?: () => void; copy: Co
   return <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-3"><p className="text-caption text-ink-secondary">{copy.guestHint}</p><div className="shrink-0"><SignInButton onSignIn={onSignIn} copy={copy} /></div></div>;
 }
 
+function SignOutFailureNotice({ copy }: Readonly<{ copy: Copy }>) {
+  return <p role="alert" className="text-caption text-negative">{copy.signOutFailed}</p>;
+}
+
 function AccountBody(props: AccountSectionProps) {
   if (props.account.kind === "pending") return <PendingRow copy={props.copy} />;
   if (props.account.kind === "signed_in") return <SignedInRow label={props.account.label} onSignOut={props.onSignOut} copy={props.copy} />;
@@ -62,6 +69,7 @@ export function AccountSection(props: AccountSectionProps) {
     <section aria-label={props.copy.accountSection} className="flex flex-col gap-2">
       <h3 className="text-caption font-semibold text-ink">{props.copy.accountSection}</h3>
       <AccountBody {...props} />
+      {props.signOutFailed === true ? <SignOutFailureNotice copy={props.copy} /> : null}
     </section>
   );
 }

@@ -76,14 +76,18 @@ async function outcomeOf(response: Response): Promise<ByokProbeOutcome> {
   return response.ok ? successOutcome(response) : failureOutcome(response);
 }
 
-async function probeRequest(baseUrl: string): Promise<Response> {
-  return fetch(byokProbeUrl(baseUrl), { method: "POST", headers: await sessionHeaders() });
+async function probeRequest(baseUrl: string, signal?: AbortSignal): Promise<Response> {
+  return fetch(byokProbeUrl(baseUrl), { method: "POST", headers: await sessionHeaders(), signal });
 }
 
-/** Fire one probe with the shared session identity + saved BYOK headers. */
-export async function runByokProbe(baseUrl: string): Promise<ByokProbeOutcome> {
+/** Fire one probe with the shared session identity + saved BYOK headers. The
+ * caller passes the abort signal of the run it owns: a re-save, a clear, or
+ * the hook unmounting aborts the superseded request in flight, and the
+ * aborted fetch rejects into the same opaque `error` outcome the generation
+ * guard then discards. */
+export async function runByokProbe(baseUrl: string, signal?: AbortSignal): Promise<ByokProbeOutcome> {
   try {
-    return await outcomeOf(await probeRequest(baseUrl));
+    return await outcomeOf(await probeRequest(baseUrl, signal));
   } catch {
     return { kind: "error" };
   }

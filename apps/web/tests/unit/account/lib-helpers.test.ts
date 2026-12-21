@@ -2,12 +2,14 @@
  * @vitest-environment jsdom
  *
  * Pure helpers of the account feature (FE-T3C): the BYOK failure vocabulary
- * and default-model rules, the saved-route row derivations, and the JWT
+ * plus the default-model rules owned by the chat settings hook (the single
+ * source the dialog harness shares), the saved-route row derivations, the JWT
  * email projection. Test behavior, not implementation: each case answers
  * one user-visible fact.
  */
 import { describe, expect, it } from "vitest";
-import { defaultModelFor, failureCopyKey, modelAfterProviderSwitch, providerCopyKey } from "../../../src/features/account/lib/byok-view";
+import { failureCopyKey, providerCopyKey } from "../../../src/features/account/lib/byok-view";
+import { defaultModelFor, modelAfterSwitch } from "../../../src/features/chat/use-byok-settings";
 import { accountViewOf, emailClaimOf } from "../../../src/features/account/lib/account-identity";
 import { formatUpdatedAt, rowFromWire, rowIsDraft } from "../../../src/features/account/lib/saved-route-rows";
 
@@ -35,9 +37,9 @@ describe("byok-view helpers", () => {
   });
 
   it("keeps a hand-entered model across a provider switch", () => {
-    expect(modelAfterProviderSwitch("gemini", "my-own-model")).toBe("my-own-model");
-    expect(modelAfterProviderSwitch("gemini", "claude-sonnet-4-5")).toBe("gemini-2.5-flash");
-    expect(modelAfterProviderSwitch("anthropic", "")).toBe("claude-sonnet-4-5");
+    expect(modelAfterSwitch("gemini", "my-own-model")).toBe("my-own-model");
+    expect(modelAfterSwitch("gemini", "claude-sonnet-4-5")).toBe("gemini-2.5-flash");
+    expect(modelAfterSwitch("anthropic", "")).toBe("claude-sonnet-4-5");
   });
 
   it("names every provider family", () => {

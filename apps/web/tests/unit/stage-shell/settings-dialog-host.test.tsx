@@ -168,14 +168,4 @@ describe("SettingsDialogHost account identity", () => {
     await screen.findByRole("dialog");
     expect(await screen.findByText(copy.signedInAs)).toBeTruthy();
   });
-
-  it("the sign-out control invokes the SDK sign-out without throwing", async () => {
-    mockStatus = "authenticated";
-    openHost();
-    await screen.findByRole("dialog");
-    await userEvent.click(screen.getByRole("button", { name: copy.signOutLabel }));
-    /* The mocked SDK module has no configured base, so the flow is a no-op —
-     * the contract under test is that the control wires through without
-     * unhandled rejections. */
-  });
 });

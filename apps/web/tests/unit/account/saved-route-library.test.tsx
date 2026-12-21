@@ -73,6 +73,37 @@ describe("SavedRouteLibraryView states", () => {
   });
 });
 
+describe("SavedRouteLibraryView landmarks and destinations", () => {
+  it("renders no main landmark of its own — the shell owns the sole main", () => {
+    /* Landmark hygiene: nested `<main>` regions are an a11y violation; the
+     * stage shell owns the one main and the library is a labelled section. */
+    const { container } = renderLibrary({ kind: "ready", rows: [ROW] });
+    expect(container.querySelectorAll("main").length).toBe(0);
+    const section = container.querySelector("section[aria-labelledby]");
+    expect(section).not.toBeNull();
+    const heading = screen.getByRole("heading", { name: copy.routesTitle });
+    expect(section?.getAttribute("aria-labelledby")).toBe(heading.id);
+  });
+
+  it("the empty state points at the live /chat pilgrimage entry", () => {
+    renderLibrary({ kind: "ready", rows: [] });
+    const cta = screen.getByRole("link", { name: copy.beginPilgrimage });
+    expect(cta.getAttribute("href")).toBe("/chat");
+  });
+
+  it("a draft row resumes through /chat with the route hand-off", () => {
+    const draft = { ...ROW, status: "draft" as const };
+    renderLibrary({ kind: "ready", rows: [draft] });
+    const resume = screen.getByRole("link", { name: copy.resumeDraft });
+    expect(resume.getAttribute("href")).toBe(`/chat?route=${encodeURIComponent(ROW.id)}`);
+  });
+
+  it("a non-draft row carries no resume link", () => {
+    renderLibrary({ kind: "ready", rows: [ROW] });
+    expect(screen.queryByRole("link", { name: copy.resumeDraft })).toBeNull();
+  });
+});
+
 describe("SavedRouteLibraryView rows", () => {
   it("renders the full untruncated Bangumi name with its hue and lang=ja", () => {
     renderLibrary({ kind: "ready", rows: [ROW] });

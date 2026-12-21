@@ -20,6 +20,15 @@ function runBootstrap(): void {
   script.remove();
 }
 
+/** The same bytes evaluated in the test realm. Vitest's jsdom runs inline
+ * script tags against the real jsdom window, which cannot be expanded with
+ * a `matchMedia` stub from the test realm (documented in the jsdom-reality
+ * case below); the OS-scheme cases therefore eval in-realm — the script
+ * itself is byte-identical either way. */
+function runBootstrapInRealm(): void {
+  window.eval(THEME_BOOTSTRAP_SCRIPT);
+}
+
 function store(value: object | string): void {
   window.localStorage.setItem(THEME_STORAGE_KEY, typeof value === "string" ? value : JSON.stringify(value));
 }
@@ -108,6 +117,43 @@ describe("theme bootstrap script — appearance stamping", () => {
     runBootstrap();
     expect(document.documentElement.dataset.appearance).toBeUndefined();
     expect(document.documentElement.dataset.theme).toBe("day");
+  });
+});
+
+describe("theme bootstrap script — corrupt-document parity and blocked storage", () => {
+  it("a half-corrupt document falls back as a whole, exactly like the adapter", () => {
+    /* `{"palette":"bogus","appearance":"dark"}` must NOT boot torii+dark:
+     * the adapter's `validDocument` discards the whole document when either
+     * field is invalid, so hydration would otherwise flip the booted theme. */
+    store({ palette: "bogus", appearance: "dark" });
+    runBootstrap();
+    expect(document.documentElement.dataset.palette).toBe("torii");
+    expect(document.documentElement.dataset.appearance).toBeUndefined();
+    expect(document.documentElement.dataset.theme).toBe("day");
+  });
+
+  it("a valid document resolves dark on a dark OS before first paint", () => {
+    store({ palette: "shinryoku", appearance: "system" });
+    stubOsDark(true);
+    runBootstrapInRealm();
+    expect(document.documentElement.dataset.palette).toBe("shinryoku");
+    expect(document.documentElement.dataset.appearance).toBe("dark");
+    expect(document.documentElement.dataset.theme).toBe("night");
+  });
+
+  it("blocked storage still stamps the default palette and the dark-OS appearance", () => {
+    stubOsDark(true);
+    const original = Object.getOwnPropertyDescriptor(Storage.prototype, "getItem");
+    if (original === undefined) throw new Error("Storage.prototype.getItem missing");
+    Object.defineProperty(Storage.prototype, "getItem", { value: () => { throw new DOMException("denied", "SecurityError"); }, configurable: true });
+    try {
+      expect(() => { runBootstrapInRealm(); }).not.toThrow();
+    } finally {
+      Object.defineProperty(Storage.prototype, "getItem", original);
+    }
+    expect(document.documentElement.dataset.palette).toBe("torii");
+    expect(document.documentElement.dataset.appearance).toBe("dark");
+    expect(document.documentElement.dataset.theme).toBe("night");
   });
 });
 

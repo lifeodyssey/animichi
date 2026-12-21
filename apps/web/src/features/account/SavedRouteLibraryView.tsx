@@ -18,9 +18,10 @@ import "../../components/ui/ui.css";
 import { Badge } from "../../components/ui/Badge";
 import { StateNotice } from "../../components/ui/StateNotice";
 import { cn } from "../../lib/utils";
+import type { Locale } from "../../i18n/locales";
 import type { AccountCopyKey } from "./copy";
 import type { SavedRouteRow } from "./lib/saved-route-rows";
-import { formatUpdatedAt } from "./lib/saved-route-rows";
+import { formatUpdatedAt, rowIsDraft } from "./lib/saved-route-rows";
 
 type Copy = Record<AccountCopyKey, string>;
 
@@ -33,7 +34,7 @@ export type LibraryState =
 export interface SavedRouteLibraryViewProps {
   readonly state: LibraryState;
   readonly copy: Copy;
-  readonly locale: string;
+  readonly locale: Locale;
 }
 
 const ACTION = "ui-tap v4-focus-ring inline-flex items-center justify-center rounded-full border px-4 text-caption font-medium no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
@@ -59,13 +60,29 @@ function BangumiBadges({ badges }: Readonly<{ badges: SavedRouteRow["bangumiBadg
   );
 }
 
-function RowActions({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
+/** A draft's primary action resumes the conversation it was drafted in,
+ * mirroring the home card rule (`/chat?route=`); saved and completed rows
+ * open the timetable and field mode. */
+function DraftActions({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Link to="/chat" search={{ route: row.id }} className={cn(ACTION, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed")}>{copy.resumeDraft}</Link>
+    </div>
+  );
+}
+
+function FiledActions({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Link to="/routes/$routeId" params={{ routeId: row.id }} className={cn(ACTION, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed")}>{copy.openTimetable}</Link>
       <a href={`/walk/${row.id}`} className={cn(ACTION, "border-hairline bg-washi text-ink hover:bg-surface-subtle")}>{copy.openFieldMode}</a>
     </div>
   );
+}
+
+function RowActions({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
+  if (rowIsDraft(row)) return <DraftActions row={row} copy={copy} />;
+  return <FiledActions row={row} copy={copy} />;
 }
 
 function stageCopyKeyOf(status: SavedRouteRow["status"]): AccountCopyKey {
@@ -103,8 +120,13 @@ function LibraryRow({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: 
   );
 }
 
+function EmptyLibrary({ copy }: Readonly<{ copy: Copy }>) {
+  const cta = <Link to="/chat" className={cn(ACTION, "mt-2 border-transparent bg-inari text-on-inari hover:bg-inari-pressed")}>{copy.beginPilgrimage}</Link>;
+  return <StateNotice state="empty" title={copy.libraryEmptyTitle} hint={copy.libraryEmptyHint}>{cta}</StateNotice>;
+}
+
 function ReadyList({ rows, copy, locale }: Readonly<{ rows: readonly SavedRouteRow[]; copy: Copy; locale: string }>) {
-  if (rows.length === 0) return <StateNotice state="empty" title={copy.libraryEmptyTitle} hint={copy.libraryEmptyHint} />;
+  if (rows.length === 0) return <EmptyLibrary copy={copy} />;
   return (
     <ul aria-label={copy.routesTitle} className="flex flex-col">
       {rows.map((row) => <LibraryRow key={row.id} row={row} copy={copy} locale={locale} />)}
@@ -126,11 +148,13 @@ function LibraryBody({ state, copy, locale }: SavedRouteLibraryViewProps) {
   return <ReadyList rows={state.rows} copy={copy} locale={locale} />;
 }
 
+/* A `<section>`, not `<main>`: inside `_stage` the shell already owns the
+ * page's one `main` landmark, and the h1's id keeps the section named. */
 export function SavedRouteLibraryView(props: SavedRouteLibraryViewProps) {
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
-      <h1 className="text-prose font-semibold text-ink">{props.copy.routesTitle}</h1>
+    <section aria-labelledby="saved-routes-heading" className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
+      <h1 id="saved-routes-heading" className="text-prose font-semibold text-ink">{props.copy.routesTitle}</h1>
       <LibraryBody {...props} />
-    </main>
+    </section>
   );
 }

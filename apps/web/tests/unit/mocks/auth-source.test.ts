@@ -74,8 +74,12 @@ describe("mock auth source", () => {
 });
 
 describe("mock auth source sign-out", () => {
-  it("always resolves true — the mock has no server session to invalidate", async () => {
+  it("resolves true and flips the session to signed-out, like the real adapter", async () => {
+    /* The mock must behave like the real adapter: a sign-out that leaves the
+     * visitor signed in is a lie no copy can explain. */
+    setMockAuthMode("signed-in");
     await expect(mockAuthSource.signOut()).resolves.toBe(true);
+    expect(isMockSignedIn()).toBe(false);
   });
 });
 

@@ -35,6 +35,9 @@ export type DialogProps = Readonly<{
    */
   trigger?: ReactNode;
   className?: string;
+  /** Pinned footer under the scrollport — legal links and the like that must
+   * stay visible no matter how long the body scrolls. */
+  footer?: ReactNode;
   children: ReactNode;
 }>;
 
@@ -74,21 +77,22 @@ function Description({ children }: Readonly<{ children: ReactNode }>) {
   return <BaseDialog.Description className="mt-1 text-caption text-ink-secondary">{children}</BaseDialog.Description>;
 }
 
-function PopupBody({ title, description, closeLabel, className, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; children: ReactNode }>) {
+function PopupBody({ title, description, closeLabel, className, footer, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; footer?: ReactNode; children: ReactNode }>) {
   const heading = <BaseDialog.Title className="text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
+  const footerRow = footer === undefined ? null : <div className="mt-2 shrink-0 border-t border-hairline pt-2">{footer}</div>;
   return (
     <BaseDialog.Popup className={cn(POPUP_BASE, className)}>
-      <div className="shrink-0">{heading}<Description>{description}</Description><CloseButton label={closeLabel} /></div><div className="mt-2 min-h-0 overflow-y-auto">{children}</div>
+      <div className="shrink-0">{heading}<Description>{description}</Description><CloseButton label={closeLabel} /></div><div className="mt-2 min-h-0 overflow-y-auto">{children}</div>{footerRow}
     </BaseDialog.Popup>
   );
 }
 
-export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, footer, children }: DialogProps) {
   return (
     <BaseDialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); }}>
       <Trigger node={trigger} />
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} closeLabel={closeLabel} className={className}>{children}</PopupBody>
+        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} closeLabel={closeLabel} className={className} footer={footer}>{children}</PopupBody>
       </BaseDialog.Portal>
     </BaseDialog.Root>
   );

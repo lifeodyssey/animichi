@@ -164,8 +164,13 @@ every boundary schema.
 
 - `src/routes/__root.tsx` — document shell, metadata, error/not-found wiring.
 - `src/routes/index.tsx` → `src/features/seo/DoorwaySummary.tsx` — the served `/` body.
-- `src/routes/settings.tsx` + `src/components/settings/` — the dedicated settings page. It composes
-  app preferences and BYOK with `animal-island-ui-tailwind` controls; chat only links to the route.
+- `src/routes/settings.tsx` + `src/features/account/` + `src/components/stage-shell/` — settings
+  is an in-place Base UI dialog (`features/account/SettingsDialog`, pure props) hosted by
+  `components/stage-shell/SettingsDialogHost` (the one composition layer owning storage, probe,
+  theme and auth effects); `/settings` deep-links the same dialog. `components/stage-shell/` also
+  owns the responsive `StageShell` (desktop top rail, mobile bottom nav) mounted by the `_stage`
+  pathless layout, and the `/routes` SavedRoute library host. The legacy `components/settings/`
+  page is retired.
 - `src/components/NotFound.tsx` — branded 404; with `RootError.tsx`, the outermost error page, it
   stands outside every route and takes its language from `src/i18n/page-locale.tsx`.
 - `src/router.tsx` — TanStack router factory.

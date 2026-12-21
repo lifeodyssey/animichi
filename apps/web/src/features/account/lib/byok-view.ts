@@ -11,7 +11,6 @@
  * happens once, inside the adapter).
  */
 
-import { BYOK_DEFAULT_MODEL } from "../../../lib/byok/byok-storage";
 import type { ByokProvider, ByokSaveError } from "../../../lib/byok/byok-storage";
 import type { AccountCopyKey } from "../copy";
 
@@ -44,19 +43,6 @@ const FAILURE_COPY: Readonly<Record<ByokFailureKind, AccountCopyKey>> = {
 /** The copy key for one failure; validation and probe failures share the slot. */
 export function failureCopyKey(failure: ByokFailureKind): AccountCopyKey {
   return FAILURE_COPY[failure];
-}
-
-const KNOWN_DEFAULTS = new Set<string>(Object.values(BYOK_DEFAULT_MODEL));
-
-export function defaultModelFor(provider: ByokProvider): string {
-  return provider === "openai-compatible" ? "" : BYOK_DEFAULT_MODEL[provider];
-}
-
-/** Switching family pre-fills the named default unless the visitor typed
- * their own model name — a hand-entered value always survives the switch. */
-export function modelAfterProviderSwitch(provider: ByokProvider, current: string): string {
-  const untouched = current.trim() === "" || KNOWN_DEFAULTS.has(current);
-  return untouched ? defaultModelFor(provider) : current;
 }
 
 /** The masked summary never echoes the key: presence, family and model only. */

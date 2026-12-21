@@ -11,6 +11,7 @@
  * router.
  */
 
+import { Link } from "@tanstack/react-router";
 import { Dialog } from "../../components/ui/Dialog";
 import type { Locale } from "../../i18n/locales";
 import type { ThemeAppearance, ThemePalette } from "../config/lib/theme-storage";
@@ -33,6 +34,7 @@ export interface SettingsDialogProps {
   readonly byok: Readonly<{
     form: ByokFormValues;
     status: ByokCredentialStatus;
+    hasSavedKey: boolean;
     testing: boolean;
     showKey: boolean;
     keyErrorKey: AccountCopyKey | null;
@@ -51,7 +53,21 @@ export interface SettingsDialogProps {
     onAppearance: (appearance: ThemeAppearance) => void;
   }>;
   readonly language: Readonly<{ locale: Locale; onLocale: (locale: Locale) => void }>;
-  readonly account: Readonly<{ view: AccountView; onSignIn?: () => void; onSignOut?: () => void }>;
+  readonly account: Readonly<{ view: AccountView; onSignIn?: () => void; onSignOut?: () => void; signOutFailed?: boolean }>;
+}
+
+/* The doorway footer is unreachable for a phone handed straight into
+ * `/chat`, so the settings surface carries the legal links itself — the
+ * invariant the retired settings page documented and kept. */
+function LegalLinks({ copy }: Readonly<{ copy: Copy }>) {
+  const link = "v4-focus-ring inline-flex min-h-11 items-center rounded-full text-caption font-medium text-ink-secondary underline underline-offset-4 hover:text-ink";
+  return (
+    <nav aria-label={copy.legalNavLabel} className="flex flex-wrap items-center gap-x-3 border-t border-hairline pt-1">
+      <Link to="/terms" className={link}>{copy.termsLabel}</Link>
+      <span aria-hidden="true" className="text-ink-secondary">·</span>
+      <Link to="/privacy" className={link}>{copy.privacyLabel}</Link>
+    </nav>
+  );
 }
 
 function Sections({ copy, byok, theme, language, account }: Readonly<Omit<SettingsDialogProps, "open" | "onOpenChange">>) {
@@ -60,14 +76,14 @@ function Sections({ copy, byok, theme, language, account }: Readonly<Omit<Settin
       <ThemeSection palette={theme.palette} appearance={theme.appearance} onPalette={theme.onPalette} onAppearance={theme.onAppearance} copy={copy} />
       <LanguageSection locale={language.locale} onLocale={language.onLocale} copy={copy} />
       <ByokSection {...byok} copy={copy} />
-      <AccountSection account={account.view} onSignIn={account.onSignIn} onSignOut={account.onSignOut} copy={copy} />
+      <AccountSection account={account.view} onSignIn={account.onSignIn} onSignOut={account.onSignOut} signOutFailed={account.signOutFailed} copy={copy} />
     </div>
   );
 }
 
 export function SettingsDialog({ open, onOpenChange, copy, ...sections }: SettingsDialogProps) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={copy.settingsTitle} description={copy.settingsDescription} closeLabel={copy.closeDialog}>
+    <Dialog open={open} onOpenChange={onOpenChange} title={copy.settingsTitle} description={copy.settingsDescription} closeLabel={copy.closeDialog} footer={<LegalLinks copy={copy} />}>
       <Sections copy={copy} {...sections} />
     </Dialog>
   );

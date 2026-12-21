@@ -41,6 +41,10 @@ export interface ByokFormValues {
 export interface ByokSectionProps {
   readonly form: ByokFormValues;
   readonly status: ByokCredentialStatus;
+  /** Whether a credential is actually persisted — NOT derived from the
+   * transient status, so a validation failure on an empty form never
+   * reveals the Clear control for a key that does not exist. */
+  readonly hasSavedKey: boolean;
   readonly testing: boolean;
   readonly showKey: boolean;
   readonly keyErrorKey: AccountCopyKey | null;
@@ -88,9 +92,18 @@ function KeyField(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "s
   return <div className={FIELD_ROW}><label className={LABEL} htmlFor="byok-key-input">{props.copy.apiKeyLabel}</label><KeyRow {...props} /></div>;
 }
 
+/* Both labels occupy the one grid cell — the inactive one is an invisible,
+ * aria-hidden ghost — so the button's box is always the wider label's and a
+ * toggle never shifts the key input or the controls below it horizontally
+ * or vertically, in any locale. */
 function KeyVisibilityToggle({ showKey, testing, onToggleShowKey, copy }: Readonly<Pick<ByokSectionProps, "showKey" | "testing" | "onToggleShowKey" | "copy">>) {
-  const label = showKey ? copy.hideKeyLabel : copy.showKeyLabel;
-  return <button type="button" aria-pressed={showKey} disabled={testing} onClick={onToggleShowKey} className={cn(PILL, "border-hairline bg-washi text-ink shrink-0")}>{label}</button>;
+  const cell = "col-start-1 row-start-1";
+  return (
+    <button type="button" aria-pressed={showKey} disabled={testing} onClick={onToggleShowKey} className={cn(PILL, "inline-grid shrink-0 border-hairline bg-washi text-ink")}>
+      <span aria-hidden={!showKey} className={cn(cell, showKey ? "" : "invisible")}>{copy.hideKeyLabel}</span>
+      <span aria-hidden={showKey} className={cn(cell, showKey ? "invisible" : "")}>{copy.showKeyLabel}</span>
+    </button>
+  );
 }
 
 function ModelField({ form, testing, onModel, copy }: Readonly<Pick<ByokSectionProps, "form" | "testing" | "onModel" | "copy">>) {
@@ -119,8 +132,8 @@ function BaseUrlField({ form, testing, onBaseUrl, copy }: Readonly<Pick<ByokSect
   );
 }
 
-function ActionRow({ testing, status, onSave, onClear, copy }: Readonly<Pick<ByokSectionProps, "testing" | "status" | "onSave" | "onClear" | "copy">>) {
-  const hasKey = status.kind !== "none";
+function ActionRow({ testing, hasSavedKey, onSave, onClear, copy }: Readonly<Pick<ByokSectionProps, "testing" | "hasSavedKey" | "onSave" | "onClear" | "copy">>) {
+  const hasKey = hasSavedKey;
   return (
     <div className="flex flex-wrap gap-2">
       <button type="button" disabled={testing} onClick={onSave} className={cn(PILL, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed disabled:opacity-50")}>{copy.saveKeyLabel}</button>
@@ -139,13 +152,13 @@ function CredentialFields(props: ByokSectionProps) {
 }
 
 function SectionFields(props: ByokSectionProps) {
-  const actions = <ActionRow testing={props.testing} status={props.status} onSave={props.onSave} onClear={props.onClear} copy={props.copy} />;
+  const actions = <ActionRow testing={props.testing} hasSavedKey={props.hasSavedKey} onSave={props.onSave} onClear={props.onClear} copy={props.copy} />;
   return <><ProviderPills form={props.form} testing={props.testing} onProvider={props.onProvider} copy={props.copy} /><CredentialFields {...props} /><ByokStatusSlot status={props.status} testing={props.testing} copy={props.copy} />{actions}</>;
 }
 
 export function ByokSection(props: ByokSectionProps) {
   return (
-    <section aria-label={props.copy.byokSection} className="flex flex-col gap-2">
+    <section id="api-key" aria-label={props.copy.byokSection} className="flex flex-col gap-2">
       <h3 className="text-caption font-semibold text-ink">{props.copy.byokSection}</h3>
       <SectionFields {...props} />
       <p className="text-caption leading-snug text-ink-secondary">{props.copy.keySavedHint}</p>

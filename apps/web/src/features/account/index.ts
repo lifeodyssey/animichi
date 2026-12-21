@@ -17,7 +17,7 @@ export { AccountSection } from "./AccountSection";
 export type { AccountSectionProps, AccountView } from "./AccountSection";
 export { SavedRouteLibraryView } from "./SavedRouteLibraryView";
 export type { LibraryState, SavedRouteLibraryViewProps } from "./SavedRouteLibraryView";
-export { defaultModelFor, failureCopyKey, modelAfterProviderSwitch, providerCopyKey } from "./lib/byok-view";
+export { failureCopyKey, providerCopyKey } from "./lib/byok-view";
 export type { ByokCredentialStatus, ByokFailureKind } from "./lib/byok-view";
 export { formatUpdatedAt, rowFromWire } from "./lib/saved-route-rows";
 export type { SavedRouteRow } from "./lib/saved-route-rows";

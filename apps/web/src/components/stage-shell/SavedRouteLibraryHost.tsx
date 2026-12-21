@@ -35,7 +35,10 @@ function stateOf(read: MyRoutesState, signedOut: boolean, showSignIn: () => void
 
 export function SavedRouteLibraryHost() {
   const signIn = useSignInDisclosure();
-  const state = stateOf(useMyRoutes(), useAuthStatus() === "anonymous", signIn.show);
+  const anonymous = useAuthStatus() === "anonymous";
+  /* Guests never fire the read: without a Bearer token it is a guaranteed
+   * 401, and the signed-out posture is all they can render anyway. */
+  const state = stateOf(useMyRoutes(!anonymous), anonymous, signIn.show);
   const view = <SavedRouteLibraryView state={state} copy={useAccountCopy()} locale={useLocale()} />;
   return <>{view}<LoginModal open={signIn.open} onClose={signIn.hide} returnTarget="/routes" /></>;
 }

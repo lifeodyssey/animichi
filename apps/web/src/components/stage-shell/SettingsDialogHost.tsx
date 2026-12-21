@@ -27,6 +27,10 @@ import { useAuthStatus } from "../../lib/auth/session";
 export interface SettingsDialogHostProps {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  /** The page reload a successful sign-out ends in — injectable because
+   * jsdom's `location.reload` is frozen, and because an integration seam
+   * should be a parameter, not a global the test fights. */
+  readonly reload?: () => void;
 }
 
 /** The dialog's credential status, derived from the panel state: a validation
@@ -60,17 +64,29 @@ function useAccountEmail(status: string): string | undefined {
   return email;
 }
 
-async function performSignOut(): Promise<void> {
+async function performSignOut(): Promise<boolean> {
   const { signOutSession } = await import("../../lib/auth/neon-auth");
-  await signOutSession();
-  window.location.reload();
+  return signOutSession();
 }
 
-/** Sign-out through the SDK client binding, then a reload so every
- * in-memory cache (the JWT cache included) is gone with the page. A failed
- * sign-out request keeps the visitor exactly where they are. */
-function useSignOut(): () => void {
-  return useCallback(() => { void performSignOut().catch(() => undefined); }, []);
+/** Sign-out honors the port's boolean contract: only a `true` verdict reloads
+ * the page (so every in-memory cache, the JWT cache included, is gone with
+ * it). A `false` verdict or a rejected promise keeps the visitor exactly
+ * where they are — the dialog stays open and the account section shows the
+ * localized failure notice instead of a silent swallow. */
+function settleSignOut(ok: boolean, reload: () => void, setFailed: (failed: boolean) => void): void {
+  if (ok) { reload(); return; }
+  setFailed(true);
+}
+
+function useSignOut(reload: () => void): { readonly run: () => void; readonly failed: boolean } {
+  const [failed, setFailed] = useState(false);
+  const run = useCallback(() => {
+    void performSignOut()
+      .then((ok) => { settleSignOut(ok, reload, setFailed); })
+      .catch(() => { setFailed(true); });
+  }, [reload]);
+  return { run, failed };
 }
 
 function useSignInDisclosure(): { readonly open: boolean; readonly show: () => void; readonly hide: () => void } {
@@ -96,12 +112,12 @@ function byokHandlers(view: ByokSettingsView, onToggleShowKey: () => void): Pick
 
 function byokProps(view: ByokSettingsView, showKey: boolean, onToggleShowKey: () => void): Omit<ByokSectionProps, "copy"> {
   const status = { status: credentialStatus(view.saved, view.vision, view.error), testing: view.phase === "checking", showKey, keyErrorKey: keyErrorKey(view.error) };
-  return { form: formValues(view.form), ...status, ...byokHandlers(view, onToggleShowKey) };
+  return { form: formValues(view.form), ...status, hasSavedKey: view.saved, ...byokHandlers(view, onToggleShowKey) };
 }
 
-function useHostServices() {
+function useHostServices(reload: () => void) {
   const status = useAuthStatus();
-  return { theme: useThemeSwitcher(), status, email: useAccountEmail(status), signIn: useSignInDisclosure(), signOut: useSignOut(), showKey: useShowKey(), locale: useLocale(), setLocale: useSetLocale() };
+  return { theme: useThemeSwitcher(), status, email: useAccountEmail(status), signIn: useSignInDisclosure(), signOut: useSignOut(reload), showKey: useShowKey(), locale: useLocale(), setLocale: useSetLocale() };
 }
 
 function dialogProps(open: boolean, onOpenChange: (open: boolean) => void, copy: ReturnType<typeof useAccountCopy>, services: ReturnType<typeof useHostServices>, byok: ByokSettingsView) {
@@ -114,12 +130,20 @@ function bridgeProps(services: ReturnType<typeof useHostServices>, byok: ByokSet
     byok: byokProps(byok, showKey, toggleShowKey),
     theme: { palette: services.theme.preference.palette, appearance: services.theme.preference.appearance, onPalette: services.theme.setPalette, onAppearance: services.theme.setAppearance },
     language: { locale: services.locale, onLocale: services.setLocale },
-    account: { view: accountViewOf(services.status, services.email), onSignIn: services.signIn.show, onSignOut: services.signOut },
+    account: { view: accountViewOf(services.status, services.email), onSignIn: services.signIn.show, onSignOut: services.signOut.run, signOutFailed: services.signOut.failed },
   };
 }
 
-export function SettingsDialogHost({ open, onOpenChange }: SettingsDialogHostProps) {
-  const services = useHostServices();
+/** The production default behind the reload seam: the browser's own reload.
+ * Exported so the seam's default can be exercised as a unit — jsdom's reload
+ * throws a not-implemented navigation error, which is precisely the evidence
+ * the call reaches the real `window.location`. */
+export function defaultReload(): void {
+  window.location.reload();
+}
+
+export function SettingsDialogHost({ open, onOpenChange, reload = defaultReload }: SettingsDialogHostProps) {
+  const services = useHostServices(reload);
   const byok = useByokSettings(useMemo(() => currentChatConfig().baseUrl, []));
   const dialog = <SettingsDialog {...dialogProps(open, onOpenChange, useAccountCopy(), services, byok)} />;
   return <>{dialog}<LoginModal open={services.signIn.open} onClose={services.signIn.hide} returnTarget="/settings" /></>;

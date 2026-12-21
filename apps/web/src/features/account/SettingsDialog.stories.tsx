@@ -17,7 +17,7 @@ import { SettingsDialog } from "./SettingsDialog";
 import type { SettingsDialogProps } from "./SettingsDialog";
 import type { ByokCredentialStatus } from "./lib/byok-view";
 import type { ByokFormValues } from "./ByokSection";
-import { modelAfterProviderSwitch } from "./lib/byok-view";
+import { modelAfterSwitch } from "../chat/use-byok-settings";
 import { storyLocaleOf } from "../../../.storybook/storybook-copy";
 import type { StoryLocale } from "../../../.storybook/storybook-copy";
 import type { AccountView } from "./AccountSection";
@@ -76,7 +76,7 @@ function patchForm(setState: SetState, patch: Partial<ByokFormValues>): void {
 
 function fieldHandlers(setState: SetState) {
   return {
-    onProvider: (provider: ByokFormValues["provider"]) => { setState((prev) => ({ ...prev, form: { ...prev.form, provider, model: modelAfterProviderSwitch(provider, prev.form.model) } })); },
+    onProvider: (provider: ByokFormValues["provider"]) => { setState((prev) => ({ ...prev, form: { ...prev.form, provider, model: modelAfterSwitch(provider, prev.form.model) } })); },
     onApiKey: (apiKey: string) => { patchForm(setState, { apiKey }); },
     onModel: (model: string) => { patchForm(setState, { model }); },
     onBaseUrl: (baseUrl: string) => { patchForm(setState, { baseUrl }); },
@@ -92,7 +92,8 @@ function actionHandlers(setState: SetState) {
 }
 
 function byokHandlers(state: HarnessState, setState: SetState): SettingsDialogProps["byok"] {
-  const snapshot = { form: state.form, status: state.status, testing: state.testing, showKey: state.showKey, keyErrorKey: state.keyError ? "errorKeyRequired" as const : null };
+  const hasSavedKey = state.status.kind === "stored" || state.status.kind === "valid";
+  const snapshot = { form: state.form, status: state.status, hasSavedKey, testing: state.testing, showKey: state.showKey, keyErrorKey: state.keyError ? "errorKeyRequired" as const : null };
   return { ...snapshot, ...fieldHandlers(setState), ...actionHandlers(setState) };
 }
 
@@ -197,21 +198,55 @@ function measureBoxes(dialog: HTMLElement, copy: ReturnType<typeof copyRecord>, 
 }
 
 /** THE BYOK zero-jump proof: toggling key visibility swaps only the input's
- * `type` — the status slot and the action row never move vertically. */
+ * `type` — the input's own width, the toggle's box and the save row never
+ * move in ANY axis, so the pill pair (見せる/隠す — the longest locale) can
+ * never push the row. Width is the horizontal twin of the y-shift: a toggle
+ * that grows sideways on click resizes the input it sits beside. */
 export const ByokToggleZeroJump: Story = {
   name: "BYOK visibility toggle · 0px jump",
   render: renderDialog({ status: { kind: "stored", vision: null } }),
   play: async ({ canvasElement, globals }) => {
-    const copy = copyRecord(storyLocaleOf(globals));
-    const root = dialogBody(canvasElement);
-    const save = await root.findByRole("button", { name: copy.saveKeyLabel });
-    const beforeY = save.getBoundingClientRect().y;
-    await userEvent.click(root.getByRole("button", { name: copy.showKeyLabel }));
-    await expect(save.getBoundingClientRect().y).toBe(beforeY);
-    await userEvent.click(root.getByRole("button", { name: copy.hideKeyLabel }));
-    await expect(save.getBoundingClientRect().y).toBe(beforeY);
+    await assertToggleZeroJump(canvasElement, storyLocaleOf(globals));
   },
 };
+
+interface ZeroJumpSnapshot {
+  readonly saveY: number;
+  readonly keyWidth: number;
+  readonly toggleX: number;
+  readonly toggleWidth: number;
+}
+
+async function assertToggleZeroJump(canvasElement: HTMLElement, locale: Parameters<typeof copyRecord>[0]): Promise<void> {
+  const copy = copyRecord(locale);
+  const root = dialogBody(canvasElement);
+  const save = await root.findByRole("button", { name: copy.saveKeyLabel });
+  const keyInput = await root.findByLabelText(copy.apiKeyLabel);
+  await assertToggleCycle(root, copy, save, keyInput, measureToggleRow(root, copy, save, keyInput));
+}
+
+/** One show → hide → show cycle, measuring the exact boxes at every step. */
+async function assertToggleCycle(root: ReturnType<typeof dialogBody>, copy: ReturnType<typeof copyRecord>, save: HTMLElement, keyInput: HTMLElement, before: ZeroJumpSnapshot): Promise<void> {
+  await userEvent.click(root.getByRole("button", { name: copy.showKeyLabel }));
+  await assertBoxesHold(root, copy.hideKeyLabel, save, keyInput, before);
+  await userEvent.click(root.getByRole("button", { name: copy.hideKeyLabel }));
+  await assertBoxesHold(root, copy.showKeyLabel, save, keyInput, before);
+}
+
+function measureToggleRow(root: ReturnType<typeof dialogBody>, copy: ReturnType<typeof copyRecord>, save: HTMLElement, keyInput: HTMLElement): ZeroJumpSnapshot {
+  const toggle = root.getByRole("button", { name: copy.showKeyLabel });
+  return { saveY: save.getBoundingClientRect().y, keyWidth: keyInput.getBoundingClientRect().width, toggleX: toggle.getBoundingClientRect().x, toggleWidth: toggle.getBoundingClientRect().width };
+}
+
+/** The hide pill must occupy the show pill's exact box — in both axes — and
+ * the input and save button must never move. */
+async function assertBoxesHold(root: ReturnType<typeof dialogBody>, toggleLabel: string, save: HTMLElement, keyInput: HTMLElement, before: ZeroJumpSnapshot): Promise<void> {
+  const toggle = root.getByRole("button", { name: toggleLabel });
+  await expect(toggle.getBoundingClientRect().x).toBe(before.toggleX);
+  await expect(toggle.getBoundingClientRect().width).toBe(before.toggleWidth);
+  await expect(save.getBoundingClientRect().y).toBe(before.saveY);
+  await expect(keyInput.getBoundingClientRect().width).toBe(before.keyWidth);
+}
 
 /** Provider switching never moves the slot either — the base-URL field
  * collapses in place. */

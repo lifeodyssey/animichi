@@ -60,5 +60,11 @@ export const mockAuthSource: AuthSessionSource = {
   sendMagicLink: () => Promise.resolve("sent"),
   redeemAuthToken: () => Promise.resolve(isMockSignedIn() ? { token: MOCK_AUTH_TOKEN } : notSignedIn()),
   fetchAuthToken: () => Promise.resolve(isMockSignedIn() ? MOCK_AUTH_TOKEN : undefined),
-  signOut: () => Promise.resolve(true),
+  signOut: () => {
+    /* The mock mirrors the real invalidation: signing out flips the tab's
+     * mock mode to signed-out, so the reload the host performs does not
+     * resurrect the signed-in session. */
+    setMockAuthMode("signed-out");
+    return Promise.resolve(true);
+  },
 };

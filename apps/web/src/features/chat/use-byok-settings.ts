@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BYOK_DEFAULT_MODEL,
   clearByokConfig,
@@ -54,13 +54,16 @@ export interface ByokSettingsView {
 
 const KNOWN_DEFAULTS = new Set<string>(Object.values(BYOK_DEFAULT_MODEL));
 
-function defaultModelFor(provider: ByokProvider): string {
-  return provider === "openai-compatible" ? "" : BYOK_DEFAULT_MODEL[provider];
+export function defaultModelFor(provider: ByokProvider): string {
+  if (provider === "openai-compatible") return "";
+  return BYOK_DEFAULT_MODEL[provider];
 }
 
 /** OQ-1: switching family pre-fills the named default unless the user typed
- * their own model name — a hand-entered value always survives the switch. */
-function modelAfterSwitch(provider: ByokProvider, current: string): string {
+ * their own model name — a hand-entered value always survives the switch.
+ * Exported as the single source of truth: the settings-dialog stories reuse
+ * it for their harness, and the retired account-side copy is gone. */
+export function modelAfterSwitch(provider: ByokProvider, current: string): string {
   const untouched = current.trim() === "" || KNOWN_DEFAULTS.has(current);
   return untouched ? defaultModelFor(provider) : current;
 }
@@ -71,13 +74,18 @@ function initialForm(): ByokFormState {
   return { provider: saved.provider, apiKey: "", model: saved.model, baseUrl: saved.baseUrl ?? "" };
 }
 
+function baseUrlEntry(form: ByokFormState, baseUrl: string): Readonly<{ baseUrl?: string }> {
+  if (form.provider !== "openai-compatible") return {};
+  if (baseUrl === "") return {};
+  return { baseUrl };
+}
+
 function toConfig(form: ByokFormState): ByokConfig {
-  const baseUrl = form.baseUrl.trim();
   return {
     provider: form.provider,
     apiKey: form.apiKey,
     model: form.model.trim(),
-    ...(form.provider === "openai-compatible" && baseUrl !== "" ? { baseUrl } : {}),
+    ...baseUrlEntry(form, form.baseUrl.trim()),
   };
 }
 
@@ -118,17 +126,42 @@ function applyOutcome(outcome: ByokProbeOutcome, sink: ProbeSink): void {
 type Probe = typeof runByokProbe;
 interface Generation { current: number }
 
-/** #480 P2-2: each run claims a generation; clearing (or re-saving) bumps it,
- * so a stale in-flight probe can never paint its outcome over the panel. */
-function useProbeRun(baseUrl: string, probe: Probe, sink: ProbeSink, generation: Generation): () => void {
+/** #480 P2-2: each run claims a generation AND owns an `AbortController`;
+ * the next run (a re-save), a clear, or the hook's unmount aborts the
+ * superseded fetch in flight, so a stale probe can neither paint its outcome
+ * over the panel nor keep a dead request burning. */
+interface ProbeControl {
+  readonly generation: Generation;
+  readonly controller: { current: AbortController | null };
+  readonly abortInFlight: () => void;
+}
+
+function useProbeControl(generation: Generation): ProbeControl {
+  const controller = useRef<AbortController | null>(null);
+  const abortInFlight = useCallback(() => { controller.current?.abort(); }, []);
+  useEffect(() => () => { controller.current?.abort(); }, []);
+  return useMemo(() => ({ generation, controller, abortInFlight }), [generation, abortInFlight]);
+}
+
+/** Claims the next generation, aborts the probe it supersedes, and starts a
+ * fresh abort controller for its own fetch. */
+function claimProbeRun(control: ProbeControl): { claimed: number; signal: AbortSignal } {
+  const claimed = ++control.generation.current;
+  control.abortInFlight();
+  const next = new AbortController();
+  control.controller.current = next;
+  return { claimed, signal: next.signal };
+}
+
+function useProbeRun(baseUrl: string, probe: Probe, sink: ProbeSink, control: ProbeControl): () => void {
   return useCallback(() => {
-    const claimed = ++generation.current;
+    const { claimed, signal } = claimProbeRun(control);
     const settle = (outcome: ByokProbeOutcome) => {
-      if (generation.current === claimed) applyOutcome(outcome, sink);
+      if (control.generation.current === claimed) applyOutcome(outcome, sink);
     };
     sink.setPhase("checking");
-    void probe(baseUrl).then(settle).catch(() => { settle({ kind: "error" }); });
-  }, [baseUrl, probe, sink, generation]);
+    void probe(baseUrl, signal).then(settle).catch(() => { settle({ kind: "error" }); });
+  }, [baseUrl, probe, sink, control]);
 }
 
 interface PanelState {
@@ -140,13 +173,10 @@ interface PanelState {
 }
 
 function initialState(): PanelState {
-  return {
-    form: initialForm(),
-    saved: getByokConfig() !== null,
-    vision: getByokVisionSupported(),
-    phase: "idle",
-    error: null,
-  };
+  const form = initialForm();
+  const saved = getByokConfig() !== null;
+  const vision = getByokVisionSupported();
+  return { form, saved, vision, phase: "idle", error: null };
 }
 
 type Patch = Partial<PanelState>;
@@ -193,19 +223,21 @@ function useSaveAction(state: PanelState, apply: Apply, runProbe: () => void): (
   return useCallback(() => { commitSave(form, apply, runProbe); }, [form, apply, runProbe]);
 }
 
-function useClearAction(apply: Apply, generation: Generation): () => void {
+function useClearAction(apply: Apply, control: ProbeControl): () => void {
   return useCallback(() => {
-    generation.current += 1;
+    control.generation.current += 1;
+    control.abortInFlight();
     clearByokConfig();
     apply({ ...initialState() });
-  }, [apply, generation]);
+  }, [apply, control]);
 }
 
 export function useByokSettings(baseUrl: string, probe: Probe = runByokProbe): ByokSettingsView {
   const [state, setState] = useState<PanelState>(initialState);
   const generation = useRef(0);
   const apply = useCallback<Apply>((patch) => { setState((prev) => ({ ...prev, ...patch })); }, []);
-  const runProbe = useProbeRun(baseUrl, probe, useSink(apply), generation);
+  const control = useProbeControl(generation);
+  const runProbe = useProbeRun(baseUrl, probe, useSink(apply), control);
   const save = useSaveAction(state, apply, runProbe);
-  return { ...state, ...useFieldSetters(state, apply), save, clear: useClearAction(apply, generation) };
+  return { ...state, ...useFieldSetters(state, apply), save, clear: useClearAction(apply, control) };
 }
