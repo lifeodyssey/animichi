@@ -64,15 +64,6 @@ async function expectNoSeriousOrCritical(page: Page, label: string, scope?: stri
  * workbench entry carries no challenge gate, so its three scans retired
  * with it. The anonymous workbench itself is scanned below. */
 
-async function openSettings(page: Page, visitor: { stubSignedOutSession: () => Promise<void> }): Promise<void> {
-  await visitor.stubSignedOutSession();
-  await page.goto("/settings#api-key");
-  await expect(page.locator(".app-splash")).toBeHidden();
-  await expect(page.getByRole("heading", { level: 1, name: "設定" })).toBeVisible();
-  await expect(page.getByRole("heading", { level: 2, name: "APIキー" })).toBeVisible();
-  await expect(page.getByRole("combobox", { name: "言語" })).toBeVisible();
-}
-
 test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
   test("doorway (`/`)", async ({ page }) => {
     await page.goto("/");
@@ -97,21 +88,25 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     await expectNoSeriousOrCritical(page, "deferred-save drawer");
   });
 
-  /** The dedicated settings page and its shared Radix-backed controls. */
-  test("settings page", async ({ page, workbenchVisitor }) => {
-    await openSettings(page, workbenchVisitor);
-    await expect(page.getByRole("button", { name: "ログインして設定する" })).toBeVisible();
-    await expectNoSeriousOrCritical(page, "settings page");
-  });
-
-  test("settings language menu", async ({ page, workbenchVisitor }) => {
-    await openSettings(page, workbenchVisitor);
-    await page.getByRole("combobox", { name: "言語" }).click();
-    await expect(page.getByRole("listbox")).toBeVisible();
-    await page.locator(".animal-select-content").evaluate(async (menu) => {
-      await Promise.all(menu.getAnimations().map((animation) => animation.finished));
-    });
-    await expectNoSeriousOrCritical(page, "settings language menu", ".animal-select-content");
+  /** The in-place settings dialog deep-linked at `/settings` (FE-T3C): the
+   * Base UI dialog composes the theme, language, BYOK and account sections. */
+  test("settings dialog", async ({ page, workbenchVisitor }) => {
+    await workbenchVisitor.stubSignedOutSession();
+    await page.goto("/settings#api-key");
+    const dialog = page.getByRole("dialog", { name: "設定" });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole("heading", { level: 3, name: "APIキー (BYOK)" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "日本語" })).toBeVisible();
+    // The legal links are the mobile visitor's only path to the legal pages.
+    await expect(dialog.getByRole("link", { name: "利用規約" })).toBeVisible();
+    await expect(dialog.getByRole("link", { name: "プライバシーポリシー" })).toBeVisible();
+    await expectNoSeriousOrCritical(page, "settings dialog");
+    // The 3-palette switcher is interactive inside the same dialog: switching
+    // palette swaps only token classes, so the dialog is scanned again in the
+    // alternate theme.
+    await dialog.getByRole("button", { name: "新緑" }).click();
+    await expect(dialog.getByRole("button", { name: "新緑" })).toHaveAttribute("aria-pressed", "true");
+    await expectNoSeriousOrCritical(page, "settings dialog shinryoku palette");
   });
 
   test("chat workbench", async ({ page, workbenchVisitor }) => {

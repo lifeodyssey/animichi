@@ -14,6 +14,7 @@
 
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import "./ui.css";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 
@@ -35,6 +36,9 @@ export type DialogProps = Readonly<{
    */
   trigger?: ReactNode;
   className?: string;
+  /** Pinned footer under the scrollport — legal links and the like that must
+   * stay visible no matter how long the body scrolls. */
+  footer?: ReactNode;
   children: ReactNode;
 }>;
 
@@ -44,9 +48,19 @@ const BACKDROP_CLASSES =
   "fixed inset-0 z-40 bg-overlay transition-opacity duration-[var(--v4-motion-exit)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none";
 
 /* Bottom sheet on the small fold, centred modal at `md` and up — one popup,
- * two postures, chosen by width so the same dialog serves field and desk. */
+ * two postures, chosen by width so the same dialog serves field and desk.
+ * The popup is a flex column bounded by `max-h-[92dvh]`: the header row
+ * (title, description, close) and the pinned footer stay fixed while the
+ * content body between them owns the scrollport, so a long dialog scrolls
+ * inside a clean rounded sheet. When the body overflows, the scrollport
+ * gains a `pb-12` tail and a soft mask fade over it: overflow content
+ * dissolves gradually over its own height instead of slicing mid-glyph
+ * against the footer. When nothing overflows there is neither padding nor
+ * fade — a dialog that fits renders every pixel at full opacity, and the
+ * padding itself can never tip a fitting dialog into overflow. */
 const POPUP_BASE =
-  "fixed bottom-0 inset-x-0 z-50 max-h-[85dvh] overflow-y-auto border border-hairline bg-surface p-5 text-ink rounded-t-2xl shadow-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
+  "fixed bottom-0 inset-x-0 z-50 flex max-h-[92dvh] flex-col border border-hairline bg-surface p-5 text-ink md:p-4 rounded-t-2xl shadow-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
+const SCROLLPORT_FADE = "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]";
 
 export function DialogClose({ children, className }: DialogCloseProps) {
   return <BaseDialog.Close className={className}>{children}</BaseDialog.Close>;
@@ -70,21 +84,65 @@ function Description({ children }: Readonly<{ children: ReactNode }>) {
   return <BaseDialog.Description className="mt-1 text-caption text-ink-secondary">{children}</BaseDialog.Description>;
 }
 
-function PopupBody({ title, description, closeLabel, className, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; children: ReactNode }>) {
+/** Re-measures whether the observed node overflows its own box; the measure
+ * runs once on mount and again on every resize of the scrollport. */
+function observeOverflow(node: HTMLDivElement, setOverflowing: (value: boolean) => void): () => void {
+  const measure = () => { setOverflowing(node.scrollHeight > node.clientHeight + 1); };
+  measure();
+  const observer = new ResizeObserver(measure);
+  observer.observe(node);
+  return () => { observer.disconnect(); };
+}
+
+/** Watches the scrollport's own box: true while content overflows it. Both
+ * the fade mask and the padding tail hang off this one measurement, so they
+ * always appear and disappear together. A callback ref owns the observer
+ * lifecycle: React hands it the mounted node directly (never null on mount),
+ * so there is no assertion and no dead branch. */
+function useOverflowing(): { readonly ref: (node: HTMLDivElement | null) => void; readonly overflowing: boolean } {
+  const [overflowing, setOverflowing] = useState(false);
+  const cleanup = useRef<(() => void) | null>(null);
+  const ref = useOverflowRef(cleanup, setOverflowing);
+  useEffect(() => () => { cleanup.current?.(); }, []);
+  return { ref, overflowing };
+}
+
+/** The callback ref itself: detaches the previous observer, then attaches a
+ * fresh one when React hands over the mounted scrollport node. */
+function useOverflowRef(cleanup: React.RefObject<(() => void) | null>, setOverflowing: (value: boolean) => void): (node: HTMLDivElement | null) => void {
+  return useCallback((node: HTMLDivElement | null) => {
+    cleanup.current?.();
+    cleanup.current = null;
+    if (node !== null) cleanup.current = observeOverflow(node, setOverflowing);
+  }, [cleanup, setOverflowing]);
+}
+
+function scrollportClassOf(overflowing: boolean): string {
+  if (overflowing) return cn("mt-1 min-h-0 overflow-y-auto pb-12", SCROLLPORT_FADE);
+  return "mt-1 min-h-0 overflow-y-auto";
+}
+
+function PinnedHeader({ title, description, closeLabel }: Readonly<{ title: string; description?: ReactNode; closeLabel: string }>) {
   const heading = <BaseDialog.Title className="text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
+  return <div className="shrink-0">{heading}<Description>{description}</Description><CloseButton label={closeLabel} /></div>;
+}
+
+function PopupBody({ title, description, closeLabel, className, footer, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; footer?: ReactNode; children: ReactNode }>) {
+  const footerRow = footer === undefined ? null : <div className="mt-2 shrink-0 border-t border-hairline pt-2">{footer}</div>;
+  const scrollport = useOverflowing();
   return (
     <BaseDialog.Popup className={cn(POPUP_BASE, className)}>
-      {heading}<Description>{description}</Description><CloseButton label={closeLabel} /><div className="mt-4">{children}</div>
+      <PinnedHeader title={title} description={description} closeLabel={closeLabel} /><div ref={scrollport.ref} className={scrollportClassOf(scrollport.overflowing)}>{children}</div>{footerRow}
     </BaseDialog.Popup>
   );
 }
 
-export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, footer, children }: DialogProps) {
   return (
     <BaseDialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); }}>
       <Trigger node={trigger} />
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} closeLabel={closeLabel} className={className}>{children}</PopupBody>
+        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} closeLabel={closeLabel} className={className} footer={footer}>{children}</PopupBody>
       </BaseDialog.Portal>
     </BaseDialog.Root>
   );

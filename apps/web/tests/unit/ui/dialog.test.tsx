@@ -106,6 +106,41 @@ function WashiButtonTriggeredDialog() {
   return <Dialog open={open} onOpenChange={setOpen} title="ルートを保存" trigger={<Button>開く</Button>}>保存の本文</Dialog>;
 }
 
+describe("Dialog overflow-gated scrollport affordance", () => {
+  it("a fitting body keeps the scrollport free of the fade padding and mask", async () => {
+    /* jsdom reports zero heights, so a fitting body is the ambient posture —
+     * the contract is that nothing is gated on unless content overflows. */
+    const view = render(<ControlledDialog initialOpen />);
+    await screen.findByRole("dialog");
+    const port = view.container.ownerDocument.querySelector(".overflow-y-auto");
+    expect(port?.className.includes("pb-12")).toBe(false);
+    expect(port?.className.includes("mask-image")).toBe(false);
+  });
+
+  it("an overflowing body gains the padding tail and the mask fade", async () => {
+    /* The observer fires its measure synchronously on observe in the hermetic
+     * stub; pinning the metrics before mount makes the overflow branch the
+     * one under test. */
+    const realScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
+    const realClient = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
+    Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return 1000; } });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get() { return 100; } });
+    try {
+      const view = render(<ControlledDialog initialOpen />);
+      await screen.findByRole("dialog");
+      const port = view.container.ownerDocument.querySelector(".overflow-y-auto");
+      await waitFor(() => { expect(port?.className.includes("pb-12")).toBe(true); });
+      expect(port?.className.includes("mask-image")).toBe(true);
+    } finally {
+      /* Restore both descriptors exactly as found — jsdom defines them on
+       * Element.prototype, so a missing restore would corrupt every later
+       * measurement in this worker. */
+      if (realScroll) Object.defineProperty(HTMLElement.prototype, "scrollHeight", realScroll);
+      if (realClient) Object.defineProperty(HTMLElement.prototype, "clientHeight", realClient);
+    }
+  });
+});
+
 describe("Dialog focus restoration", () => {
   it("closing via the close control returns focus to the Washi Button trigger", async () => {
     render(<WashiButtonTriggeredDialog />);

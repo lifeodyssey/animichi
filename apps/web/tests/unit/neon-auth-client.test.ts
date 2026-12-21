@@ -3,18 +3,19 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { createAuthClient, BetterAuthVanillaAdapter, magicLink, getSession } = vi.hoisted(() => ({
+const { createAuthClient, BetterAuthVanillaAdapter, magicLink, getSession, sdkSignOut } = vi.hoisted(() => ({
   createAuthClient: vi.fn(),
   BetterAuthVanillaAdapter: vi.fn(() => vi.fn()),
   magicLink: vi.fn(),
   getSession: vi.fn(),
+  sdkSignOut: vi.fn(),
 }));
 
 vi.mock("@neondatabase/auth", () => ({ createAuthClient }));
 vi.mock("@neondatabase/auth/vanilla", () => ({ BetterAuthVanillaAdapter }));
 
 import {
-  fetchAuthToken, redeemAuthToken, resetNeonAuthClient, sendMagicLink,
+  fetchAuthToken, redeemAuthToken, resetNeonAuthClient, sendMagicLink, signOut,
 } from "../../src/lib/auth/neon-auth-client";
 import { RUNTIME_CONFIG_GLOBAL_KEY } from "../../src/lib/runtime-config/provider";
 import { DEFAULT_RUNTIME_CONFIG } from "../../src/lib/runtime-config/runtime-config";
@@ -26,7 +27,7 @@ beforeEach(() => {
   // machine's injected runtime config) so "unset" cases don't false-red. The
   // value now lives in the versioned runtime config global (#1013 AC1).
   vi.stubGlobal(RUNTIME_CONFIG_GLOBAL_KEY, DEFAULT_RUNTIME_CONFIG);
-  createAuthClient.mockReturnValue({ signIn: { magicLink }, getSession });
+  createAuthClient.mockReturnValue({ signIn: { magicLink }, getSession, signOut: sdkSignOut });
 });
 
 afterEach(() => {
@@ -111,6 +112,30 @@ describe("fetchAuthToken", () => {
     getSession.mockRejectedValue(new Error("network"));
     expect(await fetchAuthToken()).toBeUndefined();
   });
+
+});
+
+describe("fetchAuthToken malformed session shapes", () => {
+  it("returns undefined when the payload carries a non-object session", async () => {
+    configure();
+    getSession.mockResolvedValue({ data: { session: 42 }, error: null });
+    expect(await fetchAuthToken()).toBeUndefined();
+  });
+
+  it("returns undefined when the session token is not a string", async () => {
+    configure();
+    getSession.mockResolvedValue({ data: { session: { token: 42 } }, error: null });
+    expect(await fetchAuthToken()).toBeUndefined();
+  });
+
+  it("returns undefined when the session is null or carries no token field", async () => {
+    configure();
+    getSession.mockResolvedValue({ data: { session: null }, error: null });
+    expect(await fetchAuthToken()).toBeUndefined();
+    resetNeonAuthClient();
+    getSession.mockResolvedValue({ data: { session: {} }, error: null });
+    expect(await fetchAuthToken()).toBeUndefined();
+  });
 });
 
 describe("redeemAuthToken", () => {
@@ -124,5 +149,31 @@ describe("redeemAuthToken", () => {
     configure();
     getSession.mockRejectedValue(new Error("network"));
     expect(await redeemAuthToken()).toEqual({ error: { message: "network" } });
+  });
+});
+
+describe("signOut", () => {
+  it("answers true without touching the SDK when the base URL is unset", async () => {
+    expect(await signOut()).toBe(true);
+    expect(sdkSignOut).not.toHaveBeenCalled();
+  });
+
+  it("answers true when the SDK accepts the sign-out", async () => {
+    configure();
+    sdkSignOut.mockResolvedValue({ data: {}, error: null });
+    expect(await signOut()).toBe(true);
+    expect(sdkSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("answers false on the SDK error envelope", async () => {
+    configure();
+    sdkSignOut.mockResolvedValue({ data: null, error: { message: "boom" } });
+    expect(await signOut()).toBe(false);
+  });
+
+  it("answers false when the SDK rejects", async () => {
+    configure();
+    sdkSignOut.mockRejectedValue(new Error("network"));
+    expect(await signOut()).toBe(false);
   });
 });

@@ -35,9 +35,11 @@ function savedRoutesQuery() {
  * `retry: false` keeps a failure a state the home block renders — with a retry
  * the reader presses — instead of a silent background loop. The caller mounts
  * this only where the read belongs: a disabled query still fills the cache.
+ * Pass `enabled: false` where the read must not fire at all — an anonymous
+ * visitor has no Bearer token, so the request would be a guaranteed 401.
  */
-export function useMyRoutes(): MyRoutesState {
-  const query = useQuery(savedRoutesQuery());
+export function useMyRoutes(enabled = true): MyRoutesState {
+  const query = useQuery({ ...savedRoutesQuery(), enabled });
   return {
     isPending: query.isPending,
     failed: query.isError,

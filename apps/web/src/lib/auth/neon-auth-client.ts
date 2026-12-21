@@ -100,3 +100,21 @@ export async function fetchAuthToken(): Promise<string | undefined> {
   const result = await redeemAuthToken();
   return "token" in result ? result.token : undefined;
 }
+
+/** Sign out through the SDK client: resolves true only when the server
+ * accepted the sign-out (or there is no auth base to sign out of). A network
+ * failure answers false so the caller keeps the session UI instead of
+ * reloading into a half-invalidated state. */
+export async function signOut(): Promise<boolean> {
+  const base = baseUrl();
+  if (!base) return true;
+  try {
+    /* Better Auth answers endpoint failures as `{ error }` envelopes and
+     * transport failures as rejections; both read the same to the caller —
+     * the sign-out did not verifiably land. */
+    const { error } = await neonAuthClient(base).signOut();
+    return !error;
+  } catch {
+    return false;
+  }
+}

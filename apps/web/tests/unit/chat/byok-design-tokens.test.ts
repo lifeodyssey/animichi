@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import byokSettingsSource from "../../../src/features/chat/components/ByokSettings.tsx?raw";
-import settingsPageSource from "../../../src/components/settings/SettingsPage.tsx?raw";
 import byokUpsellSource from "../../../src/features/chat/components/ByokUpsell.tsx?raw";
 import byokSetupSource from "../../../src/features/chat/components/ByokSetupDetails.tsx?raw";
 import budgetExhaustedSource from "../../../src/features/chat/components/ErrorStates/BudgetExhausted.tsx?raw";
@@ -18,7 +17,6 @@ import settingsCss from "../../../src/styles/settings.css?raw";
  */
 const SOURCES: readonly (readonly [string, string])[] = [
   ["ByokSettings.tsx", byokSettingsSource],
-  ["SettingsPage.tsx", settingsPageSource],
   ["ByokUpsell.tsx", byokUpsellSource],
   ["ByokSetupDetails.tsx", byokSetupSource],
   ["BudgetExhausted.tsx", budgetExhaustedSource],
