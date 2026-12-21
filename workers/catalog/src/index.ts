@@ -20,7 +20,7 @@ import { prismaAccess } from "./db/prisma-first-use";
 import { createScheduledHandler } from "./scheduled/ingest-schedule";
 import { egressSigningKeyFromEnv } from "./ingest/anitabi-egress";
 import { segmentTimer, serverTiming } from "./server-timing";
-import { handleGuestItineraryV2 } from "./adapters/inbound/http/v2-itinerary";
+import { handleGuestItineraryV2, type GuestItineraryV2Connection } from "./adapters/inbound/http/v2-itinerary";
 import { pointsForRoute } from "./adapters/outbound/route-points";
 
 export interface Env {
@@ -140,14 +140,23 @@ app.get("/catalog/img/:pointId", async (c) => {
   );
 });
 
-app.post("/catalog/v2/itinerary", async (c) => {
-  const connStr = await connectionString(c.env);
-  if (!connStr) return c.json({ error: "catalog database not configured" }, 503);
+/** Open the v2 itinerary request's connection only after the body validates. */
+async function v2ItineraryConnection(env: Env): Promise<GuestItineraryV2Connection | null> {
+  const connStr = await connectionString(env);
+  if (!connStr) return null;
   const { acquireCatalogRuntime, catalogPrisma } = await prismaAccess();
-  await using runtime = await acquireCatalogRuntime(connStr);
-  const port = pointsForRoute(catalogPrisma(runtime));
-  return await handleGuestItineraryV2(c.req.raw, { port, draftId: () => crypto.randomUUID() });
-});
+  const runtime = await acquireCatalogRuntime(connStr);
+  return {
+    port: pointsForRoute(catalogPrisma(runtime)),
+    [Symbol.asyncDispose]: () => runtime[Symbol.asyncDispose](),
+  };
+}
+
+app.post("/catalog/v2/itinerary", async (c) =>
+  await handleGuestItineraryV2(c.req.raw, {
+    connect: () => v2ItineraryConnection(c.env),
+    draftId: () => crypto.randomUUID(),
+  }));
 
 app.use("/catalog/*", async (c: Context<{ Bindings: Env }, "/catalog/*">, next) => {
   const connStr = await connectionString(c.env);

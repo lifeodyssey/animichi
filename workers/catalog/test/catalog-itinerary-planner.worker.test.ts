@@ -30,6 +30,16 @@ function fakePort(rows: ItineraryPoint[]): PointsForRoutePort {
   return { loadPoints: (ids) => Promise.resolve(rows.filter((row) => ids.includes(row.id))) };
 }
 
+function connectedDeps(rows: ItineraryPoint[]) {
+  return {
+    connect: () => Promise.resolve({
+      port: fakePort(rows),
+      [Symbol.asyncDispose]: (): Promise<void> => Promise.resolve(),
+    }),
+    draftId: () => "d-1",
+  };
+}
+
 describe("CatalogItineraryPlanner — colocation and deterministic identity", () => {
   it("groups Points within 15m and preserves the alphabetically-first member id", () => {
     const draft = plannerWith([
@@ -138,7 +148,7 @@ describe("guest itinerary v2 application and HTTP boundary", () => {
   });
 
   it("answers 400 for invalid JSON and invalid schema, and 200 for a valid plan", async () => {
-    const deps = { port: fakePort([point("a")]), draftId: () => "d-1" };
+    const deps = connectedDeps([point("a")]);
     const badJson = await handleGuestItineraryV2(new Request("https://catalog.test/catalog/v2/itinerary", { method: "POST", body: "{" }), deps);
     expect(badJson.status).toBe(400);
     const badShape = await handleGuestItineraryV2(new Request("https://catalog.test/catalog/v2/itinerary", { method: "POST", body: "{}" }), deps);
@@ -159,7 +169,7 @@ describe("guest itinerary v2 application and HTTP boundary", () => {
   });
 
   it("answers a non-retryable invalid_input boundary for all-unknown pointIds", async () => {
-    const deps = { port: fakePort([point("a")]), draftId: () => "d-1" };
+    const deps = connectedDeps([point("a")]);
     const response = await handleGuestItineraryV2(new Request("https://catalog.test/catalog/v2/itinerary", {
       method: "POST", body: JSON.stringify({ pointIds: ["ghost", "missing"] }),
     }), deps);
