@@ -341,9 +341,15 @@ databaseDescribe("overview-points: the two overview reads (#1629)", () => {
 databaseDescribe("popular-bangumi: the ranking read (#1629)", () => {
   it("ranks works with points by rating, nulls last, and excludes zero-point works", async () => {
     const rows = await popularBangumiDb(capture.prisma).listPopular(10);
-    expect(rows.map((row) => row.id)).toEqual([
-      POPULAR_A.workId, POPULAR_NULL_RATING.workId, CHIHAYAFURU.workId,
-    ]);
+    // The contract is "rating descending, nulls last" — nothing more: the two
+    // null-rated works TIE, and SQL promises no order inside a tie. The index
+    // scan that now serves this read orders ties by its own leaf order, so
+    // pinning one tie order would pin the accident, not the contract.
+    expect(rows.map((row) => row.id)[0]).toBe(POPULAR_A.workId);
+    expect(new Set(rows.slice(1).map((row) => row.id))).toEqual(
+      new Set([POPULAR_NULL_RATING.workId, CHIHAYAFURU.workId]),
+    );
+    expect(rows).toHaveLength(3);
     expect(rows.map((row) => row.rating)).toEqual([9.5, null, null]);
   });
 

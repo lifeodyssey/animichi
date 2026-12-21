@@ -6,7 +6,7 @@
  * this file only adapts dependencies and logs.
  */
 
-import { nearbyDetailsPort, nearbyGeoPort } from "../../outbound/nearby-points";
+import { nearbyGeoPort } from "../../outbound/nearby-points";
 import {
   nearbyPoints,
   type NearbyObservation,
@@ -40,5 +40,5 @@ export async function nearby(
   input: NearbyInput,
   requestId?: string,
 ): Promise<{ rows: Point[] }> {
-  return nearbyPoints(nearbyGeoPort(prisma), nearbyDetailsPort(prisma), input, { observer: nearbyObserver(requestId) });
+  return nearbyPoints(nearbyGeoPort(prisma), input, { observer: nearbyObserver(requestId) });
 }
