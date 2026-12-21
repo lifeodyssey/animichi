@@ -22,6 +22,7 @@ class FakeTransaction {
   oncomplete: Listener = null;
   onabort: Listener = null;
   onerror: Handler = null;
+  error: unknown = undefined;
   private readonly data: Map<string, unknown>;
   private readonly tasks: Task[] = [];
   private gate: Promise<void> = Promise.resolve();
@@ -53,6 +54,11 @@ class FakeTransaction {
   }
 
   abort(): void {
+    if (this.options.ignoreAbort === true) return;
+    this.abortNow();
+  }
+
+  private abortNow(): void {
     if (this.aborted || this.completed) return;
     this.aborted = true;
     this.tasks.length = 0;
@@ -80,7 +86,9 @@ class FakeTransaction {
       task.request.result = task.action();
       task.request.onsuccess?.();
     } catch (error) {
-      task.request.error = error instanceof DOMException ? error : new DOMException(String(error));
+      task.request.error = this.options.errorlessFailures === true
+        ? null
+        : error instanceof DOMException ? error : new DOMException(String(error));
       task.request.onerror?.();
     }
     queueMicrotask(() => { this.processNext(); });
@@ -88,6 +96,18 @@ class FakeTransaction {
 
   private finish(): void {
     if (this.aborted || this.completed) return;
+    const failure = this.options.transactionFailure;
+    if (failure !== undefined) {
+      this.error = failure.error;
+      if (failure.kind === "abort") {
+        this.abortNow();
+        return;
+      }
+      this.completed = true;
+      this.resolveDone?.();
+      this.onerror?.(new Event("error"));
+      return;
+    }
     this.completed = true;
     this.resolveDone?.();
     this.oncomplete?.();
@@ -97,6 +117,15 @@ class FakeTransaction {
 interface FakeObjectStoreOptions {
   readonly failRead?: boolean;
   readonly failPut?: boolean;
+  readonly errorlessFailures?: boolean;
+  readonly ignoreAbort?: boolean;
+  readonly transactionFailure?: { readonly kind: "abort" | "error"; readonly error?: unknown };
+  readonly failOpen?: boolean;
+  readonly openError?: DOMException | null;
+  readonly openGate?: Promise<void>;
+  readonly onPut?: () => void;
+  readonly initialDraft?: unknown;
+  readonly initialOutbox?: unknown;
 }
 
 class FakeObjectStore {
@@ -121,6 +150,7 @@ class FakeObjectStore {
   }
 
   put(value: unknown, key: string): FakeRequest {
+    this.options.onPut?.();
     if (this.options.failPut) throw new Error("put failed");
     const request = requestOf();
     this.tx.run(request, () => { this.data.set(key, value); return key; });
@@ -166,19 +196,33 @@ class FakeDatabase {
   }
 }
 
+function seededDatabase(options: FakeObjectStoreOptions): FakeDatabase {
+  const db = new FakeDatabase(options);
+  if (options.initialDraft !== undefined) db.data("drafts").set("current", options.initialDraft);
+  if (options.initialOutbox !== undefined) db.data("outbox").set("outbox", options.initialOutbox);
+  return db;
+}
+
 /** Minimal IndexedDB factory enough for the GuestStorePort adapter contract. */
 export function createFakeIdbFactory(options: FakeObjectStoreOptions = {}): IDBFactory {
   const databases = new Map<string, FakeDatabase>();
   return {
     open: (name: string) => {
       const request = requestOf<FakeDatabase>();
-      const db = databases.get(name) ?? new FakeDatabase(options);
+      const db = databases.get(name) ?? seededDatabase(options);
       databases.set(name, db);
       request.result = db;
-      queueMicrotask(() => {
+      const finishOpen = () => {
+        if (options.failOpen === true) {
+          request.error = options.openError ?? null;
+          request.onerror?.();
+          return;
+        }
         request.onupgradeneeded?.();
         request.onsuccess?.();
-      });
+      };
+      if (options.openGate !== undefined) void options.openGate.then(() => { queueMicrotask(finishOpen); });
+      else queueMicrotask(finishOpen);
       return request;
     },
   } as unknown as IDBFactory;

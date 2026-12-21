@@ -26,6 +26,7 @@ import {
 import { z } from "zod";
 import { declaredBodyTooLarge, readBoundedBody } from "../gateway/bounded-body.ts";
 import type { V2CheckInStore } from "./check-in-store.ts";
+import { V2ClaimConflictError, V2ClaimStorageError } from "./claim-errors.ts";
 import type { V2GuestClaimStore } from "./guest-claim-store.ts";
 import { digestGuestToken, guestTokenDigestOf, type V2GuestAccess } from "./guest-token.ts";
 import { InvalidInputError } from "./plan-error.ts";
@@ -269,45 +270,77 @@ async function v2GuestClaimResponse(request: Request, deps: V2SurfaceDeps): Prom
   const body = parsed.data;
   const tokenDigest = await guestTokenDigestOf(request);
   if (tokenDigest === undefined) return rejection("forbidden", 403, "A valid guest token is required.");
-  if (!await verifiesClaimOwnership(deps, body, tokenDigest)) {
+  if (!await verifiesClaimOwnership(deps, body, tokenDigest, auth.userId)) {
     return rejection("forbidden", 403, "This guest device or session is not owned by this client.");
   }
-  const guestDraftId = body.guestDraftId ?? body.sessionId ?? body.deviceId;
-  const existing = await deps.claims.lookup(auth.userId, body.deviceId, guestDraftId);
-  if (existing !== undefined) {
-    await updateClaimOwnership(deps, body, auth.userId, tokenDigest);
-    return Response.json({ claimedRouteId: existing.claimedRouteId });
-  }
-  const persisted = await persistClaimedRoute(deps, auth.userId, body, guestDraftId);
-  if (!persisted.ok) return persisted.response;
-  const record = await deps.claims.claim({
-    userId: auth.userId, deviceId: body.deviceId, guestDraftId,
-    claimedRouteId: persisted.routeId ?? crypto.randomUUID(),
-  });
-  await updateClaimOwnership(deps, body, auth.userId, tokenDigest);
-  return Response.json({ claimedRouteId: record.claimedRouteId });
+  return await completeGuestClaim(deps, auth.userId, body, tokenDigest);
 }
 
-async function verifiesClaimOwnership(deps: V2SurfaceDeps, body: GuestClaimBody, tokenDigest: string): Promise<boolean> {
-  const deviceVerdict = await deps.checkIns.verifyDevice(body.deviceId, tokenDigest);
+async function completeGuestClaim(
+  deps: V2SurfaceDeps, userId: string, body: GuestClaimBody, tokenDigest: string,
+): Promise<Response> {
+  const guestDraftId = body.guestDraftId ?? body.sessionId ?? body.deviceId;
+  const existing = await deps.claims.lookup(userId, body.deviceId, guestDraftId);
+  if (existing?.routePersisted === true) {
+    const ownership = await updateClaimOwnership(deps, body, userId, tokenDigest);
+    return ownership.ok ? Response.json({ claimedRouteId: existing.claimedRouteId }) : ownership.response;
+  }
+  return await persistAndClaim(deps, userId, body, tokenDigest, guestDraftId, existing);
+}
+
+async function persistAndClaim(
+  deps: V2SurfaceDeps, userId: string, body: GuestClaimBody, tokenDigest: string,
+  guestDraftId: string, existing: { readonly claimedRouteId: string } | undefined,
+): Promise<Response> {
+  const persisted = await persistClaimedRoute(deps, userId, body, guestDraftId);
+  if (!persisted.ok) return persisted.response;
+  const record = await deps.claims.claim({
+    userId, deviceId: body.deviceId, guestDraftId,
+    claimedRouteId: persisted.routeId ?? existing?.claimedRouteId ?? crypto.randomUUID(),
+    routePersisted: persisted.routeId !== undefined,
+  });
+  const ownership = await updateClaimOwnership(deps, body, userId, tokenDigest);
+  return ownership.ok ? Response.json({ claimedRouteId: record.claimedRouteId }) : ownership.response;
+}
+
+async function verifiesClaimOwnership(
+  deps: V2SurfaceDeps,
+  body: GuestClaimBody,
+  tokenDigest: string,
+  userId: string,
+): Promise<boolean> {
+  const deviceVerdict = await deps.checkIns.verifyDevice(body.deviceId, tokenDigest, userId);
   if (deviceVerdict === "denied") return false;
   let sessionMatch = false;
   if (body.sessionId !== undefined) {
-    const sessionVerdict = await deps.sessions.verifyOwner(body.sessionId, tokenDigest);
+    const sessionVerdict = await deps.sessions.verifyOwner(body.sessionId, tokenDigest, userId);
     if (sessionVerdict !== "match") return false;
     sessionMatch = true;
   }
   return deviceVerdict === "match" || sessionMatch;
 }
 
+type OwnershipOutcome = { readonly ok: true } | { readonly ok: false; readonly response: Response };
+
 async function updateClaimOwnership(
   deps: V2SurfaceDeps,
   body: GuestClaimBody,
   userId: string,
   tokenDigest: string,
-): Promise<void> {
-  if (body.sessionId !== undefined) await deps.sessions.claimOwner(body.sessionId, userId);
-  await deps.checkIns.claimDevice(body.deviceId, userId, tokenDigest);
+): Promise<OwnershipOutcome> {
+  try {
+    if (body.sessionId !== undefined) await deps.sessions.claimOwner(body.sessionId, userId);
+    await deps.checkIns.claimDevice(body.deviceId, userId, tokenDigest);
+    return { ok: true };
+  } catch (error: unknown) {
+    if (error instanceof V2ClaimConflictError) {
+      return { ok: false, response: rejection("forbidden", 403, "This guest resource belongs to another account.") };
+    }
+    if (error instanceof V2ClaimStorageError && error.status === 503) {
+      return { ok: false, response: rejection("upstream_unavailable", 503, "The guest claim could not be completed.") };
+    }
+    return { ok: false, response: rejection("upstream_unavailable", 502, "The guest claim could not be completed.") };
+  }
 }
 
 type ClaimRouteOutcome = { readonly ok: true; readonly routeId?: string } | { readonly ok: false; readonly response: Response };

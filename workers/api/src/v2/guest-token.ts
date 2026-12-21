@@ -56,6 +56,7 @@ export function authorizeOwner(
   owner: { readonly tokenDigest: string | undefined; readonly userId: string | undefined },
   access: V2GuestAccess,
 ): V2AccessDecision {
+  if (access.userId !== undefined && owner.userId !== undefined && access.userId !== owner.userId) return "forbidden";
   if (access.tokenDigest !== undefined && owner.tokenDigest !== undefined && constantTimeEqual(access.tokenDigest, owner.tokenDigest)) {
     return "allowed";
   }

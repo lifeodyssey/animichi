@@ -17,6 +17,7 @@ import {
   type SwapStopResponse,
 } from "@animichi/contract";
 import { z } from "zod";
+import { V2ClaimConflictError, V2ClaimStorageError } from "./claim-errors.ts";
 import { authorizeFirst, authorizeOwner, constantTimeEqual, type V2AccessDecision, type V2GuestAccess } from "./guest-token.ts";
 import { V2_SESSION_ORIGIN, V2_SESSION_PATH, v2SessionShardName } from "./session-constants.ts";
 import { latestDraftOf, replaceDraftInParts, swapSessionDraft } from "./session-swap.ts";
@@ -64,7 +65,7 @@ export interface V2SessionStorePort {
   ): MaybePromise<V2SessionRecordResult>;
   swap(request: SwapStopRequest, access: V2GuestAccess): MaybePromise<V2SessionSwapResult>;
   expire(sessionId: string): MaybePromise<void>;
-  verifyOwner(sessionId: string, tokenDigest: string | undefined): MaybePromise<V2SessionVerifyResult>;
+  verifyOwner(sessionId: string, tokenDigest: string | undefined, userId?: string): MaybePromise<V2SessionVerifyResult>;
   claimOwner(sessionId: string, userId: string): MaybePromise<void>;
 }
 
@@ -165,16 +166,19 @@ export class MemoryV2SessionStore implements V2SessionStorePort {
     existing.expiresAt = 0;
   }
 
-  verifyOwner(sessionId: string, tokenDigest: string | undefined): V2SessionVerifyResult {
+  verifyOwner(sessionId: string, tokenDigest: string | undefined, userId?: string): V2SessionVerifyResult {
     const existing = this.sessions.get(sessionId);
     if (existing === undefined) return "unbound";
     if (tokenDigest === undefined || existing.ownerDigest === undefined) return "denied";
-    return constantTimeEqual(existing.ownerDigest, tokenDigest) ? "match" : "denied";
+    if (!constantTimeEqual(existing.ownerDigest, tokenDigest)) return "denied";
+    if (existing.claimedUserId !== undefined && existing.claimedUserId !== userId) return "denied";
+    return "match";
   }
 
   claimOwner(sessionId: string, userId: string): void {
     const existing = this.sessions.get(sessionId);
-    if (existing === undefined) return;
+    if (existing === undefined) throw new V2ClaimStorageError("v2 session is missing");
+    if (existing.claimedUserId !== undefined && existing.claimedUserId !== userId) throw new V2ClaimConflictError();
     Object.assign(existing, { claimedUserId: userId });
   }
 }
@@ -280,15 +284,21 @@ export class DurableObjectV2SessionStore<Id = unknown> implements V2SessionStore
     await this.callSession(sessionId, { action: "expire", sessionId, nowMs: this.now() });
   }
 
-  async verifyOwner(sessionId: string, tokenDigest: string | undefined): Promise<V2SessionVerifyResult> {
-    const response = await this.callSession(sessionId, { action: "verify", sessionId, tokenDigest });
+  async verifyOwner(sessionId: string, tokenDigest: string | undefined, userId?: string): Promise<V2SessionVerifyResult> {
+    const response = await this.callSession(sessionId, { action: "verify", sessionId, tokenDigest, userId });
     if (!response.ok) throw new Error(`v2 session verify answered ${String(response.status)}`);
     return VerifyResponseSchema.parse(await response.json()).verdict;
   }
 
   async claimOwner(sessionId: string, userId: string): Promise<void> {
-    const response = await this.callSession(sessionId, { action: "claim", sessionId, userId });
-    if (!response.ok) throw new Error(`v2 session claim answered ${String(response.status)}`);
+    let response: Response;
+    try {
+      response = await this.callSession(sessionId, { action: "claim", sessionId, userId });
+    } catch (error: unknown) {
+      throw new V2ClaimStorageError(`v2 session claim failed: ${String(error)}`);
+    }
+    if (response.status === 403) throw new V2ClaimConflictError();
+    if (!response.ok) throw new V2ClaimStorageError(`v2 session claim answered ${String(response.status)}`, response.status);
   }
 
   private callSession(sessionId: string, body: unknown): Promise<Response> {

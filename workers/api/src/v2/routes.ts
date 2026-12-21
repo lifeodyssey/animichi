@@ -6,6 +6,7 @@
  */
 
 import type { Env } from "../env.ts";
+import { clientIpOf } from "../gateway/read-key.ts";
 import { currentRequestId } from "../gateway/request-id.ts";
 import { authenticationRejection } from "../gateway/responses.ts";
 import type { RouteCall } from "../gateway/route-table.ts";
@@ -17,7 +18,6 @@ import {
 } from "../protect/rate-limiter.ts";
 import { DurableObjectV2CheckInStore, type V2CheckInStore } from "./check-in-store.ts";
 import { DurableObjectV2GuestClaimStore, type V2GuestClaimStore } from "./guest-claim-store.ts";
-import { guestTokenDigestOf } from "./guest-token.ts";
 import { DurableObjectV2SessionStore, type V2SessionStorePort } from "./session-store.ts";
 import { handleV2Request, type V2AuthResult, type V2SurfaceDeps } from "./surface.ts";
 
@@ -60,13 +60,13 @@ function resolveClaims(
   return fallback;
 }
 
-/** The stable anonymous meter key for the v2 guest surface. */
-export async function v2RateLimitKey(request: Request, auth: V2AuthResult): Promise<string> {
-  if (auth.ok) return authenticatedRateLimitKey(auth.userId);
-  const digest = await guestTokenDigestOf(request);
-  if (digest !== undefined) return `v2:guest:${digest}`;
-  const ip = request.headers.get("CF-Connecting-IP");
-  return ip !== null && ip.length > 0 ? `v2:ip:${ip}` : "v2:ip:unknown";
+/** The stable anonymous meter key for the v2 guest surface: the server-derived
+ * connecting IP shared with the gateway's anonymous reads, never the
+ * caller-supplied guest token (which can be rotated per request). */
+export function v2RateLimitKey(request: Request, auth: V2AuthResult): Promise<string> {
+  if (auth.ok) return Promise.resolve(authenticatedRateLimitKey(auth.userId));
+  const ip = clientIpOf(request);
+  return Promise.resolve(ip === undefined ? "v2:ip:unknown" : `v2:ip:${ip}`);
 }
 
 function surfaceDeps(call: RouteCall, auth: V2AuthResult): V2SurfaceDeps {

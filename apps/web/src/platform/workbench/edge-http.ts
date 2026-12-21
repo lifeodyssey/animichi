@@ -6,6 +6,12 @@
 
 import { z } from "zod";
 import {
+  defaultGuestTokenStorage,
+  readGuestToken,
+  writeGuestToken,
+  type GuestTokenStorage,
+} from "../../lib/guest-token-storage";
+import {
   ItineraryDraftPartSchema,
   ListSavedRoutesResult,
   MAX_ITINERARY_POINTS,
@@ -16,6 +22,7 @@ import {
   type CheckInOutboxBatchRequest,
   type GuestItineraryRequest,
   type ItineraryDraftPart,
+  type RecognizedPoint,
   type SavedRoute as SavedRouteDto,
   type SessionStreamPartV2,
   type SwapStopRequest,
@@ -38,7 +45,12 @@ const AUTH_STATUS_PATH = "/v1/v2/auth/status";
 const GUEST_CLAIM_PATH = "/v1/v2/guest/claim";
 const SAVED_ROUTES_PATH = "/v1/users/saved-routes";
 export const GUEST_TOKEN_HEADER = "X-Animichi-Guest-Token";
+export const GUEST_TOKEN_STORAGE_KEY = "animichi.v2.guestToken";
 export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
+const MAX_SCREENSHOT_DATA_CHARS = Math.ceil(MAX_SCREENSHOT_BYTES / 3) * 4;
+/** Mirrors the edge's V2_MAX_SCREENSHOT_BODY_BYTES per-request JSON budget. */
+export const MAX_RECOGNIZE_REQUEST_BYTES = MAX_SCREENSHOT_DATA_CHARS + 128 * 1024;
+const RECOGNIZE_ENVELOPE_BYTES = new TextEncoder().encode(JSON.stringify({ screenshots: [] })).byteLength;
 const BASE64_CHUNK_BYTES = 0x2000;
 
 /** Raised when a v2 transport answers with a non-2xx status; carries the envelope fields. */
@@ -94,12 +106,16 @@ const ErrorEnvelopeSchema = z.object({
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type HeaderSource = () => Promise<Readonly<Record<string, string>>> | Readonly<Record<string, string>>;
 
+export type { GuestTokenStorage };
+
 export interface EdgeHttpWorkbenchOptions {
   readonly baseUrl?: string;
   readonly fetchImpl?: FetchLike;
   readonly headers?: HeaderSource;
   /** Injectable capability token; a cryptographically random one is minted otherwise. */
   readonly guestToken?: string;
+  /** Injectable guest-token storage; null keeps the token in memory only. */
+  readonly storage?: GuestTokenStorage | null;
 }
 
 interface GatewayContext {
@@ -121,7 +137,7 @@ export function createEdgeHttpWorkbenchGateway(options: EdgeHttpWorkbenchOptions
     baseUrl: options.baseUrl,
     fetch: options.fetchImpl ?? defaultFetch,
     headers: options.headers,
-    guestToken: options.guestToken ?? createGuestToken(),
+    guestToken: resolveGuestToken(options),
   });
 }
 
@@ -186,9 +202,19 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
 
   async recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult> {
     if (images.length === 0) return { candidates: [], clarification: UNRECOGNIZED_CLARIFICATION };
-    const screenshots = await screenshotPayloads(images);
-    const parsed = await jsonRequest(this.ctx, RECOGNIZE_PATH, "POST", { screenshots }, RecognitionResultSchema);
-    return { candidates: parsed.candidates, clarification: parsed.clarification };
+    const batches = batchScreenshotPayloads(await screenshotPayloads(images));
+    return await this.recognizeBatches(batches);
+  }
+
+  private async recognizeBatches(batches: readonly ScreenshotPayload[][]): Promise<ScreenshotRecognitionResult> {
+    const candidates: RecognizedPoint[] = [];
+    let clarification: string | undefined;
+    for (const batch of batches) {
+      const parsed = await jsonRequest(this.ctx, RECOGNIZE_PATH, "POST", { screenshots: batch }, RecognitionResultSchema);
+      candidates.push(...parsed.candidates);
+      clarification ??= parsed.clarification;
+    }
+    return mergedRecognition(candidates, clarification);
   }
 
   async saveRoute(draftId: string, title: string, pointIds?: readonly string[], signal?: AbortSignal): Promise<SavedRouteSummary> {
@@ -306,6 +332,16 @@ function createGuestToken(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function resolveGuestToken(options: EdgeHttpWorkbenchOptions): string {
+  if (options.guestToken !== undefined) return options.guestToken;
+  const storage = options.storage === undefined ? defaultGuestTokenStorage() : options.storage;
+  const stored = readGuestToken(storage, GUEST_TOKEN_STORAGE_KEY);
+  if (stored !== undefined) return stored;
+  const created = createGuestToken();
+  writeGuestToken(storage, GUEST_TOKEN_STORAGE_KEY, created);
+  return created;
 }
 
 function defaultFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -557,6 +593,42 @@ function ssePayload(frame: string): string | undefined {
 
 async function screenshotPayloads(images: readonly Blob[]): Promise<readonly ScreenshotPayload[]> {
   return await Promise.all(images.slice(0, MAX_ITINERARY_POINTS).map(toScreenshotPayload));
+}
+
+interface BatchState {
+  readonly batches: ScreenshotPayload[][];
+  current: ScreenshotPayload[];
+  bytes: number;
+}
+
+function batchScreenshotPayloads(payloads: readonly ScreenshotPayload[]): ScreenshotPayload[][] {
+  const encoder = new TextEncoder();
+  const state: BatchState = { batches: [], current: [], bytes: RECOGNIZE_ENVELOPE_BYTES };
+  for (const payload of payloads) pushPayload(state, encoder, payload);
+  if (state.current.length > 0) state.batches.push(state.current);
+  return state.batches;
+}
+
+function pushPayload(state: BatchState, encoder: TextEncoder, payload: ScreenshotPayload): void {
+  const itemBytes = encoder.encode(JSON.stringify(payload)).byteLength;
+  const separator = state.current.length === 0 ? 0 : 1;
+  if (state.current.length > 0 && state.bytes + separator + itemBytes > MAX_RECOGNIZE_REQUEST_BYTES) closeBatch(state);
+  state.bytes += (state.current.length === 0 ? 0 : 1) + itemBytes;
+  state.current.push(payload);
+}
+
+function closeBatch(state: BatchState): void {
+  state.batches.push(state.current);
+  state.current = [];
+  state.bytes = RECOGNIZE_ENVELOPE_BYTES;
+}
+
+function mergedRecognition(
+  candidates: readonly RecognizedPoint[], clarification: string | undefined,
+): ScreenshotRecognitionResult {
+  const kept = candidates.slice(0, MAX_ITINERARY_POINTS);
+  const merged = kept.length > 0 ? undefined : clarification ?? UNRECOGNIZED_CLARIFICATION;
+  return { candidates: kept, clarification: merged };
 }
 
 async function toScreenshotPayload(image: Blob): Promise<ScreenshotPayload> {

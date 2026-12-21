@@ -50,7 +50,7 @@ describe("itinerary-session stream consumption", () => {
   });
 
   it("persists swapped clusters and ignores unsupported stream parts", async () => {
-    const { ports, guestStore } = makeRuntime({ streamParts: [DRAFT] });
+    const { ports, guestStore } = makeRuntime({ draft: DRAFT, streamParts: [DRAFT] });
     const session = createItinerarySession({ sessionId: "s-1", ports, seed: SEED });
     session.act({ type: "swap_anchor", groupId: "a", replacementPointId: "b" }, "user");
     await vi.waitFor(async () => { expect((await guestStore.readDraft())?.clustersJson).toContain(POINT_B.id); });

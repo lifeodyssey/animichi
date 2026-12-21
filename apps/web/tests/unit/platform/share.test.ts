@@ -86,6 +86,24 @@ describe("share adapter details", () => {
       .rejects.toThrow("Share card canvas is unavailable");
   });
 
+});
+
+describe("browser share adapter edge cases", () => {
+  it("fails closed on a null 2d context and shares an untyped blob as PNG", async () => {
+    class NullContextCanvas {
+      getContext(): null { return null; }
+    }
+    vi.stubGlobal("OffscreenCanvas", NullContextCanvas);
+    const adapter = createBrowserShareExportAdapter();
+    await expect(adapter.exportCard({ draftId: "d-1", title: "Kyoto", sanitizedPhotoBlob: undefined }))
+      .rejects.toThrow("2d canvas context unavailable");
+    await adapter.shareCard(new Blob(["raw"]), "Kyoto");
+    const files = shareMock.mock.calls.at(-1)?.[0] as { files: File[] };
+    expect(files.files[0]?.type).toBe("image/png");
+    vi.stubGlobal("navigator", undefined);
+    await expect(adapter.shareCard(new Blob(["raw"]), "Kyoto")).rejects.toThrow("Web Share is unavailable");
+  });
+
   it("capture adapter records each shared card", async () => {
     const adapter = createCaptureShareExportAdapter();
     const blob = await adapter.exportCard({ draftId: "d-1", title: "Kyoto", sanitizedPhotoBlob: undefined });

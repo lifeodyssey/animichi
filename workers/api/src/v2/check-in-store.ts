@@ -9,6 +9,7 @@
 import type { CheckInOutboxEntry } from "@animichi/contract";
 import { z } from "zod";
 import { guardCall } from "../protect/guard-call-pure.ts";
+import { V2ClaimConflictError, V2ClaimStorageError } from "./claim-errors.ts";
 import { authorizeFirst, authorizeOwner, constantTimeEqual, type V2AccessDecision, type V2GuestAccess } from "./guest-token.ts";
 
 /** Internal Durable Object path for per-device v2 check-in persistence. */
@@ -48,7 +49,7 @@ export interface V2CheckInStore {
     entries: readonly CheckInOutboxEntry[],
     access: V2GuestAccess,
   ): Promise<V2CheckInApplyResult> | V2CheckInApplyResult;
-  verifyDevice(deviceId: string, tokenDigest: string | undefined): Promise<V2DeviceVerifyResult> | V2DeviceVerifyResult;
+  verifyDevice(deviceId: string, tokenDigest: string | undefined, userId?: string): Promise<V2DeviceVerifyResult> | V2DeviceVerifyResult;
   claimDevice(deviceId: string, userId: string, tokenDigest: string | undefined): Promise<void> | void;
 }
 
@@ -84,15 +85,20 @@ export class MemoryV2CheckInStore implements V2CheckInStore {
     return { ok: true, results: entries.map((entry) => this.applyOne(deviceId, entry)) };
   }
 
-  verifyDevice(deviceId: string, tokenDigest: string | undefined): V2DeviceVerifyResult {
+  verifyDevice(deviceId: string, tokenDigest: string | undefined, userId?: string): V2DeviceVerifyResult {
     const owner = this.owners.get(deviceId);
     if (owner === undefined) return "unbound";
     if (tokenDigest === undefined || owner.tokenDigest === undefined) return "denied";
-    return constantTimeEqual(owner.tokenDigest, tokenDigest) ? "match" : "denied";
+    if (!constantTimeEqual(owner.tokenDigest, tokenDigest)) return "denied";
+    if (owner.userId !== undefined && owner.userId !== userId) return "denied";
+    return "match";
   }
 
   claimDevice(deviceId: string, userId: string, tokenDigest: string | undefined): void {
     const owner = this.owners.get(deviceId);
+    if (owner?.userId !== undefined && owner.userId !== userId) {
+      throw new V2ClaimConflictError();
+    }
     this.owners.set(deviceId, {
       tokenDigest: owner?.tokenDigest ?? tokenDigest,
       userId,
@@ -184,9 +190,9 @@ export class DurableObjectV2CheckInStore<Id = unknown> implements V2CheckInStore
     return { ok: true, results: entries.map((entry) => ({ entryId: entry.entryId, status: "failed", reason: "storage_unavailable" })) };
   }
 
-  async verifyDevice(deviceId: string, tokenDigest: string | undefined): Promise<V2DeviceVerifyResult> {
+  async verifyDevice(deviceId: string, tokenDigest: string | undefined, userId?: string): Promise<V2DeviceVerifyResult> {
     const shard = this.namespace.get(this.namespace.idFromName(v2CheckInShardName(deviceId)));
-    const response = await guardCall(shard, ownerRequest({ action: "verify", deviceId, tokenDigest }));
+    const response = await guardCall(shard, ownerRequest({ action: "verify", deviceId, tokenDigest, userId }));
     if (response === null || !response.ok) return "denied";
     const parsed = StoredVerifySchema.safeParse(await safeReadJson(response));
     return parsed.success ? parsed.data.verdict : "denied";
@@ -194,7 +200,10 @@ export class DurableObjectV2CheckInStore<Id = unknown> implements V2CheckInStore
 
   async claimDevice(deviceId: string, userId: string, tokenDigest: string | undefined): Promise<void> {
     const shard = this.namespace.get(this.namespace.idFromName(v2CheckInShardName(deviceId)));
-    await guardCall(shard, ownerRequest({ action: "claim", deviceId, userId, tokenDigest }));
+    const response = await guardCall(shard, ownerRequest({ action: "claim", deviceId, userId, tokenDigest }));
+    if (response === null) throw new V2ClaimStorageError("v2 check-in device claim did not answer");
+    if (response.status === 403) throw new V2ClaimConflictError();
+    if (!response.ok) throw new V2ClaimStorageError(`v2 check-in device claim answered ${String(response.status)}`, response.status);
   }
 }
 

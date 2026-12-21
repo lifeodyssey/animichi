@@ -21,6 +21,7 @@ export interface V2GuestClaimKey {
 
 export interface V2GuestClaimRecord extends V2GuestClaimKey {
   readonly claimedRouteId: string;
+  readonly routePersisted: boolean;
   readonly createdAt: string;
 }
 
@@ -31,7 +32,7 @@ export interface V2GuestClaimNamespace<Id = unknown> {
 
 export interface V2GuestClaimStore {
   lookup(userId: string, deviceId: string, guestDraftId: string): Promise<V2GuestClaimRecord | undefined> | V2GuestClaimRecord | undefined;
-  claim(input: V2GuestClaimKey & { readonly claimedRouteId: string }): Promise<V2GuestClaimRecord> | V2GuestClaimRecord;
+  claim(input: V2GuestClaimKey & { readonly claimedRouteId: string; readonly routePersisted?: boolean }): Promise<V2GuestClaimRecord> | V2GuestClaimRecord;
 }
 
 const ClaimRecordSchema = z.object({
@@ -39,6 +40,7 @@ const ClaimRecordSchema = z.object({
   deviceId: z.string(),
   guestDraftId: z.string(),
   claimedRouteId: z.string(),
+  routePersisted: z.boolean(),
   createdAt: z.string(),
 });
 const LookupResponseSchema = z.object({ record: ClaimRecordSchema.nullable() });
@@ -57,15 +59,22 @@ export class MemoryV2GuestClaimStore implements V2GuestClaimStore {
     return this.claims.get(claimKey({ userId, deviceId, guestDraftId }));
   }
 
-  claim(input: V2GuestClaimKey & { readonly claimedRouteId: string }): V2GuestClaimRecord {
+  claim(input: V2GuestClaimKey & { readonly claimedRouteId: string; readonly routePersisted?: boolean }): V2GuestClaimRecord {
     const key = claimKey(input);
     const existing = this.claims.get(key);
-    if (existing !== undefined) return existing;
+    const routePersisted = input.routePersisted === true;
+    if (existing !== undefined) {
+      if (existing.routePersisted || !routePersisted) return existing;
+      const upgraded: V2GuestClaimRecord = { ...existing, claimedRouteId: input.claimedRouteId, routePersisted: true };
+      this.claims.set(key, upgraded);
+      return upgraded;
+    }
     const record: V2GuestClaimRecord = {
       userId: input.userId,
       deviceId: input.deviceId,
       guestDraftId: input.guestDraftId,
       claimedRouteId: input.claimedRouteId,
+      routePersisted,
       createdAt: new Date(this.now()).toISOString(),
     };
     this.claims.set(key, record);
@@ -88,7 +97,7 @@ export class DurableObjectV2GuestClaimStore<Id = unknown> implements V2GuestClai
     return LookupResponseSchema.parse(await response.json()).record ?? undefined;
   }
 
-  async claim(input: V2GuestClaimKey & { readonly claimedRouteId: string }): Promise<V2GuestClaimRecord> {
+  async claim(input: V2GuestClaimKey & { readonly claimedRouteId: string; readonly routePersisted?: boolean }): Promise<V2GuestClaimRecord> {
     const response = await this.call(input.userId, {
       action: "claim", ...input, nowMs: this.now(),
     });

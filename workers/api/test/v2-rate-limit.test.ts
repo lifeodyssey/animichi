@@ -66,6 +66,36 @@ void test("every /v1/v2 route is rate-limited through EDGE_GUARD before touching
   assert.equal(usersCalls, 0);
 });
 
+void test("rotating guest tokens from the same IP still hit the shared anonymous limit with zero CATALOG calls", async () => {
+  const calls: { url: string; method: string }[] = [];
+  const { namespace } = fakeGuard(1_800_000_000_000, calls);
+  let catalogCalls = 0;
+  const env = {
+    EDGE_GUARD: namespace,
+    ANON_RATE_LIMIT: "1",
+    ANON_RATE_LIMIT_WINDOW_SECONDS: "60",
+    CATALOG: { fetch: () => { catalogCalls += 1; return Promise.resolve(Response.json({})); } },
+  };
+  const app = createWorkerApp({ authenticate: ABSENT });
+  const ip = "203.0.113.44";
+  const warm = await app.request("https://api.test/v1/v2/auth/status", {
+    method: "GET",
+    headers: { [GUEST_TOKEN_HEADER]: "token-1", "CF-Connecting-IP": ip },
+  }, env, CTX);
+  assert.equal(warm.status, 200);
+  for (const token of ["token-2", "token-3", "token-4"]) {
+    const response = await app.request("https://api.test/v1/v2/itinerary/plan", {
+      method: "POST",
+      headers: { [GUEST_TOKEN_HEADER]: token, "CF-Connecting-IP": ip, "content-type": "application/json" },
+      body: JSON.stringify({ pointIds: ["a"] }),
+    }, env, CTX);
+    assert.equal(response.status, 429);
+    assert.ok(Number(response.headers.get("Retry-After")) > 0);
+  }
+  assert.equal(catalogCalls, 0);
+  assert.ok(calls.some((call) => call.url === "https://edge-guard/rate-limit"));
+});
+
 void test("anonymous planning bursts hit EdgeGuard 429 with Retry-After and make zero CATALOG calls", async () => {
   const calls: { url: string; method: string }[] = [];
   const { namespace } = fakeGuard(1_800_000_000_000, calls);

@@ -80,6 +80,7 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
     this.now = options.now ?? (() => Date.now());
     this.failSyncEntry = options.failSyncEntry;
     for (const route of options.savedRoutes ?? []) this.savedRoutes.push({ ...route });
+    if (this.configuredDraft !== undefined) this.drafts.set(this.configuredDraft.draftId, this.configuredDraft);
   }
 
   planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart> {
@@ -94,13 +95,21 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
   }
 
   private answerSwap(request: SwapStopRequest): SwapStopResponse {
-    const group = this.findGroup(request.groupId);
-    if (group === undefined) return SwapStopResponseSchema.parse({ outcome: "rejected", reason: "session_expired" });
-    if (!group.swapCandidates.some((point) => point.id === request.replacementPointId)) {
-      return SwapStopResponseSchema.parse({ outcome: "rejected", reason: "not_a_candidate" });
+    const located = this.findGroupLocation(request.groupId);
+    if (located === undefined) return rejectedSwap("session_expired");
+    if (!located.group.swapCandidates.some((point) => point.id === request.replacementPointId)) {
+      return rejectedSwap("not_a_candidate");
     }
-    const undoToken = `${request.sessionId}:${group.groupId}:${request.replacementPointId}`;
-    return SwapStopResponseSchema.parse({ outcome: "swapped", group: swappedGroup(group, request.replacementPointId), undoToken });
+    return this.commitSwap(request, located);
+  }
+
+  private commitSwap(
+    request: SwapStopRequest, located: { readonly draft: ItineraryDraftPart; readonly group: CoLocatedStopGroup },
+  ): SwapStopResponse {
+    const swapped = swappedGroup(located.group, request.replacementPointId);
+    this.storeGroup(located.draft, request.groupId, swapped);
+    const undoToken = `${request.sessionId}:${located.group.groupId}:${request.replacementPointId}`;
+    return SwapStopResponseSchema.parse({ outcome: "swapped", group: swapped, undoToken });
   }
 
   openSessionStream(sessionId: string, _signal?: AbortSignal): Promise<SessionStreamTransport> {
@@ -173,12 +182,17 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
     return `${prefix}-${String(this.sequence)}`;
   }
 
-  private findGroup(groupId: string): CoLocatedStopGroup | undefined {
+  private findGroupLocation(groupId: string): { readonly draft: ItineraryDraftPart; readonly group: CoLocatedStopGroup } | undefined {
     for (const draft of this.drafts.values()) {
       const stop = draft.stops.find((item) => item.group.groupId === groupId);
-      if (stop !== undefined) return stop.group;
+      if (stop !== undefined) return { draft, group: stop.group };
     }
     return undefined;
+  }
+
+  private storeGroup(draft: ItineraryDraftPart, groupId: string, group: CoLocatedStopGroup): void {
+    const stops = draft.stops.map((stop) => stop.group.groupId === groupId ? { ...stop, group } : stop);
+    this.drafts.set(draft.draftId, { ...draft, stops });
   }
 
   private transportFor(_sessionId: string): SessionStreamTransport {
@@ -198,6 +212,10 @@ function partsIterable(parts: readonly SessionStreamPartV2[], isClosed: () => bo
     for (const part of parts) { if (isClosed()) return; yield part; }
   };
   return { [Symbol.asyncIterator]: iterator };
+}
+
+function rejectedSwap(reason: "session_expired" | "not_a_candidate"): SwapStopResponse {
+  return SwapStopResponseSchema.parse({ outcome: "rejected", reason });
 }
 
 function resolvePointIds(explicit: readonly string[] | undefined, recorded: readonly string[] | undefined): string[] {

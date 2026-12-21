@@ -15,6 +15,7 @@ import {
   type MicroBlock,
   type CoLocatedStopGroup,
   type DurationSplit,
+  type SwapStopResponse,
 } from "@animichi/contract";
 import type { GuestDraftRecord, SessionStreamTransport, V4RuntimePorts } from "../../platform/ports";
 import type {
@@ -47,6 +48,10 @@ export interface ItinerarySessionDeps {
 
 interface UndoState {
   readonly previousClusters: readonly PointClusterView[];
+  readonly groupId: string;
+  readonly previousAnchorId: string;
+  readonly swappedCluster: PointClusterView;
+  readonly generation: number;
 }
 
 /** Create one headless Itinerary Session. */
@@ -74,6 +79,9 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private saved = false;
   private writeGeneration = 0;
   private activeWrite: { readonly controller: AbortController; readonly generation: number } | undefined;
+  private readonly groupSwapQueues = new Map<string, Promise<void>>();
+  private readonly confirmedAnchors = new Map<string, string>();
+  private readonly swapGenerations = new Map<string, number>();
 
   constructor(deps: ItinerarySessionDeps) {
     this.deps = deps; this.ports = deps.ports;
@@ -88,6 +96,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
 
   private startInitial(seed: StageSeed | undefined, transport: SessionStreamTransport | undefined): void {
     if (seed !== undefined) void this.persistDraft(seed.clusters);
+    this.syncConfirmedAnchors(this.view.clusters);
     this.startStream(transport);
   }
 
@@ -146,22 +155,143 @@ class ItinerarySessionRuntime implements ItinerarySession {
     target: { readonly index: number; readonly cluster: PointClusterView }, replacement: Point,
     command: Extract<ItineraryCommand, { type: "swap_anchor" }>, origin: CommandOrigin,
   ): DispatchResult {
-    const nextClusters = replaceCluster(this.view.clusters, target.index, swapCluster(target.cluster, replacement));
-    const until = this.beginUndo(this.view.clusters);
+    const generation = this.nextSwapGeneration(command.groupId);
+    const swapped = swapCluster(target.cluster, replacement);
+    this.startSwap(target.index, swapped, command.groupId, target.cluster.anchorPoint.id, generation);
+    this.enqueueSwap(command.groupId, () => this.persistSwap(command.groupId, replacement.id, target.cluster, generation));
+    return this.accepted(command, origin);
+  }
+
+  private startSwap(index: number, swapped: PointClusterView, groupId: string, previousAnchorId: string, generation: number): void {
+    const nextClusters = replaceCluster(this.view.clusters, index, swapped);
+    const until = this.beginUndo(this.view.clusters, groupId, previousAnchorId, swapped, generation);
     this.commit({ clusters: nextClusters, undoAvailableUntil: until });
     void this.persistDraft(nextClusters);
-    return this.accepted(command, origin);
   }
 
   private undo(command: Extract<ItineraryCommand, { type: "undo" }>, origin: CommandOrigin): DispatchResult {
     const state = this.undoState;
     if (state === undefined) return rejected(command, "nothing_to_undo");
     if (this.isUndoExpired()) return this.expiredUndo(command);
+    this.applyUndo(state);
+    return this.accepted(command, origin);
+  }
+
+  private applyUndo(state: UndoState): void {
     this.clearUndoTimer();
     this.undoState = undefined;
+    const generation = this.nextSwapGeneration(state.groupId);
     this.commit({ clusters: state.previousClusters, undoAvailableUntil: undefined });
     void this.persistDraft(state.previousClusters);
-    return this.accepted(command, origin);
+    this.enqueueSwap(state.groupId, () => this.persistUndoSwap(state, generation));
+  }
+
+  private nextSwapGeneration(groupId: string): number {
+    const next = (this.swapGenerations.get(groupId) ?? 0) + 1;
+    this.swapGenerations.set(groupId, next);
+    return next;
+  }
+
+  private currentSwapGeneration(groupId: string): number {
+    return this.swapGenerations.get(groupId) ?? 0;
+  }
+
+  private enqueueSwap(groupId: string, work: () => Promise<void>): void {
+    const previous = this.groupSwapQueues.get(groupId) ?? Promise.resolve();
+    this.groupSwapQueues.set(groupId, previous.then(work, work).catch(() => undefined));
+  }
+
+  private async persistSwap(groupId: string, replacementPointId: string, previousCluster: PointClusterView, generation: number): Promise<void> {
+    if (this.disposed) return;
+    try {
+      const response = await this.ports.workbench.swapStop({ sessionId: this.view.sessionId, groupId, replacementPointId });
+      this.applySwapResponse(groupId, replacementPointId, previousCluster, generation, response);
+    } catch {
+      this.rollbackSwap(groupId, previousCluster, generation, "upstream_unavailable");
+    }
+  }
+
+  private applySwapResponse(groupId: string, replacementPointId: string, previousCluster: PointClusterView, generation: number, response: SwapStopResponse): void {
+    if (response.outcome === "swapped") {
+      this.confirmedAnchors.set(groupId, replacementPointId);
+      this.reconcileIfCurrent(groupId, generation, response.group);
+      return;
+    }
+    this.rejectSwapResponse(groupId, previousCluster, generation, response.reason);
+  }
+
+  private reconcileIfCurrent(groupId: string, generation: number, group: CoLocatedStopGroup): void {
+    if (this.currentSwapGeneration(groupId) !== generation) return;
+    this.reconcileServerGroup(groupId, group);
+  }
+
+  private rejectSwapResponse(groupId: string, previousCluster: PointClusterView, generation: number, reason: SwapRejectReason): void {
+    if (this.currentSwapGeneration(groupId) !== generation) return;
+    this.confirmedAnchors.set(groupId, previousCluster.anchorPoint.id);
+    this.rollbackSwap(groupId, previousCluster, generation, swapErrorCode(reason));
+  }
+
+  private async persistUndoSwap(state: UndoState, generation: number): Promise<void> {
+    if (this.disposed) return;
+    if (this.confirmedAnchors.get(state.groupId) === state.previousAnchorId) return;
+    try {
+      const response = await this.ports.workbench.swapStop({ sessionId: this.view.sessionId, groupId: state.groupId, replacementPointId: state.previousAnchorId });
+      this.applyUndoSwapResponse(state, generation, response);
+    } catch {
+      this.revertUndoFailure(state, generation, "upstream_unavailable");
+    }
+  }
+
+  private applyUndoSwapResponse(state: UndoState, generation: number, response: SwapStopResponse): void {
+    if (response.outcome === "swapped") {
+      this.confirmedAnchors.set(state.groupId, state.previousAnchorId);
+      this.reconcileIfCurrent(state.groupId, generation, response.group);
+      return;
+    }
+    this.revertUndoFailure(state, generation, swapErrorCode(response.reason));
+  }
+
+  private revertUndoFailure(state: UndoState, generation: number, errorCode: NonNullable<ItinerarySessionView["error"]>): void {
+    if (this.disposed || this.currentSwapGeneration(state.groupId) !== generation) return;
+    const clusters = this.replaceGroupClusters(state.groupId, state.swappedCluster);
+    this.commit({ clusters, error: errorCode, undoAvailableUntil: undefined });
+    void this.persistDraft(clusters);
+  }
+
+  private reconcileServerGroup(groupId: string, group: CoLocatedStopGroup): void {
+    if (this.disposed) return;
+    const current = this.view.clusters.find((cluster) => cluster.groupId === groupId);
+    if (current === undefined) return;
+    const next = clusterFromServerGroup(group, current.duration);
+    if (sameCluster(current, next)) return;
+    const clusters = this.replaceGroupClusters(groupId, next);
+    this.commit({ clusters });
+    void this.persistDraft(clusters);
+  }
+
+  private rollbackSwap(groupId: string, previousCluster: PointClusterView, generation: number, errorCode: NonNullable<ItinerarySessionView["error"]>): void {
+    if (this.disposed || this.currentSwapGeneration(groupId) !== generation) return;
+    if (!this.view.clusters.some((cluster) => cluster.groupId === groupId)) return;
+    const clusters = this.replaceGroupClusters(groupId, previousCluster);
+    const cleared = this.clearUndoForGroup(groupId, generation);
+    this.commit({ clusters, error: errorCode, undoAvailableUntil: cleared ? undefined : this.view.undoAvailableUntil });
+    void this.persistDraft(clusters);
+  }
+
+  private clearUndoForGroup(groupId: string, generation: number): boolean {
+    if (this.undoState?.groupId !== groupId || this.undoState.generation !== generation) return false;
+    this.clearUndoTimer();
+    this.undoState = undefined;
+    return true;
+  }
+
+  private replaceGroupClusters(groupId: string, next: PointClusterView): PointClusterView[] {
+    return this.view.clusters.map((cluster) => cluster.groupId === groupId ? next : cluster);
+  }
+
+  private syncConfirmedAnchors(clusters: readonly PointClusterView[]): void {
+    this.confirmedAnchors.clear();
+    for (const cluster of clusters) this.confirmedAnchors.set(cluster.groupId, cluster.anchorPoint.id);
   }
 
   private expiredUndo(command: Extract<ItineraryCommand, { type: "undo" }>): DispatchResult {
@@ -209,7 +339,6 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   private async performSave(title: string, pointIds: readonly string[]): Promise<void> {
-    if (this.isDisposed()) return;
     await this.claimGuestDraft();
     if (this.isDisposed()) return;
     await this.ports.workbench.saveRoute(this.draftId, title, pointIds, this.abort.signal);
@@ -267,7 +396,6 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   private applyPart(raw: unknown): void {
-    if (this.disposed) return;
     const parsed = SessionStreamPartV2Schema.safeParse(raw);
     if (!parsed.success) return;
     const part = parsed.data;
@@ -282,6 +410,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const totalPointCount = Math.min(draft.totalPointCount, MAX_ITINERARY_POINTS);
     const seed: StageSeed = { sessionId: this.view.sessionId, draftId: draft.draftId, clusters, totalPointCount };
     this.draftId = draft.draftId;
+    this.syncConfirmedAnchors(clusters);
     this.commit({ stage: "settled", seed, clusters });
     void this.persistDraft(clusters);
   }
@@ -317,9 +446,9 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return Math.min(seedCount ?? counted, MAX_ITINERARY_POINTS);
   }
 
-  private beginUndo(previousClusters: readonly PointClusterView[]): number {
+  private beginUndo(previousClusters: readonly PointClusterView[], groupId: string, previousAnchorId: string, swappedCluster: PointClusterView, generation: number): number {
     this.clearUndoTimer();
-    this.undoState = { previousClusters };
+    this.undoState = { previousClusters, groupId, previousAnchorId, swappedCluster, generation };
     this.undoTimer = setTimeout(() => { this.expireUndo(); }, UNDO_WINDOW_MS);
     return this.now() + UNDO_WINDOW_MS;
   }
@@ -336,7 +465,6 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   private persistDraft(clusters: readonly PointClusterView[]): Promise<void> {
-    if (this.disposed) return Promise.resolve();
     const { controller, generation } = this.beginWrite();
     const unlink = forwardAbort(this.abort.signal, controller);
     const record: GuestDraftRecord = { draftId: this.draftId, createdAt: this.createdAt, pointIds: pointIdsOf(clusters), clustersJson: JSON.stringify(clusters) };
@@ -383,10 +511,6 @@ function rejected(command: ItineraryCommand, reason: string): DispatchResult {
 }
 
 function forwardAbort(parent: AbortSignal, child: AbortController): () => void {
-  if (parent.aborted) {
-    child.abort();
-    return () => undefined;
-  }
   const forward = (): void => { child.abort(); };
   parent.addEventListener("abort", forward, { once: true });
   return () => { parent.removeEventListener("abort", forward); };
@@ -426,6 +550,35 @@ function swapCluster(cluster: PointClusterView, replacement: Point): PointCluste
 
 function replaceCluster(clusters: readonly PointClusterView[], index: number, next: PointClusterView): PointClusterView[] {
   return clusters.map((cluster, current) => (current === index ? next : cluster));
+}
+
+function clusterFromServerGroup(group: CoLocatedStopGroup, duration: DurationSplit): PointClusterView {
+  const anchorPoint = group.points.reduce((found, point) => (point.id === group.anchorPointId ? point : found));
+  return {
+    groupId: group.groupId, anchorPoint, duration,
+    memberPoints: group.points.filter((point) => point.id !== anchorPoint.id),
+    swapCandidates: group.swapCandidates,
+  };
+}
+
+function sameCluster(left: PointClusterView, right: PointClusterView): boolean {
+  return left.groupId === right.groupId
+    && left.anchorPoint.id === right.anchorPoint.id
+    && samePointIds(left.memberPoints, right.memberPoints)
+    && samePointIds(left.swapCandidates, right.swapCandidates)
+    && left.duration.transitMinutes === right.duration.transitMinutes
+    && left.duration.walkMinutes === right.duration.walkMinutes
+    && left.duration.dwellMinutes === right.duration.dwellMinutes;
+}
+
+function samePointIds(left: readonly Point[], right: readonly Point[]): boolean {
+  return left.length === right.length && left.every((point, index) => point.id === right[index]?.id);
+}
+
+type SwapRejectReason = Extract<SwapStopResponse, { outcome: "rejected" }>["reason"];
+
+function swapErrorCode(reason: SwapRejectReason): NonNullable<ItinerarySessionView["error"]> {
+  return reason === "session_expired" ? "session_expired" : "invalid_input";
 }
 
 function pointIdsOf(clusters: readonly PointClusterView[]): string[] {

@@ -88,10 +88,10 @@ export async function handleV2CheckInOwnerRequest(
   if (!parsed.success) return jsonResponse({ error: "invalid_request" }, 400);
   sql.exec(OWNER_TABLE_SQL);
   if (parsed.data.action === "verify") {
-    return jsonResponse({ verdict: verifyOwner(sql, parsed.data.deviceId, parsed.data.tokenDigest) });
+    return jsonResponse({ verdict: verifyOwner(sql, parsed.data.deviceId, parsed.data.tokenDigest, parsed.data.userId) });
   }
-  if (parsed.data.userId !== undefined) claimOwner(sql, parsed.data.deviceId, parsed.data.userId, parsed.data.tokenDigest, nowMs);
-  return jsonResponse({ ok: true });
+  if (parsed.data.userId === undefined) return jsonResponse({ ok: true });
+  return claimOwner(sql, parsed.data.deviceId, parsed.data.userId, parsed.data.tokenDigest, nowMs);
 }
 
 export function storeV2CheckIns(
@@ -138,11 +138,18 @@ function authorizeDevice(
   return authorizeOwner({ tokenDigest: owner.owner_digest ?? undefined, userId: owner.claimed_user_id ?? undefined }, access);
 }
 
-function verifyOwner(sql: SqlStorage, deviceId: string, tokenDigest: string | undefined): "match" | "unbound" | "denied" {
+function verifyOwner(
+  sql: SqlStorage,
+  deviceId: string,
+  tokenDigest: string | undefined,
+  userId: string | undefined,
+): "match" | "unbound" | "denied" {
   const owner = selectOwner(sql, deviceId);
   if (owner === undefined) return "unbound";
   if (tokenDigest === undefined || owner.owner_digest === null) return "denied";
-  return constantTimeEqual(owner.owner_digest, tokenDigest) ? "match" : "denied";
+  if (!constantTimeEqual(owner.owner_digest, tokenDigest)) return "denied";
+  if (owner.claimed_user_id !== null && owner.claimed_user_id !== userId) return "denied";
+  return "match";
 }
 
 function claimOwner(
@@ -151,16 +158,24 @@ function claimOwner(
   userId: string,
   tokenDigest: string | undefined,
   nowMs: number,
-): void {
+): Response {
   const owner = selectOwner(sql, deviceId);
   if (owner === undefined) {
     sql.exec(
       "INSERT INTO v2_check_in_owners (device_id, owner_digest, claimed_user_id, created_at) VALUES (?, ?, ?, ?)",
       deviceId, tokenDigest ?? null, userId, new Date(nowMs).toISOString(),
     );
-    return;
+    return jsonResponse({ ok: true });
   }
-  sql.exec("UPDATE v2_check_in_owners SET claimed_user_id = ? WHERE device_id = ?", userId, deviceId);
+  if (owner.claimed_user_id !== null && owner.claimed_user_id !== userId) {
+    return jsonResponse({ reason: "forbidden" }, 403);
+  }
+  const write = sql.exec(
+    "UPDATE v2_check_in_owners SET claimed_user_id = ? WHERE device_id = ? AND (claimed_user_id IS NULL OR claimed_user_id = ?)",
+    userId, deviceId, userId,
+  );
+  if (write.rowsWritten === 0) return jsonResponse({ reason: "forbidden" }, 403);
+  return jsonResponse({ ok: true });
 }
 
 function selectOwner(sql: SqlStorage, deviceId: string): OwnerRow | undefined {

@@ -185,17 +185,12 @@ function abortOnSignal(tx: IDBTransaction, signal: AbortSignal | undefined): () 
 
 async function putValue(tx: IDBTransaction, storeName: string, key: string, value: unknown, signal: AbortSignal | undefined, done: Promise<void>): Promise<void> {
   try {
-    putDraftValue(tx, storeName, key, value, signal);
+    tx.objectStore(storeName).put(value, key);
     await done;
   } catch (error) {
     abortTransaction(tx);
     throw signal?.aborted ? draftAbortError() : error;
   }
-}
-
-function putDraftValue(tx: IDBTransaction, storeName: string, key: string, value: unknown, signal: AbortSignal | undefined): void {
-  if (signal?.aborted) throw draftAbortError();
-  tx.objectStore(storeName).put(value, key);
 }
 
 function abortTransaction(tx: IDBTransaction): void {

@@ -51,6 +51,29 @@ describe("maplibre map surface adapter details", () => {
     expect(adapter.status()).toBe("failed");
   });
 
+});
+
+describe("maplibre incremental sync", () => {
+  it("updates the existing itinerary source and layer on a later sync", async () => {
+    const adapter = createMapLibreSurfaceAdapter({ style: TEST_STYLE });
+    await adapter.mount(document.createElement("div"));
+    await vi.waitFor(() => { expect(adapter.status()).toBe("ready"); });
+    const first = { id: "a", name: "A", bangumi_id: "b", screenshot_url: "", latitude: 35, longitude: 135 };
+    const second = { ...first, id: "b", latitude: 35.01, longitude: 135.01 };
+    adapter.syncPoints([first], "labels");
+    const map = fakeMapState.instances[0];
+    const original = map?.sources.get("itinerary")?.data;
+    adapter.syncPoints([first, second], "labels");
+    expect(map?.addedLayers).toHaveLength(1);
+    expect(map?.sources.get("itinerary")?.data).not.toBe(original);
+    expect(map?.sources.get("itinerary")?.data).toMatchObject({
+      features: [{ geometry: { coordinates: [[135, 35], [135.01, 35.01]] } }],
+    });
+  });
+
+});
+
+describe("headless map surface inspection", () => {
   it("headless inspection records the last synchronized points and camera targets", async () => {
     const adapter = createHeadlessMapSurfaceAdapter();
     await adapter.mount(document.createElement("div"));

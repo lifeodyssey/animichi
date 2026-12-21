@@ -57,6 +57,38 @@ describe("itinerary-session curation", () => {
     expect(curated?.swapCandidates.map((point) => point.id)).toEqual(tail.map((point) => point.id));
   });
 
+});
+
+describe("itinerary-session curation edge branches", () => {
+  it("dedupes repeated Points and swap candidates including the anchor", () => {
+    const clusters = colocatePoints([POINT_A, { ...POINT_A, name: "duplicate A" }, POINT_B]);
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0]?.memberPoints.map((point) => point.id)).toEqual(["b"]);
+    const anchor = { ...POINT_A, id: "g" };
+    const cluster = clusterOf("g", 1, { swapCandidates: [anchor, POINT_B, POINT_B] });
+    const [curated] = curateClusters([cluster]);
+    expect(curated?.swapCandidates.map((point) => point.id)).toEqual(["b"]);
+  });
+
+  it("orders near members by real distance and unites non-transitive clusters", () => {
+    const anchor = { ...POINT_A, id: "a", latitude: 35, longitude: 135 };
+    const nearer = { ...POINT_A, id: "m", latitude: 35.00002, longitude: 135 };
+    const farther = { ...POINT_A, id: "z", latitude: 35.00005, longitude: 135 };
+    const [cluster] = colocatePoints([anchor, nearer, farther]);
+    expect(cluster?.swapCandidates.map((point) => point.id)).toEqual(["m", "z"]);
+
+    const p0 = { ...POINT_A, id: "p0", latitude: 0, longitude: 0 };
+    const p1 = { ...POINT_A, id: "p1", latitude: 0.00001, longitude: 0 };
+    const p2 = { ...POINT_A, id: "p2", latitude: 0.0002, longitude: 0 };
+    const p3 = { ...POINT_A, id: "p3", latitude: 0.00008, longitude: 0 };
+    const merged = colocatePoints([p0, p1, p2, p3]);
+    expect(merged).toHaveLength(1);
+    expect(merged[0]?.memberPoints).toHaveLength(3);
+  });
+
+});
+
+describe("itinerary-session curation truncation retention", () => {
   it("retains a rotated-in old anchor as a swap candidate when member truncation removes it", () => {
     const first = clusterOf("first", 48, { swapCandidates: [] });
     const oldAnchor = { ...POINT_A, id: "old" };

@@ -86,10 +86,7 @@ export async function handleV2SessionRequest(
 function dispatchSessionAction(sql: SqlStorage, action: SessionAction): Promise<Response> | Response {
   sql.exec(SESSION_TABLE_SQL);
   if (action.action === "verify") return Promise.resolve(jsonResponse({ verdict: verifySessionOwner(sql, action) }));
-  if (action.action === "claim") {
-    if (action.userId !== undefined) sql.exec("UPDATE v2_sessions SET claimed_user_id = ? WHERE session_id = ?", action.userId, action.sessionId);
-    return Promise.resolve(jsonResponse({ ok: true }));
-  }
+  if (action.action === "claim") return Promise.resolve(claimSessionOwner(sql, action));
   if (action.action === "expire") {
     sql.exec("UPDATE v2_sessions SET expires_at = 0, metadata_json = ? WHERE session_id = ?", updatedMetadata(action.nowMs ?? Date.now()), action.sessionId);
     return Promise.resolve(jsonResponse({ ok: true }));
@@ -187,11 +184,28 @@ function rejectedSwap(action: SessionAction): unknown {
   return swapSessionDraft(action.sessionId, undefined, action.groupId ?? "", action.replacementPointId ?? "").response;
 }
 
+function claimSessionOwner(sql: SqlStorage, action: SessionAction): Response {
+  if (action.userId === undefined) return jsonResponse({ ok: true });
+  const row = selectSession(sql, action.sessionId);
+  if (row === undefined) return jsonResponse({ reason: "forbidden" }, 403);
+  if (row.claimed_user_id !== null && row.claimed_user_id !== action.userId) {
+    return jsonResponse({ reason: "forbidden" }, 403);
+  }
+  const write = sql.exec(
+    "UPDATE v2_sessions SET claimed_user_id = ? WHERE session_id = ? AND (claimed_user_id IS NULL OR claimed_user_id = ?)",
+    action.userId, action.sessionId, action.userId,
+  );
+  if (write.rowsWritten === 0) return jsonResponse({ reason: "forbidden" }, 403);
+  return jsonResponse({ ok: true });
+}
+
 function verifySessionOwner(sql: SqlStorage, action: SessionAction): "match" | "unbound" | "denied" {
   const row = selectSession(sql, action.sessionId);
   if (row === undefined) return "unbound";
   if (action.tokenDigest === undefined || row.owner_digest === null) return "denied";
-  return constantTimeEqual(row.owner_digest, action.tokenDigest) ? "match" : "denied";
+  if (!constantTimeEqual(row.owner_digest, action.tokenDigest)) return "denied";
+  if (row.claimed_user_id !== null && row.claimed_user_id !== action.userId) return "denied";
+  return "match";
 }
 
 function selectSession(sql: SqlStorage, sessionId: string): SessionRow | undefined {

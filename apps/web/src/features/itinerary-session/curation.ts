@@ -32,7 +32,6 @@ export function curateClusters(clusters: readonly PointClusterView[]): PointClus
 function addBounded(state: BoundState, cluster: PointClusterView): void {
   if (state.remaining < 1) return;
   const next = boundCluster(cluster, state.remaining);
-  if (next === undefined) return;
   state.bounded.push(next.cluster);
   state.remaining -= next.pointCount;
 }
@@ -49,8 +48,7 @@ export function colocatePoints(
 function boundCluster(
   cluster: PointClusterView,
   remaining: number,
-): { readonly cluster: PointClusterView; readonly pointCount: number } | undefined {
-  if (remaining < 1) return undefined;
+): { readonly cluster: PointClusterView; readonly pointCount: number } {
   const memberPoints = cluster.memberPoints.slice(0, remaining - 1);
   const swapCandidates = boundedCandidates(cluster.swapCandidates, cluster.anchorPoint);
   return { cluster: { ...cluster, memberPoints, swapCandidates }, pointCount: 1 + memberPoints.length };
@@ -73,23 +71,22 @@ function uniquePoints(points: readonly Point[]): Point[] {
   return [...byId.values()];
 }
 
-function groupByRadius(points: readonly Point[], radiusMeters: number): Point[][] {
+function groupByRadius(points: readonly Point[], radiusMeters: number): PointGroup[] {
   const groups = new UnionFind(points.length);
-  for (let left = 0; left < points.length; left += 1) joinNearby(points, left, radiusMeters, groups);
+  for (const [left, source] of points.entries()) joinNearby(points, source, left, radiusMeters, groups);
   return collectGroups(points, groups);
 }
 
-function joinNearby(points: readonly Point[], left: number, radiusMeters: number, groups: UnionFind): void {
-  const source = points[left];
-  if (source === undefined) return;
-  for (let right = left + 1; right < points.length; right += 1) {
-    const target = points[right];
-    if (target !== undefined && distanceMeters(source, target) <= radiusMeters) groups.union(left, right);
+function joinNearby(points: readonly Point[], source: Point, left: number, radiusMeters: number, groups: UnionFind): void {
+  for (const [right, target] of points.entries()) {
+    if (right > left && distanceMeters(source, target) <= radiusMeters) groups.union(left, right);
   }
 }
 
-function collectGroups(points: readonly Point[], groups: UnionFind): Point[][] {
-  const byRoot = new Map<number, Point[]>();
+type PointGroup = [Point, ...Point[]];
+
+function collectGroups(points: readonly Point[], groups: UnionFind): PointGroup[] {
+  const byRoot = new Map<number, PointGroup>();
   points.forEach((point, index) => {
     const root = groups.find(index);
     const bucket = byRoot.get(root);
@@ -99,20 +96,17 @@ function collectGroups(points: readonly Point[], groups: UnionFind): Point[][] {
   return [...byRoot.values()];
 }
 
-function clustersFromGroups(groups: readonly Point[][]): PointClusterView[] {
+function clustersFromGroups(groups: readonly PointGroup[]): PointClusterView[] {
   return groups.map(clusterFromGroup).sort((left, right) => left.groupId.localeCompare(right.groupId));
 }
 
-function clusterFromGroup(group: readonly Point[]): PointClusterView {
-  const anchorPoint = alphabeticallyFirst(group);
-  if (anchorPoint === undefined) throw new Error("cannot build a cluster from no Points");
+function clusterFromGroup(group: PointGroup): PointClusterView {
+  const [first] = group;
+  let anchorPoint = first;
+  for (const point of group) if (point.id < anchorPoint.id) anchorPoint = point;
   const memberPoints = group.filter((point) => point.id !== anchorPoint.id);
   const swapCandidates = memberPoints.sort(byDistanceThenId(anchorPoint)).slice(0, MAX_SWAP_CANDIDATES);
   return { groupId: anchorPoint.id, anchorPoint, memberPoints, swapCandidates, duration: ZERO_DURATION };
-}
-
-function alphabeticallyFirst(points: readonly Point[]): Point | undefined {
-  return points.reduce<Point | undefined>((first, point) => (first === undefined || point.id < first.id ? point : first), undefined);
 }
 
 function byDistanceThenId(anchor: Point): (left: Point, right: Point) => number {
@@ -135,21 +129,22 @@ function radians(degrees: number): number {
   return (degrees * Math.PI) / 180;
 }
 
-
 class UnionFind {
-  private readonly parents: number[];
-  private readonly ranks: number[];
+  private readonly parents: DataView;
+  private readonly ranks: DataView;
 
   constructor(size: number) {
-    this.parents = Array.from({ length: size }, (_, index) => index);
-    this.ranks = Array.from({ length: size }, () => 0);
+    const buffer = new ArrayBuffer(size * 8);
+    this.parents = new DataView(buffer, 0, size * 4);
+    this.ranks = new DataView(buffer, size * 4, size * 4);
+    for (let index = 0; index < size; index += 1) this.parents.setInt32(index * 4, index);
   }
 
   find(index: number): number {
-    const parent = this.parents[index] ?? index;
+    const parent = this.parents.getInt32(index * 4);
     if (parent === index) return index;
     const root = this.find(parent);
-    this.parents[index] = root;
+    this.parents.setInt32(index * 4, root);
     return root;
   }
 
@@ -157,12 +152,16 @@ class UnionFind {
     const leftRoot = this.find(left);
     const rightRoot = this.find(right);
     if (leftRoot === rightRoot) return;
-    if ((this.ranks[leftRoot] ?? 0) < (this.ranks[rightRoot] ?? 0)) this.parents[leftRoot] = rightRoot;
+    if (this.rank(leftRoot) < this.rank(rightRoot)) this.parents.setInt32(leftRoot * 4, rightRoot);
     else this.link(leftRoot, rightRoot);
   }
 
   private link(leftRoot: number, rightRoot: number): void {
-    this.parents[rightRoot] = leftRoot;
-    if ((this.ranks[leftRoot] ?? 0) === (this.ranks[rightRoot] ?? 0)) this.ranks[leftRoot] = (this.ranks[leftRoot] ?? 0) + 1;
+    this.parents.setInt32(rightRoot * 4, leftRoot);
+    if (this.rank(leftRoot) === this.rank(rightRoot)) this.ranks.setInt32(leftRoot * 4, this.rank(leftRoot) + 1);
+  }
+
+  private rank(index: number): number {
+    return this.ranks.getInt32(index * 4);
   }
 }
