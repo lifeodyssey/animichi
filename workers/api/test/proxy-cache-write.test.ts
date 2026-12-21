@@ -75,7 +75,8 @@ void test("a tile whose cache write fails is still served, and the failure is lo
 
 void test("an image whose cache write fails is still served, and the failure is logged", async (t) => {
   const settled: Promise<unknown>[] = [];
-  const upstreamFetch = () => Promise.resolve(new Response("jpeg-bytes", { status: 200 }));
+  const upstreamFetch = () =>
+    Promise.resolve(new Response("jpeg-bytes", { status: 200, headers: { "Content-Type": "image/jpeg" } }));
   const { value: requestId, lines } = await withWarnSpy(async () => {
     const response = await withCacheDouble(noHitCache(rejectingPut), () =>
       withImageOrigin(t, upstreamFetch, () => edgeAppRequest("/img/p1.jpg?plan=h160", {}, {}, collectingCtx(settled))));

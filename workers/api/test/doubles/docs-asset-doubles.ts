@@ -50,7 +50,7 @@ const requestedUrl = (input: RequestInfo | URL): string => (input instanceof Req
 export function withRecordingOrigin(t: TestContext, requested: string[], run: () => Promise<Response>): Promise<Response> {
   const origin: typeof fetch = (input) => {
     requested.push(requestedUrl(input));
-    return Promise.resolve(new Response("jpeg-bytes", { status: 200 }));
+    return Promise.resolve(new Response("jpeg-bytes", { status: 200, headers: { "Content-Type": "image/jpeg" } }));
   };
   return withImageOrigin(t, origin, run);
 }
