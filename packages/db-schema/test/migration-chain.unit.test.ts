@@ -71,6 +71,16 @@ void test("the perf_query_indexes migration installs and proves the targeted que
   const sql2 = operations.map((op) => op.id).join("\n");
   assert.match(sql2, /dropIndex|drop-index|saved_routes_user\b/);
   assert.match(executedSql(operations), /DROP INDEX.*idx_saved_routes_user"?"?/i);
+  // Create-before-drop deployment invariant: saved_routes must never spend
+  // part of the migration without any user_id index, so the composite
+  // replacement (inside perf-query-indexes) is created strictly before the
+  // redundant narrow index is dropped.
+  const order = operations.map((op) => op.id);
+  const createCompositeAt = order.indexOf("perf-query-indexes");
+  const dropNarrowAt = order.indexOf("dropIndex.saved_routes.idx_saved_routes_user");
+  assert.ok(createCompositeAt >= 0, "composite index creation must be present");
+  assert.ok(dropNarrowAt >= 0, "narrow index drop must be present");
+  assert.ok(createCompositeAt < dropNarrowAt, `create-before-drop violated: composite created at ${String(createCompositeAt)}, narrow dropped at ${String(dropNarrowAt)}`);
 });
 
 void test("the baseline owns extension checks and no retired coordinate synchronizer", async () => {

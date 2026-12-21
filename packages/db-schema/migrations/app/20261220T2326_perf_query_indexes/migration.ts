@@ -11,15 +11,18 @@ export default class M extends Migration<Start, End> {
   override readonly endContractJson = endContract;
 
   override get operations() {
+    // Create-before-drop: the replacement composite index must exist before
+    // the redundant narrow index goes away, or saved_routes spends the rest of
+    // the migration with no user_id index at all.
     return [
-      this.dropIndex({ schema: 'public', table: 'saved_routes', index: 'idx_saved_routes_user' }),
+      PERF_QUERY_INDEXES,
       this.createIndex({
         schema: 'public',
         table: 'agent_admissions',
         index: 'agent_admissions_session_pending_a2805a6f',
         columns: ['session_id', 'kind', 'id'],
       }),
-      PERF_QUERY_INDEXES,
+      this.dropIndex({ schema: 'public', table: 'saved_routes', index: 'idx_saved_routes_user' }),
     ];
   }
 }

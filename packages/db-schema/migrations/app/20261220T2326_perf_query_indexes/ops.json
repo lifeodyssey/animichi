@@ -1,48 +1,30 @@
 [
   {
-    "id": "dropIndex.saved_routes.idx_saved_routes_user",
-    "label": "Drop index \"idx_saved_routes_user\"",
-    "operationClass": "widening",
+    "id": "perf-query-indexes",
+    "label": "Create descending and nulls-last query indexes on bangumi and saved_routes",
+    "operationClass": "additive",
     "target": {
-      "id": "postgres",
-      "details": {
-        "schema": "public",
-        "objectType": "index",
-        "name": "idx_saved_routes_user",
-        "table": "saved_routes"
-      }
+      "id": "postgres"
     },
-    "precheck": [
-      {
-        "description": "ensure index \"idx_saved_routes_user\" exists",
-        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
-        "params": [
-          "\"public\".\"idx_saved_routes_user\""
-        ],
-        "expectation": {
-          "expects": "present",
-          "object": "index \"idx_saved_routes_user\""
-        }
-      }
-    ],
+    "precheck": [],
     "execute": [
       {
-        "description": "drop index \"idx_saved_routes_user\"",
-        "sql": "DROP INDEX \"public\".\"idx_saved_routes_user\"",
-        "params": []
+        "description": "create the popular bangumi descending nulls-last index",
+        "sql": "CREATE INDEX \"idx_bangumi_popular_fcb0b199\"\n  ON \"public\".\"bangumi\" (rating DESC NULLS LAST)"
+      },
+      {
+        "description": "create the owner-scoped saved_routes descending index",
+        "sql": "CREATE INDEX \"idx_saved_routes_user_updated\"\n  ON \"public\".\"saved_routes\" (user_id, updated_at DESC, id DESC)"
       }
     ],
     "postcheck": [
       {
-        "description": "verify index \"idx_saved_routes_user\" does not exist",
-        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
-        "params": [
-          "\"public\".\"idx_saved_routes_user\""
-        ],
-        "expectation": {
-          "expects": "absent",
-          "object": "index \"idx_saved_routes_user\""
-        }
+        "description": "verify idx_bangumi_popular_fcb0b199 orders rating DESC NULLS LAST without a partial predicate",
+        "sql": "\n  SELECT indexdef LIKE '%(rating DESC NULLS LAST)%' AND indexdef NOT LIKE '%WHERE%' AS result\n  FROM pg_indexes\n  WHERE schemaname = 'public' AND indexname = 'idx_bangumi_popular_fcb0b199'"
+      },
+      {
+        "description": "verify idx_saved_routes_user_updated orders updated_at DESC, id DESC",
+        "sql": "\n  SELECT indexdef LIKE '%(user_id, updated_at DESC, id DESC)%' AS result\n  FROM pg_indexes\n  WHERE schemaname = 'public' AND indexname = 'idx_saved_routes_user_updated'"
       }
     ]
   },
@@ -95,31 +77,49 @@
     ]
   },
   {
-    "id": "perf-query-indexes",
-    "label": "Create descending and nulls-last query indexes on bangumi and saved_routes",
-    "operationClass": "additive",
+    "id": "dropIndex.saved_routes.idx_saved_routes_user",
+    "label": "Drop index \"idx_saved_routes_user\"",
+    "operationClass": "widening",
     "target": {
-      "id": "postgres"
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "index",
+        "name": "idx_saved_routes_user",
+        "table": "saved_routes"
+      }
     },
-    "precheck": [],
+    "precheck": [
+      {
+        "description": "ensure index \"idx_saved_routes_user\" exists",
+        "sql": "SELECT (to_regclass($1)) IS NOT NULL AS \"result\"",
+        "params": [
+          "\"public\".\"idx_saved_routes_user\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "index \"idx_saved_routes_user\""
+        }
+      }
+    ],
     "execute": [
       {
-        "description": "create the popular bangumi descending nulls-last index",
-        "sql": "CREATE INDEX \"idx_bangumi_popular_fcb0b199\"\n  ON \"public\".\"bangumi\" (rating DESC NULLS LAST)"
-      },
-      {
-        "description": "create the owner-scoped saved_routes descending index",
-        "sql": "CREATE INDEX \"idx_saved_routes_user_updated\"\n  ON \"public\".\"saved_routes\" (user_id, updated_at DESC, id DESC)"
+        "description": "drop index \"idx_saved_routes_user\"",
+        "sql": "DROP INDEX \"public\".\"idx_saved_routes_user\"",
+        "params": []
       }
     ],
     "postcheck": [
       {
-        "description": "verify idx_bangumi_popular_fcb0b199 orders rating DESC NULLS LAST without a partial predicate",
-        "sql": "\n  SELECT indexdef LIKE '%(rating DESC NULLS LAST)%' AND indexdef NOT LIKE '%WHERE%' AS result\n  FROM pg_indexes\n  WHERE schemaname = 'public' AND indexname = 'idx_bangumi_popular_fcb0b199'"
-      },
-      {
-        "description": "verify idx_saved_routes_user_updated orders updated_at DESC, id DESC",
-        "sql": "\n  SELECT indexdef LIKE '%(user_id, updated_at DESC, id DESC)%' AS result\n  FROM pg_indexes\n  WHERE schemaname = 'public' AND indexname = 'idx_saved_routes_user_updated'"
+        "description": "verify index \"idx_saved_routes_user\" does not exist",
+        "sql": "SELECT (to_regclass($1)) IS NULL AS \"result\"",
+        "params": [
+          "\"public\".\"idx_saved_routes_user\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "index \"idx_saved_routes_user\""
+        }
       }
     ]
   }
