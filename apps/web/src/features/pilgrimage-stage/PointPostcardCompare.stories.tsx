@@ -92,7 +92,7 @@ export const CheckedInHanko: Story = {
   render: renderCompare,
   play: async ({ canvasElement, globals }) => {
     const labels = compareLabels(stageLocaleOf(globals));
-    await expect(within(canvasElement).getByText(labels.checkedInLabel)).toBeVisible();
+    await expect(within(canvasElement).getByRole("img", { name: labels.checkedInLabel })).toBeVisible();
     await expect(within(canvasElement).queryByRole("button", { name: labels.checkInLabel })).toBeNull();
   },
 };

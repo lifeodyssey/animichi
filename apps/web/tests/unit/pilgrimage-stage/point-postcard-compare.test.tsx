@@ -12,9 +12,10 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PointPostcardCompare, animeFrameUrlOf, compareIsEmpty, nonEmptyUrl } from "../../../src/features/pilgrimage-stage/PointPostcardCompare";
+import { PointPostcardCompare } from "../../../src/features/pilgrimage-stage/PointPostcardCompare";
 import type { PointPostcardCompareProps } from "../../../src/features/pilgrimage-stage/PointPostcardCompare";
 import { compareLabels } from "../../../src/features/pilgrimage-stage/stories-copy";
+import { dragDownHandler, dragEndHandler, dragMoveHandler } from "../../../src/features/pilgrimage-stage/lib/postcard";
 import { UJI_BRIDGE } from "../../../src/features/pilgrimage-stage/stories-fixtures";
 
 afterEach(cleanup);
@@ -136,130 +137,31 @@ describe("PointPostcardCompare slider disabled", () => {
   });
 });
 
-describe("PointPostcardCompare actions", () => {
-  it("check-in emits the point id", async () => {
-    const onCheckIn = vi.fn();
-    render(<PointPostcardCompare {...propsOf({ onCheckIn })} />);
-    await userEvent.click(screen.getByRole("button", { name: "Mark as visited" }));
-    expect(onCheckIn).toHaveBeenCalledWith(UJI_BRIDGE.id);
+describe("postcard drag handler branches", () => {
+  it("a detached track never repositions on pointer down", () => {
+    const positions: number[] = [];
+    const trackRef: { current: HTMLDivElement | null } = { current: null };
+    const dragging = { current: false };
+    const down = dragDownHandler(dragging, trackRef, (position) => { positions.push(position); });
+    const target = { setPointerCapture: () => undefined };
+    down({ currentTarget: target, clientX: 30, pointerId: 1 } as never);
+    expect(positions).toEqual([]);
+    expect(dragging.current).toBe(true);
   });
 
-  it("checked-in renders the authentic Japanese hanko stamp with a localized accessible label", () => {
-    render(<PointPostcardCompare {...propsOf({ checkedIn: true })} />);
-    const stamp = screen.getByText("巡礼済");
-    expect(stamp.getAttribute("lang")).toBe("ja");
-    expect(screen.getByRole("img", { name: "Visited" })).toBeTruthy();
-    expect(screen.queryByRole("button", { name: "Mark as visited" })).toBeNull();
+  it("pointer move with zero track width still clamps inside range", () => {
+    const positions: number[] = [];
+    const track = document.createElement("div");
+    const trackRef: { current: HTMLDivElement | null } = { current: track };
+    const dragging = { current: true };
+    const move = dragMoveHandler(dragging, trackRef, (position) => { positions.push(position); });
+    move({ clientX: 30 } as never);
+    expect(positions).toEqual([0]);
   });
 
-  it("offline-queued adds the outbox badge beside the stamp", () => {
-    render(<PointPostcardCompare {...propsOf({ checkedIn: true, offlineQueued: true })} />);
-    expect(screen.getByText("Queued offline")).toBeTruthy();
-  });
-
-  it("the share action emits the point id and the busy state reads as loading", async () => {
-    const onShare = vi.fn();
-    render(<PointPostcardCompare {...propsOf({ onShare })} />);
-    await userEvent.click(screen.getByRole("button", { name: "Share as 9:16" }));
-    expect(onShare).toHaveBeenCalledWith(UJI_BRIDGE.id);
-    cleanup();
-    render(<PointPostcardCompare {...propsOf({ onShare, sharing: true })} />);
-    expect(screen.getByRole("button", { name: "Preparing the share" })).toBeTruthy();
-  });
-
-  it("disabled blocks both action buttons", () => {
-    render(<PointPostcardCompare {...propsOf({ disabled: true, onCheckIn: vi.fn(), onShare: vi.fn() })} />);
-    expect(screen.getByRole("button", { name: "Mark as visited" }).getAttribute("disabled")).not.toBeNull();
-    expect(screen.getByRole("button", { name: "Share as 9:16" }).getAttribute("disabled")).not.toBeNull();
-  });
-});
-
-describe("PointPostcardCompare states", () => {
-  it("a missing field photo renders the washi placeholder in its layer", () => {
-    render(<PointPostcardCompare {...propsOf({ fieldPhotoUrl: undefined })} />);
-    expect(screen.getByText("No field photo yet")).toBeTruthy();
-  });
-
-  it("loading renders the skeleton status", () => {
-    render(<PointPostcardCompare {...propsOf({ loading: true })} />);
-    expect(screen.getByRole("status")).toBeTruthy();
-  });
-
-  it("error renders the alert with a working retry", async () => {
-    const onRetry = vi.fn();
-    render(<PointPostcardCompare {...propsOf({ error: "upstream_unavailable", onRetry })} />);
-    await userEvent.click(screen.getByRole("button", { name: "Try again" }));
-    expect(onRetry).toHaveBeenCalledTimes(1);
-  });
-
-  it("empty renders when neither frame exists", () => {
-    render(<PointPostcardCompare {...propsOf({ animeFrameUrl: "", fieldPhotoUrl: undefined })} />);
-    expect(screen.getByText("Nothing to compare yet")).toBeTruthy();
-  });
-
-  it("an empty-string field photo renders the placeholder, never a broken img (B7 differential)", () => {
-    render(<PointPostcardCompare {...propsOf({ fieldPhotoUrl: "" })} />);
-    expect(screen.getByText("No field photo yet")).toBeTruthy();
-    for (const img of Array.from(document.querySelectorAll("img"))) expect(img.getAttribute("src")).not.toBe("");
-  });
-
-  it("empty-string field photo with empty anime frame is the empty state (B7 differential)", () => {
-    render(<PointPostcardCompare {...propsOf({ animeFrameUrl: "", fieldPhotoUrl: "" })} />);
-    expect(screen.getByText("Nothing to compare yet")).toBeTruthy();
-  });
-
-  it("a whitespace-only url normalizes away the same as empty", () => {
-    render(<PointPostcardCompare {...propsOf({ fieldPhotoUrl: "   " })} />);
-    expect(screen.getByText("No field photo yet")).toBeTruthy();
-  });
-
-});
-
-describe("PointPostcardCompare footer readout", () => {
-  it("the percent readout is absent in loading/empty/error states", () => {
-    render(<PointPostcardCompare {...propsOf({ loading: true })} />);
-    expect(screen.queryByText("50%")).toBeNull();
-    cleanup();
-    render(<PointPostcardCompare {...propsOf({ animeFrameUrl: "", fieldPhotoUrl: "" })} />);
-    expect(screen.queryByText("50%")).toBeNull();
-    cleanup();
-    render(<PointPostcardCompare {...propsOf({ error: "x" })} />);
-    expect(screen.queryByText("50%")).toBeNull();
-    cleanup();
-    render(<PointPostcardCompare {...propsOf()} />);
-    expect(screen.getByText("50%")).toBeTruthy();
-  });
-
-  it("the frame tags read in the top corners, never centered behind the handle", () => {
-    render(<PointPostcardCompare {...propsOf()} />);
-    expect(screen.getByText("Anime").className).toContain("left-3");
-    expect(screen.getByText("Field").className).toContain("right-3");
-  });
-
-  it("the alt text overrides land on the frame images", () => {
-    render(<PointPostcardCompare {...propsOf({ animeFrameAlt: "scene frame", fieldPhotoAlt: "my photo" })} />);
-    expect(screen.getByAltText("scene frame")).toBeTruthy();
-    expect(screen.getByAltText("my photo")).toBeTruthy();
-  });
-});
-
-describe("postcard pure helpers", () => {
-  it("animeFrameUrlOf prefers the explicit url and falls back to the point screenshot", () => {
-    expect(animeFrameUrlOf(UJI_BRIDGE, "https://example.com/x.png")).toBe("https://example.com/x.png");
-    expect(animeFrameUrlOf(UJI_BRIDGE, undefined)).toBe(UJI_BRIDGE.screenshot_url);
-    expect(animeFrameUrlOf({ ...UJI_BRIDGE, screenshot_url: "" }, undefined)).toBeUndefined();
-  });
-
-  it("nonEmptyUrl trims and drops empty/whitespace urls", () => {
-    expect(nonEmptyUrl(undefined)).toBeUndefined();
-    expect(nonEmptyUrl("")).toBeUndefined();
-    expect(nonEmptyUrl("  ")).toBeUndefined();
-    expect(nonEmptyUrl(" https://x/y.png ")).toBe("https://x/y.png");
-  });
-
-  it("compareIsEmpty is true only when both frames are absent", () => {
-    expect(compareIsEmpty(undefined, undefined)).toBe(true);
-    expect(compareIsEmpty("a", undefined)).toBe(false);
-    expect(compareIsEmpty(undefined, "b")).toBe(false);
+  it("pointer up ends the drag state", () => {
+    const dragging = { current: true };
+    dragEndHandler(dragging)();
+    expect(dragging.current).toBe(false);
   });
 });

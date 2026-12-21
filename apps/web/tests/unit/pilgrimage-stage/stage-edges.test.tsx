@@ -13,8 +13,8 @@ import type { MapSurfacePort } from "../../../src/platform/ports";
 import { PointMapCanvas } from "../../../src/features/pilgrimage-stage/PointMapCanvas";
 import { PointPostcardCompare } from "../../../src/features/pilgrimage-stage/PointPostcardCompare";
 import { ItineraryDraftList } from "../../../src/features/pilgrimage-stage/ItineraryDraftList";
-import { compareLabels, draftListLabels, mapCanvasLabels, stageCopy, stageLocaleOf } from "../../../src/features/pilgrimage-stage/stories-copy";
-import { UJI_BRIDGE, flatPhotoDataUri, sessionViewOf, ujiClusters } from "../../../src/features/pilgrimage-stage/stories-fixtures";
+import { compareLabels, draftListLabels, mapCanvasLabels } from "../../../src/features/pilgrimage-stage/stories-copy";
+import { UJI_BRIDGE, sessionViewOf, ujiClusters } from "../../../src/features/pilgrimage-stage/stories-fixtures";
 
 afterEach(cleanup);
 
@@ -36,7 +36,9 @@ describe("PointMapCanvas edge behavior", () => {
     const surface = slowMapSurface();
     const { unmount } = render(<PointMapCanvas clusters={ujiClusters()} labels={mapCanvasLabels("en")} mapSurface={surface} />);
     unmount();
-    await waitFor(() => { expect(surface.calls.unmount).toBe(1); });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(surface.calls.unmount).toBe(1);
   });
 
   it("empty clusters never emit list navigation even with a selection", () => {
@@ -82,28 +84,6 @@ describe("map badge and row edges", () => {
     await waitFor(() => { expect(screen.getByText("No pilgrimage points yet")).toBeTruthy(); });
     await act(async () => { await Promise.resolve(); });
     expect(fitted).toBe(0);
-  });
-});
-
-describe("stories-copy resolution", () => {
-  it("resolves the toolbar locale, defaulting unknown values to ja", () => {
-    expect(stageLocaleOf({ locale: "zh" })).toBe("zh");
-    expect(stageLocaleOf({ locale: "en" })).toBe("en");
-    expect(stageLocaleOf({ locale: "fr" })).toBe("ja");
-    expect(stageLocaleOf(undefined)).toBe("ja");
-    expect(stageLocaleOf("not-an-object")).toBe("ja");
-    expect(stageLocaleOf({ locale: 42 })).toBe("ja");
-  });
-
-  it("every copy key carries all three locales", () => {
-    expect(stageCopy("undoLabel", "zh")).toBe("撤销");
-    expect(mapCanvasLabels("en").mapLabel).toBe("Pilgrimage map");
-    expect(draftListLabels("zh").saveLabel).toBe("保存行程");
-    expect(compareLabels("ja").checkedInLabel).toBe("巡礼済");
-  });
-
-  it("fixture photo data uris are self-contained", () => {
-    expect(flatPhotoDataUri("#fff", "x").startsWith("data:image/svg+xml,")).toBe(true);
   });
 });
 

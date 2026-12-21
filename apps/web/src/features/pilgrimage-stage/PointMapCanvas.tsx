@@ -11,21 +11,19 @@
  */
 
 import { useEffect, useRef } from "react";
-import { Badge } from "../../components/ui/Badge";
 import { StateNotice } from "../../components/ui/StateNotice";
 import { cn } from "../../lib/utils";
 import type { MapSurfacePort, MapSurfaceStatus } from "../../platform/ports";
 import type { Point } from "@animichi/contract";
 import type { PointClusterView } from "../itinerary-session/contract";
 import {
-  bangumiHueOf,
-  bangumiLabelOf,
   boundsOfPoints,
   distinctClusterPoints,
   focusTargetFor,
   schematicMarkersOf,
 } from "./lib/clusters";
 import type { SchematicMarkerView } from "./lib/clusters";
+import { AccessiblePointList } from "./PointMapList";
 
 export type PointMapCanvasLabels = Readonly<{
   mapLabel: string;
@@ -52,10 +50,11 @@ export type PointMapCanvasProps = Readonly<{
   className?: string;
 }>;
 
-/** One mount's bookkeeping: the surface resolved its mount, the bounds fit ran. */
+/** One mount's bookkeeping: the surface resolved its mount, the bounds fit ran, which point currently holds the focus. */
 interface MountBookkeeping {
   mounted: boolean;
   fitted: boolean;
+  focusedPointId: string | undefined;
 }
 
 function useLatestRef<T>(value: T): Readonly<{ current: T }> {
@@ -106,7 +105,7 @@ function armMapMount(mapSurface: MapSurfacePort, container: HTMLDivElement, book
 function cleanupMapArm(mapSurface: MapSurfacePort, arm: { disposed: boolean; resolved: boolean; gen: number }, bookkeeping: { current: MountBookkeeping }, genRef: { current: number }): () => void {
   return () => {
     arm.disposed = true;
-    bookkeeping.current = { mounted: false, fitted: false };
+    bookkeeping.current = { mounted: false, fitted: false, focusedPointId: undefined };
     if (arm.resolved && genRef.current === arm.gen) mapSurface.unmount();
   };
 }
@@ -120,80 +119,49 @@ function useMapSync(mapSurface: MapSurfacePort | undefined, pointsSignature: str
   }, [mapSurface, pointsSignature, firstSymbolId, pointsRef, bookkeeping, selectedPointIdRef]);
 }
 
+/* An unknown or stale selection is NO selection for positioning: only a
+ * selectedPointId that resolves to a point actually plotted suppresses the
+ * bounds fit — anything else must let the fit position the map. */
+function selectionIsPlotted(selectedPointId: string | undefined, points: readonly Point[]): boolean {
+  return selectedPointId !== undefined && points.some((point) => point.id === selectedPointId);
+}
+
 function syncMapPoints(mapSurface: MapSurfacePort | undefined, firstSymbolId: string | undefined, points: readonly Point[], bookkeeping: { current: MountBookkeeping }, selectedPointId: string | undefined): void {
   if (mapSurface === undefined || !bookkeeping.current.mounted) return;
   mapSurface.syncPoints(points, firstSymbolId);
-  if (bookkeeping.current.fitted || points.length === 0 || selectedPointId !== undefined) return;
+  if (bookkeeping.current.fitted || points.length === 0 || selectionIsPlotted(selectedPointId, points)) return;
   const bounds = boundsOfPoints(points);
   if (bounds !== undefined) mapSurface.fitBounds(bounds);
   bookkeeping.current = { ...bookkeeping.current, fitted: true };
 }
 
-function useSelectionFocus(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, pointsRef: Readonly<{ current: readonly Point[] }>, bookkeeping: { current: MountBookkeeping }): void {
-  useEffect(() => {
-    focusSelectedPoint(mapSurface, selectedPointId, pointsRef.current, bookkeeping);
-  }, [mapSurface, selectedPointId, pointsRef, bookkeeping]);
+/* A cleared selection hands positioning back to the bounds fit — but only
+ * when the fit never ran (an initial plotted selection suppressed it); the
+ * focus bookkeeping resets so re-selecting the same point refocuses. */
+function fitWhenSelectionCleared(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, points: readonly Point[], bookkeeping: { current: MountBookkeeping }): void {
+  if (mapSurface === undefined || selectedPointId !== undefined || !bookkeeping.current.mounted) return;
+  if (bookkeeping.current.fitted || points.length === 0) return;
+  const bounds = boundsOfPoints(points);
+  if (bounds !== undefined) mapSurface.fitBounds(bounds);
+  bookkeeping.current = { mounted: true, fitted: true, focusedPointId: undefined };
 }
 
+function useSelectionFocus(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, pointsSignature: string, pointsRef: Readonly<{ current: readonly Point[] }>, bookkeeping: { current: MountBookkeeping }): void {
+  useEffect(() => {
+    focusSelectedPoint(mapSurface, selectedPointId, pointsRef.current, bookkeeping);
+    fitWhenSelectionCleared(mapSurface, selectedPointId, pointsRef.current, bookkeeping);
+  }, [mapSurface, selectedPointId, pointsSignature, pointsRef, bookkeeping]);
+}
+
+/* Focus replays exactly once per distinct plotted point — the bookkeeping
+ * remembers which point currently holds the focus, so a points-array churn
+ * that still resolves to the SAME point never re-focuses redundantly. */
 function focusSelectedPoint(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, points: readonly Point[], bookkeeping: { current: MountBookkeeping }): void {
   if (mapSurface === undefined || selectedPointId === undefined || !bookkeeping.current.mounted) return;
   const point = points.find((candidate) => candidate.id === selectedPointId);
-  if (point !== undefined) mapSurface.focus(focusTargetFor(point));
-}
-
-function pointRowClass(selected: boolean): string {
-  const state = selected ? "bg-inari-soft" : "bg-transparent";
-  return cn("ui-tap v4-focus-ring flex w-full flex-wrap items-center gap-3 px-3 text-left active:bg-surface-subtle disabled:cursor-default", state);
-}
-
-function cityLineOf(point: Point) {
-  if (point.city === undefined) return null;
-  return <span lang="ja" className="block truncate text-caption text-ink-secondary">{point.city}</span>;
-}
-
-function PointRowText({ point }: Readonly<{ point: Point }>) {
-  return (
-    <span className="min-w-0 flex-1">
-      <span lang="ja" className="block truncate text-body font-medium text-ink">{point.name}</span>
-      {cityLineOf(point)}
-      <span className="sr-only">{point.title ?? point.name}</span>
-    </span>
-  );
-}
-
-function pressPoint(onSelect: ((pointId: string) => void) | undefined, pointId: string): () => void {
-  return () => {
-    if (onSelect !== undefined) onSelect(pointId);
-  };
-}
-
-function PointRowButton({ point, index, selected, onSelect }: Readonly<{ point: Point; index: number; selected: boolean; onSelect: ((pointId: string) => void) | undefined }>) {
-  return (
-    <button type="button" aria-current={selected ? "location" : undefined} aria-pressed={selected} disabled={onSelect === undefined} onClick={pressPoint(onSelect, point.id)} className={pointRowClass(selected)}>
-      <span className="w-6 shrink-0 text-center text-caption font-semibold tabular-nums text-ink-secondary">{index + 1}</span>
-      <PointRowText point={point} />
-      <Badge bangumiHue={bangumiHueOf(point.bangumi_id)}><span lang="ja">{bangumiLabelOf(point)}</span></Badge>
-    </button>
-  );
-}
-
-function PointRow(props: Readonly<{ point: Point; index: number; selected: boolean; onSelect: ((pointId: string) => void) | undefined }>) {
-  return (
-    <li>
-      <PointRowButton {...props} />
-    </li>
-  );
-}
-
-function AccessiblePointList({ points, selectedPointId, onSelectPoint, listLabel }: Readonly<{ points: readonly Point[]; selectedPointId: string | undefined; onSelectPoint: ((pointId: string) => void) | undefined; listLabel: string }>) {
-  const rows = points.map((point, index) => (
-    <PointRow key={point.id} point={point} index={index} selected={point.id === selectedPointId} onSelect={onSelectPoint} />
-  ));
-  return (
-    <nav aria-label={listLabel} className="min-h-0 overflow-y-auto border-t border-separator bg-surface sm:border-l sm:border-t-0">
-      <ul className="divide-y divide-separator">{rows}</ul>
-    </nav>
-  );
+  if (point === undefined || bookkeeping.current.focusedPointId === point.id) return;
+  mapSurface.focus(focusTargetFor(point));
+  bookkeeping.current = { ...bookkeeping.current, focusedPointId: point.id };
 }
 
 function canvasNoticeOf(props: PointMapCanvasProps, pointCount: number): "error" | "empty" | "loading" | undefined {
@@ -237,7 +205,7 @@ function useMapWiring(props: PointMapCanvasProps, points: readonly Point[], canv
   const selectedPointIdRef = useLatestRef(props.selectedPointId);
   useMapMount(canvasRef, props.mapSurface, bookkeeping, genRef, pointsRef, firstSymbolIdRef, selectedPointIdRef);
   useMapSync(props.mapSurface, signatureOf(points), props.firstSymbolId, pointsRef, bookkeeping, selectedPointIdRef);
-  useSelectionFocus(props.mapSurface, props.selectedPointId, pointsRef, bookkeeping);
+  useSelectionFocus(props.mapSurface, props.selectedPointId, signatureOf(points), pointsRef, bookkeeping);
 }
 
 function SchematicPreview({ points }: Readonly<{ points: readonly Point[] }>) {
@@ -287,7 +255,7 @@ function pointMapCanvasBody(props: PointMapCanvasProps, points: readonly Point[]
 
 export function PointMapCanvas(props: PointMapCanvasProps) {
   const canvasRef = useRef<HTMLDivElement | null>(null);
-  const bookkeeping = useRef<MountBookkeeping>({ mounted: false, fitted: false });
+  const bookkeeping = useRef<MountBookkeeping>({ mounted: false, fitted: false, focusedPointId: undefined });
   const points = distinctClusterPoints(props.clusters);
   useMapWiring(props, points, canvasRef, bookkeeping);
   const shellClass = cn("min-w-0 flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface sm:flex-row", props.className);

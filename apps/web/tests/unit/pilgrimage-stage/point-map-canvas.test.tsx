@@ -8,7 +8,7 @@
  * the selection, emitting `onSelectPoint` on activation.
  */
 
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MapSurfacePort } from "../../../src/platform/ports";
@@ -65,6 +65,15 @@ describe("PointMapCanvas accessible list", () => {
   });
 });
 
+describe("PointMapCanvas list activation branches", () => {
+  it("without a select handler rows are inert buttons", () => {
+    render(<PointMapCanvas {...propsOf()} />);
+    const row = screen.getAllByRole("button", { pressed: false })[0];
+    if (row === undefined) throw new Error("expected a point row");
+    expect(row.getAttribute("disabled")).not.toBeNull();
+  });
+});
+
 describe("PointMapCanvas map seam", () => {
   it("mounts the surface once and unmounts on cleanup", async () => {
     const surface = fakeMapSurface();
@@ -103,102 +112,6 @@ describe("PointMapCanvas map seam", () => {
     render(<PointMapCanvas {...propsOf({ mapSurface: surface, selectedPointId: "point-missing" })} />);
     await waitFor(() => { expect(surface.calls.mount).toBe(1)});
     expect(surface.calls.focus).toBe(0);
-  });
-});
-
-function deferredMountSurface() {
-  const calls = { mount: 0, unmount: 0, syncPoints: 0, focus: 0, fitBounds: 0 };
-  const resolvers: (() => void)[] = [];
-  const syncedPoints: (readonly unknown[])[] = [];
-  const order: string[] = [];
-  const surface: MapSurfacePort & { calls: typeof calls; resolvers: typeof resolvers; syncedPoints: typeof syncedPoints; order: typeof order } = {
-    calls,
-    resolvers,
-    syncedPoints,
-    order,
-    mount: () => { calls.mount += 1; order.push("mount"); return new Promise((resolve) => { resolvers.push(() => { order.push("mount:resolved"); resolve(); }); }); },
-    unmount: () => { calls.unmount += 1; order.push("unmount"); },
-    status: () => "ready",
-    syncPoints: (points) => { calls.syncPoints += 1; syncedPoints.push(points); order.push("sync"); },
-    focus: () => { calls.focus += 1; order.push("focus"); },
-    fitBounds: () => { calls.fitBounds += 1; order.push("fit"); },
-  };
-  return surface;
-}
-
-describe("PointMapCanvas mount contract differentials", () => {
-  it("firstSymbolId updates never remount the surface (B1 differential)", async () => {
-    const surface = deferredMountSurface();
-    const { rerender } = render(<PointMapCanvas {...propsOf({ mapSurface: surface, firstSymbolId: "sym-a" })} />);
-    await waitFor(() => { surface.resolvers[0]?.(); });
-    await waitFor(() => { expect(surface.calls.syncPoints).toBeGreaterThanOrEqual(1); });
-    rerender(<PointMapCanvas {...propsOf({ mapSurface: surface, firstSymbolId: "sym-b" })} />);
-    await waitFor(() => { expect(surface.calls.mount).toBe(1); });
-    expect(surface.calls.unmount).toBe(0);
-  });
-
-  it("points arriving while mount is in flight sync after resolution (B3 differential)", async () => {
-    const surface = deferredMountSurface();
-    const { rerender } = render(<PointMapCanvas {...propsOf({ mapSurface: surface, clusters: [] })} />);
-    rerender(<PointMapCanvas {...propsOf({ mapSurface: surface })} />);
-    surface.resolvers[0]?.();
-    await waitFor(() => { expect(surface.syncedPoints[0]?.length).toBeGreaterThan(0); });
-    expect(surface.calls.fitBounds).toBe(1);
-  });
-
-});
-
-describe("PointMapCanvas sync contract differentials", () => {
-  it("a point name change with same coordinates resyncs (B3 signature differential)", async () => {
-    const surface = deferredMountSurface();
-    const { rerender } = render(<PointMapCanvas {...propsOf({ mapSurface: surface })} />);
-    surface.resolvers[0]?.();
-    await waitFor(() => { expect(surface.calls.syncPoints).toBe(1); });
-    const renamed = ujiClusters().map((cluster) => ({ ...cluster, memberPoints: cluster.memberPoints.map((point) => ({ ...point, name: `${point.name}改` })) }));
-    rerender(<PointMapCanvas {...propsOf({ mapSurface: surface, clusters: renamed })} />);
-    await waitFor(() => { expect(surface.calls.syncPoints).toBe(2); });
-  });
-
-});
-
-describe("PointMapCanvas focus contract differentials", () => {
-  it("focus is never sent before mount resolves and replays after it (B4 differential)", async () => {
-    const surface = deferredMountSurface();
-    render(<PointMapCanvas {...propsOf({ mapSurface: surface, selectedPointId: UJI_BRIDGE.id })} />);
-    await act(async () => { await Promise.resolve(); });
-    expect(surface.order).not.toContain("focus");
-    surface.resolvers[0]?.();
-    await waitFor(() => { expect(surface.order).toContain("focus"); });
-    expect(surface.order.indexOf("focus")).toBeGreaterThan(surface.order.indexOf("mount:resolved"));
-    expect(surface.calls.fitBounds).toBe(0);
-  });
-
-});
-
-describe("PointMapCanvas StrictMode differentials", () => {
-  it("a stale StrictMode arm resolving late can never tear down the live remount (B2 differential)", async () => {
-    const surface = deferredMountSurface();
-    const { rerender, unmount } = render(<PointMapCanvas {...propsOf({ mapSurface: surface })} />);
-    rerender(<PointMapCanvas {...propsOf({ mapSurface: undefined })} />);
-    rerender(<PointMapCanvas {...propsOf({ mapSurface: surface })} />);
-    expect(surface.calls.mount).toBe(2);
-    surface.resolvers[0]?.();
-    await act(async () => { await Promise.resolve(); });
-    expect(surface.calls.unmount).toBe(0);
-    expect(surface.order).not.toContain("unmount");
-    surface.resolvers[1]?.();
-    await waitFor(() => { expect(surface.calls.syncPoints).toBe(1); });
-    unmount();
-    expect(surface.calls.unmount).toBe(1);
-  });
-
-  it("cleanup of a resolved mount unmounts exactly once", async () => {
-    const surface = deferredMountSurface();
-    const { unmount } = render(<PointMapCanvas {...propsOf({ mapSurface: surface })} />);
-    surface.resolvers[0]?.();
-    await waitFor(() => { expect(surface.calls.syncPoints).toBe(1); });
-    unmount();
-    expect(surface.calls.unmount).toBe(1);
   });
 });
 

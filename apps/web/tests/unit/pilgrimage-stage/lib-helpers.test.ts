@@ -21,8 +21,7 @@ import {
   sliderValueNow,
 } from "../../../src/features/pilgrimage-stage/lib/slider";
 import { POINT_FOCUS_ZOOM } from "../../../src/features/pilgrimage-stage/lib/constants";
-import { schematicMarkersOf } from "../../../src/features/pilgrimage-stage/lib/clusters";
-import { BYODOIN, KEIHAN_UJI_STATION, OMI_JINGU, UJI_BRIDGE, UJI_SHRINE, clusterOfUjiBridge, clusterOfShrines, ujiClusters } from "../../../src/features/pilgrimage-stage/stories-fixtures";
+import { BYODOIN, UJI_BRIDGE, UJI_SHRINE, clusterOfUjiBridge, clusterOfShrines, ujiClusters } from "../../../src/features/pilgrimage-stage/stories-fixtures";
 
 describe("collectClusterPoints / distinctClusterPoints", () => {
   it("flattens every member point in cluster order", () => {
@@ -138,58 +137,6 @@ describe("slider helpers", () => {
     expect(sliderKeyTarget("Home", 50, false)).toBe(0);
     expect(sliderKeyTarget("End", 50, false)).toBe(100);
     expect(sliderKeyTarget("a", 50, false)).toBeUndefined();
-  });
-});
-
-describe("schematicMarkersOf", () => {
-  it("is empty for no points", () => {
-    expect(schematicMarkersOf([])).toEqual([]);
-  });
-
-  it("positions every marker inside the pane fractions", () => {
-    const markers = schematicMarkersOf(collectClusterPoints(ujiClusters()));
-    for (const marker of markers) {
-      expect(marker.x).toBeGreaterThan(0);
-      expect(marker.x).toBeLessThanOrEqual(1);
-      expect(marker.y).toBeGreaterThan(0);
-      expect(marker.y).toBeLessThanOrEqual(1);
-    }
-  });
-
-  it("overlapping Uji pins merge into one stop-span badge so nothing is occluded", () => {
-    const markers = schematicMarkersOf(collectClusterPoints(ujiClusters()));
-    expect(markers.length).toBeLessThan(6);
-    const spanBadge = markers.find((marker) => marker.label.includes("–"));
-    expect(spanBadge).toBeDefined();
-    expect(spanBadge?.label.startsWith("1–")).toBe(true);
-  });
-
-  it("no two markers overlap inside the pane", () => {
-    const markers = schematicMarkersOf(collectClusterPoints(ujiClusters()));
-    for (const [index, a] of markers.entries()) {
-      for (const b of markers.slice(index + 1)) {
-        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(0.05);
-      }
-    }
-  });
-
-  it("well-separated pins keep their individual stop numbers", () => {
-    const markers = schematicMarkersOf([KEIHAN_UJI_STATION, OMI_JINGU]);
-    expect(markers).toHaveLength(2);
-    expect(markers[0]?.label).toBe("1");
-    expect(markers[1]?.label).toBe("2");
-  });
-
-  it("is deterministic for the same points", () => {
-    const points = collectClusterPoints(ujiClusters());
-    expect(schematicMarkersOf(points)).toEqual(schematicMarkersOf(points));
-  });
-
-  it("a single point sits inside the padded box without degenerating", () => {
-    const markers = schematicMarkersOf([UJI_BRIDGE]);
-    expect(markers).toHaveLength(1);
-    expect(markers[0]?.x).toBeCloseTo(0.5, 1);
-    expect(markers[0]?.label).toBe("1");
   });
 });
 

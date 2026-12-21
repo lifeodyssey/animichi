@@ -8,6 +8,7 @@ import type { MapBoundsTarget, MapFocusTarget } from "../../../platform/ports";
 import type { PointClusterView } from "../../itinerary-session/contract";
 import {
   BOUNDS_PADDING_RATIO,
+  CURATED_STOP_LIMIT,
   HUE_CIRCLE_DEGREES,
   HUE_HASH_MULTIPLIER,
   MIN_BOUNDS_HALF_SPAN_DEGREES,
@@ -84,11 +85,17 @@ export type SchematicMarkerView = Readonly<{
   label: string;
 }>;
 
+/* One merging group: the actual sorted 1-based stop indices it carries (never
+ * a contiguous assumption — gaps format honestly as separate runs) plus the
+ * exact weighted centroid across every member position. */
 interface SchematicGroup {
-  firstIndex: number;
-  count: number;
+  indices: number[];
   sumX: number;
   sumY: number;
+}
+
+function groupCentroid(group: SchematicGroup): readonly [x: number, y: number] {
+  return [group.sumX / group.indices.length, group.sumY / group.indices.length];
 }
 
 function schematicDistance(ax: number, ay: number, bx: number, by: number): number {
@@ -96,42 +103,103 @@ function schematicDistance(ax: number, ay: number, bx: number, by: number): numb
 }
 
 function groupOverlapsCell(group: SchematicGroup, x: number, y: number): boolean {
-  const size = group.count;
-  return schematicDistance(group.sumX / size, group.sumY / size, x, y) < SCHEMATIC_OVERLAP_RADIUS;
+  const [cx, cy] = groupCentroid(group);
+  return schematicDistance(cx, cy, x, y) < SCHEMATIC_OVERLAP_RADIUS;
 }
 
-function assignSchematicGroup(groups: SchematicGroup[], x: number, y: number, index: number): void {
+function mergeSchematicGroups(host: SchematicGroup, guest: SchematicGroup): void {
+  host.indices = [...host.indices, ...guest.indices].sort((a, b) => a - b);
+  host.sumX += guest.sumX;
+  host.sumY += guest.sumY;
+}
+
+function overlappingPair(groups: SchematicGroup[]): readonly [host: SchematicGroup, guest: SchematicGroup] | undefined {
+  for (const [index, host] of groups.entries()) {
+    const guest = groups.slice(index + 1).find((candidate) => groupOverlapsCell(host, groupCentroid(candidate)[0], groupCentroid(candidate)[1]));
+    if (guest !== undefined) return [host, guest];
+  }
+  return undefined;
+}
+
+function mergeOneOverlap(groups: SchematicGroup[]): boolean {
+  const pair = overlappingPair(groups);
+  if (pair === undefined) return false;
+  mergeSchematicGroups(pair[0], pair[1]);
+  groups.splice(groups.indexOf(pair[1]), 1);
+  return true;
+}
+
+/* Cluster merging converges until no two group centroids sit inside the
+ * overlap radius — a greedy first pass can drift centroids toward each other,
+ * so the fixpoint pass is the invariant-keeping one. */
+function convergeSchematicGroups(groups: SchematicGroup[]): void {
+  while (mergeOneOverlap(groups)) {
+    // each merge strictly shrinks the group count, so convergence is guaranteed
+  }
+}
+
+function assignSchematicGroup(groups: SchematicGroup[], x: number, y: number, stopIndex: number): void {
   const host = groups.find((group) => groupOverlapsCell(group, x, y));
   if (host === undefined) {
-    groups.push({ firstIndex: index, count: 1, sumX: x, sumY: y });
+    groups.push({ indices: [stopIndex], sumX: x, sumY: y });
     return;
   }
-  host.count += 1;
-  host.sumX += x;
-  host.sumY += y;
+  mergeSchematicGroups(host, { indices: [stopIndex], sumX: x, sumY: y });
 }
 
+function runContinues(sortedIndices: readonly number[], end: number): boolean {
+  const current = sortedIndices[end];
+  const next = sortedIndices[end + 1];
+  return current !== undefined && next !== undefined && next === current + 1;
+}
+
+function runEndOf(sortedIndices: readonly number[], startAt: number): number {
+  let end = startAt;
+  while (runContinues(sortedIndices, end)) end += 1;
+  return end;
+}
+
+function schematicRunsOf(sortedIndices: readonly number[]): string[] {
+  const runs: string[] = [];
+  for (let at = 0; at < sortedIndices.length; at += 1) {
+    const end = runEndOf(sortedIndices, at);
+    runs.push(end === at ? String(sortedIndices[at]) : `${String(sortedIndices[at])}–${String(sortedIndices[end])}`);
+    at = end;
+  }
+  return runs;
+}
+
+/* The honest stop label: contiguous indices collapse into one span run,
+ * gaps format as separate comma-joined runs — never a duplicated, missing,
+ * or wrongly-contiguous stop number. */
 function schematicLabelOf(group: SchematicGroup): string {
-  if (group.count === 1) return String(group.firstIndex + 1);
-  return `${String(group.firstIndex + 1)}–${String(group.firstIndex + group.count)}`;
+  return schematicRunsOf(group.indices).join(",");
 }
 
 function schematicMarkerOf(group: SchematicGroup): SchematicMarkerView {
-  return { x: group.sumX / group.count, y: group.sumY / group.count, label: schematicLabelOf(group) };
+  const [x, y] = groupCentroid(group);
+  return { x, y, label: schematicLabelOf(group) };
 }
 
-/** Clustered schematic markers (0–1 fractions of the pane) of the first
- * curated points, for the zero-mock map preview. Pins that would overlap in
- * the pane merge into one badge carrying their stop-order span ("1–5"), so no
- * pin is ever occluded; isolated pins keep their own stop number. The padding
- * matches the map bounds, so a marker can never escape the pane. */
-export function schematicMarkersOf(points: readonly Point[]): readonly SchematicMarkerView[] {
-  const bounds = boundsOfPoints(points);
-  if (bounds === undefined) return [];
+/* Only the first CURATED_STOP_LIMIT points are plotted, and the pane bounds
+ * are computed on exactly those plotted points — omitted tail points can
+ * never crush the plotted pins into a corner. Pins that would overlap merge
+ * into one badge carrying their honest stop runs; isolated pins keep their
+ * own stop number. The padding matches the map bounds, so a marker can never
+ * escape the pane. */
+function groupedSchematicMarkers(plotted: readonly Point[], bounds: NonNullable<ReturnType<typeof boundsOfPoints>>): SchematicGroup[] {
   const groups: SchematicGroup[] = [];
-  points.slice(0, 6).forEach((point, index) => {
+  plotted.forEach((point, index) => {
     const [x, y] = schematicCellOf(point, bounds);
-    assignSchematicGroup(groups, x, y, index);
+    assignSchematicGroup(groups, x, y, index + 1);
   });
-  return groups.map(schematicMarkerOf);
+  convergeSchematicGroups(groups);
+  return groups;
+}
+
+export function schematicMarkersOf(points: readonly Point[]): readonly SchematicMarkerView[] {
+  const plotted = points.slice(0, CURATED_STOP_LIMIT);
+  const bounds = boundsOfPoints(plotted);
+  if (bounds === undefined) return [];
+  return groupedSchematicMarkers(plotted, bounds).map(schematicMarkerOf);
 }

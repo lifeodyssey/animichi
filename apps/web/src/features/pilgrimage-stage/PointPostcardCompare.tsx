@@ -8,14 +8,17 @@
  */
 
 import { useRef, useState } from "react";
-import type { KeyboardEvent, PointerEvent } from "react";
+import type { KeyboardEvent } from "react";
 import type { Point } from "@animichi/contract";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
 import { StateNotice } from "../../components/ui/StateNotice";
 import { cn } from "../../lib/utils";
 import { SLIDER_HANDLE_HIT_PX } from "./lib/constants";
-import { clampSliderPercent, percentFromPointer, sliderKeyTarget, sliderValueNow } from "./lib/slider";
+import { clampSliderPercent, sliderKeyTarget, sliderValueNow } from "./lib/slider";
+import { animeFrameUrlOf, compareIsEmpty, dragDownHandler, dragEndHandler, dragMoveHandler, frameClipStyle, nonEmptyUrl } from "./lib/postcard";
+import { HANKO_STAMP_TEXT } from "./lib/postcard";
+import type { DragHandlers } from "./lib/postcard";
 
 export type PointPostcardCompareLabels = Readonly<{
   /** Optional prefix naming the surface — "Compare postcard" — so the section landmark reads as a compare, not bare content. */
@@ -66,60 +69,6 @@ export function postcardAriaLabel(props: PointPostcardCompareProps): string {
   return `${props.labels.postcardLabel}: ${props.point.name}`;
 }
 
-/** Trimmed non-empty media URL, or undefined — an empty or whitespace-only string is never a valid frame. */
-export function nonEmptyUrl(url: string | undefined): string | undefined {
-  if (url === undefined) return undefined;
-  const trimmed = url.trim();
-  return trimmed === "" ? undefined : trimmed;
-}
-
-/** The anime frame URL: the explicit prop wins, the Point's own screenshot is the standing fallback. */
-export function animeFrameUrlOf(point: Point, animeFrameUrl: string | undefined): string | undefined {
-  return nonEmptyUrl(animeFrameUrl ?? point.screenshot_url);
-}
-
-/** Empty means: neither an anime frame nor a field photo exists — nothing to slide at all. */
-export function compareIsEmpty(effectiveAnimeUrl: string | undefined, fieldPhotoUrl: string | undefined): boolean {
-  return effectiveAnimeUrl === undefined && fieldPhotoUrl === undefined;
-}
-
-type DragHandlers = Readonly<{
-  onPointerDown: (event: PointerEvent<HTMLDivElement>) => void;
-  onPointerMove: (event: PointerEvent<HTMLDivElement>) => void;
-  onPointerUp: () => void;
-  onPointerCancel: () => void;
-}>;
-
-/** The slider percent of one pointer x, or undefined when the track is not mounted (a detached drag end). */
-function pointerPercent(trackRef: Readonly<{ current: HTMLDivElement | null }>, clientX: number): number | undefined {
-  const track = trackRef.current;
-  if (track === null) return undefined;
-  const rect = track.getBoundingClientRect();
-  return percentFromPointer(clientX - rect.left, rect.width);
-}
-
-function dragDownHandler(dragging: { current: boolean }, trackRef: Readonly<{ current: HTMLDivElement | null }>, setPosition: (position: number) => void) {
-  return (event: PointerEvent<HTMLDivElement>) => {
-    dragging.current = true;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    const percent = pointerPercent(trackRef, event.clientX);
-    if (percent !== undefined) setPosition(percent);
-  };
-}
-
-function dragMoveHandler(dragging: { current: boolean }, trackRef: Readonly<{ current: HTMLDivElement | null }>, setPosition: (position: number) => void) {
-  return (event: PointerEvent<HTMLDivElement>) => {
-    const percent = dragging.current ? pointerPercent(trackRef, event.clientX) : undefined;
-    if (percent !== undefined) setPosition(percent);
-  };
-}
-
-function dragEndHandler(dragging: { current: boolean }) {
-  return () => {
-    dragging.current = false;
-  };
-}
-
 function useSliderDrag(trackRef: Readonly<{ current: HTMLDivElement | null }>, setPosition: (position: number) => void): DragHandlers {
   const dragging = useRef(false);
   return {
@@ -128,10 +77,6 @@ function useSliderDrag(trackRef: Readonly<{ current: HTMLDivElement | null }>, s
     onPointerUp: dragEndHandler(dragging),
     onPointerCancel: dragEndHandler(dragging),
   };
-}
-
-function frameClipStyle(clipped: number | undefined): Readonly<{ clipPath: string }> | undefined {
-  return clipped === undefined ? undefined : { clipPath: `inset(0 ${String(100 - clipped)}% 0 0)` };
 }
 
 function FrameLayer({ url, alt, placeholder, clipped }: Readonly<{ url: string | undefined; alt: string; placeholder: string; clipped: number | undefined }>) {
@@ -194,8 +139,6 @@ function CompareSlider({ position, setPosition, sliderLabel, disabled, trackRef,
     </div>
   );
 }
-
-const HANKO_STAMP_TEXT = "巡礼済";
 
 function CheckInStamped({ labels, offlineQueued }: Readonly<{ labels: PointPostcardCompareLabels; offlineQueued: boolean }>) {
   const queued = offlineQueued ? <Badge tone="warning">{labels.offlineQueuedLabel}</Badge> : null;
@@ -292,6 +235,8 @@ function useCompareSlider(initialPosition: number | undefined) {
   };
   return { position, setPosition, trackRef, drag: useSliderDrag(trackRef, setPosition) };
 }
+
+export { animeFrameUrlOf, compareIsEmpty, nonEmptyUrl } from "./lib/postcard";
 
 /** True when the interactive compare slider is actually on screen — the percent readout exists only with it. */
 export function compareShowsSlider(props: PointPostcardCompareProps): boolean {
