@@ -78,7 +78,7 @@ function productionSql(): { label: string; index: string; prepare: string; execu
  * earned rather than forced: a seq scan is not inherently wrong on an empty
  * table, and a test that only passes because the table is empty proves nothing. */
 async function seed(client: { query(sql: string): Promise<unknown> }): Promise<void> {
-  // agent_admissions references pi_sessions; five sessions hold two thousand admissions.
+  // agent_admissions references pi_sessions; a thousand sessions are the parents for the admissions below.
   const sessionRows: string[] = [];
   for (let i = 0; i < 1000; i += 1) {
     sessionRows.push(`('s-${String(i)}', jsonb_build_object('id', 's-${String(i)}'))`);

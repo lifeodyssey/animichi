@@ -18,7 +18,7 @@
  *     silently produced.
  *   - `rating` stays nullable — the ranking's "nulls last" is its contract,
  *     emitted directly as `ORDER BY "rating" DESC NULLS LAST` so PostgreSQL can
- *     satisfy the sort from `idx_bangumi_popular_e80ee398` without an extra sort.
+ *     satisfy the sort from `idx_bangumi_popular_fcb0b199` without an extra sort.
  */
 
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
