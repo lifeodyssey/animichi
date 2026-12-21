@@ -54,7 +54,7 @@ describe("the failed map-surface load", () => {
     const ports = await runtime.createBrowserWorkbenchPorts();
     expect(ports.mapSurface.status()).toBe("failed");
     await ports.mapSurface.mount(document.createElement("div"));
-    ports.mapSurface.syncPoints([]);
+    ports.mapSurface.syncPoints([], undefined);
     ports.mapSurface.focus({ center: [135, 35], zoom: 12 });
     ports.mapSurface.fitBounds({ west: 134, south: 34, east: 136, north: 36 });
     ports.mapSurface.unmount();

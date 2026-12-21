@@ -576,9 +576,15 @@ class ItinerarySessionRuntime implements ItinerarySession {
     this.commit({ microBlocks });
   }
 
+  /* Only session_expired is terminal: every other stream error is a failed
+   * TURN, and the in-character guidance copy tells the visitor to try again —
+   * a retry that rides this same transport. Closing it here would abort the
+   * signal every future transport.send shares, turning one recoverable
+   * failure into a dead composer until the next reload. The edge mirrors the
+   * split: edge-http closes its queue only on session_expired. */
   private applyError(code: Extract<ItinerarySessionView["error"], string>): void {
     this.commit({ error: code });
-    this.transport?.close();
+    if (code === "session_expired") this.transport?.close();
   }
 
   private setError(code: "upstream_unavailable"): void {

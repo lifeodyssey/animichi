@@ -7,6 +7,7 @@
  */
 
 import { createItinerarySession, type ItinerarySessionDeps } from "../../features/itinerary-session/session";
+import { authHeaders } from "../../lib/auth/auth-session";
 import { BrowserGeoAdapter } from "../../platform/geo";
 import { createIndexedDbGuestStore } from "../../platform/guest-store/indexeddb";
 import { createBrowserShareExportAdapter } from "../../platform/share/browser";
@@ -43,7 +44,10 @@ function fallbackMapSurface(): MapSurfacePort {
 export async function createBrowserWorkbenchPorts(): Promise<V4RuntimePorts> {
   const mapSurface = await browserMapSurface().catch(fallbackMapSurface);
   return {
-    workbench: createEdgeHttpWorkbenchGateway(),
+    /* The bearer rides every v2 request the moment the visitor is signed in:
+     * auth status, deferred claim and saved-route writes all fail closed at
+     * the edge without it — the gateway cannot invent the credential. */
+    workbench: createEdgeHttpWorkbenchGateway({ headers: () => authHeaders() }),
     guestStore: createIndexedDbGuestStore(),
     mapSurface,
     shareExport: createBrowserShareExportAdapter(),
