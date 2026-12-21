@@ -74,6 +74,30 @@ export function entriesOfRoute(entries: readonly OfflineCheckInEntry[], routeId:
   return entries.filter((entry) => entry.routeId === routeId);
 }
 
+/* Strict ownership for replay: only entries minted under THIS walk replay
+ * under its device key — another walk's stamps stay queued for its own
+ * replay, and unscoped legacy entries upload nowhere rather than under a
+ * wrong key. Curried so the controller binds its route once per sync. */
+export function entryOwnedByRoute(routeId: string): (entry: OfflineCheckInEntry) => boolean {
+  return (entry) => entry.routeId === routeId;
+}
+
+/** Resolve the display name of any point inside the walk's clusters. */
+export function pointNameOf(clusters: readonly PointClusterView[], pointId: string): string {
+  for (const cluster of clusters) {
+    if (cluster.anchorPoint.id === pointId) return cluster.anchorPoint.name;
+    const member = cluster.memberPoints.find((point) => point.id === pointId);
+    if (member !== undefined) return member.name;
+  }
+  return "";
+}
+
+/** Mint one walk check-in entry, tagged with the walk it was stamped in. */
+export function mintWalkEntry(deps: WalkRouteDeps, routeId: string, pointId: string): OfflineCheckInEntry {
+  const now = deps.now ?? (() => Date.now());
+  return { entryId: mintEntryId(deps), pointId, checkedInAt: new Date(now()).toISOString(), photoKey: undefined, note: undefined, routeId };
+}
+
 let fallbackEntryCounter = 0;
 
 export function mintEntryId(deps: WalkRouteDeps): string {

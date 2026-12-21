@@ -18,6 +18,16 @@ export function registerDirectorySw(nav: SwNavigator, devMockActive: boolean): v
   nav.serviceWorker.register("/sw.js").catch(() => undefined);
 }
 
+/* A walker who reached `/walk/<id>` by client-side navigation never fetched
+ * its document, so nothing cached the shell yet: the page asks the active
+ * worker to fetch its own URL once online, and the worker stores it under
+ * the shared generic shell key every walk falls back to. Silent on any
+ * platform without a controller — the direct-navigation warm already
+ * covered those visits. */
+export function warmWalkShell(nav: { readonly serviceWorker?: { readonly controller?: { postMessage(message: unknown): void } | null } }, url: string): void {
+  nav.serviceWorker?.controller?.postMessage({ type: "WARM_WALK_SHELL", url });
+}
+
 export function useRegisterDirectorySw(): void {
   useEffect(() => {
     registerDirectorySw(globalThis.navigator, __ANIMICHI_DEV_MOCK__);

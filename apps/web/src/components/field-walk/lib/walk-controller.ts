@@ -13,7 +13,7 @@ import type { PointClusterView } from "../../../features/itinerary-session/contr
 import { enqueueOfflineCheckIn, replayCheckInOutbox } from "../../../features/itinerary-session/outbox";
 import { readWalkStore } from "./walk-hydration";
 import type { StoreRead } from "./walk-hydration";
-import { deviceIdOf, entriesOfRoute, hydrationPatch, mintEntryId, outboxPatch, parseSeedClusters, withoutPoint } from "./walk-ledger";
+import { deviceIdOf, entriesOfRoute, entryOwnedByRoute, hydrationPatch, mintWalkEntry, outboxPatch, parseSeedClusters, pointNameOf, withoutPoint } from "./walk-ledger";
 export { sessionViewOf } from "./walk-ledger";
 import { stripExif } from "../../../platform/share/exif-strip";
 import type { OfflineCheckInEntry } from "../../../platform/ports";
@@ -195,7 +195,7 @@ class WalkControllerImpl implements WalkController {
   }
 
   private async persistCheckIn(pointId: string): Promise<void> {
-    const entry = this.mintEntry(pointId);
+    const entry = mintWalkEntry(this.options.deps, this.options.routeId, pointId);
     const enqueued = await this.tryEnqueue(pointId, entry);
     if (!enqueued) return;
     await this.refreshOutbox();
@@ -214,11 +214,6 @@ class WalkControllerImpl implements WalkController {
     }
   }
 
-  private mintEntry(pointId: string): OfflineCheckInEntry {
-    const now = this.options.deps.now ?? (() => Date.now());
-    return { entryId: mintEntryId(this.options.deps), pointId, checkedInAt: new Date(now()).toISOString(), photoKey: undefined, note: undefined, routeId: this.options.routeId };
-  }
-
   private enqueueSync(): void {
     this.syncChain = this.syncChain.then(() => this.performSync(), () => this.performSync());
   }
@@ -227,22 +222,13 @@ class WalkControllerImpl implements WalkController {
     if (this.disposed || !this.state.online || this.state.syncing) return;
     this.commitQuiet({ syncing: true });
     try {
-      await replayCheckInOutbox(this.outboxPorts(), deviceIdOf(this.options.routeId), undefined, this.ownsEntry);
+      await replayCheckInOutbox({ workbench: this.options.deps.workbench, guestStore: this.options.deps.guestStore }, deviceIdOf(this.options.routeId), undefined, entryOwnedByRoute(this.options.routeId));
     } catch {
       /* offline or upstream failure: entries stay queued for the next replay */
     }
     this.commitQuiet({ syncing: false });
     await this.refreshOutbox();
   }
-
-  private outboxPorts() {
-    return { workbench: this.options.deps.workbench, guestStore: this.options.deps.guestStore };
-  }
-
-  /* Strict ownership: only entries minted under THIS walk replay under its
-   * device key — another walk's stamps stay queued for its own replay, and
-   * unscoped legacy entries upload nowhere rather than under a wrong key. */
-  private readonly ownsEntry = (entry: OfflineCheckInEntry): boolean => entry.routeId === this.options.routeId;
 
   /* No pre-await guard here: the only correctness boundary is AFTER the
    * read resolves — a disposal landing mid-read must silence the commit,
@@ -264,7 +250,7 @@ class WalkControllerImpl implements WalkController {
   private async performShare(pointId: string): Promise<void> {
     const photo = await this.sharePhoto(pointId);
     if (this.isDisposed()) return;
-    const title = this.pointName(pointId);
+    const title = pointNameOf(this.state.clusters, pointId);
     const card = await this.options.deps.shareExport.exportCard({ draftId: this.state.draftId ?? "", title, sanitizedPhotoBlob: photo });
     if (this.isDisposed()) return;
     await this.options.deps.shareExport.shareCard(card, title);
@@ -274,15 +260,6 @@ class WalkControllerImpl implements WalkController {
     const original = this.photos.blobs.get(pointId);
     if (original === undefined) return undefined;
     return stripExif(original);
-  }
-
-  private pointName(pointId: string): string {
-    for (const cluster of this.state.clusters) {
-      if (cluster.anchorPoint.id === pointId) return cluster.anchorPoint.name;
-      const member = cluster.memberPoints.find((point) => point.id === pointId);
-      if (member !== undefined) return member.name;
-    }
-    return "";
   }
 
   private async fixGeo(): Promise<void> {

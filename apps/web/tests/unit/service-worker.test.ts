@@ -21,9 +21,10 @@ function installScope(): SwHarness {
   const listeners = new Map<string, FetchListener>();
   const cache = new Map<string, Response>();
   const fetchMock = vi.fn();
+  const keyOf = (request: Request | string): string => typeof request === "string" ? request : request.url;
   const cacheObject = {
-    put: (request: Request, response: Response) => { cache.set(request.url, response); return Promise.resolve(); },
-    match: (request: Request) => Promise.resolve(cache.get(request.url)),
+    put: (request: Request, response: Response) => { cache.set(keyOf(request), response); return Promise.resolve(); },
+    match: (request: Request | string) => Promise.resolve(cache.get(keyOf(request))),
   };
   vi.stubGlobal("addEventListener", (type: string, listener: FetchListener) => { listeners.set(type, listener); });
   vi.stubGlobal("skipWaiting", () => undefined);
@@ -90,11 +91,56 @@ describe("sw.js walk navigation shell", () => {
     await expect(response).rejects.toThrow("offline");
   });
 
-  it("API requests are never intercepted and never cached", async () => {
+});
+
+describe("sw.js shared walk shell fallback", () => {
+  it("an offline navigation to a DIFFERENT walk route falls back to the shared shell", async () => {
+    const harness = installScope();
+    harness.fetchMock.mockResolvedValueOnce(networkOk("<html>walkshell</html>"));
+    await answer(harness, "https://app.test/walk/route-a");
+    expect(harness.cache.has("https://app.test/__walk-shell__")).toBe(true);
+    harness.fetchMock.mockRejectedValue(new TypeError("offline"));
+    const response = await answer(harness, "https://app.test/walk/route-b");
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toContain("walkshell");
+  });
+
+  it("a warm message caches the shared shell without any navigation", async () => {
+    const harness = installScope();
+    harness.fetchMock.mockResolvedValue(networkOk("<html>warmed</html>"));
+    await import("../../public/sw.js");
+    const message = harness.listeners.get("message") as unknown as ((event: { data: { type: string; url: string } }) => void) | undefined;
+    message?.({ data: { type: "WARM_WALK_SHELL", url: "https://app.test/walk/route-spa" } });
+    for (let round = 0; round < 20; round += 1) await Promise.resolve();
+    expect(harness.cache.has("https://app.test/__walk-shell__")).toBe(true);
+    harness.fetchMock.mockRejectedValue(new TypeError("offline"));
+    const response = await answer(harness, "https://app.test/walk/route-other");
+    expect(await response?.text()).toContain("warmed");
+  });
+
+  it("exact-URL cache still wins over the shared shell for the same walk", async () => {
+    const harness = installScope();
+    harness.cache.set("https://app.test/walk/route-a", networkOk("<html>exact</html>"));
+    harness.cache.set("https://app.test/__walk-shell__", networkOk("<html>shared</html>"));
+    harness.fetchMock.mockRejectedValue(new TypeError("offline"));
+    const response = await answer(harness, "https://app.test/walk/route-a");
+    expect(await response?.text()).toContain("exact");
+  });
+
+});
+
+describe("sw.js non-navigation interception rules", () => {
+  it("/api responses are never intercepted even as navigations fail outside the shell paths", async () => {
     const harness = installScope();
     harness.fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
-    const result = await answer(harness, "https://app.test/v1/users/saved-routes");
-    expect(result).toBeUndefined();
+    expect(await answer(harness, "https://app.test/api/config")).toBeUndefined();
+    expect(harness.cache.size).toBe(0);
+  });
+
+  it("/v1 requests are never intercepted and never cached", async () => {
+    const harness = installScope();
+    harness.fetchMock.mockResolvedValue(new Response("{}", { status: 200 }));
+    expect(await answer(harness, "https://app.test/v1/users/saved-routes")).toBeUndefined();
   });
 
   it("non-navigation walk requests (assets, data) are not shell-cached", async () => {
