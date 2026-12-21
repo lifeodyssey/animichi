@@ -65,36 +65,41 @@ describe("the lazy map-surface proxy", () => {
   });
 });
 
+function fakeSurface() {
+  const calls: string[] = [];
+  return {
+    calls,
+    surface: {
+      mount: () => { calls.push("mount"); return Promise.resolve(); },
+      unmount: () => { calls.push("unmount"); },
+      status: () => "ready" as const,
+      syncPoints: () => { calls.push("syncPoints"); },
+      focus: () => { calls.push("focus"); },
+      fitBounds: () => { calls.push("fitBounds"); },
+    },
+  };
+}
+
+async function lazyPorts() {
+  const { surface, calls } = fakeSurface();
+  const loads: number[] = [];
+  vi.doMock("../../../src/platform/map-surface/maplibre", () => ({
+    createMapLibreSurfaceAdapter: () => { loads.push(1); return surface; },
+  }));
+  vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyle: () => ({}) }));
+  vi.resetModules();
+  const runtime = await import("../../../src/components/workbench/workbench-runtime");
+  return { ports: runtime.createBrowserWorkbenchPorts(), calls, loads };
+}
+
+function unmockLazyPorts() {
+  vi.doUnmock("../../../src/platform/map-surface/maplibre");
+  vi.doUnmock("../../../src/lib/map/map-style");
+  vi.resetModules();
+}
+
 describe("the lazy proxy attaches and replays", () => {
-  function fakeSurface() {
-    const calls: string[] = [];
-    return {
-      calls,
-      surface: {
-        mount: () => { calls.push("mount"); return Promise.resolve(); },
-        unmount: () => { calls.push("unmount"); },
-        status: () => "ready" as const,
-        syncPoints: () => { calls.push("syncPoints"); },
-        focus: () => { calls.push("focus"); },
-        fitBounds: () => { calls.push("fitBounds"); },
-      },
-    };
-  }
-
-  async function lazyPorts() {
-    const { surface, calls } = fakeSurface();
-    vi.doMock("../../../src/platform/map-surface/maplibre", () => ({ createMapLibreSurfaceAdapter: () => surface }));
-    vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyle: () => ({}) }));
-    vi.resetModules();
-    const runtime = await import("../../../src/components/workbench/workbench-runtime");
-    return { ports: runtime.createBrowserWorkbenchPorts(), calls };
-  }
-
-  function cleanup() {
-    vi.doUnmock("../../../src/platform/map-surface/maplibre");
-    vi.doUnmock("../../../src/lib/map/map-style");
-    vi.resetModules();
-  }
+  const cleanup = unmockLazyPorts;
 
   it("replays queued camera and point calls on the real surface once attached", async () => {
     const { ports, calls } = await lazyPorts();
@@ -105,6 +110,29 @@ describe("the lazy proxy attaches and replays", () => {
     expect(calls).toEqual(["syncPoints", "focus", "mount"]);
     ports.mapSurface.fitBounds({ west: 134, south: 34, east: 136, north: 36 });
     expect(calls.at(-1)).toBe("fitBounds");
+    cleanup();
+  });
+
+  it("never replays queued calls onto a surface whose mount was canceled before the import resolved", async () => {
+    const { ports, calls } = await lazyPorts();
+    ports.mapSurface.syncPoints([], undefined);
+    ports.mapSurface.focus({ center: [135, 35], zoom: 12 });
+    const mounting = ports.mapSurface.mount(document.createElement("div"));
+    ports.mapSurface.unmount();
+    await mounting;
+    expect(calls).toEqual([]);
+    cleanup();
+  });
+
+  it("reuses the one in-flight adapter across an unmount-remount instead of loading twice", async () => {
+    const { ports, calls, loads } = await lazyPorts();
+    const first = ports.mapSurface.mount(document.createElement("div"));
+    ports.mapSurface.unmount();
+    const second = ports.mapSurface.mount(document.createElement("div"));
+    await Promise.all([first, second]);
+    expect(loads).toHaveLength(1);
+    expect(calls.filter((call) => call === "mount")).toHaveLength(1);
+    expect(ports.mapSurface.status()).toBe("ready");
     cleanup();
   });
 

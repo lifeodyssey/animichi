@@ -16,6 +16,21 @@ const REFRESH_MARGIN_MS = 60_000;
 
 let cached: CachedToken | undefined;
 
+/* One probe at a time, and one verdict writer per probe: a burst of gateway
+ * calls that all land while the cache is cold shares the single in-flight
+ * refresh instead of paying one `/get-session` round trip each, and the
+ * generation stamp means a probe that was already in flight when a sign-in
+ * or a clear happened can no longer write its (now stale) verdict over the
+ * newer state — it neither clobbers a positive session with its negative
+ * answer nor resurrects a cleared token. */
+let inFlight: Promise<string | undefined> | undefined;
+let generation = 0;
+
+function invalidate(): void {
+  generation += 1;
+  inFlight = undefined;
+}
+
 function isFresh(entry: CachedToken | undefined, now: number): entry is CachedToken {
   return entry !== undefined && entry.expiresAt > now;
 }
@@ -64,8 +79,9 @@ function cacheSignedOut(now: number): void {
   cached = { token: undefined, expiresAt: now + SIGNED_OUT_CACHE_MS };
 }
 
-async function refreshToken(now: number): Promise<string | undefined> {
+async function refreshToken(now: number, stamp: number): Promise<string | undefined> {
   const token = await fetchAuthToken();
+  if (stamp !== generation) return token;
   if (token === undefined) {
     cacheSignedOut(now);
     return undefined;
@@ -77,7 +93,12 @@ async function refreshToken(now: number): Promise<string | undefined> {
 /** The current session's bearer token, refetched once the cache goes stale. */
 export async function getAuthToken(now: number = Date.now()): Promise<string | undefined> {
   if (isFresh(cached, now)) return cached.token;
-  return refreshToken(now);
+  if (inFlight === undefined) {
+    const probe = refreshToken(now, generation);
+    inFlight = probe;
+    probe.finally(() => { if (inFlight === probe) inFlight = undefined; }).catch(() => undefined);
+  }
+  return inFlight;
 }
 
 /**
@@ -86,6 +107,7 @@ export async function getAuthToken(now: number = Date.now()): Promise<string | u
  */
 export async function establishAuthSession(): Promise<string> {
   const result = await redeemAuthToken();
+  invalidate();
   if ("token" in result) {
     cacheToken(result.token);
     return result.token;
@@ -96,6 +118,7 @@ export async function establishAuthSession(): Promise<string> {
 
 /** Drop the cached token, forcing the next call to re-derive it from the cookie. */
 export function clearAuthToken(): void {
+  invalidate();
   cached = undefined;
 }
 

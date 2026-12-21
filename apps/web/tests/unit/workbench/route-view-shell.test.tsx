@@ -20,10 +20,11 @@ afterEach(cleanup);
 
 describe("the SSR shell posture", () => {
   it("renders the inert [data-workbench] shell before the async ports resolve", async () => {
-    /* The production entry awaits the map-surface chunk before the runtime
-     * exists; the visitor must read the real Washi shell — panes, composer,
-     * empty transcript — instead of a blank page, and the composer swaps to
-     * interactive once the runtime lands. */
+    /* The production entry builds its ports synchronously, but the session
+     * assembly still settles a beat after the first paint; the visitor must
+     * read the real Washi shell — panes, composer, empty transcript —
+     * instead of a blank page, and the composer swaps to interactive once
+     * the runtime lands. */
     const workbench = createMemoryWorkbenchGateway({ draft: DRAFT, authStatus: { status: "signed_out" } });
     const runtime = makeRuntime();
     const ports = { ...runtime.ports, workbench };
@@ -52,8 +53,9 @@ describe("the SSR shell posture", () => {
   it("the inert prelude renders the composer disabled — it cannot discard input — and enabled once attached", async () => {
     /* A visitor typing in the milliseconds before the runtime attaches would
      * meet an enabled textarea whose send is a no-op, silently wiping their
-     * message. The prelude therefore marks the composer busy — its own
-     * disabled contract — and the live host flips it interactive on attach. */
+     * message. The prelude therefore renders the composer DISABLED — without
+     * the busy hint, since no turn is in flight and "the fox is thinking"
+     * would lie — and the live host flips it interactive on attach. */
     let releasePorts: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => { releasePorts = resolve; });
     const buildPorts = async (): Promise<V4RuntimePorts> => { await gate; return makeRuntime().ports; };
@@ -61,6 +63,9 @@ describe("the SSR shell posture", () => {
     const prelude = screen.getAllByRole("textbox", { name: "Ask the fox" })[0];
     if (prelude === undefined) throw new Error("composer missing");
     expect((prelude as HTMLTextAreaElement).disabled).toBe(true);
+    /* No BusyHint: the disabled prelude announces nothing — "the fox is
+     * thinking" belongs to a live turn alone. */
+    expect(screen.queryByText(/キツネが考え中です|狐狸正在思考|The fox is thinking/u)).toBeNull();
     expect(document.querySelector("[data-workbench]")).not.toBeNull();
     /* The pane tabs are not disabled in the prelude — only the composer is —
      * and their no-op callbacks must survive a click without erroring. */

@@ -36,6 +36,10 @@ export type ChatWorkbenchProps = Readonly<{
   onPaneChange: (pane: WorkbenchPane, source: unknown) => void;
   selectedPointId?: string;
   busy?: boolean;
+  /* Disables the composer WITHOUT the busy hint: `busy` is a live-turn state
+   * that announces the fox is thinking, so the inert prelude — where no turn
+   * exists and none is coming — needs its own honest non-interactive state. */
+  composerDisabled?: boolean;
   errorDetail?: string;
   onDismissError?: () => void;
   onCommand: (command: ItineraryCommand) => void;
@@ -78,7 +82,7 @@ function ConversationBody({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
     <>
       <FoxGuidance guidance={props.guidance} copy={copy} detail={props.errorDetail} onDismissError={props.onDismissError} className="border-b border-separator" />
       <ChatTranscript {...transcriptPropsOf(props, busy)} />
-      <WorkbenchComposer copy={copy} busy={busy} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 border-t border-separator px-4 py-3" />
+      <WorkbenchComposer copy={copy} busy={busy} disabled={props.composerDisabled === true} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 border-t border-separator px-4 py-3" />
     </>
   );
 }

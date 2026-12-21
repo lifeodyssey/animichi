@@ -17,8 +17,9 @@ import type { MapFocusTarget, MapBoundsTarget, MapSurfacePort, V4RuntimePorts } 
 /* The map surface is a client-only post-mount subsystem: its adapter and
  * the pmtiles style descriptor load when the canvas mounts, never in the
  * route entry and never blocking the ports bundle — SSR cannot mount a
- * canvas, the schematic preview fills the pane while the surface attaches,
- * and awaiting these chunks here would stall session attachment behind a
+ * canvas, the canvas region simply waits empty while the surface attaches
+ * (the accessible point list next to it is interactive throughout), and
+ * awaiting these chunks here would stall session attachment behind a
  * network waterfall the composer never needed. */
 async function loadMapSurface(): Promise<MapSurfacePort> {
   const [{ createMapLibreSurfaceAdapter }, { createMapStyle }] = await Promise.all([
@@ -32,14 +33,20 @@ type QueuedCall = (surface: MapSurfacePort) => void;
 
 type LazyState =
   | { phase: "idle" }
-  | { phase: "loading"; pending: Promise<MapSurfacePort | undefined> }
+  | { phase: "loading" }
   | { phase: "ready"; surface: MapSurfacePort }
   | { phase: "failed" };
 
+/* `loading` dedups the adapter import across unmount/remount cycles: it is
+ * cleared only when a settle actually mounts its adapter (a mounted-then-
+ * unmounted adapter is dead and the next mount must load a fresh one), so a
+ * mount canceled before its load settles reuses the same pristine adapter
+ * instead of paying for the chunks twice. */
 interface LazyCell {
   state: LazyState;
   generation: number;
   queued: QueuedCall[];
+  loading: Promise<MapSurfacePort | undefined> | undefined;
 }
 
 function lazyStatus(state: LazyState): "loading" | "ready" | "failed" {
@@ -53,27 +60,33 @@ function forwardLazy(cell: LazyCell, call: QueuedCall): void {
 }
 
 function pendingSurface(cell: LazyCell): Promise<MapSurfacePort | undefined> {
-  if (cell.state.phase === "loading") return cell.state.pending;
-  const pending = loadMapSurface().catch(() => undefined);
-  cell.state = { phase: "loading", pending };
-  return pending;
+  cell.loading ??= loadMapSurface().catch(() => undefined);
+  return cell.loading;
 }
 
-/* Mount awaits the one in-flight load, replays every queued camera/point
- * call in order (the surface state is a pure function of the latest sync,
- * focus and bounds, so replaying all of them is replaying none of the
- * stale ones), and skips the canvas mount entirely when `unmount` landed
- * first — a canceled mount never attaches a dead container. */
+/* Cancellation is checked BEFORE anything else: a settle whose generation
+ * `unmount` already invalidated touches neither the state nor the queue —
+ * nothing is replayed onto a surface that will never mount, and the pristine
+ * adapter stays in `cell.loading` for a newer mount to reuse. An active
+ * settle that came back empty-handed degrades the port to "failed" and drops
+ * the queue with it; one that came back with an adapter consumes the loader
+ * slot (the adapter is now bound to this mount), replays every queued
+ * camera/point call in order — the surface state is a pure function of the
+ * latest sync, focus and bounds, so replaying all of them is replaying none
+ * of the stale ones — and mounts the canvas. */
 async function settleLazySurface(cell: LazyCell, generation: number, container: HTMLElement, surface: MapSurfacePort | undefined): Promise<void> {
-  if (surface === undefined) { cell.state = { phase: "failed" }; return undefined; }
+  if (cell.generation !== generation) { cell.queued.length = 0; return undefined; }
+  if (surface === undefined) { cell.state = { phase: "failed" }; cell.queued.length = 0; return undefined; }
   cell.state = { phase: "ready", surface };
+  cell.loading = undefined;
   for (const call of cell.queued.splice(0)) call(surface);
-  if (cell.generation === generation) return surface.mount(container);
+  return surface.mount(container);
 }
 
 async function mountLazySurface(cell: LazyCell, container: HTMLElement): Promise<void> {
   if (cell.state.phase === "ready") return cell.state.surface.mount(container);
   if (cell.state.phase === "failed") return undefined;
+  cell.state = { phase: "loading" };
   return settleLazySurface(cell, cell.generation, container, await pendingSurface(cell));
 }
 
@@ -85,8 +98,9 @@ function unmountLazySurface(cell: LazyCell): void {
 
 /* A synchronous lazy port: the proxy exists the moment the ports bundle is
  * built, the real surface attaches behind it on first mount. A failed load
- * degrades to "failed" — the pane shows its schematic preview instead of
- * breaking the workbench mount. */
+ * degrades the port to "failed" — the canvas surfaces that through its
+ * status hint and keeps the accessible point list fully interactive instead
+ * of breaking the workbench mount. */
 type Points = Parameters<MapSurfacePort["syncPoints"]>[0];
 
 function lazyHandlers(cell: LazyCell) {
@@ -98,7 +112,7 @@ function lazyHandlers(cell: LazyCell) {
 }
 
 function lazyMapSurface(): MapSurfacePort {
-  const cell: LazyCell = { state: { phase: "idle" }, generation: 0, queued: [] };
+  const cell: LazyCell = { state: { phase: "idle" }, generation: 0, queued: [], loading: undefined };
   return {
     mount: (container) => mountLazySurface(cell, container),
     unmount: () => { unmountLazySurface(cell); },

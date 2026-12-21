@@ -5,7 +5,7 @@
  * in flight, for each lifecycle stage, when the read fails, and when the caller
  * has no routes yet.
  */
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { MyRoutes } from "../../../src/features/my-routes/components/MyRoutes";
 import { server } from "../../msw/node";
@@ -30,13 +30,17 @@ function cardTitles(): readonly (string | null)[] {
 }
 
 describe("MyRoutes read states", () => {
-  it("announces the read while it is in flight", () => {
-    server.use(usersSavedRoutesAllStagesHandler);
+  it("announces the read while it is in flight", async () => {
+    /* A held read is the only deterministic in-flight read: an instant
+     * handler races the case boundary either way, while this one is still
+     * unanswered at the drain whenever microtasks happen to fall. The one
+     * act flush lets the query actually fire its fetch before the case ends
+     * — a purely synchronous body can end before the read even started. */
+    const read = usersSavedRoutesHeldHandler();
+    server.use(read.handler);
     renderHome(<MyRoutes />);
+    await act(async () => { await Promise.resolve(); });
     expect(screen.getByRole("status").textContent).toContain("読み込んでいます");
-    /* The read is genuinely in flight now — the unconfigured-auth short
-     * circuit lets `authHeaders` resolve instead of dying inside the SDK
-     * mock — so the case ends mid-read by design. */
     expectAbandonedRequests(1);
   });
 

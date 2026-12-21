@@ -58,7 +58,7 @@ function useBridgeInstance(onBridgeReady: BridgeModuleProps["onBridgeReady"]): v
   useEffect(() => { onBridgeReady?.(bridge); }, [bridge, onBridgeReady]);
 }
 
-/** The lazy bridge composition: agent instance plus the hidden handle. */
+/** The agent bridge composition: agent instance plus the hidden handle. */
 export default function BridgeModule(props: BridgeModuleProps) {
   useBridgeInstance(props.onBridgeReady);
   return <BridgeHandle {...props} />;

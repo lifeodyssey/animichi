@@ -145,13 +145,15 @@ const INERT = Object.freeze({ command: inertNoop, nothing: inertNoop, pane: iner
 
 /* The prelude composer is DISABLED, not merely inert: an enabled textarea
  * whose send is a no-op would silently wipe whatever the visitor typed in
- * the milliseconds before the runtime attaches. `busy` is the composer's
- * own disabled contract — the same one a live turn uses — so the swap to
- * the live host flips it to interactive with zero visual difference. */
+ * the milliseconds before the runtime attaches. `composerDisabled` blocks
+ * input without the busy hint — no turn is in flight, so announcing "the
+ * fox is thinking" would lie to sighted visitors and screen readers alike,
+ * and the swap to the live host flips it interactive with zero visual
+ * difference. */
 function shellPropsOf(copy: WorkbenchCopy, className: string | undefined) {
   return {
     copy, view: INERT_VIEW, messages: [], guidance: "guidanceIdle" as const, activePane: "conversation" as const,
-    busy: true,
+    composerDisabled: true,
     onPaneChange: INERT.pane, onCommand: INERT.command, onSendMessage: INERT.nothing, onAttachScreenshots: INERT.nothing, className,
   };
 }
