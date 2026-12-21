@@ -83,8 +83,17 @@ function renderLibrary(state: LibraryState) {
   );
 }
 
+/* Stories open both gates — the canvases exist to review the destinations
+ * the gates will light up once the sibling tasks land (walk in FE-T3B,
+ * draft-resume hydration after it). The default build stays read-only. */
+function renderLibraryGated(state: LibraryState) {
+  return (_args: unknown, context: { globals: unknown }) => (
+    <StoryRouter><SavedRouteLibraryView state={state} copy={copyRecord(storyLocaleOf(context.globals))} locale={storyLocaleOf(context.globals)} walkEnabled resumeDraftEnabled /></StoryRouter>
+  );
+}
+
 export const Rest: Story = {
-  render: renderLibrary({ kind: "ready", rows: UJI_ROWS }),
+  render: renderLibraryGated({ kind: "ready", rows: UJI_ROWS }),
   play: async ({ canvasElement, globals }) => {
     const copy = copyRecord(storyLocaleOf(globals));
     const canvas = within(canvasElement);

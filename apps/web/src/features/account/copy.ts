@@ -54,6 +54,7 @@ export const ACCOUNT_COPY = {
   errorCredentialRejected: { ja: "このキーは受け付けられませんでした。", zh: "该密钥未被接受。", en: "The key was not accepted." },
   errorUnreachable: { ja: "プロバイダーに届きませんでした。", zh: "无法连接服务商。", en: "The provider could not be reached." },
   errorRequiresLogin: { ja: "BYOKの設定にはログインが必要です。", zh: "设置 BYOK 需要登录。", en: "BYOK requires signing in." },
+  byokSignInHint: { ja: "キーの保存にはログインが必要です。", zh: "保存密钥需要登录。", en: "Sign in to save a key." },
   errorProbeFailed: { ja: "確認できませんでした。時間をおいてもう一度。", zh: "无法验证，请稍后再试。", en: "Could not verify; try again in a little while." },
   accountSection: { ja: "アカウント", zh: "账号", en: "Account" },
   signedInAs: { ja: "ログイン中", zh: "已登录", en: "Signed in" },

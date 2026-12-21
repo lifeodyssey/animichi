@@ -131,6 +131,18 @@ export function listenSystemScheme(preference: ThemePreference, root?: HTMLEleme
   return () => { query.removeEventListener("change", restamp); };
 }
 
+/** Like `listenSystemScheme`, but for the document-level sync the root route
+ * owns: the preference is re-read from storage at every OS flip rather than
+ * captured, so a theme written by a settings dialog — possibly long closed —
+ * is the one the listener keeps applying. */
+export function listenStoredSystemScheme(root?: HTMLElement): (() => void) | undefined {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
+  const query = window.matchMedia("(prefers-color-scheme: dark)");
+  const restamp = () => { applyThemeAttributes(readThemePreference(), root); };
+  query.addEventListener("change", restamp);
+  return () => { query.removeEventListener("change", restamp); };
+}
+
 /** The exact attribute contract `styles/v4-tokens.css` reads: `data-palette`
  * always, `data-appearance` only in dark, and the legacy `data-theme` mirror
  * (`night`/`day`) for third-generation surfaces that still key on it. */

@@ -94,6 +94,9 @@ describe("SettingsDialogHost account and credential wiring", () => {
   });
 
   it("saving without a key surfaces the validation failure inside the slot", async () => {
+    /* Save validation is part of the signed-in write flow (thread 1 locks
+     * entry for anyone else), so the host is authenticated here. */
+    mockStatus = "authenticated";
     openHost();
     await screen.findByRole("dialog");
     await userEvent.click(screen.getByRole("button", { name: copy.saveKeyLabel }));
@@ -122,9 +125,13 @@ describe("SettingsDialogHost account and credential wiring", () => {
   });
 });
 
-function jwtWithEmail(email: string): string {
+function jwtPayload(payload: object): string {
   const encode = (value: object) => btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
-  return `${encode({ alg: "EdDSA" })}.${encode({ email })}.signature`;
+  return `${encode({ alg: "EdDSA" })}.${encode(payload)}.signature`;
+}
+
+function jwtWithEmail(email: string): string {
+  return jwtPayload({ email });
 }
 
 describe("SettingsDialogHost credential states", () => {
@@ -137,6 +144,7 @@ describe("SettingsDialogHost credential states", () => {
   });
 
   it("a non-ASCII key surfaces the invalid-character validation", async () => {
+    mockStatus = "authenticated";
     openHost();
     await screen.findByRole("dialog");
     await userEvent.type(screen.getByLabelText(copy.apiKeyLabel), "キー");
@@ -163,7 +171,9 @@ describe("SettingsDialogHost account identity", () => {
 
   it("a token without an email claim renders the generic marker", async () => {
     mockStatus = "authenticated";
-    mockToken.current = jwtWithEmail("").replace("..", ".e30.");
+    /* A JWT whose payload carries no `email` claim at all — built as the
+     * payload itself rather than by string surgery on an empty-email token. */
+    mockToken.current = jwtPayload({ sub: "dev-mock-user" });
     openHost();
     await screen.findByRole("dialog");
     expect(await screen.findByText(copy.signedInAs)).toBeTruthy();

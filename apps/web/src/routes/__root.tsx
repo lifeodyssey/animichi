@@ -9,6 +9,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { NotFound } from "../components/NotFound";
+import { useThemeDocumentSync } from "../features/config/lib/theme-hooks";
 import { RootError } from "../components/RootError";
 import { Splash } from "../components/Splash";
 import { THEME_BOOTSTRAP_SCRIPT } from "../components/theme-bootstrap";
@@ -111,6 +112,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function RootComponent() {
   useFieldVitals();
+  /* The one document-level theme listener (Devin r4 thread 6): mounted here
+   * rather than inside any settings surface, so the system appearance keeps
+   * following the OS on every route and after every dialog closes. */
+  useThemeDocumentSync();
   return (
     <RootDocument>
       <Outlet />

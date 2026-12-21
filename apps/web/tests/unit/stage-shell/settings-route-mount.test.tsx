@@ -18,7 +18,13 @@ import { setLanguages } from "../_i18n";
 
 const copy = copyRecord("ja");
 
-vi.mock("../../../src/features/auth/ui/LoginModal", () => ({ LoginModal: () => null }));
+const { modalTargets } = vi.hoisted(() => ({ modalTargets: { list: [] as string[] } }));
+vi.mock("../../../src/features/auth/ui/LoginModal", () => ({
+  LoginModal: ({ returnTarget }: Readonly<{ returnTarget?: string }>) => {
+    if (returnTarget !== undefined) modalTargets.list.push(returnTarget);
+    return null;
+  },
+}));
 
 vi.mock("../../../src/lib/auth/session", () => ({ useAuthStatus: () => "anonymous" }));
 
@@ -68,6 +74,36 @@ describe("the mounted /settings deep link inside the real route tree", () => {
     const router = await mountSettings({ session: "s-1337" });
     await closeMountedDialog(router);
     expect(router.state.location.search).toEqual({ session: "s-1337" });
+  });
+
+});
+
+describe("the session-carrying chrome inside the mounted dialog", () => {
+  it("renders the back-to-conversation anchor INSIDE the dialog, at /chat?session=", async () => {
+    /* The native-browser CI regression (thread 4): anything rendered beside
+     * the dialog sits inert behind the modal backdrop, so the way back lives
+     * in the dialog itself — this is the anchor `native-recovery-driver`
+     * clicks by href prefix. */
+    await mountSettings({ session: "s-1337" });
+    const dialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
+    const back = dialog.querySelector('a[href^="/chat?session="]');
+    expect(back).not.toBeNull();
+    expect(back?.getAttribute("href")).toBe("/chat?session=s-1337");
+    expect(back?.textContent).toContain("←");
+  });
+
+  it("the magic-link return target preserves the session (thread 5)", async () => {
+    modalTargets.list.length = 0;
+    await mountSettings({ session: "s-1337" });
+    await screen.findByRole("dialog", { name: copy.settingsTitle });
+    expect(modalTargets.list).toContain("/settings?session=s-1337");
+  });
+
+  it("without a session the return target is the bare settings page", async () => {
+    modalTargets.list.length = 0;
+    await mountSettings();
+    await screen.findByRole("dialog", { name: copy.settingsTitle });
+    expect(modalTargets.list).toContain("/settings");
   });
 
   it("the armed deferred-save notice renders as a polite status", async () => {

@@ -31,6 +31,17 @@ export interface SettingsDialogHostProps {
    * jsdom's `location.reload` is frozen, and because an integration seam
    * should be a parameter, not a global the test fights. */
   readonly reload?: () => void;
+  /** Where the magic-link sign-in returns the visitor. `/settings?session=`
+   * carries the conversation the visitor came from (Devin r4 thread 5) —
+   * without it, signing in from settings strands the thread. */
+  readonly returnTarget?: string;
+  /** The deep-link host's dialog chrome: the way back to the conversation
+   * and the one-time deferred-save notice, both rendered INSIDE the dialog
+   * because the modal backdrop inerts everything behind it (CI browser
+   * `native-recovery-driver` + Devin thread 4). */
+  readonly backHref?: string;
+  readonly backLabel?: string;
+  readonly notice?: string;
 }
 
 /** The dialog's credential status, derived from the panel state: a validation
@@ -110,9 +121,9 @@ function byokHandlers(view: ByokSettingsView, onToggleShowKey: () => void): Pick
   return { onProvider: view.setProvider, onApiKey: view.setApiKey, onModel: view.setModel, onBaseUrl: view.setBaseUrl, onToggleShowKey, onSave: view.save, onClear: view.clear };
 }
 
-function byokProps(view: ByokSettingsView, showKey: boolean, onToggleShowKey: () => void): Omit<ByokSectionProps, "copy"> {
+function byokProps(view: ByokSettingsView, showKey: boolean, onToggleShowKey: () => void, keyLocked: boolean): Omit<ByokSectionProps, "copy"> {
   const status = { status: credentialStatus(view.saved, view.vision, view.error), testing: view.phase === "checking", showKey, keyErrorKey: keyErrorKey(view.error) };
-  return { form: formValues(view.form), ...status, hasSavedKey: view.saved, ...byokHandlers(view, onToggleShowKey) };
+  return { form: formValues(view.form), ...status, hasSavedKey: view.saved, keyLocked, ...byokHandlers(view, onToggleShowKey) };
 }
 
 function useHostServices(reload: () => void) {
@@ -120,14 +131,14 @@ function useHostServices(reload: () => void) {
   return { theme: useThemeSwitcher(), status, email: useAccountEmail(status), signIn: useSignInDisclosure(), signOut: useSignOut(reload), showKey: useShowKey(), locale: useLocale(), setLocale: useSetLocale() };
 }
 
-function dialogProps(open: boolean, onOpenChange: (open: boolean) => void, copy: ReturnType<typeof useAccountCopy>, services: ReturnType<typeof useHostServices>, byok: ByokSettingsView) {
-  return { open, onOpenChange, copy, ...bridgeProps(services, byok) };
+function dialogProps(open: boolean, onOpenChange: (open: boolean) => void, copy: ReturnType<typeof useAccountCopy>, services: ReturnType<typeof useHostServices>, byok: ByokSettingsView, chrome: Readonly<{ backHref?: string; backLabel?: string; notice?: string }>) {
+  return { open, onOpenChange, copy, ...chrome, ...bridgeProps(services, byok) };
 }
 
 function bridgeProps(services: ReturnType<typeof useHostServices>, byok: ByokSettingsView) {
   const [showKey, toggleShowKey] = services.showKey;
   return {
-    byok: byokProps(byok, showKey, toggleShowKey),
+    byok: byokProps(byok, showKey, toggleShowKey, services.status !== "authenticated"),
     theme: { palette: services.theme.preference.palette, appearance: services.theme.preference.appearance, onPalette: services.theme.setPalette, onAppearance: services.theme.setAppearance },
     language: { locale: services.locale, onLocale: services.setLocale },
     account: { view: accountViewOf(services.status, services.email), onSignIn: services.signIn.show, onSignOut: services.signOut.run, signOutFailed: services.signOut.failed },
@@ -142,9 +153,13 @@ export function defaultReload(): void {
   window.location.reload();
 }
 
-export function SettingsDialogHost({ open, onOpenChange, reload = defaultReload }: SettingsDialogHostProps) {
+export function SettingsDialogHost({ open, onOpenChange, reload = defaultReload, returnTarget = "/settings", backHref, backLabel, notice }: SettingsDialogHostProps) {
   const services = useHostServices(reload);
-  const byok = useByokSettings(useMemo(() => currentChatConfig().baseUrl, []));
-  const dialog = <SettingsDialog {...dialogProps(open, onOpenChange, useAccountCopy(), services, byok)} />;
-  return <>{dialog}<LoginModal open={services.signIn.open} onClose={services.signIn.hide} returnTarget="/settings" /></>;
+  /* `allowWrites` mirrors the entry lock (thread 1): the hook itself refuses
+   * to persist a credential for anyone not signed in, so a Save handler
+   * captured before sign-out can never write for the signed-out. */
+  const baseUrl = useMemo(() => currentChatConfig().baseUrl, []);
+  const byok = useByokSettings(baseUrl, undefined, services.status === "authenticated");
+  const dialog = <SettingsDialog {...dialogProps(open, onOpenChange, useAccountCopy(), services, byok, { backHref, backLabel, notice })} />;
+  return <>{dialog}<LoginModal open={services.signIn.open} onClose={services.signIn.hide} returnTarget={returnTarget} /></>;
 }

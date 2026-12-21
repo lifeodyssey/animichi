@@ -35,6 +35,13 @@ export interface SavedRouteLibraryViewProps {
   readonly state: LibraryState;
   readonly copy: Copy;
   readonly locale: Locale;
+  /** Feature gates for surfaces sibling tasks are still building (Devin r4
+   * threads 2/3): `walkEnabled` lights the `/walk/$id` field-mode anchor —
+   * FE-T3B's route is not on main yet — and `resumeDraftEnabled` lights the
+   * `/chat?route=` draft-resume link. Both default OFF: a link to a route
+   * that does not exist is worse than no link. */
+  readonly walkEnabled?: boolean;
+  readonly resumeDraftEnabled?: boolean;
 }
 
 const ACTION = "ui-tap v4-focus-ring inline-flex items-center justify-center rounded-full border px-4 text-caption font-medium no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
@@ -61,28 +68,28 @@ function BangumiBadges({ badges }: Readonly<{ badges: SavedRouteRow["bangumiBadg
 }
 
 /** A draft's primary action resumes the conversation it was drafted in,
- * mirroring the home card rule (`/chat?route=`); saved and completed rows
- * open the timetable and field mode. */
-function DraftActions({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Link to="/chat" search={{ route: row.id }} className={cn(ACTION, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed")}>{copy.resumeDraft}</Link>
-    </div>
-  );
+ * mirroring the home card rule (`/chat?route=`) — once the sibling task
+ * landing that hydration is in. Until then the draft presents read-only
+ * like a saved row: its timetable is what exists. */
+function DraftActions({ row, copy, resumeDraftEnabled }: Readonly<{ row: SavedRouteRow; copy: Copy; resumeDraftEnabled: boolean }>) {
+  const timetable = <Link to="/routes/$routeId" params={{ routeId: row.id }} className={cn(ACTION, resumeDraftEnabled ? "border-hairline bg-washi text-ink hover:bg-surface-subtle" : "border-transparent bg-inari text-on-inari hover:bg-inari-pressed")}>{copy.openTimetable}</Link>;
+  const resume = resumeDraftEnabled ? <Link to="/chat" search={{ route: row.id }} className={cn(ACTION, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed")}>{copy.resumeDraft}</Link> : null;
+  return <div className="flex flex-wrap items-center gap-2">{resume}{timetable}</div>;
 }
 
-function FiledActions({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
+function FiledActions({ row, copy, walkEnabled }: Readonly<{ row: SavedRouteRow; copy: Copy; walkEnabled: boolean }>) {
+  const walk = walkEnabled ? <a href={`/walk/${row.id}`} className={cn(ACTION, "border-hairline bg-washi text-ink hover:bg-surface-subtle")}>{copy.openFieldMode}</a> : null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Link to="/routes/$routeId" params={{ routeId: row.id }} className={cn(ACTION, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed")}>{copy.openTimetable}</Link>
-      <a href={`/walk/${row.id}`} className={cn(ACTION, "border-hairline bg-washi text-ink hover:bg-surface-subtle")}>{copy.openFieldMode}</a>
+      {walk}
     </div>
   );
 }
 
-function RowActions({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
-  if (rowIsDraft(row)) return <DraftActions row={row} copy={copy} />;
-  return <FiledActions row={row} copy={copy} />;
+function RowActions({ row, copy, walkEnabled, resumeDraftEnabled }: Readonly<{ row: SavedRouteRow; copy: Copy; walkEnabled: boolean; resumeDraftEnabled: boolean }>) {
+  if (rowIsDraft(row)) return <DraftActions row={row} copy={copy} resumeDraftEnabled={resumeDraftEnabled} />;
+  return <FiledActions row={row} copy={copy} walkEnabled={walkEnabled} />;
 }
 
 function stageCopyKeyOf(status: SavedRouteRow["status"]): AccountCopyKey {
@@ -111,11 +118,11 @@ function RowSummary({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: 
   );
 }
 
-function LibraryRow({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string }>) {
+function LibraryRow({ row, copy, locale, walkEnabled, resumeDraftEnabled }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string; walkEnabled: boolean; resumeDraftEnabled: boolean }>) {
   return (
     <li className="flex flex-col gap-2 border-b border-hairline px-1 py-4 last:border-b-0">
       <RowSummary row={row} copy={copy} locale={locale} />
-      <RowActions row={row} copy={copy} />
+      <RowActions row={row} copy={copy} walkEnabled={walkEnabled} resumeDraftEnabled={resumeDraftEnabled} />
     </li>
   );
 }
@@ -125,11 +132,11 @@ function EmptyLibrary({ copy }: Readonly<{ copy: Copy }>) {
   return <StateNotice state="empty" title={copy.libraryEmptyTitle} hint={copy.libraryEmptyHint}>{cta}</StateNotice>;
 }
 
-function ReadyList({ rows, copy, locale }: Readonly<{ rows: readonly SavedRouteRow[]; copy: Copy; locale: string }>) {
+function ReadyList({ rows, copy, locale, walkEnabled, resumeDraftEnabled }: Readonly<{ rows: readonly SavedRouteRow[]; copy: Copy; locale: string; walkEnabled: boolean; resumeDraftEnabled: boolean }>) {
   if (rows.length === 0) return <EmptyLibrary copy={copy} />;
   return (
     <ul aria-label={copy.routesTitle} className="flex flex-col">
-      {rows.map((row) => <LibraryRow key={row.id} row={row} copy={copy} locale={locale} />)}
+      {rows.map((row) => <LibraryRow key={row.id} row={row} copy={copy} locale={locale} walkEnabled={walkEnabled} resumeDraftEnabled={resumeDraftEnabled} />)}
     </ul>
   );
 }
@@ -141,20 +148,22 @@ function SignedOutPrompt({ state, copy }: Readonly<{ state: Extract<LibraryState
   return <StateNotice state="empty" title={copy.signedOutTitle} hint={copy.signedOutHint}>{action}</StateNotice>;
 }
 
-function LibraryBody({ state, copy, locale }: SavedRouteLibraryViewProps) {
+function LibraryBody({ state, copy, locale, walkEnabled, resumeDraftEnabled }: Readonly<SavedRouteLibraryViewProps & { walkEnabled: boolean; resumeDraftEnabled: boolean }>) {
   if (state.kind === "loading") return <StateNotice state="loading" label={copy.libraryLoading} />;
   if (state.kind === "error") return <StateNotice state="error" title={copy.libraryErrorTitle} hint={copy.libraryErrorHint} retryLabel={copy.retryLabel} onRetry={state.onRetry} />;
   if (state.kind === "signedOut") return <SignedOutPrompt state={state} copy={copy} />;
-  return <ReadyList rows={state.rows} copy={copy} locale={locale} />;
+  return <ReadyList rows={state.rows} copy={copy} locale={locale} walkEnabled={walkEnabled} resumeDraftEnabled={resumeDraftEnabled} />;
 }
 
 /* A `<section>`, not `<main>`: inside `_stage` the shell already owns the
  * page's one `main` landmark, and the h1's id keeps the section named. */
 export function SavedRouteLibraryView(props: SavedRouteLibraryViewProps) {
+  const walkEnabled = props.walkEnabled ?? false;
+  const resumeDraftEnabled = props.resumeDraftEnabled ?? false;
   return (
     <section aria-labelledby="saved-routes-heading" className="mx-auto flex w-full max-w-3xl flex-col gap-4 px-4 py-6">
       <h1 id="saved-routes-heading" className="text-prose font-semibold text-ink">{props.copy.routesTitle}</h1>
-      <LibraryBody {...props} />
+      <LibraryBody {...props} walkEnabled={walkEnabled} resumeDraftEnabled={resumeDraftEnabled} />
     </section>
   );
 }

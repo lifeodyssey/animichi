@@ -208,19 +208,33 @@ function useFieldSetters(state: PanelState, apply: Apply) {
   return fieldSetters(state.form, patchForm);
 }
 
-function commitSave(form: ByokFormState, apply: Apply, runProbe: () => void): void {
+/** Persists the form, reporting validation failure inline; returns whether
+ * the credential landed. */
+function persistForm(form: ByokFormState, apply: Apply): boolean {
   const result = saveByokConfig(toConfig(form));
   if (!result.ok) {
     apply({ error: result.error });
+    return false;
+  }
+  return true;
+}
+
+function commitSave(form: ByokFormState, apply: Apply, runProbe: () => void, allowWrites: boolean): void {
+  /* The write-side gate: refusing without feedback would look broken, so the
+   * visitor sees the same inline error the edge's `byok_requires_login`
+   * produces — the message already exists for exactly this meaning. */
+  if (!allowWrites) {
+    apply({ error: "requires_login" });
     return;
   }
+  if (!persistForm(form, apply)) return;
   apply({ form: { ...form, apiKey: "" }, saved: true, vision: null, error: null });
   runProbe();
 }
 
-function useSaveAction(state: PanelState, apply: Apply, runProbe: () => void): () => void {
+function useSaveAction(state: PanelState, apply: Apply, runProbe: () => void, allowWrites: boolean): () => void {
   const { form } = state;
-  return useCallback(() => { commitSave(form, apply, runProbe); }, [form, apply, runProbe]);
+  return useCallback(() => { commitSave(form, apply, runProbe, allowWrites); }, [form, apply, runProbe, allowWrites]);
 }
 
 function useClearAction(apply: Apply, control: ProbeControl): () => void {
@@ -232,12 +246,18 @@ function useClearAction(apply: Apply, control: ProbeControl): () => void {
   }, [apply, control]);
 }
 
-export function useByokSettings(baseUrl: string, probe: Probe = runByokProbe): ByokSettingsView {
+/** `allowWrites` (Devin r4 thread 1): whether a new credential may be
+ * written at all. The server rejects BYOK saves from visitors without a
+ * session, so the write side refuses them at the hook too — a re-rendered
+ * Save click after sign-out can never persist a key for someone who isn't
+ * signed in. `clear` is deliberately unaffected: revoking a stored key is
+ * always safe. */
+export function useByokSettings(baseUrl: string, probe: Probe = runByokProbe, allowWrites = true): ByokSettingsView {
   const [state, setState] = useState<PanelState>(initialState);
   const generation = useRef(0);
   const apply = useCallback<Apply>((patch) => { setState((prev) => ({ ...prev, ...patch })); }, []);
   const control = useProbeControl(generation);
   const runProbe = useProbeRun(baseUrl, probe, useSink(apply), control);
-  const save = useSaveAction(state, apply, runProbe);
+  const save = useSaveAction(state, apply, runProbe, allowWrites);
   return { ...state, ...useFieldSetters(state, apply), save, clear: useClearAction(apply, control) };
 }

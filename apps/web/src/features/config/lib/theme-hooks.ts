@@ -20,6 +20,7 @@
 import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import {
   applyThemeAttributes,
+  listenStoredSystemScheme,
   listenSystemScheme,
   readThemePreference,
   writeThemePreference,
@@ -51,6 +52,18 @@ function useApplyTheme(preference: ThemePreference): void {
 
 function updatePreference(setPreference: PreferenceUpdater, partial: Partial<ThemePreference>): void {
   setPreference((previous) => ({ ...previous, ...partial }));
+}
+
+/** Document-level theme sync, mounted once in the root route: the system
+ * appearance follows the OS across EVERY route, not just while a settings
+ * surface is open. The settings dialog writes the preference through the
+ * storage adapter; this listener re-reads the stored document at every OS
+ * flip, so closing settings never freezes the document theme at its last
+ * write. Storage is the one source of truth — there is nothing to sync
+ * between this hook and the switcher beyond it. SSR-safe: effects only. */
+export function useThemeDocumentSync(): void {
+  useEffect(() => { applyThemeAttributes(readThemePreference()); }, []);
+  useEffect(() => listenStoredSystemScheme(), []);
 }
 
 /** Palette + appearance control, persisted and document-applied. */

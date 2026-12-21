@@ -20,7 +20,9 @@ vi.mock("../../../src/features/auth/ui/LoginModal", () => ({
   LoginModal: () => null,
 }));
 
-vi.mock("../../../src/lib/auth/session", () => ({ useAuthStatus: () => "anonymous" }));
+/* The probe suites exercise the BYOK write side end to end, which is
+ * signed-in-only since Devin r4 thread 1 — the host must be authenticated. */
+vi.mock("../../../src/lib/auth/session", () => ({ useAuthStatus: () => "authenticated" }));
 
 function stubProbeResponse(status: number, body: unknown): void {
   vi.stubGlobal("fetch", vi.fn(() => Promise.resolve({ ok: status < 300, status, json: () => Promise.resolve(body) } as unknown as Response)));

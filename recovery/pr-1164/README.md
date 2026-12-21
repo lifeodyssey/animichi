@@ -24,10 +24,11 @@ untouched rather than rewritten after the fact.
 
 ## Verification evidence
 
-- Mutation probe (`apps/web/src/features/config/use-theme.ts`): inverted the
-  hydration-adoption return guard; focused theme tests went red (4 failures in
-  8 tests). Restored the guard with `apply_patch`; the same two test files went
-  green (2 files, 8 tests).
+- Mutation probe (in the then-current theme hook at
+  apps/web/src/features/config/use-theme.ts, since replaced by the
+  theme-storage adapter): inverted the hydration-adoption return guard;
+  focused theme tests went red (4 failures in 8 tests). Restored the guard
+  with `apply_patch`; the same two test files went green (2 files, 8 tests).
 - Browser screenshots in `screenshots/` cover Chat day (`390x844`), Chat
   settings/night (`1440x945` full-page), plus the real anime empty and
   route-detail empty journeys (`1280x900` each). The latter two are refreshed

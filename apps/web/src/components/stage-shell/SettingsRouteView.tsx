@@ -4,29 +4,30 @@
  * shared URL can land directly in settings. Closing the dialog returns to
  * the conversation it came from (`?session=`, #1337), falling back to the
  * bare chat when there is none.
+ *
+ * Everything interactive lives INSIDE the dialog: the modal backdrop inerts
+ * the host page behind it, so the back anchor and the one-time save-failure
+ * notice are computed here and rendered inside the dialog body — reachable
+ * to clicks and screen readers alike (native-recovery-driver, Devin thread 4).
  */
 
 import { useCallback, useEffect, useState } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import "../../components/ui/ui.css";
 import { useDict, useLocale } from "../../i18n/LocaleProvider";
 import { consumeSaveFailureNotice } from "../../lib/auth/save-failure-notice";
 import { shellCopyRecord } from "./shell-copy";
 import { SettingsDialogHost } from "./SettingsDialogHost";
 
-/** The one-time "route didn't save" status the auth callback arms before
- * landing here (#482 residual 2). Consumed on mount and cleared, so a reload
- * never resurrects it; `role="status"`, not `alert` — the login succeeded,
- * only the deferred save did not. */
-function SaveFailureNotice() {
+/** The one-time "route didn't save" notice the auth callback arms before
+ * landing here (#482 residual 2), consumed on mount so a reload never
+ * resurrects it. Returns its localized text at most once per arm. */
+function useSaveFailureNotice(): string | undefined {
   const text = useDict().auth.callback_save_failed;
   const [visible, setVisible] = useState(false);
   useEffect(() => { if (consumeSaveFailureNotice()) setVisible(true); }, []);
-  if (!visible) return null;
-  return <p role="status" className="mt-2 w-fit rounded-xl border border-hairline bg-fox-soft px-4 py-2 text-caption font-medium text-fox-ink">{text}</p>;
+  return visible ? text : undefined;
 }
-
-const BACK_LINK = "ui-tap v4-focus-ring inline-flex w-fit items-center rounded-full text-caption font-medium text-ink-secondary no-underline hover:text-ink";
 
 export function SettingsRouteView({ session }: Readonly<{ session: string | undefined }>) {
   const navigate = useNavigate();
@@ -34,6 +35,12 @@ export function SettingsRouteView({ session }: Readonly<{ session: string | unde
    * nothing inside it re-opens it — so the boolean parameter is dead weight
    * and the callback is the navigation itself. */
   const close = useCallback(() => { void navigate({ to: "/chat", search: { session } }); }, [navigate, session]);
-  const back = <Link to="/chat" search={{ session }} className={BACK_LINK}>← {shellCopyRecord(useLocale()).backToChat}</Link>;
-  return <main className="flex min-h-dvh flex-col bg-washi px-4 py-6">{back}<SaveFailureNotice /><SettingsDialogHost open onOpenChange={close} /></main>;
+  /* The sign-in return target preserves the conversation id end to end
+   * (thread 5): `/settings?session=<id>` is already a validated relative
+   * path by construction — the session never leaves the URL shape. */
+  const returnTarget = session === undefined ? "/settings" : `/settings?session=${encodeURIComponent(session)}`;
+  const backHref = session === undefined ? "/chat" : `/chat?session=${encodeURIComponent(session)}`;
+  const notice = useSaveFailureNotice();
+  const host = <SettingsDialogHost open onOpenChange={close} returnTarget={returnTarget} backHref={backHref} backLabel={shellCopyRecord(useLocale()).backToChat} notice={notice} />;
+  return <main className="flex min-h-dvh flex-col bg-washi px-4 py-6">{host}</main>;
 }

@@ -48,6 +48,11 @@ export interface ByokSectionProps {
   readonly testing: boolean;
   readonly showKey: boolean;
   readonly keyErrorKey: AccountCopyKey | null;
+  /** The BYOK write side is signed-in-only (Devin r4 thread 1): locked
+   * disables key entry and Save while leaving Clear active — revoking a
+   * stored credential is always safe, and a key saved earlier must stay
+   * revocable even signed out. */
+  readonly keyLocked?: boolean;
   readonly onProvider: (provider: ByokProvider) => void;
   readonly onApiKey: (value: string) => void;
   readonly onModel: (value: string) => void;
@@ -78,17 +83,17 @@ function ProviderPills({ form, testing, onProvider, copy }: Readonly<Pick<ByokSe
   return <div role="group" aria-label={copy.byokProviderLabel} className="flex flex-wrap gap-2">{PROVIDERS.map(pill)}</div>;
 }
 
-function KeyInput(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "onApiKey" | "copy">>) {
+function KeyInput(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "keyLocked" | "onApiKey" | "copy">>) {
   const onChange = (event: React.ChangeEvent<HTMLInputElement>) => { props.onApiKey(event.target.value); };
   const invalid = props.keyErrorKey !== null;
-  return <input id="byok-key-input" type={props.showKey ? "text" : "password"} value={props.form.apiKey} autoComplete="off" placeholder={props.copy.apiKeyPlaceholder} aria-invalid={invalid} aria-describedby="byok-status-slot" disabled={props.testing} onChange={onChange} className={cn(INPUT, "min-w-0 flex-1", invalid ? "border-negative" : "")} />;
+  return <input id="byok-key-input" type={props.showKey ? "text" : "password"} value={props.form.apiKey} autoComplete="off" placeholder={props.copy.apiKeyPlaceholder} aria-invalid={invalid} aria-describedby="byok-status-slot" disabled={props.testing || props.keyLocked === true} onChange={onChange} className={cn(INPUT, "min-w-0 flex-1", invalid ? "border-negative" : "")} />;
 }
 
-function KeyRow(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "onApiKey" | "onToggleShowKey" | "copy">>) {
+function KeyRow(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "keyLocked" | "onApiKey" | "onToggleShowKey" | "copy">>) {
   return <div className="flex items-stretch gap-2"><KeyInput {...props} /><KeyVisibilityToggle showKey={props.showKey} testing={props.testing} onToggleShowKey={props.onToggleShowKey} copy={props.copy} /></div>;
 }
 
-function KeyField(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "onApiKey" | "onToggleShowKey" | "copy">>) {
+function KeyField(props: Readonly<Pick<ByokSectionProps, "form" | "testing" | "showKey" | "keyErrorKey" | "keyLocked" | "onApiKey" | "onToggleShowKey" | "copy">>) {
   return <div className={FIELD_ROW}><label className={LABEL} htmlFor="byok-key-input">{props.copy.apiKeyLabel}</label><KeyRow {...props} /></div>;
 }
 
@@ -132,11 +137,11 @@ function BaseUrlField({ form, testing, onBaseUrl, copy }: Readonly<Pick<ByokSect
   );
 }
 
-function ActionRow({ testing, hasSavedKey, onSave, onClear, copy }: Readonly<Pick<ByokSectionProps, "testing" | "hasSavedKey" | "onSave" | "onClear" | "copy">>) {
+function ActionRow({ testing, hasSavedKey, keyLocked, onSave, onClear, copy }: Readonly<Pick<ByokSectionProps, "testing" | "hasSavedKey" | "keyLocked" | "onSave" | "onClear" | "copy">>) {
   const hasKey = hasSavedKey;
   return (
     <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={testing} onClick={onSave} className={cn(PILL, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed disabled:opacity-50")}>{copy.saveKeyLabel}</button>
+      <button type="button" disabled={testing || keyLocked === true} onClick={onSave} className={cn(PILL, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed disabled:opacity-50")}>{copy.saveKeyLabel}</button>
       <ClearButton visible={hasKey} testing={testing} onClear={onClear} copy={copy} />
     </div>
   );
@@ -152,8 +157,9 @@ function CredentialFields(props: ByokSectionProps) {
 }
 
 function SectionFields(props: ByokSectionProps) {
-  const actions = <ActionRow testing={props.testing} hasSavedKey={props.hasSavedKey} onSave={props.onSave} onClear={props.onClear} copy={props.copy} />;
-  return <><ProviderPills form={props.form} testing={props.testing} onProvider={props.onProvider} copy={props.copy} /><CredentialFields {...props} /><ByokStatusSlot status={props.status} testing={props.testing} copy={props.copy} />{actions}</>;
+  const actions = <ActionRow testing={props.testing} hasSavedKey={props.hasSavedKey} keyLocked={props.keyLocked} onSave={props.onSave} onClear={props.onClear} copy={props.copy} />;
+  const lockHint = props.keyLocked === true ? <p className="text-caption leading-snug text-ink-secondary">{props.copy.byokSignInHint}</p> : null;
+  return <><ProviderPills form={props.form} testing={props.testing} onProvider={props.onProvider} copy={props.copy} /><CredentialFields {...props} /><ByokStatusSlot status={props.status} testing={props.testing} copy={props.copy} />{actions}{lockHint}</>;
 }
 
 export function ByokSection(props: ByokSectionProps) {

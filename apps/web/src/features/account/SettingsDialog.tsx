@@ -54,6 +54,15 @@ export interface SettingsDialogProps {
   }>;
   readonly language: Readonly<{ locale: Locale; onLocale: (locale: Locale) => void }>;
   readonly account: Readonly<{ view: AccountView; onSignIn?: () => void; onSignOut?: () => void; signOutFailed?: boolean }>;
+  /** The deep-link host's way back to the conversation (`/settings?session=`):
+   * rendered INSIDE the dialog because anything outside it is inert behind
+   * the modal backdrop — unreachable to clicks and screen readers alike. */
+  readonly backHref?: string;
+  readonly backLabel?: string;
+  /** The one-time deferred-save failure notice (#482 residual 2), as its
+   * localized text. Same inertness rule: it renders inside the dialog body
+   * as a polite status, not behind the backdrop. */
+  readonly notice?: string;
 }
 
 /* The doorway footer is unreachable for a phone handed straight into
@@ -81,10 +90,21 @@ function Sections({ copy, byok, theme, language, account }: Readonly<Omit<Settin
   );
 }
 
-export function SettingsDialog({ open, onOpenChange, copy, ...sections }: SettingsDialogProps) {
+function BackAnchor({ href, label }: Readonly<{ href: string; label: string }>) {
+  const classes = "ui-tap v4-focus-ring inline-flex w-fit items-center rounded-full text-caption font-medium text-ink-secondary no-underline hover:text-ink";
+  return <a href={href} className={classes}>← {label}</a>;
+}
+
+function NoticeBanner({ text }: Readonly<{ text: string }>) {
+  return <p role="status" className="w-fit rounded-xl border border-hairline bg-fox-soft px-4 py-2 text-caption font-medium text-fox-ink">{text}</p>;
+}
+
+export function SettingsDialog({ open, onOpenChange, copy, backHref, backLabel, notice, ...sections }: SettingsDialogProps) {
+  const back = backHref === undefined || backLabel === undefined ? null : <BackAnchor href={backHref} label={backLabel} />;
+  const banner = notice === undefined ? null : <NoticeBanner text={notice} />;
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={copy.settingsTitle} description={copy.settingsDescription} closeLabel={copy.closeDialog} footer={<LegalLinks copy={copy} />}>
-      <Sections copy={copy} {...sections} />
+      <div className="flex flex-col gap-2">{banner}{back}<Sections copy={copy} {...sections} /></div>
     </Dialog>
   );
 }

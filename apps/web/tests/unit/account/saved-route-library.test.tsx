@@ -31,8 +31,8 @@ const ROW: SavedRouteRow = {
   updatedAt: "2026-12-15T09:24:00Z",
 };
 
-function renderLibrary(state: LibraryState) {
-  return render(<AppRouterContext><SavedRouteLibraryView state={state} copy={copy} locale="ja" /></AppRouterContext>);
+function renderLibrary(state: LibraryState, flags?: { walkEnabled?: boolean; resumeDraftEnabled?: boolean }) {
+  return render(<AppRouterContext><SavedRouteLibraryView state={state} copy={copy} locale="ja" walkEnabled={flags?.walkEnabled} resumeDraftEnabled={flags?.resumeDraftEnabled} /></AppRouterContext>);
 }
 
 describe("SavedRouteLibraryView states", () => {
@@ -91,11 +91,21 @@ describe("SavedRouteLibraryView landmarks and destinations", () => {
     expect(cta.getAttribute("href")).toBe("/chat");
   });
 
-  it("a draft row resumes through /chat with the route hand-off", () => {
+  it("a draft row resumes through /chat once the draft-resume gate opens", () => {
     const draft = { ...ROW, status: "draft" as const };
-    renderLibrary({ kind: "ready", rows: [draft] });
+    renderLibrary({ kind: "ready", rows: [draft] }, { resumeDraftEnabled: true });
     const resume = screen.getByRole("link", { name: copy.resumeDraft });
     expect(resume.getAttribute("href")).toBe(`/chat?route=${encodeURIComponent(ROW.id)}`);
+  });
+
+  it("with the gates closed a draft row presents read-only — timetable, no resume", () => {
+    /* Devin r4 thread 3: `/chat?route=` hydration is a sibling task still in
+     * flight, so the default build withholds the resume link; what the draft
+     * already has is its read-only timetable. */
+    const draft = { ...ROW, status: "draft" as const };
+    renderLibrary({ kind: "ready", rows: [draft] });
+    expect(screen.queryByRole("link", { name: copy.resumeDraft })).toBeNull();
+    expect(screen.getByRole("link", { name: copy.openTimetable }).getAttribute("href")).toBe(`/routes/${draft.id}`);
   });
 
   it("a non-draft row carries no resume link", () => {
@@ -104,7 +114,7 @@ describe("SavedRouteLibraryView landmarks and destinations", () => {
   });
 });
 
-describe("SavedRouteLibraryView rows", () => {
+describe("SavedRouteLibraryView row facts", () => {
   it("renders the full untruncated Bangumi name with its hue and lang=ja", () => {
     renderLibrary({ kind: "ready", rows: [ROW] });
     const badge = screen.getByText("響け！ユーフォニアム");
@@ -126,16 +136,29 @@ describe("SavedRouteLibraryView rows", () => {
     expect(screen.queryByText(new RegExp(copy.walkLabel, "u"))).toBeNull();
   });
 
+});
+
+describe("SavedRouteLibraryView row durations", () => {
   it("renders only the modes the wire actually carries", () => {
     renderLibrary({ kind: "ready", rows: [{ ...ROW, walkMinutes: undefined }] });
     expect(screen.getByText(new RegExp(copy.transitLabel, "u"))).toBeTruthy();
     expect(screen.queryByText(new RegExp(copy.walkLabel, "u"))).toBeNull();
   });
 
-  it("links the timetable and field mode at the real destinations", () => {
-    renderLibrary({ kind: "ready", rows: [ROW] });
+  it("links the timetable and field mode at the real destinations once the walk gate opens", () => {
+    renderLibrary({ kind: "ready", rows: [ROW] }, { walkEnabled: true });
     expect(screen.getByRole("link", { name: copy.openTimetable }).getAttribute("href")).toBe(`/routes/${ROW.id}`);
     expect(screen.getByRole("link", { name: copy.openFieldMode }).getAttribute("href")).toBe(`/walk/${ROW.id}`);
+  });
+
+  it("withholds the field-mode anchor by default — /walk/$id is a sibling task in flight", () => {
+    /* Devin r4 thread 2: the default build renders no anchor to a route that
+     * does not exist; the timetable link stays because `/routes/$routeId` is
+     * live. */
+    const { container } = renderLibrary({ kind: "ready", rows: [ROW] });
+    expect(screen.queryByRole("link", { name: copy.openFieldMode })).toBeNull();
+    expect(container.querySelector('a[href^="/walk/"]')).toBeNull();
+    expect(screen.getByRole("link", { name: copy.openTimetable })).toBeTruthy();
   });
 
   it("renders the updated date and the stage badge per status", () => {
