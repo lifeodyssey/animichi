@@ -20,8 +20,9 @@
  * and the app can warm the shared copy with a `WARM_WALK_SHELL` message.
  *
  * @typedef {{ type: string, url?: string }} WarmMessage
+ * @typedef {{ data?: WarmMessage, origin?: string, waitUntil?: (task: Promise<unknown>) => void }} SwMessageEvent
  * @typedef {{ request: Request, respondWith: (response: Promise<Response>) => void, waitUntil: (task: Promise<unknown>) => void }} SwEvent
- * @typedef {{ addEventListener: (type: string, listener: (event: SwEvent) => void) => void, skipWaiting: () => void, clients: { claim: () => Promise<void> }, caches: CacheStorage, fetch: (request: Request | string) => Promise<Response> }} SwScope
+ * @typedef {{ addEventListener: (type: string, listener: (event: SwEvent) => void) => void, skipWaiting: () => void, clients: { claim: () => Promise<void> }, location: { readonly origin: string }, caches: CacheStorage, fetch: (request: Request | string, init?: { credentials?: string }) => Promise<Response> }} SwScope
  */
 const scope = /** @type {SwScope} */ (/** @type {unknown} */ (globalThis));
 
@@ -96,17 +97,41 @@ async function networkFirst(request) {
 async function warmWalkShell(url) {
   const cache = await scope.caches.open(CACHE_NAME);
   try {
-    await refreshCache(cache, new Request(url), await scope.fetch(url));
+    const response = await scope.fetch(url, { credentials: "omit" });
+    if (response.ok && (response.headers.get("content-type") ?? "").includes("text/html")) {
+      await refreshCache(cache, new Request(url), response);
+    }
   } catch {
     /* already offline when the warm fired: nothing was lost that existed. */
   }
 }
 
-/** @param {{ data?: WarmMessage }} event */
+/**
+ * The message channel is a trust boundary: any client of this origin can
+ * post, and a confused or injected sender must never turn the worker into an
+ * open fetch proxy. Only same-origin `/walk/*` documents may warm the shell
+ * — anything else (cross-origin URLs, API paths, the root) is dropped
+ * before a single byte leaves the device.
+ * @param {SwMessageEvent} event
+ */
 function onMessage(event) {
+  if (typeof event.origin === "string" && event.origin !== "" && event.origin !== scope.location.origin) return;
   const data = event.data;
-  if (data?.type === WARM_MESSAGE_TYPE && typeof data.url === "string") {
-    void warmWalkShell(data.url);
+  if (data?.type !== WARM_MESSAGE_TYPE || typeof data.url !== "string") return;
+  const href = walkWarmTarget(data.url);
+  if (href === undefined) return;
+  if (typeof event.waitUntil === "function") event.waitUntil(warmWalkShell(href));
+  else void warmWalkShell(href);
+}
+
+/** @param {string} raw @returns {string | undefined} */
+function walkWarmTarget(raw) {
+  try {
+    const parsed = new URL(raw, scope.location.origin);
+    if (parsed.origin !== scope.location.origin) return undefined;
+    return parsed.pathname.startsWith("/walk/") ? parsed.href : undefined;
+  } catch {
+    return undefined;
   }
 }
 

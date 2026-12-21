@@ -8,56 +8,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-type FetchListener = (event: { request: Request; respondWith: (response: Promise<Response>) => void; waitUntil: (task: Promise<unknown>) => void }) => void;
-
-interface SwHarness {
-  readonly listeners: Map<string, FetchListener>;
-  readonly cache: Map<string, Response>;
-  readonly fetchMock: ReturnType<typeof vi.fn>;
-}
-
-function installScope(): SwHarness {
-  const listeners = new Map<string, FetchListener>();
-  const cache = new Map<string, Response>();
-  const fetchMock = vi.fn();
-  const keyOf = (request: Request | string): string => typeof request === "string" ? request : request.url;
-  const cacheObject = {
-    put: (request: Request, response: Response) => { cache.set(keyOf(request), response); return Promise.resolve(); },
-    match: (request: Request | string) => Promise.resolve(cache.get(keyOf(request))),
-  };
-  vi.stubGlobal("addEventListener", (type: string, listener: FetchListener) => { listeners.set(type, listener); });
-  vi.stubGlobal("skipWaiting", () => undefined);
-  vi.stubGlobal("clients", { claim: () => Promise.resolve() });
-  vi.stubGlobal("caches", { open: () => Promise.resolve(cacheObject) });
-  vi.stubGlobal("fetch", fetchMock);
-  return { listeners, cache, fetchMock };
-}
+import { flushAsync } from "./field-walk/walk-fixtures";
+import { answer, installScope, messageListenerOf, networkOk } from "./sw-harness";
+import type { SwHarness, SwMessageSender } from "./sw-harness";
 
 beforeEach(() => { vi.resetModules(); });
 afterEach(() => { vi.unstubAllGlobals(); });
 
-/* Node's undici Request forbids constructor mode "navigate" (only real
- * browser navigations carry it) — define it onto a plain request instead. */
-function navigationRequest(url: string): Request {
-  const request = new Request(url);
-  Object.defineProperty(request, "mode", { value: "navigate" });
-  return request;
-}
-
-async function answer(harness: SwHarness, url: string): Promise<Response | undefined> {
-  await import("../../public/sw.js");
-  const listener = harness.listeners.get("fetch");
-  if (listener === undefined) throw new Error("no fetch listener");
-  let responsePromise: Promise<Response> | undefined;
-  const respondWith = (promise: Promise<Response>): void => { responsePromise = promise; };
-  listener({ request: navigationRequest(url), respondWith, waitUntil: () => undefined });
-  return responsePromise;
-}
-
-function networkOk(body = "<html>shell</html>"): Response {
-  return new Response(body, { status: 200, headers: { "Content-Type": "text/html" } });
-}
 
 describe("sw.js walk navigation shell", () => {
   it("serves /walk/:id network-first and caches the shell for offline", async () => {
@@ -111,7 +68,7 @@ describe("sw.js shared walk shell fallback", () => {
     await import("../../public/sw.js");
     const message = harness.listeners.get("message") as unknown as ((event: { data: { type: string; url: string } }) => void) | undefined;
     message?.({ data: { type: "WARM_WALK_SHELL", url: "https://app.test/walk/route-spa" } });
-    for (let round = 0; round < 20; round += 1) await Promise.resolve();
+    await flushAsync(20);
     expect(harness.cache.has("https://app.test/__walk-shell__")).toBe(true);
     harness.fetchMock.mockRejectedValue(new TypeError("offline"));
     const response = await answer(harness, "https://app.test/walk/route-other");
@@ -151,5 +108,58 @@ describe("sw.js non-navigation interception rules", () => {
     let responded = false;
     listener?.({ request: new Request("https://app.test/walk/route-1"), respondWith: () => { responded = true; }, waitUntil: () => undefined });
     expect(responded).toBe(false);
+  });
+});
+
+
+function expectNothingHappened(harness: SwHarness): void {
+  expect(harness.fetchMock).not.toHaveBeenCalled();
+  expect(harness.cache.size).toBe(0);
+}
+
+async function expectRejects(harness: SwHarness, send: SwMessageSender, messages: readonly { url: string; origin?: string }[]): Promise<void> {
+  for (const message of messages) send({ data: { type: "WARM_WALK_SHELL", url: message.url }, ...(message.origin === undefined ? {} : { origin: message.origin }) });
+  await flushAsync(10);
+  expectNothingHappened(harness);
+}
+
+describe("sw.js warm message trust boundary", () => {
+  it("a cross-origin warm URL makes zero fetches and zero cache writes", async () => {
+    const harness = installScope();
+    await expectRejects(harness, await messageListenerOf(harness), [{ url: "https://evil.example/walk/a" }]);
+  });
+
+  it("a cross-origin message origin makes zero fetches and zero cache writes", async () => {
+    const harness = installScope();
+    await expectRejects(harness, await messageListenerOf(harness), [{ url: "https://app.test/walk/a", origin: "https://evil.example" }]);
+  });
+
+  it("a same-origin API path or a malformed URL never warms", async () => {
+    const harness = installScope();
+    await expectRejects(harness, await messageListenerOf(harness), [
+      { url: "https://app.test/v1/users/saved-routes" }, { url: "https://app.test/api/healthz" }, { url: "not a url at all::" },
+    ]);
+  });
+
+  it("a valid same-origin walk warm goes through waitUntil and fetches credential-free", async () => {
+    const harness = installScope();
+    harness.fetchMock.mockResolvedValue(networkOk("<html>ok</html>"));
+    const send = await messageListenerOf(harness);
+    const waited: Promise<unknown>[] = [];
+    send({ data: { type: "WARM_WALK_SHELL", url: "https://app.test/walk/a" }, waitUntil: (task) => { waited.push(task); } });
+    await flushAsync(20);
+    expect(waited).toHaveLength(1);
+    expect(harness.fetchMock).toHaveBeenCalledTimes(1);
+    expect(harness.fetchMock.mock.calls[0]?.[1]).toEqual({ credentials: "omit" });
+    expect(harness.cache.has("https://app.test/__walk-shell__")).toBe(true);
+  });
+
+  it("a non-HTML warm answer is never cached as the shell", async () => {
+    const harness = installScope();
+    harness.fetchMock.mockResolvedValue(new Response("{}", { status: 200, headers: { "Content-Type": "application/json" } }));
+    const send = await messageListenerOf(harness);
+    send({ data: { type: "WARM_WALK_SHELL", url: "https://app.test/walk/a" }, waitUntil: () => undefined });
+    await flushAsync(20);
+    expect(harness.cache.size).toBe(0);
   });
 });
