@@ -8,10 +8,11 @@
  * key after sign-out. Plus the invariant the same review fixed in place:
  * Clear stays active whenever a key is stored — revoking is always safe.
  */
-import { cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { copyRecord } from "../../../src/features/account/copy";
+import { useByokSettings } from "../../../src/features/chat/use-byok-settings";
 import { SettingsDialogHost } from "../../../src/components/stage-shell/SettingsDialogHost";
 import { renderWithLocale, setLanguages } from "../_i18n";
 
@@ -93,17 +94,35 @@ describe("the BYOK write-side auth gate", () => {
     expect(window.sessionStorage.getItem("animichi.byok.config")).toContain("sk-live-key");
   });
 
-  it("differential: saving never persists anything for a visitor without a session", async () => {
-    /* The hook-level guard the review demanded — even if a Save handler were
-     * somehow invoked past the disabled control (a re-render race after
-     * sign-out is exactly the capture case), the write side refuses. The
-     * visible feedback is the same `requires_login` inline error the edge
-     * produces. */
-    mockStatus = "anonymous";
-    openHost();
-    await screen.findByRole("dialog");
-    saveButton().click();
+});
+
+function saveWithWrites(allowWrites: boolean) {
+  const { result } = renderHook(() => useByokSettings("https://api.example.com", undefined, allowWrites));
+  act(() => { result.current.setProvider("anthropic"); });
+  act(() => { result.current.setApiKey("sk-live-key"); });
+  act(() => { result.current.save(); });
+  return result;
+}
+
+describe("the hook-level write guard", () => {
+  it("the write-side hook guard refuses a save invoked with a full credential, end to end", () => {
+    /* r4 residual B: clicking the DISABLED button could never dispatch a
+     * click even if the hook guard were deleted — tautological. This goes
+     * one layer down: the real hook, writes disallowed, a fully valid
+     * credential in the form, `save()` invoked directly. Falsifiable in both
+     * directions — delete `if (!allowWrites)` and the credential persists. */
+    const result = saveWithWrites(false);
+    expect(result.current.error).toBe("requires_login");
+    expect(result.current.saved).toBe(false);
     expect(window.sessionStorage.getItem("animichi.byok.config")).toBeNull();
+  });
+
+  it("control: the same invocation with writes allowed DOES persist — the guard is the only difference", () => {
+    /* The differential pair's other half: identical inputs, `allowWrites`
+     * true. If this ever fails, the first test stops proving anything. */
+    const result = saveWithWrites(true);
+    expect(window.sessionStorage.getItem("animichi.byok.config")).toContain("sk-live-key");
+    expect(result.current.error).toBeNull();
   });
 
   it("Clear stays enabled for a stored key even while locked — revoking is always safe", async () => {

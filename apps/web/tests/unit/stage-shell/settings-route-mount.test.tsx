@@ -106,31 +106,83 @@ describe("the session-carrying chrome inside the mounted dialog", () => {
     expect(modalTargets.list).toContain("/settings");
   });
 
-  it("the armed deferred-save notice renders as a polite status", async () => {
+  it("the armed deferred-save notice renders as a polite status inside the dialog", async () => {
+    /* Scoped to the dialog deliberately (r4 residual A): the whole point of
+     * the notice living INSIDE the composite is that anything beside the
+     * dialog is inert behind the backdrop — a document-wide query would pass
+     * even if the banner regressed back out. */
     window.sessionStorage.setItem(SAVE_FAILURE_NOTICE_KEY, "1");
     await mountSettings();
+    const dialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
     await waitFor(() => {
-      expect(document.querySelectorAll("p.bg-fox-soft").length).toBe(1);
+      expect(dialog.querySelectorAll("p.bg-fox-soft").length).toBe(1);
     });
-    expect(document.querySelector("p.bg-fox-soft")?.getAttribute("role")).toBe("status");
+    expect(dialog.querySelector("p.bg-fox-soft")?.getAttribute("role")).toBe("status");
   });
 
   it("a reload does not resurrect the consumed notice", async () => {
     window.sessionStorage.setItem(SAVE_FAILURE_NOTICE_KEY, "1");
     await mountSettings();
+    const firstDialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
     await waitFor(() => {
-      expect(document.querySelectorAll("p.bg-fox-soft").length).toBe(1);
+      expect(firstDialog.querySelectorAll("p.bg-fox-soft").length).toBe(1);
     });
     cleanup();
     await mountSettings();
-    await screen.findByRole("dialog", { name: copy.settingsTitle });
-    expect(screen.queryByRole("status", { name: "" })?.className.includes("bg-fox-soft") ?? false).toBe(false);
-    expect(document.querySelectorAll("p.bg-fox-soft").length).toBe(0);
+    const dialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
+    expect(dialog.querySelectorAll("p.bg-fox-soft").length).toBe(0);
   });
 
   it("without an armed notice the fox-soft notice never renders", async () => {
     await mountSettings();
-    await screen.findByRole("dialog", { name: copy.settingsTitle });
-    expect(document.querySelectorAll("p.bg-fox-soft").length).toBe(0);
+    const dialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
+    expect(dialog.querySelectorAll("p.bg-fox-soft").length).toBe(0);
+  });
+});
+
+describe("the back anchor's in-place navigation", () => {
+  function backAnchorOf(dialog: HTMLElement): HTMLAnchorElement {
+    const anchor = dialog.querySelector('a[href^="/chat"]');
+    if (!(anchor instanceof HTMLAnchorElement)) throw new Error("back anchor missing");
+    return anchor;
+  }
+
+  it("a plain click on the back anchor is prevented and navigates in place", async () => {
+    /* Devin r5 thread 2's differential: the raw anchor would reload the
+     * document; the mounted handler must preventDefault and route through
+     * TanStack Router instead — the location changes WITHOUT any document
+     * reload because the test's own router never remounts. */
+    const router = await mountSettings({ session: "s-1337" });
+    const dialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
+    const anchor = backAnchorOf(dialog);
+    /* `fireEvent.click` reports the event's canceled state: React's handler
+     * runs at the root container, so the return value is the reliable proof
+     * `preventDefault` fired — an anchor-level listener would observe the
+     * event BEFORE React ever saw it. */
+    const canceled = fireEvent.click(anchor, { button: 0 });
+    expect(canceled).toBe(false);
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/chat");
+    });
+    expect(router.state.location.search).toEqual({ session: "s-1337" });
+  });
+
+  it("a ctrl-click is NOT prevented — the browser keeps its new-tab semantics", async () => {
+    const router = await mountSettings({ session: "s-1337" });
+    const dialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
+    const anchor = backAnchorOf(dialog);
+    const canceled = fireEvent.click(anchor, { button: 0, ctrlKey: true });
+    expect(canceled).toBe(true);
+    expect(router.state.location.pathname).toBe("/settings");
+  });
+
+  it("a plain click without a session lands on the bare chat", async () => {
+    const router = await mountSettings();
+    const dialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
+    fireEvent.click(backAnchorOf(dialog), { button: 0 });
+    await waitFor(() => {
+      expect(router.state.location.pathname).toBe("/chat");
+    });
+    expect(router.state.location.search).toEqual({});
   });
 });

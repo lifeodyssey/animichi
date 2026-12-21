@@ -29,8 +29,10 @@ export interface SettingsDialogHostProps {
   readonly onOpenChange: (open: boolean) => void;
   /** The page reload a successful sign-out ends in — injectable because
    * jsdom's `location.reload` is frozen, and because an integration seam
-   * should be a parameter, not a global the test fights. */
-  readonly reload?: () => void;
+   * should be a parameter, not a global the test fights. Receives the
+   * cleaned navigation target when sign-out must not reload the current URL
+   * in place (`/settings?session=`, thread 1). */
+  readonly reload?: (target?: string) => void;
   /** Where the magic-link sign-in returns the visitor. `/settings?session=`
    * carries the conversation the visitor came from (Devin r4 thread 5) —
    * without it, signing in from settings strands the thread. */
@@ -42,6 +44,10 @@ export interface SettingsDialogHostProps {
   readonly backHref?: string;
   readonly backLabel?: string;
   readonly notice?: string;
+  /** Client-side navigation for the back anchor (thread 2): the deep-link
+   * host passes the router's own navigate so a plain click never reloads
+   * the document. */
+  readonly onBack?: () => void;
 }
 
 /** The dialog's credential status, derived from the panel state: a validation
@@ -80,17 +86,34 @@ async function performSignOut(): Promise<boolean> {
   return signOutSession();
 }
 
+/** Where a successful sign-out reloads to — or `null` when a plain reload of
+ * the current URL is correct. `/settings?session=<id>` is the one URL that
+ * must NOT survive sign-out (Devin r5 thread 1): the session in it belongs to
+ * the account being signed out of, and a reload that keeps it feeds the next
+ * magic link a returnTarget claiming a chat adoption that can never happen —
+ * `handleSessionAdopt` transfers nothing and the callback falsely reports a
+ * missing chat. Everything else reloads in place. */
+export function signOutReloadTarget(href: string): string | null {
+  const url = new URL(href, "http://localhost");
+  if (url.pathname !== "/settings" || !url.searchParams.has("session")) return null;
+  url.searchParams.delete("session");
+  return url.search === "" ? url.pathname : `${url.pathname}${url.search}`;
+}
+
 /** Sign-out honors the port's boolean contract: only a `true` verdict reloads
  * the page (so every in-memory cache, the JWT cache included, is gone with
  * it). A `false` verdict or a rejected promise keeps the visitor exactly
  * where they are — the dialog stays open and the account section shows the
  * localized failure notice instead of a silent swallow. */
-function settleSignOut(ok: boolean, reload: () => void, setFailed: (failed: boolean) => void): void {
-  if (ok) { reload(); return; }
-  setFailed(true);
+function settleSignOut(ok: boolean, reload: (target?: string) => void, setFailed: (failed: boolean) => void): void {
+  if (!ok) {
+    setFailed(true);
+    return;
+  }
+  reload(signOutReloadTarget(window.location.href) ?? undefined);
 }
 
-function useSignOut(reload: () => void): { readonly run: () => void; readonly failed: boolean } {
+function useSignOut(reload: (target?: string) => void): { readonly run: () => void; readonly failed: boolean } {
   const [failed, setFailed] = useState(false);
   const run = useCallback(() => {
     void performSignOut()
@@ -126,12 +149,12 @@ function byokProps(view: ByokSettingsView, showKey: boolean, onToggleShowKey: ()
   return { form: formValues(view.form), ...status, hasSavedKey: view.saved, keyLocked, ...byokHandlers(view, onToggleShowKey) };
 }
 
-function useHostServices(reload: () => void) {
+function useHostServices(reload: (target?: string) => void) {
   const status = useAuthStatus();
   return { theme: useThemeSwitcher(), status, email: useAccountEmail(status), signIn: useSignInDisclosure(), signOut: useSignOut(reload), showKey: useShowKey(), locale: useLocale(), setLocale: useSetLocale() };
 }
 
-function dialogProps(open: boolean, onOpenChange: (open: boolean) => void, copy: ReturnType<typeof useAccountCopy>, services: ReturnType<typeof useHostServices>, byok: ByokSettingsView, chrome: Readonly<{ backHref?: string; backLabel?: string; notice?: string }>) {
+function dialogProps(open: boolean, onOpenChange: (open: boolean) => void, copy: ReturnType<typeof useAccountCopy>, services: ReturnType<typeof useHostServices>, byok: ByokSettingsView, chrome: Readonly<{ backHref?: string; backLabel?: string; notice?: string; onBack?: () => void }>) {
   return { open, onOpenChange, copy, ...chrome, ...bridgeProps(services, byok) };
 }
 
@@ -145,21 +168,27 @@ function bridgeProps(services: ReturnType<typeof useHostServices>, byok: ByokSet
   };
 }
 
-/** The production default behind the reload seam: the browser's own reload.
- * Exported so the seam's default can be exercised as a unit — jsdom's reload
- * throws a not-implemented navigation error, which is precisely the evidence
- * the call reaches the real `window.location`. */
-export function defaultReload(): void {
-  window.location.reload();
+/** The production default behind the reload seam: a plain reload, or — when
+ * the sign-out flow passed a cleaned target (`/settings` with its signed-out
+ * account's session stripped) — a same-document navigation to it, which is
+ * itself a full reload. Exported so the seam's default can be exercised as a
+ * unit — jsdom's reload throws a not-implemented navigation error, which is
+ * precisely the evidence the call reaches the real `window.location`. */
+export function defaultReload(target?: string): void {
+  if (target === undefined) {
+    window.location.reload();
+    return;
+  }
+  window.location.replace(target);
 }
 
-export function SettingsDialogHost({ open, onOpenChange, reload = defaultReload, returnTarget = "/settings", backHref, backLabel, notice }: SettingsDialogHostProps) {
+export function SettingsDialogHost({ open, onOpenChange, reload = defaultReload, returnTarget = "/settings", backHref, backLabel, notice, onBack }: SettingsDialogHostProps) {
   const services = useHostServices(reload);
   /* `allowWrites` mirrors the entry lock (thread 1): the hook itself refuses
    * to persist a credential for anyone not signed in, so a Save handler
    * captured before sign-out can never write for the signed-out. */
   const baseUrl = useMemo(() => currentChatConfig().baseUrl, []);
   const byok = useByokSettings(baseUrl, undefined, services.status === "authenticated");
-  const dialog = <SettingsDialog {...dialogProps(open, onOpenChange, useAccountCopy(), services, byok, { backHref, backLabel, notice })} />;
+  const dialog = <SettingsDialog {...dialogProps(open, onOpenChange, useAccountCopy(), services, byok, { backHref, backLabel, notice, onBack })} />;
   return <>{dialog}<LoginModal open={services.signIn.open} onClose={services.signIn.hide} returnTarget={returnTarget} /></>;
 }

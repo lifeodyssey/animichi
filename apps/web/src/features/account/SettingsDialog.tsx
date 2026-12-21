@@ -38,6 +38,9 @@ export interface SettingsDialogProps {
     testing: boolean;
     showKey: boolean;
     keyErrorKey: AccountCopyKey | null;
+    /** The write-side auth lock (Devin r4 thread 1), spelled out here so the
+     * spread through `ByokSection` can never widen silently (r4 residual A). */
+    keyLocked?: boolean;
     onProvider: (provider: ByokProvider) => void;
     onApiKey: (value: string) => void;
     onModel: (value: string) => void;
@@ -63,6 +66,13 @@ export interface SettingsDialogProps {
    * localized text. Same inertness rule: it renders inside the dialog body
    * as a polite status, not behind the backdrop. */
   readonly notice?: string;
+  /** Client-side navigation for the back anchor (Devin r5 thread 2): an
+   * unmodified primary click prevents the full document reload the raw
+   * `href` would cause and routes in place instead. Modified clicks —
+   * cmd/ctrl/shift/alt open-in-new-tab — and every non-left button still
+   * fall through to the real anchor, so `native-recovery-driver`'s href
+   * selector and new-tab gestures keep working. */
+  readonly onBack?: () => void;
 }
 
 /* The doorway footer is unreachable for a phone handed straight into
@@ -90,17 +100,29 @@ function Sections({ copy, byok, theme, language, account }: Readonly<Omit<Settin
   );
 }
 
-function BackAnchor({ href, label }: Readonly<{ href: string; label: string }>) {
+/** Whether this click is the plain primary gesture SPA navigation should
+ * take over — every modifier and every non-left button belongs to the
+ * browser's own anchor semantics (new tab, new window, save-as). */
+function isPlainPrimaryClick(event: React.MouseEvent<HTMLAnchorElement>): boolean {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
+}
+
+function BackAnchor({ href, label, onBack }: Readonly<{ href: string; label: string; onBack?: () => void }>) {
   const classes = "ui-tap v4-focus-ring inline-flex w-fit items-center rounded-full text-caption font-medium text-ink-secondary no-underline hover:text-ink";
-  return <a href={href} className={classes}>← {label}</a>;
+  const navigateInPlace = (event: React.MouseEvent<HTMLAnchorElement>) => {
+    if (onBack === undefined || !isPlainPrimaryClick(event)) return;
+    event.preventDefault();
+    onBack();
+  };
+  return <a href={href} onClick={navigateInPlace} className={classes}>← {label}</a>;
 }
 
 function NoticeBanner({ text }: Readonly<{ text: string }>) {
   return <p role="status" className="w-fit rounded-xl border border-hairline bg-fox-soft px-4 py-2 text-caption font-medium text-fox-ink">{text}</p>;
 }
 
-export function SettingsDialog({ open, onOpenChange, copy, backHref, backLabel, notice, ...sections }: SettingsDialogProps) {
-  const back = backHref === undefined || backLabel === undefined ? null : <BackAnchor href={backHref} label={backLabel} />;
+export function SettingsDialog({ open, onOpenChange, copy, backHref, backLabel, notice, onBack, ...sections }: SettingsDialogProps) {
+  const back = backHref === undefined || backLabel === undefined ? null : <BackAnchor href={backHref} label={backLabel} onBack={onBack} />;
   const banner = notice === undefined ? null : <NoticeBanner text={notice} />;
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={copy.settingsTitle} description={copy.settingsDescription} closeLabel={copy.closeDialog} footer={<LegalLinks copy={copy} />}>

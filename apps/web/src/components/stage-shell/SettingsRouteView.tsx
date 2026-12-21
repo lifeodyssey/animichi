@@ -40,7 +40,12 @@ export function SettingsRouteView({ session }: Readonly<{ session: string | unde
    * path by construction — the session never leaves the URL shape. */
   const returnTarget = session === undefined ? "/settings" : `/settings?session=${encodeURIComponent(session)}`;
   const backHref = session === undefined ? "/chat" : `/chat?session=${encodeURIComponent(session)}`;
+  /* The back anchor navigates in place (thread 2): a plain click must not
+   * reload the document. Same destination `close` computes, same URL — only
+   * the transport differs, and the raw href stays for modified clicks and
+   * the native-driver selector. */
+  const onBack = useCallback(() => { void navigate({ to: "/chat", search: session === undefined ? {} : { session } }); }, [navigate, session]);
   const notice = useSaveFailureNotice();
-  const host = <SettingsDialogHost open onOpenChange={close} returnTarget={returnTarget} backHref={backHref} backLabel={shellCopyRecord(useLocale()).backToChat} notice={notice} />;
+  const host = <SettingsDialogHost open onOpenChange={close} returnTarget={returnTarget} backHref={backHref} backLabel={shellCopyRecord(useLocale()).backToChat} notice={notice} onBack={onBack} />;
   return <main className="flex min-h-dvh flex-col bg-washi px-4 py-6">{host}</main>;
 }
