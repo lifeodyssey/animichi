@@ -60,8 +60,11 @@ export function withoutComments(source: string): string {
 
 export type Layer = "ui" | "feature" | "base";
 
-/** UI owns routes + components; features own `features/*`; everything else
- * (api, lib, platform, i18n, server) is base. Root files are unclassified. */
+/** UI owns routes + components EXCEPT `components/ui/`, which is the leaf
+ * primitive layer — classified `base` so features may consume it in the
+ * ui → feature → base direction (it stays under the transport/API gates in
+ * checker.ts regardless of layer). Features own `features/*`; everything
+ * else (api, lib, platform, i18n, server) is base. Root files unclassified. */
 export function layerOf(relativePath: string): Layer | undefined {
   if (relativePath.startsWith("components/ui/")) return "base";
   if (relativePath.startsWith("routes/") || relativePath.startsWith("components/")) return "ui";

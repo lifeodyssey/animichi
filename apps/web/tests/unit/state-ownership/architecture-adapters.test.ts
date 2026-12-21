@@ -163,3 +163,11 @@ describe("AC2 transport gate: template-literal dynamic imports are rejected", ()
     ]);
   });
 });
+
+describe("AC2 transport gate: leaf primitives in components/ui stay covered", () => {
+  it("rejects a transport import inside components/ui although it classifies as base", () => {
+    expect(transportViolations("components/ui/TransportProbe.tsx", 'import { createClient } from "@orpc/client";')).toEqual([
+      "components/ui/TransportProbe.tsx: ui imports transport package @orpc/client",
+    ]);
+  });
+});
