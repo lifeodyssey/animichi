@@ -37,12 +37,27 @@ export interface ScreenshotRecognitionResult {
   readonly clarification: string | undefined;
 }
 
+/** Per-entry server verdict for one offline check-in outbox replay. */
+export type CheckInOutboxEntryStatus = "accepted" | "already_applied" | "failed";
+
+/** One entry's result inside an outbox sync answer. */
+export interface CheckInOutboxEntryResult {
+  readonly entryId: string;
+  readonly status: CheckInOutboxEntryStatus;
+  readonly reason?: string;
+}
+
+/** Server answer for one outbox sync batch. */
+export interface CheckInOutboxSyncResult {
+  readonly results: readonly CheckInOutboxEntryResult[];
+}
+
 /** The live stream transport for one Session. */
 export interface SessionStreamTransport {
   /** The ordered parts as they arrive; ends when the host ends the turn. */
   readonly parts: AsyncIterable<SessionStreamPartV2>;
-  /** Send one guest message into the open turn. */
-  send(text: string): void;
+  /** Send one guest message into the open turn; resolves once the server accepted it. */
+  send(text: string): Promise<void>;
   /** Close the transport; the iterable terminates on the next tick. */
   close(): void;
 }
@@ -61,14 +76,14 @@ export type AuthStatusView =
 export interface WorkbenchGatewayPort {
   planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart>;
   swapStop(request: SwapStopRequest): Promise<SwapStopResponse>;
-  openSessionStream(sessionId: string): Promise<SessionStreamTransport>;
+  openSessionStream(sessionId: string, signal?: AbortSignal): Promise<SessionStreamTransport>;
   recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult>;
-  saveRoute(draftId: string, title: string): Promise<SavedRouteSummary>;
+  saveRoute(draftId: string, title: string, pointIds?: readonly string[], signal?: AbortSignal): Promise<SavedRouteSummary>;
   listSavedRoutes(): Promise<readonly SavedRouteSummary[]>;
   deleteSavedRoute(routeId: string): Promise<void>;
-  syncCheckInOutbox(batch: CheckInOutboxBatchRequest): Promise<void>;
+  syncCheckInOutbox(batch: CheckInOutboxBatchRequest, signal?: AbortSignal): Promise<CheckInOutboxSyncResult>;
   readAuthStatus(): Promise<AuthStatusView>;
-  claimGuestDraft(deviceId: string): Promise<void>;
+  claimGuestDraft(deviceId: string, signal?: AbortSignal): Promise<void>;
 }
 
 /** One guest draft as the guest store persists it locally. */
@@ -88,6 +103,10 @@ export interface OfflineCheckInEntry {
   readonly note: string | undefined;
 }
 
+export interface GuestStoreWriteOptions {
+  readonly signal?: AbortSignal;
+}
+
 /**
  * Port 2 — the guest store: the device-local record of a guest's draft
  * and check-in outbox. Implementations: IndexedDB in the browser, SQLite
@@ -95,7 +114,7 @@ export interface OfflineCheckInEntry {
  */
 export interface GuestStorePort {
   readDraft(): Promise<GuestDraftRecord | undefined>;
-  writeDraft(record: GuestDraftRecord): Promise<void>;
+  writeDraft(record: GuestDraftRecord, options?: GuestStoreWriteOptions): Promise<void>;
   clearDraft(): Promise<void>;
   appendCheckIn(entry: OfflineCheckInEntry): Promise<void>;
   readCheckInOutbox(): Promise<readonly OfflineCheckInEntry[]>;

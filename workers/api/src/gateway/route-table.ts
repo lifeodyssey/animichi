@@ -7,6 +7,10 @@ import type { Env, WorkerExecutionContext } from "../env.ts";
 import { SESSION_ADOPT_PATH } from "../identity/session-adopt.ts";
 import { isDocsNameVariant } from "../proxy/image-proxy.ts";
 import { itineraryResponse } from "./itinerary-route.ts";
+import {
+  v2AuthStatusResponse, v2GuestClaimResponse, v2OutboxSyncResponse, v2PlanResponse,
+  v2RecognizeResponse, v2SessionMessageResponse, v2StreamResponse, v2SwapResponse,
+} from "../v2/routes.ts";
 import { agentTierResponse, sessionTierResponse } from "./agent-tier-route.ts";
 import {
   DURABLE_ADOPT, DURABLE_BYOK, DURABLE_HIGH_COST, DURABLE_PLANNING, DURABLE_USER_MUTATION, NATIVE_AUTHENTICATED_READ, NATIVE_PUBLIC_READ, UNMANAGED_READ, type RatePolicy,
@@ -185,6 +189,15 @@ export const GATEWAY_ROUTES: readonly GatewayRoute[] = [
   { method: "ALL", template: SESSION_ADOPT_PATH, requestClass: "adopt", rate: DURABLE_ADOPT, serve: adoptResponse },
   { method: "ALL", template: TURNSTILE_VERIFY_PATH, requestClass: "v1", rate: NATIVE_AUTHENTICATED_READ, serve: turnstileVerifyResponse },
   { method: "POST", template: inventoryPath(ROUTE_PLANNING_PATH), requestClass: "v1", rate: DURABLE_PLANNING, serve: itineraryResponse },
+  { method: "POST", template: "/v1/v2/itinerary/plan", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2PlanResponse },
+  { method: "POST", template: "/v1/v2/itinerary/swap", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2SwapResponse },
+  { method: "GET", template: "/v1/v2/sessions/{session_id}/stream", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2StreamResponse },
+  { method: "POST", template: "/v1/v2/sessions/{session_id}/stream", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2StreamResponse },
+  { method: "POST", template: "/v1/v2/sessions/{session_id}/messages", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2SessionMessageResponse },
+  { method: "POST", template: "/v1/v2/screenshots/recognize", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2RecognizeResponse },
+  { method: "POST", template: "/v1/v2/check-in-outbox/sync", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2OutboxSyncResponse },
+  { method: "GET", template: "/v1/v2/auth/status", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2AuthStatusResponse },
+  { method: "POST", template: "/v1/v2/guest/claim", requestClass: "v1", rate: DURABLE_PLANNING, serve: v2GuestClaimResponse },
   ...AGENT_TIER_ROUTES,
   // #1605: a `/v1` path nothing above serves — a method mismatch on a tier
   // route (`GET /v1/chat`) or a path no document advertises — is the shared

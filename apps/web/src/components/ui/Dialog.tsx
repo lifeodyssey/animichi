@@ -22,7 +22,7 @@ export type DialogProps = Readonly<{
   onOpenChange: (open: boolean) => void;
   /** Accessible name of the dialog — always visible as its heading. */
   title: string;
-  description?: string;
+  description?: ReactNode;
   /** Accessible label of the built-in close control — localizable. */
   closeLabel?: string;
   /**
@@ -70,7 +70,7 @@ function Description({ children }: Readonly<{ children: ReactNode }>) {
   return <BaseDialog.Description className="mt-1 text-caption text-ink-secondary">{children}</BaseDialog.Description>;
 }
 
-function PopupBody({ title, description, closeLabel, className, children }: Readonly<{ title: string; description?: string; closeLabel: string; className?: string; children: ReactNode }>) {
+function PopupBody({ title, description, closeLabel, className, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; children: ReactNode }>) {
   const heading = <BaseDialog.Title className="text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
   return (
     <BaseDialog.Popup className={cn(POPUP_BASE, className)}>
