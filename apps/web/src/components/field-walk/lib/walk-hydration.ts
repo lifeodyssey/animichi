@@ -9,7 +9,7 @@
  */
 
 import type { OfflineCheckInEntry } from "../../../platform/ports";
-import { entriesOfRoute } from "./walk-ledger";
+import { entriesOfRoute, outboxWithClusters } from "./walk-ledger";
 import type { WalkRouteDeps } from "./walk-deps";
 
 /** One hydration read: the persisted truth or its honest failure. */
@@ -34,12 +34,12 @@ interface DraftRead {
  * saved route — `failed` reports only when BOTH reads come back empty. */
 export async function readWalkStore(routeId: string, deps: WalkRouteDeps): Promise<StoreRead> {
   const draftRead = await readDraftSafely(deps);
-  const outbox = entriesOfRoute(draftRead.outbox, routeId);
+  const scoped = entriesOfRoute(draftRead.outbox, routeId);
   const loaded = await loadSavedRoute(routeId, deps);
-  if (loaded !== undefined) return { clustersJson: JSON.stringify(loaded.clusters), draftId: routeId, outbox, failed: false };
+  if (loaded !== undefined) return { clustersJson: JSON.stringify(loaded.clusters), draftId: routeId, outbox: scoped, failed: false };
   if (draftRead.failed) return { clustersJson: undefined, draftId: undefined, outbox: [], failed: true };
-  if (!draftMatchesUrl(routeId, draftRead.draft)) return { clustersJson: undefined, draftId: undefined, outbox, failed: false };
-  return { clustersJson: draftRead.draft?.clustersJson, draftId: draftRead.draft?.draftId, outbox, failed: false };
+  if (!draftMatchesUrl(routeId, draftRead.draft)) return { clustersJson: undefined, draftId: undefined, outbox: [], failed: false };
+  return { clustersJson: draftRead.draft?.clustersJson, draftId: draftRead.draft?.draftId, outbox: outboxWithClusters(draftRead.draft?.clustersJson, scoped), failed: false };
 }
 
 async function loadSavedRoute(routeId: string, deps: WalkRouteDeps) {

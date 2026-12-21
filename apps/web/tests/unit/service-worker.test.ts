@@ -86,6 +86,30 @@ describe("sw.js shared walk shell fallback", () => {
 
 });
 
+describe("sw.js cache-write resilience", () => {
+  it("a rejecting cache write never overrides the live 200 response", async () => {
+    const harness = installScope();
+    const quota = new DOMException("quota", "QuotaExceededError");
+    const cacheObject = {
+      put: () => Promise.reject(quota),
+      match: () => Promise.resolve(undefined),
+    };
+    vi.stubGlobal("caches", { open: () => Promise.resolve(cacheObject) });
+    harness.fetchMock.mockResolvedValue(networkOk("<html>live</html>"));
+    const response = await answer(harness, "https://app.test/walk/route-live");
+    expect(response?.status).toBe(200);
+    expect(await response?.text()).toContain("live");
+  });
+
+  it("an offline navigation still falls back when the cache READS fine", async () => {
+    const harness = installScope();
+    harness.cache.set("https://app.test/walk/route-1", networkOk("<html>cached</html>"));
+    harness.fetchMock.mockRejectedValue(new TypeError("offline"));
+    const response = await answer(harness, "https://app.test/walk/route-1");
+    expect(await response?.text()).toContain("cached");
+  });
+});
+
 describe("sw.js non-navigation interception rules", () => {
   it("/api responses are never intercepted even as navigations fail outside the shell paths", async () => {
     const harness = installScope();

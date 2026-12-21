@@ -74,6 +74,15 @@ export function entriesOfRoute(entries: readonly OfflineCheckInEntry[], routeId:
   return entries.filter((entry) => entry.routeId === routeId);
 }
 
+/* Queued stamps only surface alongside the stops they were stamped on: a
+ * walk whose clusters never resolve (ownership refused, no matching draft)
+ * is an empty walk, and an empty walk shows no predecessor's pending hanko
+ * — mirroring the controller's replay gate. */
+export function outboxWithClusters(clustersJson: string | undefined, outbox: readonly OfflineCheckInEntry[]): readonly OfflineCheckInEntry[] {
+  if (clustersJson === undefined) return [];
+  return parseSeedClusters(clustersJson).length === 0 ? [] : outbox;
+}
+
 /* Strict ownership for replay: only entries minted under THIS walk replay
  * under its device key — another walk's stamps stay queued for its own
  * replay, and unscoped legacy entries upload nowhere rather than under a

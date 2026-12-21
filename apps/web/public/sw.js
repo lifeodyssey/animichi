@@ -52,13 +52,23 @@ function walkShellUrl(request) {
  * @param {Request} request
  * @param {Response} response
  */
+/* Caching is strictly best-effort: Cache Storage can be full, disabled or
+ * deny writes, and NONE of that may touch the live answer — a fresh 200
+ * from the server always wins over offline affordances. */
 async function refreshCache(cache, request, response) {
   if (!response.ok) return response;
-  await cache.put(request, response.clone());
-  if (isWalkNavigation(request)) {
-    await cache.put(walkShellUrl(request), response.clone());
-  }
+  await putBestEffort(cache, request, response);
   return response;
+}
+
+/** @param {Cache} cache @param {Request} request @param {Response} response */
+async function putBestEffort(cache, request, response) {
+  try {
+    await cache.put(request, response.clone());
+    if (isWalkNavigation(request)) await cache.put(walkShellUrl(request), response.clone());
+  } catch {
+    /* quota or write denial: the shell simply isn't cached this time. */
+  }
 }
 
 /**
@@ -76,7 +86,13 @@ async function fallbackToCache(cache, request, error) {
   throw error;
 }
 
-/** @param {Request} request */
+/**
+ * Only the FETCH decides online vs offline: refreshCache can never throw —
+ * its writes are best-effort — so a rejection inside the try IS the network
+ * failing, the one true offline signal, and a live 200 is returned even
+ * when Cache Storage denies every write beside it.
+ * @param {Request} request
+ */
 async function networkFirst(request) {
   const cache = await scope.caches.open(CACHE_NAME);
   try {

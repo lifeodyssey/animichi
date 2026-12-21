@@ -214,7 +214,14 @@ class WalkControllerImpl implements WalkController {
     }
   }
 
+  /* Replay is gated on authorized stops at this ONE choke point — hydrate,
+   * connectivity recovery, retrySync and the post-stamp flush all pass
+   * through here. A walk that failed ownership or hydration carries zero
+   * clusters, and replaying its predecessor's queued check-ins under THIS
+   * browser session's bearer would upload another account's stamps with the
+   * wrong identity: zero clusters means zero syncs, always. */
   private enqueueSync(): void {
+    if (this.state.clusters.length === 0) return;
     this.syncChain = this.syncChain.then(() => this.performSync(), () => this.performSync());
   }
 

@@ -62,7 +62,7 @@ export class FakeObjectUrls {
 }
 
 export interface WalkTestDeps {
-  readonly deps: WalkRouteDeps;
+  deps: WalkRouteDeps;
   readonly connectivity: FakeConnectivity;
   readonly objectUrls: FakeObjectUrls;
   readonly guestStore: MemoryGuestStore;
@@ -86,7 +86,7 @@ export function seededDraft() {
 
 export interface WalkDepsOptions {
   readonly geoGranted?: boolean;
-  readonly outbox?: readonly { entryId: string; pointId: string; checkedInAt: string; photoKey: undefined; note: undefined }[];
+  readonly outbox?: readonly import("../../../src/platform/ports").OfflineCheckInEntry[];
   readonly failSyncEntry?: (deviceId: string, entry: CheckInOutboxEntry) => string | undefined;
   readonly draft?: boolean;
 }

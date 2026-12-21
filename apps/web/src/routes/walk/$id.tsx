@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo } from "react";
+import { useMemo } from "react";
 import { createBrowserShareExportAdapter, createEdgeHttpWorkbenchGateway, createIndexedDbGuestStore, BrowserGeoAdapter } from "../../platform";
 import { FieldWalkRouteView } from "../../components/field-walk/FieldWalkRouteView";
 import { browserConnectivity, browserObjectUrls } from "../../components/field-walk/lib/walk-deps";
@@ -8,7 +8,7 @@ import { browserWalkSnapshotStore, createWalkRouteLoader } from "../../component
 import { liveRouteDetailPort } from "../../lib/walk/walk-route-clients";
 import { walkAuthHeaders } from "../../lib/walk/walk-auth-headers";
 import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
-import { useRegisterDirectorySw, warmWalkShell } from "../../features/bangumi-directory/register-sw";
+import { useRegisterDirectorySw, useWarmWalkShell } from "../../features/bangumi-directory/register-sw";
 
 export const Route = createFileRoute("/walk/$id")({ component: WalkRoute });
 
@@ -42,6 +42,6 @@ function WalkRoute() {
    * per origin, and `/walk/*` navigations need its offline shell. The warm
    * covers the client-side-navigation visit the document fetch never saw. */
   useRegisterDirectorySw();
-  useEffect(() => { warmWalkShell(globalThis.navigator, globalThis.location.pathname); }, []);
+  useWarmWalkShell(globalThis.location.pathname);
   return <LocaleProvider><WalkRouteContent /></LocaleProvider>;
 }
