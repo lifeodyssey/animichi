@@ -109,7 +109,7 @@ function mapCanvasProps(props: ChatWorkbenchProps) {
  * the canvas fills the remaining column. The canvas itself is a vertical
  * stack in the workbench — the map above the accessible list — which the
  * arbitrary variants assert without touching the closed Tier-1 surface; a
- * collapsed map strip would crush the schematic preview, so the region
+ * collapsed map strip would crush the map canvas, so the region
  * keeps its 192px floor in the stacked posture. */
 const MAP_STACK_CLASSES = "min-h-0 flex-1 sm:flex-col [&>nav]:sm:border-l-0 [&>nav]:sm:border-t [&>nav]:max-h-56";
 

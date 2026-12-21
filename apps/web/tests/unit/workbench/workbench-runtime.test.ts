@@ -46,9 +46,10 @@ describe("sendWorkbenchMagicLink", () => {
 describe("the lazy map-surface proxy", () => {
   it("degrades to status failed when the chunk cannot load, without breaking the workbench mount", async () => {
     /* The pmtiles/maplibre chunks load when the canvas mounts, not with the
-     * ports bundle: a network failure there degrades the pane to its
-     * schematic preview (status "failed"), exactly as a basemap outage does,
-     * and calls against the degraded surface are no-ops rather than throws. */
+     * ports bundle: a network failure there degrades the port to "failed"
+     * (the canvas surfaces its failure hint and the accessible point list
+     * stays fully interactive), exactly as a basemap outage does, and calls
+     * against the degraded surface are no-ops rather than throws. */
     vi.doMock("../../../src/platform/map-surface/maplibre", () => { throw new Error("chunk offline"); });
     vi.resetModules();
     const runtime = await import("../../../src/components/workbench/workbench-runtime");
@@ -99,8 +100,6 @@ function unmockLazyPorts() {
 }
 
 describe("the lazy proxy attaches and replays", () => {
-  const cleanup = unmockLazyPorts;
-
   it("replays queued camera and point calls on the real surface once attached", async () => {
     const { ports, calls } = await lazyPorts();
     ports.mapSurface.syncPoints([], undefined);
@@ -110,7 +109,7 @@ describe("the lazy proxy attaches and replays", () => {
     expect(calls).toEqual(["syncPoints", "focus", "mount"]);
     ports.mapSurface.fitBounds({ west: 134, south: 34, east: 136, north: 36 });
     expect(calls.at(-1)).toBe("fitBounds");
-    cleanup();
+    unmockLazyPorts();
   });
 
   it("never replays queued calls onto a surface whose mount was canceled before the import resolved", async () => {
@@ -121,7 +120,46 @@ describe("the lazy proxy attaches and replays", () => {
     ports.mapSurface.unmount();
     await mounting;
     expect(calls).toEqual([]);
-    cleanup();
+    unmockLazyPorts();
+  });
+});
+
+describe("the lazy proxy retries and cancels honestly", () => {
+  it("drops the canceled cycle's queued calls without wiping the newer cycle's queue", async () => {
+    const { ports, calls } = await lazyPorts();
+    const first = ports.mapSurface.mount(document.createElement("div"));
+    ports.mapSurface.syncPoints([], undefined);
+    ports.mapSurface.unmount();
+    ports.mapSurface.focus({ center: [135, 35], zoom: 12 });
+    const second = ports.mapSurface.mount(document.createElement("div"));
+    await Promise.all([first, second]);
+    /* syncPoints was queued inside the canceled cycle and died with its
+     * unmount; focus was queued for the ACTIVE cycle and must be replayed —
+     * the stale settle owns neither, because it never touches the queue. */
+    expect(calls).not.toContain("syncPoints");
+    expect(calls).toContain("focus");
+    expect(calls).toContain("mount");
+    unmockLazyPorts();
+  });
+
+  it("retries the chunk load after a failure instead of memoizing the broken slot", async () => {
+    vi.doMock("../../../src/platform/map-surface/maplibre", () => { throw new Error("chunk offline"); });
+    vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyle: () => ({}) }));
+    vi.resetModules();
+    const runtime = await import("../../../src/components/workbench/workbench-runtime");
+    const ports = runtime.createBrowserWorkbenchPorts();
+    await ports.mapSurface.mount(document.createElement("div"));
+    expect(ports.mapSurface.status()).toBe("failed");
+    ports.mapSurface.unmount();
+    /* The outage ends; the next mount must pay for a fresh load rather than
+     * inheriting the memoized failure — before the fix the slot held the
+     * settled undefined forever and the second mount degraded instantly. */
+    const { surface, calls } = fakeSurface();
+    vi.doMock("../../../src/platform/map-surface/maplibre", () => ({ createMapLibreSurfaceAdapter: () => surface }));
+    await ports.mapSurface.mount(document.createElement("div"));
+    expect(ports.mapSurface.status()).toBe("ready");
+    expect(calls).toContain("mount");
+    unmockLazyPorts();
   });
 
   it("reuses the one in-flight adapter across an unmount-remount instead of loading twice", async () => {
@@ -133,7 +171,7 @@ describe("the lazy proxy attaches and replays", () => {
     expect(loads).toHaveLength(1);
     expect(calls.filter((call) => call === "mount")).toHaveLength(1);
     expect(ports.mapSurface.status()).toBe("ready");
-    cleanup();
+    unmockLazyPorts();
   });
 
   it("an unmount before the import resolves cancels the mount — no dead container attaches", async () => {
@@ -144,7 +182,7 @@ describe("the lazy proxy attaches and replays", () => {
     /* Nothing was attached yet, so unmount is honestly a no-op on the real
      * surface — the cancel contract is that the pending mount never lands. */
     expect(calls).not.toContain("mount");
-    cleanup();
+    unmockLazyPorts();
   });
 });
 

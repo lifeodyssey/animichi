@@ -59,15 +59,30 @@ function forwardLazy(cell: LazyCell, call: QueuedCall): void {
   else if (cell.state.phase !== "failed") cell.queued.push(call);
 }
 
+/* A failed load must never memoize in `cell.loading`: the verdict is a
+ * network accident, not a fact of the deployment, and the next mount after
+ * an unmount deserves a fresh try at the chunks instead of inheriting a
+ * permanently broken adapter slot. The identity guard keeps a stale failure
+ * from clearing a NEWER load that already replaced the slot. */
+function releaseFailedLoad(cell: LazyCell, promise: Promise<MapSurfacePort | undefined>, surface: MapSurfacePort | undefined): MapSurfacePort | undefined {
+  if (surface === undefined && cell.loading === promise) cell.loading = undefined;
+  return surface;
+}
+
 function pendingSurface(cell: LazyCell): Promise<MapSurfacePort | undefined> {
-  cell.loading ??= loadMapSurface().catch(() => undefined);
-  return cell.loading;
+  if (cell.loading !== undefined) return cell.loading;
+  const tracked = loadMapSurface().catch(() => undefined);
+  cell.loading = tracked;
+  void tracked.then((surface) => releaseFailedLoad(cell, tracked, surface));
+  return tracked;
 }
 
 /* Cancellation is checked BEFORE anything else: a settle whose generation
  * `unmount` already invalidated touches neither the state nor the queue —
- * nothing is replayed onto a surface that will never mount, and the pristine
- * adapter stays in `cell.loading` for a newer mount to reuse. An active
+ * the canceling `unmount` itself already dropped the dead cycle's queued
+ * calls, and anything queued since belongs to a newer mount cycle this
+ * stale settle has no business knowing about. The pristine adapter stays in
+ * `cell.loading` for that newer mount to reuse. An active
  * settle that came back empty-handed degrades the port to "failed" and drops
  * the queue with it; one that came back with an adapter consumes the loader
  * slot (the adapter is now bound to this mount), replays every queued
@@ -75,7 +90,7 @@ function pendingSurface(cell: LazyCell): Promise<MapSurfacePort | undefined> {
  * latest sync, focus and bounds, so replaying all of them is replaying none
  * of the stale ones — and mounts the canvas. */
 async function settleLazySurface(cell: LazyCell, generation: number, container: HTMLElement, surface: MapSurfacePort | undefined): Promise<void> {
-  if (cell.generation !== generation) { cell.queued.length = 0; return undefined; }
+  if (cell.generation !== generation) return undefined;
   if (surface === undefined) { cell.state = { phase: "failed" }; cell.queued.length = 0; return undefined; }
   cell.state = { phase: "ready", surface };
   cell.loading = undefined;
@@ -93,6 +108,11 @@ async function mountLazySurface(cell: LazyCell, container: HTMLElement): Promise
 function unmountLazySurface(cell: LazyCell): void {
   if (cell.state.phase === "ready") cell.state.surface.unmount();
   cell.state = { phase: "idle" };
+  /* The canceled mount's queued calls die with it — here, in the one place
+   * that owns the cancellation — never in the stale settle, which must
+   * leave the queue alone because calls queued for a NEWER mount cycle
+   * already share the same array. */
+  cell.queued.length = 0;
   cell.generation += 1;
 }
 
