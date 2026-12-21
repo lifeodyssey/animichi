@@ -70,7 +70,7 @@ function PillRow<Value extends string>({ label, specs, selected, onSelect, copy 
 
 export function ThemeSection({ palette, appearance, onPalette, onAppearance, copy }: ThemeSectionProps) {
   return (
-    <section aria-label={copy.appearanceSection} className="flex flex-col gap-2">
+    <section aria-label={copy.appearanceSection} className="flex flex-col gap-1.5">
       <h3 className="text-caption font-semibold text-ink">{copy.appearanceSection}</h3>
       <PillRow label={copy.appearanceGroupLabel} specs={APPEARANCE_PILLS} selected={appearance} onSelect={onAppearance} copy={copy} />
       <PillRow label={copy.paletteGroupLabel} specs={PALETTE_PILLS} selected={palette} onSelect={onPalette} copy={copy} />

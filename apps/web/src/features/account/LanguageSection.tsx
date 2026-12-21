@@ -32,7 +32,7 @@ function LanguagePill({ locale, selected, onLocale }: Readonly<{ locale: Locale;
 
 export function LanguageSection({ locale, onLocale, copy }: LanguageSectionProps) {
   return (
-    <section aria-label={copy.languageSection} className="flex flex-col gap-2">
+    <section aria-label={copy.languageSection} className="flex flex-col gap-1.5">
       <h3 className="text-caption font-semibold text-ink">{copy.languageSection}</h3>
       <div role="group" aria-label={copy.languageGroupLabel} className="flex flex-wrap gap-2">
         {LOCALES.map((item) => <LanguagePill key={item} locale={item} selected={item === locale} onLocale={onLocale} />)}

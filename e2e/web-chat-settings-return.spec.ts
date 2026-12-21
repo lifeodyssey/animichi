@@ -19,9 +19,6 @@ test.use({
 });
 
 const ja = chatDictFor("ja");
-/* The in-place settings dialog (FE-T3C): the deep-link route renders the
- * dialog named 設定, and the back link is the shell's own copy. */
-const backToChat = "会話にもどる";
 const SESSION_ID = "01992000-0000-7000-8000-000000001337";
 const FIRST_TURN = "宇治の聖地を2件、徒歩ルートにまとめました。";
 
@@ -59,8 +56,14 @@ test("a trip to settings and back keeps the conversation, in one document", asyn
   // The settings leg has to carry the id too, or the way back has nothing to resume.
   await expect(page).toHaveURL(new RegExp(`[?&]session=${SESSION_ID}(&|$)`, "u"));
 
-  await page.getByRole("link", { name: backToChat }).click();
-  await expect(page).toHaveURL(new RegExp(`[?&]session=${SESSION_ID}(&|$)`, "u"));
+  /* The modal dialog makes its backdrop inert, so the static back link is
+   * not an interactive surface while settings is open — closing the dialog
+   * through its own close control is the visitor's way back, and the hosted
+   * view navigates to the same session-carrying conversation URL. */
+  const settingsDialog = page.getByRole("dialog", { name: "設定" });
+  await settingsDialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(settingsDialog).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`/chat[?][^#]*session=${SESSION_ID}(&|$)`, "u"));
   await solveTurnstileEntry(page);
   await expect(page.getByText(FIRST_TURN)).toBeVisible();
   await expect(page.locator(".chat-message--user").getByText("ユーフォ", { exact: true })).toBeVisible();

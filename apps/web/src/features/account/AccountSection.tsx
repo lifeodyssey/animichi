@@ -51,7 +51,7 @@ function SignInButton({ onSignIn, copy }: Readonly<{ onSignIn?: () => void; copy
 }
 
 function GuestRow({ onSignIn, copy }: Readonly<{ onSignIn?: () => void; copy: Copy }>) {
-  return <div className="flex flex-col gap-2 md:flex-row md:items-center md:justify-between md:gap-3"><p className="text-caption text-ink-secondary">{copy.guestHint}</p><div className="shrink-0"><SignInButton onSignIn={onSignIn} copy={copy} /></div></div>;
+  return <div className="flex flex-col gap-1.5 md:flex-row md:items-center md:justify-between md:gap-3"><p className="text-caption text-ink-secondary">{copy.guestHint}</p><div className="shrink-0"><SignInButton onSignIn={onSignIn} copy={copy} /></div></div>;
 }
 
 function SignOutFailureNotice({ copy }: Readonly<{ copy: Copy }>) {
@@ -66,7 +66,7 @@ function AccountBody(props: AccountSectionProps) {
 
 export function AccountSection(props: AccountSectionProps) {
   return (
-    <section aria-label={props.copy.accountSection} className="flex flex-col gap-2">
+    <section aria-label={props.copy.accountSection} className="flex flex-col gap-1.5">
       <h3 className="text-caption font-semibold text-ink">{props.copy.accountSection}</h3>
       <AccountBody {...props} />
       {props.signOutFailed === true ? <SignOutFailureNotice copy={props.copy} /> : null}

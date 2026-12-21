@@ -62,7 +62,7 @@ export interface SettingsDialogProps {
 function LegalLinks({ copy }: Readonly<{ copy: Copy }>) {
   const link = "v4-focus-ring inline-flex min-h-11 items-center rounded-full text-caption font-medium text-ink-secondary underline underline-offset-4 hover:text-ink";
   return (
-    <nav aria-label={copy.legalNavLabel} className="flex flex-wrap items-center gap-x-3 border-t border-hairline pt-1">
+    <nav aria-label={copy.legalNavLabel} className="flex flex-wrap items-center gap-x-3">
       <Link to="/terms" className={link}>{copy.termsLabel}</Link>
       <span aria-hidden="true" className="text-ink-secondary">·</span>
       <Link to="/privacy" className={link}>{copy.privacyLabel}</Link>
@@ -72,7 +72,7 @@ function LegalLinks({ copy }: Readonly<{ copy: Copy }>) {
 
 function Sections({ copy, byok, theme, language, account }: Readonly<Omit<SettingsDialogProps, "open" | "onOpenChange">>) {
   return (
-    <div className="flex flex-col gap-2.5">
+    <div className="flex flex-col gap-2">
       <ThemeSection palette={theme.palette} appearance={theme.appearance} onPalette={theme.onPalette} onAppearance={theme.onAppearance} copy={copy} />
       <LanguageSection locale={language.locale} onLocale={language.onLocale} copy={copy} />
       <ByokSection {...byok} copy={copy} />

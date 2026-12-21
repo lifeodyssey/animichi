@@ -158,7 +158,7 @@ function SectionFields(props: ByokSectionProps) {
 
 export function ByokSection(props: ByokSectionProps) {
   return (
-    <section id="api-key" aria-label={props.copy.byokSection} className="flex flex-col gap-2">
+    <section id="api-key" aria-label={props.copy.byokSection} className="flex flex-col gap-1.5">
       <h3 className="text-caption font-semibold text-ink">{props.copy.byokSection}</h3>
       <SectionFields {...props} />
       <p className="text-caption leading-snug text-ink-secondary">{props.copy.keySavedHint}</p>
