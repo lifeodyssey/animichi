@@ -1,4 +1,5 @@
 import { currentRuntimeConfig } from "../runtime-config/provider";
+import { MOCK_MODE_ENABLED } from "./mock-mode-flag";
 import { signedOutSession } from "./signed-out-session";
 
 export { authErrorMessage } from "./auth-error";
@@ -31,6 +32,9 @@ export interface AuthSessionSource {
   sendMagicLink(request: MagicLinkRequest): Promise<MagicLinkResult>;
   redeemAuthToken(): Promise<AuthTokenResult>;
   fetchAuthToken(): Promise<string | undefined>;
+  /** Best-effort session invalidation: resolves false when the request
+   * failed, so the caller can decide whether the reload still happens. */
+  signOut(): Promise<boolean>;
 }
 
 export function isNeonAuthConfigured(): boolean {
@@ -51,7 +55,7 @@ export async function loadDevMockAuthSource(): Promise<AuthSessionSource> {
 
 function loadSource(): Promise<AuthSessionSource> {
   if (import.meta.env.SSR) return Promise.resolve(signedOutSession);
-  if (__ANIMICHI_DEV_MOCK__) return loadDevMockAuthSource();
+  if (MOCK_MODE_ENABLED) return loadDevMockAuthSource();
   return import("./neon-auth-client");
 }
 
@@ -75,4 +79,8 @@ export async function redeemAuthToken(): Promise<AuthTokenResult> {
 
 export async function fetchAuthToken(): Promise<string | undefined> {
   return (await authSessionSource()).fetchAuthToken();
+}
+
+export async function signOutSession(): Promise<boolean> {
+  return (await authSessionSource()).signOut();
 }

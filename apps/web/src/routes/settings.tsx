@@ -1,11 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo } from "react";
-import { SettingsPage } from "../components/settings/SettingsPage";
-import { currentChatConfig } from "../features/chat/config";
-import { chatDictFor } from "../features/chat/i18n";
+import { SettingsRouteView } from "../components/stage-shell/SettingsRouteView";
 import { stringParam } from "../lib/search-params";
-import { LocaleProvider, useLocale } from "../i18n/LocaleProvider";
-import { useAuthStatus } from "../lib/auth/session";
+import { LocaleProvider } from "../i18n/LocaleProvider";
 
 /** `?session=`: the conversation the visitor came from, carried in so the back
  * link returns to it instead of a fresh draft (#1337). */
@@ -15,13 +11,7 @@ function parseSettingsSearch(input: Record<string, unknown>): { readonly session
 
 export const Route = createFileRoute("/settings")({ validateSearch: parseSettingsSearch, component: SettingsRoute });
 
-function SettingsContent() {
-  const locale = useLocale();
-  const config = useMemo(currentChatConfig, []);
-  const { session } = Route.useSearch();
-  return <SettingsPage auth={useAuthStatus()} baseUrl={config.baseUrl} chat={chatDictFor(locale)} session={session} />;
-}
-
 function SettingsRoute() {
-  return <LocaleProvider><SettingsContent /></LocaleProvider>;
+  const { session } = Route.useSearch();
+  return <LocaleProvider><SettingsRouteView session={session} /></LocaleProvider>;
 }

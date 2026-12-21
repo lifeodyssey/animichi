@@ -12,7 +12,7 @@ vi.mock("@neondatabase/auth", () => ({ createAuthClient }));
 vi.mock("@neondatabase/auth/vanilla", () => ({ BetterAuthVanillaAdapter: vi.fn(() => vi.fn()) }));
 
 import {
-  fetchAuthToken, isNeonAuthConfigured, redeemAuthToken, resetAuthSessionSource, sendMagicLink,
+  fetchAuthToken, isNeonAuthConfigured, redeemAuthToken, resetAuthSessionSource, sendMagicLink, signOutSession,
 } from "../../src/lib/auth/neon-auth";
 import { resetNeonAuthClient } from "../../src/lib/auth/neon-auth-client";
 import { RUNTIME_CONFIG_GLOBAL_KEY } from "../../src/lib/runtime-config/provider";
@@ -95,5 +95,32 @@ describe("server binding", () => {
     configure();
     renderOnServer();
     expect(await redeemAuthToken()).toEqual({ error: { message: "" } });
+  });
+
+  it("never reaches the SDK for a sign-out and answers false", async () => {
+    configure();
+    renderOnServer();
+    expect(await signOutSession()).toBe(false);
+    expect(createAuthClient).not.toHaveBeenCalled();
+  });
+});
+
+describe("sign-out through the port", () => {
+  it("answers the SDK binding's verdict in the browser", async () => {
+    configure();
+    createAuthClient.mockReturnValue({ signIn: { magicLink: vi.fn() }, getSession, signOut: vi.fn(() => Promise.resolve({ data: {}, error: null })) });
+    expect(await signOutSession()).toBe(true);
+  });
+});
+
+describe("dev-mock binding", () => {
+  it("binds the mock source when the flag module reports mock mode", async () => {
+    vi.doMock("../../src/lib/auth/mock-mode-flag", () => ({ MOCK_MODE_ENABLED: true }));
+    vi.resetModules();
+    const fresh = await import("../../src/lib/auth/neon-auth");
+    fresh.resetAuthSessionSource();
+    expect(await fresh.signOutSession()).toBe(true);
+    vi.doUnmock("../../src/lib/auth/mock-mode-flag");
+    vi.resetModules();
   });
 });

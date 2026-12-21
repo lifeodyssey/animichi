@@ -15,4 +15,5 @@ export const signedOutSession: AuthSessionSource = {
   sendMagicLink: () => Promise.resolve("not_configured"),
   redeemAuthToken: () => Promise.resolve({ error: { message: "" } }),
   fetchAuthToken: () => Promise.resolve(undefined),
+  signOut: () => Promise.resolve(false),
 };

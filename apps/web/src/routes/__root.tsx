@@ -9,6 +9,7 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import { NotFound } from "../components/NotFound";
+import { useThemeDocumentSync } from "../features/config/lib/theme-hooks";
 import { RootError } from "../components/RootError";
 import { Splash } from "../components/Splash";
 import { THEME_BOOTSTRAP_SCRIPT } from "../components/theme-bootstrap";
@@ -89,14 +90,15 @@ export function rootHead() {
   return { links: ROOT_LINKS, scripts: rootScripts(config), meta: ROOT_META };
 }
 
-/* Browser-chrome tint = the brand ground (globals.css `--color-ground`): the
- * leaf-green field by day, deep pine at night. Raw <meta> tags, not ROOT_META:
- * the head pipeline dedupes on `name`, which would drop one media variant. */
+/* Browser-chrome tint = the v4 Kyoto washi grounds: the paper floor
+ * `#fcfbf8` by day, the ink night `#191716` in dark. Raw <meta> tags, not
+ * ROOT_META: the head pipeline dedupes on `name`, which would drop one
+ * media variant. */
 function ThemeColorMeta() {
   return (
     <>
-      <meta name="theme-color" content="#6eb68e" media="(prefers-color-scheme: light)" />
-      <meta name="theme-color" content="#1f3d2b" media="(prefers-color-scheme: dark)" />
+      <meta name="theme-color" content="#fcfbf8" media="(prefers-color-scheme: light)" />
+      <meta name="theme-color" content="#191716" media="(prefers-color-scheme: dark)" />
     </>
   );
 }
@@ -110,6 +112,10 @@ export const Route = createRootRouteWithContext<RouterContext>()({
 
 function RootComponent() {
   useFieldVitals();
+  /* The one document-level theme listener (Devin r4 thread 6): mounted here
+   * rather than inside any settings surface, so the system appearance keeps
+   * following the OS on every route and after every dialog closes. */
+  useThemeDocumentSync();
   return (
     <RootDocument>
       <Outlet />

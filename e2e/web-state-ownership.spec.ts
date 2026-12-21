@@ -4,15 +4,17 @@ import { expect, test, type AnonymousVisitor } from "./fixtures/anonymous-visito
 
 /**
  * Issue #1009 AC3 + AC5 (parent spec #1004) browser evidence: the two durable
- * frontend state values keep exactly one owner. Day/night is owned by the
- * typed storage adapter (features/config/lib/theme-storage.ts). BYOK is a
- * stable settings-page anchor (`/settings#api-key`), not duplicated panel
- * state, and the route survives reload unchanged.
+ * frontend state values keep exactly one owner. The v4 theme (3 palettes x
+ * 3 appearances, re-enabled in FE-T3C) is owned by the typed storage adapter
+ * (features/config/lib/theme-storage.ts). BYOK is a stable settings anchor
+ * (`/settings#api-key`), not duplicated panel state, and the route survives
+ * reload unchanged.
  *
- * Night mode is paused (2026-09, night palette undecided): the switch is
- * commented out of the settings page, and a stale seeded "night" must be
- * ignored by the bootstrap script rather than trap the visitor in a theme
- * with no UI way back.
+ * Settings is now the in-place Base UI dialog (FE-T3C): `/settings` deep-links
+ * straight into it, so its heading is the dialog title, not a page h1. The
+ * legacy plain-string "night" / "day" values migrate forward into the v4
+ * document's dark / light appearances — the bootstrap script resolves them
+ * before first paint.
  *
  * The storage key is pinned here deliberately: it is the wire contract the
  * pre-hydration bootstrap script embeds, and importing the adapter under test
@@ -48,20 +50,20 @@ async function seedNight(page: Page): Promise<void> {
 }
 
 /**
- * While night mode is paused (2026-09) a stale seeded "night" must be ignored:
- * the bootstrap script skips it, the page renders in the day default, and the
- * settings page shows no switch that could trap the visitor. `data-theme` is
- * asserted directly here because the switch — the accessible surface the AC3
- * journey used to read — is the thing that is paused.
+ * The legacy plain-string "night" migrates forward (FE-T3C): the bootstrap
+ * script resolves it to the dark appearance before first paint — `data-theme`
+ * is the legacy mirror of the v4 attribute layer, so night is the correct
+ * stamp for a migrated dark choice — and the settings dialog opens with the
+ * dark appearance pill selected.
  */
-test("a seeded night theme is ignored while night mode is paused", { tag: "@browser" }, async ({ page, anonymousVisitor }) => {
+test("a seeded legacy night migrates into the dark appearance", { tag: "@browser" }, async ({ page, anonymousVisitor }) => {
   await anonymousVisitor.stubSignedOutSession();
   await page.goto(PREFERENCES_URL);
   await seedNight(page);
   await page.reload();
-  await expect(page.locator("main.settings-page")).toBeVisible();
-  await expect(page.getByRole("switch")).toHaveCount(0);
-  await expect(page.locator("html")).not.toHaveAttribute("data-theme", "night");
+  await expect(page.getByRole("dialog", { name: "設定" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
+  await expect(page.getByRole("button", { name: "くらい" })).toHaveAttribute("aria-pressed", "true");
 });
 
 /**
@@ -88,12 +90,12 @@ test("the stable BYOK settings deep link survives reload", { tag: "@browser" }, 
   await expectByokDeepLink(page, section);
 });
 
-test("the rightmost chat setting entry navigates to the dedicated page", { tag: "@browser" }, async ({ page, anonymousVisitor }) => {
+test("the rightmost chat setting entry opens the settings dialog route", { tag: "@browser" }, async ({ page, anonymousVisitor }) => {
   await anonymousVisitor.stubSignedOutSession();
   await anonymousVisitor.enterChat();
   const settings = page.getByRole("link", { name: ja.appbar.settings });
   await expect(settings).toHaveAttribute("href", "/settings");
   await settings.click();
-  await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.locator("main.settings-page")).toBeVisible();
+  await expect(page).toHaveURL(/\/settings(\?|#|$)/u);
+  await expect(page.getByRole("dialog", { name: "設定" })).toBeVisible();
 });

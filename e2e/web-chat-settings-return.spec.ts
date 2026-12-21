@@ -1,6 +1,5 @@
 import type { Page } from "@playwright/test";
 import { chatDictFor } from "../apps/web/src/features/chat/i18n";
-import { dictFor } from "../apps/web/src/i18n/dictionaries";
 import { expect, test } from "./fixtures/anonymous-visitor";
 import { SSE_HEADERS, chatStreamRecording, patchSessionId } from "./fixtures/chat-stream";
 import { messagesRoute } from "./fixtures/conversation-routes";
@@ -20,7 +19,6 @@ test.use({
 });
 
 const ja = chatDictFor("ja");
-const settings = dictFor("ja").settings;
 const SESSION_ID = "01992000-0000-7000-8000-000000001337";
 const FIRST_TURN = "宇治の聖地を2件、徒歩ルートにまとめました。";
 
@@ -54,12 +52,18 @@ test("a trip to settings and back keeps the conversation, in one document", asyn
   await expect(page).toHaveURL(new RegExp(`[?&]session=${SESSION_ID}(&|$)`, "u"));
 
   await page.getByRole("link", { name: ja.appbar.settings }).click();
-  await expect(page.getByRole("heading", { level: 1, name: settings.title })).toBeVisible();
+  await expect(page.getByRole("dialog", { name: "設定" })).toBeVisible();
   // The settings leg has to carry the id too, or the way back has nothing to resume.
   await expect(page).toHaveURL(new RegExp(`[?&]session=${SESSION_ID}(&|$)`, "u"));
 
-  await page.getByRole("link", { name: settings.backToChat }).click();
-  await expect(page).toHaveURL(new RegExp(`[?&]session=${SESSION_ID}(&|$)`, "u"));
+  /* The modal dialog makes its backdrop inert, so the static back link is
+   * not an interactive surface while settings is open — closing the dialog
+   * through its own close control is the visitor's way back, and the hosted
+   * view navigates to the same session-carrying conversation URL. */
+  const settingsDialog = page.getByRole("dialog", { name: "設定" });
+  await settingsDialog.getByRole("button", { name: "閉じる" }).click();
+  await expect(settingsDialog).toBeHidden();
+  await expect(page).toHaveURL(new RegExp(`/chat[?][^#]*session=${SESSION_ID}(&|$)`, "u"));
   await solveTurnstileEntry(page);
   await expect(page.getByText(FIRST_TURN)).toBeVisible();
   await expect(page.locator(".chat-message--user").getByText("ユーフォ", { exact: true })).toBeVisible();
