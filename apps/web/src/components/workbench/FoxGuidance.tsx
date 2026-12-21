@@ -1,0 +1,44 @@
+/**
+ * `FoxGuidance` — the calm status strip of the fox concierge. Pure props:
+ * the host maps the session stage plus saving/error posture into one
+ * guidance key and the strip renders it as a quiet `role="status"` line —
+ * vermilion only while the fox is working, ink-quiet at rest, never an
+ * alarm colour for ordinary progress.
+ */
+
+import { cn } from "../../lib/utils";
+import type { GuidanceKey, WorkbenchCopy } from "./workbench-copy";
+
+export type FoxGuidanceTone = "quiet" | "working" | "alert";
+
+export type FoxGuidanceProps = Readonly<{
+  guidance: GuidanceKey;
+  copy: WorkbenchCopy;
+  className?: string;
+}>;
+
+export function foxGuidanceToneOf(guidance: GuidanceKey): FoxGuidanceTone {
+  if (guidance === "guidanceError") return "alert";
+  if (guidance === "guidanceIdle" || guidance === "guidanceDraftReady") return "quiet";
+  return "working";
+}
+
+function toneClasses(tone: FoxGuidanceTone): string {
+  if (tone === "working") return "bg-inari/90 text-on-inari";
+  if (tone === "alert") return "bg-negative/85 text-on-inari";
+  return "bg-surface-subtle text-ink-secondary";
+}
+
+function guidanceLabel(copy: WorkbenchCopy, guidance: GuidanceKey): string {
+  return copy[guidance];
+}
+
+export function FoxGuidance({ guidance, copy, className }: FoxGuidanceProps) {
+  const tone = foxGuidanceToneOf(guidance);
+  return (
+    <div role="status" aria-label={copy.guidanceStatusLabel} className={cn("flex items-center gap-2 px-4 py-2 text-caption", className)}>
+      <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", toneClasses(tone))} />
+      <span className="text-ink-secondary">{guidanceLabel(copy, guidance)}</span>
+    </div>
+  );
+}

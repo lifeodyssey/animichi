@@ -1,9 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ChatPage } from "../features/chat/ChatPage";
-import { ChatEntryGate } from "../features/chat/ChatEntryGate";
+import { ChatWorkbenchRouteView } from "../components/workbench/ChatWorkbenchRouteView";
 import { parseChatSearch } from "../features/chat/search";
 import { useSplashRelease } from "../features/splash/splash-release";
-import { LocaleProvider } from "../i18n/LocaleProvider";
 
 export const Route = createFileRoute("/chat")({
   validateSearch: parseChatSearch,
@@ -11,15 +9,11 @@ export const Route = createFileRoute("/chat")({
 });
 
 /** Chat is the mobile hand-off destination, so painting it is what releases the
- * splash still covering `/` (owner 2026-08-23). Nothing else may be exported
- * from this file: the route splitter keeps only `component` out of the entry
- * chunk, and a second export would drag ChatPage back into it. */
+ * splash still covering `/` (owner 2026-08-23). The v4 workbench composition
+ * lives in `components/workbench/`; the raw search record rides along so
+ * FE-T3D's `bangumiId`/`pointIds` handoff reaches it without touching this file. */
 function ChatRoute() {
   useSplashRelease();
   const search = Route.useSearch();
-  return (
-    <LocaleProvider>
-      <ChatEntryGate><ChatPage search={search} /></ChatEntryGate>
-    </LocaleProvider>
-  );
+  return <ChatWorkbenchRouteView search={search} rawSearch={search} />;
 }
