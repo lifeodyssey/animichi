@@ -85,13 +85,37 @@ function TimetableStopRow({ stop, copy }: Readonly<{ stop: TimetableStop; copy: 
   );
 }
 
+function TotalSeparator() {
+  return <span aria-hidden="true" className="text-caption text-ink-secondary">·</span>;
+}
+
+function TotalsLegFigures({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  return (
+    <>
+      {data.totalTransitMinutes > 0 ? <MinuteFigure minutes={data.totalTransitMinutes} unit={copy.transitUnit} minutesUnit={copy.minutesUnit} /> : null}
+      {data.totalTransitMinutes > 0 && data.totalWalkMinutes > 0 ? <TotalSeparator /> : null}
+      {data.totalWalkMinutes > 0 ? <MinuteFigure minutes={data.totalWalkMinutes} unit={copy.walkUnit} minutesUnit={copy.minutesUnit} /> : null}
+    </>
+  );
+}
+
+/** The totals read in one even rhythm: the same `·` joins transit, walk and
+ * dwell — never a bar between two and bare space before the third. */
+function TotalsFigures({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  return (
+    <>
+      <TotalsLegFigures data={data} copy={copy} />
+      {data.totalTransitMinutes > 0 || data.totalWalkMinutes > 0 ? <TotalSeparator /> : null}
+      <span className="text-caption text-ink-secondary">{copy.dwellLabel} {minutesText(data.totalDwellMinutes, copy.minutesUnit)}</span>
+    </>
+  );
+}
+
 function TimetableTotals({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
-  const leg: TimetableLeg = { legIndex: -1, transitMinutes: data.totalTransitMinutes, walkMinutes: data.totalWalkMinutes };
   return (
     <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline pt-3">
       <span className="text-caption font-semibold text-ink">{copy.totalLabel}</span>
-      <LegStrip leg={leg} copy={copy} />
-      <span className="text-caption text-ink-secondary">{copy.dwellLabel} {minutesText(data.totalDwellMinutes, copy.minutesUnit)}</span>
+      <TotalsFigures data={data} copy={copy} />
     </div>
   );
 }
@@ -145,12 +169,20 @@ function TimetableBody(props: SavedRouteTimetableViewProps) {
   return <TimetableContent data={props.data} copy={props.copy} />;
 }
 
-export function SavedRouteTimetableView(props: SavedRouteTimetableViewProps) {
+function TimetableColumn(props: SavedRouteTimetableViewProps) {
   return (
-    <div className={cn("flex w-full flex-col gap-4", props.className)}>
+    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
       <TimetableHeader data={props.data} copy={props.copy} />
       <TimetableBody {...props} />
       <TimetableActions copy={props.copy} onOpenWalk={props.onOpenWalk} onShare={props.onShare} />
+    </div>
+  );
+}
+
+export function SavedRouteTimetableView(props: SavedRouteTimetableViewProps) {
+  return (
+    <div className={cn("flex min-h-[100dvh] w-full flex-col bg-washi text-ink", props.className)}>
+      <TimetableColumn {...props} />
     </div>
   );
 }

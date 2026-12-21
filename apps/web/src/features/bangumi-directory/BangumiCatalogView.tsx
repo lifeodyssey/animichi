@@ -47,15 +47,17 @@ function CatalogEntryMeta({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry
   );
 }
 
-const CARD_FRAME =
-  "ui-tap v4-focus-ring flex w-full flex-col gap-2 rounded-2xl border border-hairline bg-surface px-4 py-3 text-left"
+/* Kyoto washi rows are flat: one hairline-divided column, no nested card
+ * boxes — the works carry the rhythm, not the chrome. */
+const ROW_FRAME =
+  "ui-tap v4-focus-ring flex w-full flex-col gap-1 px-1 py-3 text-left"
   + " transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none"
   + " hover:bg-surface-subtle active:bg-surface-subtle";
 
 function CatalogEntryCard({ entry, copy, onOpenBangumi }: EntryCardProps) {
   return (
     <li>
-      <button type="button" onClick={() => { onOpenBangumi(entry.bangumiId); }} className={CARD_FRAME}>
+      <button type="button" onClick={() => { onOpenBangumi(entry.bangumiId); }} className={ROW_FRAME}>
         <span className="flex items-center gap-3"><HueAccent hueDegrees={entry.hueDegrees} /><CatalogEntryTitle entry={entry} /></span>
         <CatalogEntryMeta entry={entry} copy={copy} />
       </button>
@@ -65,7 +67,7 @@ function CatalogEntryCard({ entry, copy, onOpenBangumi }: EntryCardProps) {
 
 function CatalogList({ entries, copy, onOpenBangumi }: Readonly<{ entries: readonly BangumiCatalogEntry[]; copy: DirectoryCopy; onOpenBangumi: (bangumiId: string) => void }>) {
   return (
-    <ul className="flex flex-col gap-3">
+    <ul className="flex flex-col divide-y divide-hairline border-y border-hairline">
       {entries.map((entry) => <CatalogEntryCard key={entry.bangumiId} entry={entry} copy={copy} onOpenBangumi={onOpenBangumi} />)}
     </ul>
   );
@@ -98,11 +100,16 @@ function SearchBox({ copy, query, onQueryChange }: Readonly<{ copy: DirectoryCop
   );
 }
 
+/* The page ground spans the whole viewport so no seam can appear below the
+ * content in either appearance; the editorial column is the calm centered
+ * reading measure inside it. */
 export function BangumiCatalogView(props: BangumiCatalogViewProps) {
   return (
-    <div className={cn("flex w-full flex-col gap-4", props.className)}>
-      <SearchBox copy={props.copy} query={props.query} onQueryChange={props.onQueryChange} />
-      <CatalogContent {...props} />
+    <div className={cn("flex min-h-[100dvh] w-full flex-col bg-washi text-ink", props.className)}>
+      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
+        <SearchBox copy={props.copy} query={props.query} onQueryChange={props.onQueryChange} />
+        <CatalogContent {...props} />
+      </div>
     </div>
   );
 }
