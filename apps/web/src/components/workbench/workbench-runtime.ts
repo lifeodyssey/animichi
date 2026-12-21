@@ -118,9 +118,9 @@ function unmountLazySurface(cell: LazyCell): void {
 
 /* A synchronous lazy port: the proxy exists the moment the ports bundle is
  * built, the real surface attaches behind it on first mount. A failed load
- * degrades the port to "failed" — the canvas surfaces that through its
- * status hint and keeps the accessible point list fully interactive instead
- * of breaking the workbench mount. */
+ * degrades the port to "failed" — subsequent map mutations drop quietly
+ * instead of throwing, so the workbench mount never breaks and the
+ * accessible point list next to the canvas stays fully interactive. */
 type Points = Parameters<MapSurfacePort["syncPoints"]>[0];
 
 function lazyHandlers(cell: LazyCell) {

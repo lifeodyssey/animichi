@@ -47,9 +47,9 @@ describe("the lazy map-surface proxy", () => {
   it("degrades to status failed when the chunk cannot load, without breaking the workbench mount", async () => {
     /* The pmtiles/maplibre chunks load when the canvas mounts, not with the
      * ports bundle: a network failure there degrades the port to "failed"
-     * (the canvas surfaces its failure hint and the accessible point list
-     * stays fully interactive), exactly as a basemap outage does, and calls
-     * against the degraded surface are no-ops rather than throws. */
+     * without throwing, exactly as a basemap outage does, so the workbench
+     * mount stays intact and the accessible point list keeps working while
+     * calls against the degraded surface drop quietly. */
     vi.doMock("../../../src/platform/map-surface/maplibre", () => { throw new Error("chunk offline"); });
     vi.resetModules();
     const runtime = await import("../../../src/components/workbench/workbench-runtime");
