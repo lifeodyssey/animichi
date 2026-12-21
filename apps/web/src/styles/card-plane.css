@@ -14,9 +14,7 @@
  * `.shiori-card--poster-fallback`'s
  * export gradient, and the expanded route sheet's flattened card. */
 @layer components {
-  .anime-card,
   .chat-card,
-  .route-card,
   .shiori-card,
   .settings-byok__card {
     overflow: hidden;

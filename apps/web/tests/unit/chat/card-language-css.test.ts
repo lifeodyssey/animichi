@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import chatCss from "../../../src/styles/chat.css?raw";
 import globalsCss from "../../../src/styles/globals.css?raw";
-import pressCss from "../../../src/styles/press-3d.css?raw";
 import { contrastRatio, lastRuleDeclaration, parseBlockTokens, parseTokens, ruleDeclaration, tokenValue } from "../stylesheet-probe";
 
 const day = parseTokens(globalsCss);
@@ -86,7 +85,6 @@ describe("§4.3 pill label: one geometry, many grounds", () => {
 describe("§4.2 Animal Button press: no legacy selector overrides the library", () => {
   it.each(RETIRED_CHAT_PRESS_SELECTORS)("retires the custom %s press rules", (selector) => {
     expect(chatCss).not.toContain(selector);
-    expect(pressCss).not.toContain(selector);
   });
 
   it("loads the Animal Island class layer before app chat styles", () => {

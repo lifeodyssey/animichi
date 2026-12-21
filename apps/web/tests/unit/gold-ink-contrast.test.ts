@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import chatCss from "../../src/styles/chat.css?raw";
 import globalsCss from "../../src/styles/globals.css?raw";
-import routeCss from "../../src/styles/route-detail.css?raw";
 import shioriCss from "../../src/styles/shiori.css?raw";
 import {
   contrastRatio,
@@ -54,7 +53,7 @@ describe("the gold family has one ledge colour, not one per feature", () => {
   });
 
   it("is the only declaration of that step — no skin keeps a private copy", () => {
-    for (const sheet of [routeCss, shioriCss]) {
+    for (const sheet of [shioriCss]) {
       expect(sheet).not.toContain("#d9a412");
       expect(sheet).toContain("var(--color-gold-deep)");
     }

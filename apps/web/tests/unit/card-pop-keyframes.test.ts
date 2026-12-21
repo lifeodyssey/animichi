@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
-import animeCss from "../../src/styles/anime.css?raw";
 import cardPlaneCss from "../../src/styles/card-plane.css?raw";
 import chatCss from "../../src/styles/chat.css?raw";
 import globalsCss from "../../src/styles/globals.css?raw";
-import routeCss from "../../src/styles/route-detail.css?raw";
 import shioriCss from "../../src/styles/shiori.css?raw";
 import { atRuleBody } from "./stylesheet-probe";
 
@@ -22,8 +20,6 @@ describe("shared cardPop keyframes", () => {
   });
 
   it.each([
-    ["anime", animeCss],
-    ["route-detail", routeCss],
     ["shiori", shioriCss],
     ["chat", chatCss],
   ])("leaves %s.css restating neither the frames nor the entry", (_name, css) => {

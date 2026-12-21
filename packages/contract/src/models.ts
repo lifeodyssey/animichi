@@ -95,9 +95,31 @@ export const AnimeSampleItinerary = z.object({
 export type AnimeSampleItinerary = z.infer<typeof AnimeSampleItinerary>;
 
 /**
- * The public anime overview payload: bubble aggregation, 名場面 ranking, and
- * sample itineraries for one work. Exposed anonymously (catalog's first public
- * surface) — every field is derived from already-public catalog data.
+ * One directory row for the public `/anime/$bangumiId` Point directory: the
+ * display facts of one published Point of the work, in scene order. Unlike
+ * `AnimeScene` (a co-located cluster ranked by shots) this is one row per
+ * Point, so a long work carries the full browsable directory on the same
+ * anonymous read; the projection is bounded server-side (`MAX_DIRECTORY_POINTS`).
+ */
+export const BangumiDirectoryPoint = z.object({
+  id: z.string(),
+  name: z.string(),
+  screenshot_url: z.string().nullable(),
+  episode: z.number().int().nullable(),
+  time_seconds: z.number().int().nullable(),
+  lat: Latitude,
+  lng: Longitude,
+  city: z.string().optional(),
+  origin: z.string().optional(),
+  origin_url: HttpUrl.optional(),
+});
+export type BangumiDirectoryPoint = z.infer<typeof BangumiDirectoryPoint>;
+
+/**
+ * The public anime overview payload: bubble aggregation, 名場面 ranking,
+ * sample itineraries and the full Point directory for one work. Exposed
+ * anonymously (catalog's first public surface) — every field is derived from
+ * already-public catalog data.
  */
 export const AnimeOverview = z.object({
   bangumi_id: z.string(),
@@ -105,6 +127,10 @@ export const AnimeOverview = z.object({
   circles: z.array(AnimeOverviewCircle),
   scenes: z.array(AnimeScene),
   sample_itineraries: z.array(AnimeSampleItinerary),
+  // Additive wire evolution (FE-T3D): optional so the response stays backward
+  // compatible for readers pinned to the pre-directory document; the catalog
+  // projection always emits it.
+  points: z.array(BangumiDirectoryPoint).optional(),
 });
 export type AnimeOverview = z.infer<typeof AnimeOverview>;
 

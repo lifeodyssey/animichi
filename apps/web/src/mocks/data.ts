@@ -99,6 +99,13 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
       { id: "uji-keihan", name: "京阪宇治駅のホーム", screenshot_url: `${IMG}/landing/route-sangubashi.webp`, shot_count: 3, lat: 34.8917, lng: 135.8076, city: "宇治" },
     ],
     sample_itineraries: [{ region: "宇治", point_ids: ["uji-keihan", "uji-bridge", "uji-shrine", "uji-daikichiyama"] }],
+    points: [
+      { id: "uji-keihan", name: "京阪宇治駅のホーム", screenshot_url: `${IMG}/landing/route-sangubashi.webp`, episode: 1, time_seconds: 120, lat: 34.8917, lng: 135.8076, city: "宇治" },
+      { id: "uji-bridge", name: "宇治橋の夕景", screenshot_url: `${IMG}/landing/route-uji.webp`, episode: 1, time_seconds: 480, lat: 34.8913, lng: 135.8076, city: "宇治" },
+      { id: "uji-byodoin", name: "平等院鳳凰堂の参道", screenshot_url: `${IMG}/landing/route-suga.webp`, episode: 2, time_seconds: 200, lat: 34.8894, lng: 135.8077, city: "宇治" },
+      { id: "uji-shrine", name: "宇治神社の参道", screenshot_url: `${IMG}/landing/suga-shrine-anime-source.webp`, episode: 2, time_seconds: 620, lat: 34.8909, lng: 135.8073, city: "宇治" },
+      { id: "uji-daikichiyama", name: "大吉山の夜景", screenshot_url: `${IMG}/compare/real.jpg`, episode: 3, time_seconds: 90, lat: 34.8895, lng: 135.8072, city: "宇治" },
+    ],
   },
   "1001": {
     bangumi_id: "1001", points_length: 3,
@@ -111,6 +118,11 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
       { id: "tokyo-suga", name: "須賀神社の階段（東京）", screenshot_url: `${IMG}/landing/suga-shrine-anime-source.webp`, shot_count: 6, lat: 35.6852, lng: 139.7195, city: "東京" },
     ],
     sample_itineraries: [{ region: "飛騨", point_ids: ["hida-station", "hida-suga"] }],
+    points: [
+      { id: "hida-station", name: "飛騨古川駅", screenshot_url: null, episode: 1, time_seconds: 300, lat: 36.2381, lng: 137.1863, city: "飛騨" },
+      { id: "hida-suga", name: "須賀神社の階段（飛騨）", screenshot_url: `${IMG}/landing/suga-shrine-reality-perspective-v2.webp`, episode: 1, time_seconds: 540, lat: 36.2401, lng: 137.1846, city: "飛騨" },
+      { id: "tokyo-suga", name: "須賀神社の階段（東京）", screenshot_url: `${IMG}/landing/suga-shrine-anime-source.webp`, episode: 2, time_seconds: 60, lat: 35.6852, lng: 139.7195, city: "東京" },
+    ],
   },
   "1002": {
     bangumi_id: "1002", points_length: 2,
@@ -120,6 +132,10 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
     ],
     scenes: [{ id: "kagoshima-bridge", name: "大三橋の朝", screenshot_url: `${IMG}/landing/route-sangubashi.webp`, shot_count: 4, lat: 31.5966, lng: 130.5571, city: "鹿児島" }],
     sample_itineraries: [{ region: "九州", point_ids: ["kagoshima-bridge", "munakata-shrine"] }],
+    points: [
+      { id: "kagoshima-bridge", name: "大三橋の朝", screenshot_url: `${IMG}/landing/route-sangubashi.webp`, episode: 1, time_seconds: 150, lat: 31.5966, lng: 130.5571, city: "鹿児島" },
+      { id: "munakata-shrine", name: "宗像大社", screenshot_url: null, episode: 1, time_seconds: 700, lat: 33.8307, lng: 130.5146, city: "福岡" },
+    ],
   },
   "1003": {
     bangumi_id: "1003", points_length: 2,
@@ -129,6 +145,10 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
     ],
     scenes: [{ id: "toyosato-school", name: "旧豊郷小学校", screenshot_url: `${IMG}/compare/real.jpg`, shot_count: 3, lat: 35.2267, lng: 136.2422, city: "滋賀" }],
     sample_itineraries: [{ region: "近畿", point_ids: ["toyosato-school", "kyoto-kamo"] }],
+    points: [
+      { id: "toyosato-school", name: "旧豊郷小学校", screenshot_url: `${IMG}/compare/real.jpg`, episode: 1, time_seconds: 200, lat: 35.2267, lng: 136.2422, city: "滋賀" },
+      { id: "kyoto-kamo", name: "鴨川デルタ", screenshot_url: null, episode: 1, time_seconds: 800, lat: 35.0047, lng: 135.7709, city: "京都" },
+    ],
   },
 };
 

@@ -154,11 +154,9 @@ every boundary schema.
   utilities (auth, byok, turnstile); it must never hold a feature's code twice.
 - Chat is single-homed (consolidated in #842): its pure logic lives in
   `src/features/chat/lib/` — do NOT recreate a `chat` directory under `src/lib/`.
-- `route-detail` is single-homed too: `src/features/route-detail/` holds its components, hooks and
-  `lib/` — do NOT recreate a `route-detail` directory under `src/lib/` or `src/components/`.
-- A saved route's plan (map and stops) is drawn by the chat route card's own parts
-  (`src/features/chat/components/SavedRoutePlan.tsx`). Neither feature imports the other: the route
-  file `src/routes/routes/$routeId.tsx` hands the plan to `RouteDetailView` as its children.
+- The Bangumi directory is single-homed too: `src/features/bangumi-directory/` holds the `/anime`
+  catalog, the `/anime/$bangumiId` Point directory and the `/routes/$routeId` SavedRoute timetable —
+  do NOT recreate a `route-detail` or `anime` directory under `src/lib/` or `src/components/`.
 
 ## Key files + entrypoints
 

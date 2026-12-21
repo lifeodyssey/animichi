@@ -15,6 +15,7 @@
 
 import type { ClusterablePoint, LocationCluster } from "../clustering/cluster";
 import { haversine } from "../geo";
+import { legSplit } from "./catalog-itinerary-planner";
 import type { Pacing, TimedItinerary, TimedStop, TransitLeg } from "../../types";
 
 /**
@@ -45,21 +46,10 @@ export interface Origin {
 
 type NonEmpty<T> = [T, ...T[]];
 
-/** Typical walking speed in metres per minute. */
-const WALKING_SPEED_M_PER_MIN = 80;
-/** Straight-line to walking-route distance multiplier. */
-const WALK_DETOUR_COEFFICIENT = 1.3;
-
 const DWELL_MULTIPLIERS: Record<Pacing, number> = {
   chill: 1.5,
   normal: 1,
   packed: 0.6,
-};
-
-const TRANSIT_BUFFERS: Record<Pacing, number> = {
-  chill: 1.2,
-  normal: 1,
-  packed: 0.8,
 };
 
 const VALID_PACING: ReadonlySet<string> = new Set(["chill", "normal", "packed"]);
@@ -200,13 +190,18 @@ function makeStop(cluster: LocationCluster, arrive: string, dwell: number): Time
   };
 }
 
-/** Build the walk leg from `from` to `to`, given the pacing buffer. */
-function makeWalkLeg(from: LocationCluster, to: LocationCluster, buffer: number): TransitLeg {
+/** Build the leg from `from` to `to`. The mode is the leg-split law the v2
+ * planner already commits to: a hop within walking range is walked, a hop
+ * beyond it is a transit ride — so a saved route that crosses a city never
+ * reports its train distance as a walk. The pacing buffers inside the split
+ * are the Python-pinned values, so the minute maths do not move. */
+function makeLeg(from: LocationCluster, to: LocationCluster, pacing: Pacing): TransitLeg {
   const dist = haversine(from.centerLat, from.centerLng, to.centerLat, to.centerLng);
-  const estimate = (dist * WALK_DETOUR_COEFFICIENT) / WALKING_SPEED_M_PER_MIN;
+  const split = legSplit(from, to, pacing);
+  const mode = split.transitMinutes > 0 ? "transit" : "walk";
   return {
-    from_id: from.clusterId, to_id: to.clusterId, mode: "walk",
-    duration_minutes: Math.max(1, pyRound(estimate * buffer)), distance_m: pyRound(dist, 1),
+    from_id: from.clusterId, to_id: to.clusterId, mode,
+    duration_minutes: Math.max(split.transitMinutes, split.walkMinutes), distance_m: pyRound(dist, 1),
   };
 }
 
@@ -255,7 +250,7 @@ function assembleItinerary(
   pacing: Pacing,
 ): TimedItinerary {
   const acc = startAccumulator(ordered[0], startTime, pacing);
-  for (const next of ordered.slice(1)) appendCluster(acc, next, pacing, TRANSIT_BUFFERS[pacing]);
+  for (const next of ordered.slice(1)) appendCluster(acc, next, pacing);
   return finalizeItinerary(acc.stops, acc.legs, acc.totalDistance, startTime, pacing);
 }
 
@@ -265,8 +260,8 @@ function startAccumulator(first: LocationCluster, startTime: string, pacing: Pac
 }
 
 /** Append one cluster, including the inbound leg and its timed stop. */
-function appendCluster(acc: ItineraryAccumulator, next: LocationCluster, pacing: Pacing, buffer: number): void {
-  const leg = makeWalkLeg(acc.current, next, buffer);
+function appendCluster(acc: ItineraryAccumulator, next: LocationCluster, pacing: Pacing): void {
+  const leg = makeLeg(acc.current, next, pacing);
   const arrive = addMinutes(acc.currentStop.depart, leg.duration_minutes);
   const stop = makeStop(next, arrive, computeDwellMinutes(next.photoCount, pacing));
   acc.totalDistance += distTo(next, acc.current.centerLat, acc.current.centerLng);
