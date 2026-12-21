@@ -103,7 +103,7 @@ describe("walk controller reload and connectivity contracts", () => {
     await flushAsync();
     expect(controller.snapshot().clusters).toHaveLength(3);
     expect(controller.snapshot().selection?.pointId).toBe("point-keihan-uji");
-    expect(controller.snapshot().draftId).toBe("draft-walk-test");
+    expect(controller.snapshot().draftId).toBe("route-walk-test");
     controller.dispose();
   });
 

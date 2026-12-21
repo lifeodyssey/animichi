@@ -106,9 +106,15 @@ describe("FieldWalkSurface proximity and stops", () => {
 });
 
 describe("FieldWalkSurface hero states", () => {
-  it("renders loading while the session has no clusters and no error", () => {
+  it("renders loading while hydration is in flight with no clusters and no error", () => {
+    render(<FieldWalkSurface {...propsOf({ view: sessionViewOf({ clusters: [] }), walk: walkOf({ hydrating: true }) })} />);
+    expect(screen.getByRole("status").textContent).toContain("読み込み中");
+  });
+
+  it("does not render loading once hydration settles with no clusters", () => {
     render(<FieldWalkSurface {...propsOf({ view: sessionViewOf({ clusters: [] }) })} />);
-    expect(screen.getByRole("status")).toBeTruthy();
+    expect(screen.queryByText(/読み込み中/u)).toBeNull();
+    expect(screen.getByText(/くらべる写真がありません/u)).toBeTruthy();
   });
 
   it("renders the error state with a retry that calls back", async () => {
@@ -122,6 +128,25 @@ describe("FieldWalkSurface hero states", () => {
     const emptyCluster = { ...clusterOfUjiBridge(), anchorPoint: { ...clusterOfUjiBridge().anchorPoint, screenshot_url: "" } };
     render(<FieldWalkSurface {...propsOf({ view: sessionViewOf({ clusters: [emptyCluster] }) })} />);
     expect(screen.getByText(/くらべる写真がありません/u)).toBeTruthy();
+  });
+
+});
+
+describe("FieldWalkSurface photo wiring", () => {
+  it("renders no photo-capture button when the walk has no selected stop", () => {
+    render(<FieldWalkSurface {...propsOf({ view: sessionViewOf({ clusters: [] }), walk: walkOf({ selection: undefined }) })} />);
+    expect(screen.queryByText("現地の写真を撮る")).toBeNull();
+    expect(screen.queryByText("写真を撮り直す")).toBeNull();
+  });
+
+  it("scopes the capture label to the selected stop — stop 2 without a photo still offers capture", () => {
+    const photos = { "point-uji-bridge": "blob:field" };
+    render(<FieldWalkSurface {...propsOf({ walk: walkOf({ fieldPhotoUrls: photos, selection: { pointId: "point-uji-bridge" } }) })} />);
+    expect(screen.getByText("写真を撮り直す")).toBeTruthy();
+    cleanup();
+    render(<FieldWalkSurface {...propsOf({ walk: walkOf({ fieldPhotoUrls: photos, selection: { pointId: "point-keihan-uji" } }) })} />);
+    expect(screen.queryByText("写真を撮り直す")).toBeNull();
+    expect(screen.getByText("現地の写真を撮る")).toBeTruthy();
   });
 
   it("passes the field photo object URL into the compare frame", () => {

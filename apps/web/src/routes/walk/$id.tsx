@@ -4,23 +4,26 @@ import { createBrowserShareExportAdapter, createEdgeHttpWorkbenchGateway, create
 import { FieldWalkRouteView } from "../../components/field-walk/FieldWalkRouteView";
 import { browserConnectivity, browserObjectUrls } from "../../components/field-walk/lib/walk-deps";
 import type { WalkRouteDeps } from "../../components/field-walk/lib/walk-deps";
+import { browserWalkSnapshotStore, createWalkRouteLoader } from "../../components/field-walk/lib/walk-route-loader";
+import { liveRouteDetailPort } from "../../features/route-detail/hooks";
 import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
 
 export const Route = createFileRoute("/walk/$id")({ component: WalkRoute });
 
-/* The deps bundle is memoized per mount: the seams it assembles are
- * identity-stable for the controller's effect lifecycle, and the connectivity
- * seam attaches its window listeners only inside `subscribe` (B2), so no
- * render-time listener ever leaks. */
+/* The loader is module-scoped: stateless over the live read port and the
+ * browser snapshot store, one instance serves every mount. */
+const LOAD_ROUTE = createWalkRouteLoader(liveRouteDetailPort, browserWalkSnapshotStore());
+
+function walkStorageDeps(): Pick<WalkRouteDeps, "workbench" | "guestStore" | "shareExport"> {
+  return { workbench: createEdgeHttpWorkbenchGateway(), guestStore: createIndexedDbGuestStore(), shareExport: createBrowserShareExportAdapter() };
+}
+
+function assembleWalkDeps(): WalkRouteDeps {
+  return { ...walkStorageDeps(), geo: BrowserGeoAdapter, connectivity: browserConnectivity(), objectUrls: browserObjectUrls(), loadRoute: LOAD_ROUTE };
+}
+
 function useWalkDeps(): WalkRouteDeps {
-  return useMemo(() => ({
-    workbench: createEdgeHttpWorkbenchGateway(),
-    guestStore: createIndexedDbGuestStore(),
-    shareExport: createBrowserShareExportAdapter(),
-    geo: BrowserGeoAdapter,
-    connectivity: browserConnectivity(),
-    objectUrls: browserObjectUrls(),
-  }), []);
+  return useMemo(assembleWalkDeps, []);
 }
 
 function WalkRouteContent() {

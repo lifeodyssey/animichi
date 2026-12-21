@@ -28,7 +28,7 @@ export function parseSeedClusters(clustersJson: string): readonly PointClusterVi
 function isClusterLike(value: unknown): value is PointClusterView {
   if (typeof value !== "object" || value === null) return false;
   const candidate = value as Record<string, unknown>;
-  return typeof candidate.groupId === "string" && typeof candidate.anchorPoint === "object" && candidate.anchorPoint !== null;
+  return typeof candidate.groupId === "string" && typeof candidate.anchorPoint === "object" && candidate.anchorPoint !== null && Array.isArray(candidate.memberPoints);
 }
 
 export function hydrationPatch(

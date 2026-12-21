@@ -14,7 +14,6 @@
  * the whole tunnel in the same frame, never a variant fork.
  */
 
-import { cn } from "../../../lib/utils";
 import { toriiGateFrames, toriiGateShapes, toriiMistFill, tunnelRoadPoints, TUNNEL_VIEWBOX_HEIGHT, TUNNEL_VIEWBOX_WIDTH } from "./torii-gates";
 import type { ToriiGateFrame, ToriiShape } from "./torii-gates";
 import type { WelcomePhase } from "./welcome-phase";
@@ -76,7 +75,7 @@ function WordmarkLockup({ copy }: Readonly<{ copy: WelcomeFrameCopy }>) {
  * over every part of the tunnel in both themes. */
 export function WelcomeFrame({ phase, copy, className }: WelcomeFrameProps) {
   return (
-    <div data-welcome-phase={phase} className={cn("relative h-full w-full overflow-hidden bg-washi", className)}>
+    <div data-welcome-phase={phase} className={className === undefined ? "relative h-full w-full overflow-hidden bg-washi" : `relative h-full w-full overflow-hidden bg-washi ${className}`}>
       <div className="absolute inset-0"><ToriiTunnel alt={copy.toriiAlt} /></div>
       <div className="walk-portal-halo" aria-hidden="true" />
       <div className="absolute inset-x-0 bottom-16 flex items-center justify-center"><WordmarkLockup copy={copy} /></div>

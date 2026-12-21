@@ -18,7 +18,7 @@ import { clusterOfShrines, clusterOfStation, clusterOfUjiBridge, UJI_BRIDGE, UJI
 
 export { UJI_BRIDGE, UJI_SHRINE, KEIHAN_UJI_STATION };
 
-export const WALK_DRAFT_ID = "draft-walk-test";
+export const WALK_DRAFT_ID = "route-walk-test";
 export const WALK_ROUTE_ID = "route-walk-test";
 
 /** Scriptable connectivity: tests flip `setOnline` and fire the event. */

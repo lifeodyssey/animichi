@@ -1,9 +1,10 @@
 /**
- * Colocated trilingual copy of the field-walk composition and the Senbon
- * Torii welcome (ja/zh/en). Actionable copy is localized per locale;
- * Japanese proper nouns (place names, the wordmark, the hanko) stay Japanese
- * and carry `lang="ja"` at render. Lives inside the module so FE-T3B never
- * edits a shared copy file a sibling Wave-3 ticket owns.
+ * Colocated trilingual copy of the field-walk composition (ja/zh/en) — the
+ * walk bar, pills, switcher and capture labels. The Senbon Torii welcome
+ * copy lives in `welcome-copy.ts` so the splash never carries this table.
+ * Actionable copy is localized per locale; Japanese proper nouns stay
+ * Japanese and carry `lang="ja"` at render. Lives inside the module so
+ * FE-T3B never edits a shared copy file a sibling Wave-3 ticket owns.
  */
 
 export type WalkLocale = "ja" | "zh" | "en";
@@ -26,9 +27,6 @@ export const WALK_COPY = {
   distanceSuffix: { ja: "m", zh: "米", en: "m" },
   addFieldPhotoLabel: { ja: "現地の写真を撮る", zh: "拍摄实地照片", en: "Take a field photo" },
   replaceFieldPhotoLabel: { ja: "写真を撮り直す", zh: "重拍照片", en: "Retake the photo" },
-  wordmark: { ja: "あにみち", zh: "あにみち", en: "あにみち" },
-  welcomeTagline: { ja: "あの画面に、行こう。", zh: "あの画面に、行こう。", en: "あの画面に、行こう。" },
-  toriiAlt: { ja: "千本鳥居の参道", zh: "千本鸟居的参道", en: "The thousand torii gate path" },
   syncingLabel: { ja: "同期中", zh: "同步中", en: "Syncing" },
   walkProgressUnit: { ja: "巡礼済", zh: "已巡礼", en: "visited" },
 } as const satisfies Record<string, Record<WalkLocale, string>>;

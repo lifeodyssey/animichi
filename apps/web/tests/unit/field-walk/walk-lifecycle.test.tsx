@@ -13,7 +13,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { MockInstance } from "vitest";
 import { FieldWalkRouteView } from "../../../src/components/field-walk/FieldWalkRouteView";
 import { browserConnectivity } from "../../../src/components/field-walk/lib/walk-deps";
-import { flushAsync, makeWalkDeps, WALK_ROUTE_ID } from "./walk-fixtures";
+import { flushAsync, makeWalkDeps, walkClustersJson, WALK_ROUTE_ID } from "./walk-fixtures";
 
 afterEach(cleanup);
 
@@ -24,8 +24,13 @@ async function settle(): Promise<void> {
 describe("B1 — route switching disposes and recreates the controller", () => {
   it("disposes controller A and hydrates controller B fresh on /walk/A → /walk/B", async () => {
     const rig = makeWalkDeps();
+    /* Both route ids hydrate through the injected saved-route seam — the
+     * realistic signed-in mount — so the switch exercises a full dispose
+     * and recreate with clusters on both sides. */
+    const loadRoute = () => Promise.resolve({ title: "宇治巡礼", clusters: JSON.parse(walkClustersJson()) as never });
+    const deps = { ...rig.deps, loadRoute };
     const file = new File(["field"], "field.jpg", { type: "image/jpeg" });
-    const view = render(<FieldWalkRouteView routeId="route-a" deps={rig.deps} />);
+    const view = render(<FieldWalkRouteView routeId="route-a" deps={deps} />);
     await settle();
     expect(rig.connectivity.listenerCount()).toBe(1);
     const input = document.querySelector("input[type='file']");
@@ -34,7 +39,7 @@ describe("B1 — route switching disposes and recreates the controller", () => {
     fireEvent.change(input, { target: { files: [file] } });
     await settle();
     expect(Object.keys(rig.objectUrls.revoked)).toHaveLength(0);
-    view.rerender(<FieldWalkRouteView routeId={WALK_ROUTE_ID} deps={rig.deps} />);
+    view.rerender(<FieldWalkRouteView routeId={WALK_ROUTE_ID} deps={deps} />);
     await settle();
     /* controller A is gone: its connectivity subscription dropped and the object
      * URL it minted for route A's photo was revoked at disposal. */

@@ -143,12 +143,12 @@ describe("walk controller deeper branch paths", () => {
 
   it("hydrates empty selection when the draft carries no valid clusters", async () => {
     const base = makeWalkDeps();
-    const corrupt = { draftId: "d", createdAt: "2026-01-01T00:00:00.000Z", pointIds: [], clustersJson: "not json at all" };
+    const corrupt = { draftId: "route-walk-test", createdAt: "2026-01-01T00:00:00.000Z", pointIds: [], clustersJson: "not json at all" };
     const store = cloneWithOverride(base.guestStore, { readDraft: () => Promise.resolve(corrupt) });
     const controller = createWalkController({ routeId: WALK_ROUTE_ID, deps: { ...base.deps, guestStore: store } });
     await flushAsync();
     expect(controller.snapshot().clusters).toEqual([]);
-    expect(controller.snapshot().draftId).toBe("d");
+    expect(controller.snapshot().draftId).toBe("route-walk-test");
     controller.dispose();
   });
 

@@ -11,6 +11,8 @@
 
 import type { PointClusterView } from "../../../features/itinerary-session/contract";
 import { enqueueOfflineCheckIn, replayCheckInOutbox } from "../../../features/itinerary-session/outbox";
+import { readWalkStore } from "./walk-hydration";
+import type { StoreRead } from "./walk-hydration";
 import { deviceIdOf, hydrationPatch, mintEntryId, outboxPatch, parseSeedClusters, withoutPoint } from "./walk-ledger";
 export { sessionViewOf } from "./walk-ledger";
 import { stripExif } from "../../../platform/share/exif-strip";
@@ -178,27 +180,17 @@ class WalkControllerImpl implements WalkController {
    * rolls its stamp back honestly. */
   private async hydrate(): Promise<void> {
     this.hydrationInFlight = true;
-    const read = await this.readStoreSnapshot();
+    const read = await readWalkStore(this.options.routeId, this.options.deps);
     this.hydrationInFlight = false;
     if (this.disposed) return;
     this.hydrated = true;
-    this.applyHydration(read.draft?.clustersJson, read.draft?.draftId, read.outbox, read.failed);
+    this.applyHydration(read, read.failed);
     if (this.state.online) this.enqueueSync();
   }
 
-  private async readStoreSnapshot(): Promise<{ draft: Awaited<ReturnType<WalkRouteDeps["guestStore"]["readDraft"]>>; outbox: readonly OfflineCheckInEntry[]; failed: boolean }> {
-    try {
-      const draft = await this.options.deps.guestStore.readDraft();
-      const outbox = await this.options.deps.guestStore.readCheckInOutbox();
-      return { draft, outbox, failed: false };
-    } catch {
-      return { draft: undefined, outbox: [], failed: true };
-    }
-  }
-
-  private applyHydration(clustersJson: string | undefined, draftId: string | undefined, outbox: readonly OfflineCheckInEntry[], failed: boolean): void {
-    const clusters = clustersJson === undefined ? [] : parseSeedClusters(clustersJson);
-    const patch = hydrationPatch(this.state, clusters, draftId, outbox);
+  private applyHydration(read: StoreRead, failed: boolean): void {
+    const clusters = read.clustersJson === undefined ? [] : parseSeedClusters(read.clustersJson);
+    const patch = hydrationPatch(this.state, clusters, read.draftId, read.outbox);
     this.commit({ ...patch, phase: "ready", hydrating: false, hydrationFailed: failed });
   }
 
@@ -257,10 +249,19 @@ class WalkControllerImpl implements WalkController {
     this.commit(outboxPatch(this.state, remaining));
   }
 
+  /* `isDisposed` reads through an accessor on purpose: every post-await
+   * boundary in this class must evaluate the LIVE field, and direct field
+   * reads invite flow analysis to narrow a mutable owner flag to `false`. */
+  private isDisposed(): boolean {
+    return this.disposed;
+  }
+
   private async performShare(pointId: string): Promise<void> {
     const photo = await this.sharePhoto(pointId);
+    if (this.isDisposed()) return;
     const title = this.pointName(pointId);
     const card = await this.options.deps.shareExport.exportCard({ draftId: this.state.draftId ?? "", title, sanitizedPhotoBlob: photo });
+    if (this.isDisposed()) return;
     await this.options.deps.shareExport.shareCard(card, title);
   }
 

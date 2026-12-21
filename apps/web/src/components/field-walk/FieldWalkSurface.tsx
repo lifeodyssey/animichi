@@ -130,8 +130,7 @@ function StopSwitcher({ view, walk, handlers, locale }: Readonly<{ view: Itinera
   );
 }
 
-function PhotoPickButton({ walk, locale, inputRef }: Readonly<{ walk: WalkSurfaceState; locale: WalkLocale; inputRef: RefObject<HTMLInputElement | null> }>) {
-  const hasPhoto = Object.keys(walk.fieldPhotoUrls).length > 0;
+function PhotoPickButton({ locale, inputRef, hasPhoto }: Readonly<{ locale: WalkLocale; inputRef: RefObject<HTMLInputElement | null>; hasPhoto: boolean }>) {
   const label = hasPhoto ? walkCopy("replaceFieldPhotoLabel", locale) : walkCopy("addFieldPhotoLabel", locale);
   const openPicker = (): void => inputRef.current?.click();
   return <button type="button" onClick={openPicker} className="ui-tap v4-focus-ring inline-flex items-center gap-1.5 rounded-full border border-hairline bg-washi px-3 text-caption font-medium text-ink active:bg-surface-subtle">{label}</button>;
@@ -192,8 +191,14 @@ function ComparePostcard({ cluster, view, walk, locale, handlers }: Readonly<{ c
   return postcardCompareNode(point, walk, view, locale, handlers, stampFlagsOf(point.id, walk));
 }
 
-function mainRowOf(locale: WalkLocale, walk: WalkSurfaceState, inputRef: RefObject<HTMLInputElement | null>): ReactNode {
-  return <div className="flex items-center justify-end px-1 pt-1"><PhotoPickButton walk={walk} locale={locale} inputRef={inputRef} /></div>;
+/* The capture button belongs to ONE selected stop: an empty walk has no
+ * stop to file the photo under, and a photo taken on stop 1 must never
+ * relabel stop 2's button — `hasPhoto` is the selected point's own URL. */
+function mainRowOf(view: ItinerarySessionView, locale: WalkLocale, walk: WalkSurfaceState, inputRef: RefObject<HTMLInputElement | null>): ReactNode {
+  const cluster = selectedCluster(view, walk.selection);
+  if (cluster === undefined) return null;
+  const hasPhoto = walk.fieldPhotoUrls[cluster.anchorPoint.id] !== undefined;
+  return <div className="flex items-center justify-end px-1 pt-1"><PhotoPickButton locale={locale} inputRef={inputRef} hasPhoto={hasPhoto} /></div>;
 }
 
 function SurfaceMain(props: FieldWalkSurfaceProps) {
@@ -201,7 +206,7 @@ function SurfaceMain(props: FieldWalkSurfaceProps) {
   return (
     <main className="flex min-h-0 flex-1 flex-col gap-1 px-3 py-2">
       <HeroPostcard view={view} walk={walk} locale={locale} handlers={handlers} />
-      {mainRowOf(locale, walk, photoInputRef)}
+      {mainRowOf(view, locale, walk, photoInputRef)}
     </main>
   );
 }

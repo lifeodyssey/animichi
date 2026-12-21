@@ -135,6 +135,11 @@ describe("SenbonToriiWelcome rendering contracts", () => {
     vi.useRealTimers();
   });
 
+  it("carries a host className onto the frame root", () => {
+    const { container } = render(<SenbonToriiWelcome pinnedPhase="converged" className="host-extra" />);
+    expect(container.querySelector(".host-extra")).not.toBeNull();
+  });
+
   it("renders the wordmark, latin brand, title and tagline", () => {
     const { container } = render(<SenbonToriiWelcome />);
     expect(container.textContent).toContain("あにみち");

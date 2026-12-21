@@ -52,6 +52,39 @@ describe("walk controller share with a field photo", () => {
 
 });
 
+describe("walk controller share disposal boundaries", () => {
+  it("disposal mid-share never invokes shareCard — the export completes into silence", async () => {
+    const { deps, shareExport } = makeWalkDeps();
+    const controller = createWalkController({ routeId: WALK_ROUTE_ID, deps });
+    await flushAsync();
+    let exportGate: () => void = () => undefined;
+    shareExport.exportCard = () => new Promise<Blob>((resolve) => { exportGate = () => { resolve(new Blob(["card"], { type: "image/png" })); }; });
+    controller.share(UJI_BRIDGE.id);
+    await flushAsync(2);
+    controller.dispose();
+    exportGate();
+    await flushAsync();
+    expect(shareExport.sharedCards()).toHaveLength(0);
+  });
+
+  it("disposal before the photo resolves never even exports the card", async () => {
+    const { deps, shareExport } = makeWalkDeps();
+    const controller = createWalkController({ routeId: WALK_ROUTE_ID, deps });
+    await flushAsync();
+    controller.selectStop(UJI_BRIDGE.id);
+    controller.pickPhoto(new File([makeJpegWithExif().slice().buffer], "field.jpg", { type: "image/jpeg" }));
+    await flushAsync();
+    let exported = 0;
+    const original = shareExport.exportCard.bind(shareExport);
+    shareExport.exportCard = async (payload) => { exported += 1; return original(payload); };
+    controller.share(UJI_BRIDGE.id);
+    controller.dispose();
+    await flushAsync();
+    expect(exported).toBe(0);
+    expect(shareExport.sharedCards()).toHaveLength(0);
+  });
+});
+
 
 describe("walk controller draftless share", () => {
   it("shares with an empty draft id when no draft was ever persisted", async () => {

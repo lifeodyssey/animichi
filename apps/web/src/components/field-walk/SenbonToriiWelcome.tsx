@@ -14,14 +14,14 @@
 import { useMemo } from "react";
 import type { WelcomePhase } from "./lib/welcome-phase";
 import "./walk-frame.css";
-import type { WalkLocale } from "./lib/walk-copy";
-import { walkCopy } from "./lib/walk-copy";
+import type { WelcomeLocale } from "./lib/welcome-copy";
+import { WELCOME_TAGLINE, WELCOME_WORDMARK, welcomeToriiAlt } from "./lib/welcome-copy";
 import type { WelcomeFrameCopy } from "./lib/welcome-frame";
 import { WelcomeFrame } from "./lib/welcome-frame";
 import { useWelcomePhase } from "./lib/welcome-phase";
 
 export interface SenbonToriiWelcomeProps {
-  readonly locale?: WalkLocale;
+  readonly locale?: WelcomeLocale;
   /** Fires exactly once when the welcome settles at 900ms (instantly under reduced motion). */
   readonly onComplete?: () => void;
   /** Pin one static frame — no timers, no completion. Hosts whose own
@@ -33,13 +33,13 @@ export interface SenbonToriiWelcomeProps {
 }
 
 /** The lockup copy in one locale — proper nouns fixed in Japanese, marked at render. */
-export function welcomeFrameCopy(locale: WalkLocale): WelcomeFrameCopy {
+export function welcomeFrameCopy(locale: WelcomeLocale): WelcomeFrameCopy {
   return {
-    wordmark: walkCopy("wordmark", locale),
+    wordmark: WELCOME_WORDMARK,
     wordmarkLatin: "Animichi",
     pilgrimageTitle: "聖地巡礼",
-    tagline: walkCopy("welcomeTagline", locale),
-    toriiAlt: walkCopy("toriiAlt", locale),
+    tagline: WELCOME_TAGLINE,
+    toriiAlt: welcomeToriiAlt(locale),
   };
 }
 

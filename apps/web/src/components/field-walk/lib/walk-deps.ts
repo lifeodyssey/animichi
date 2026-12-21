@@ -7,6 +7,7 @@
  */
 
 import type { GeoPlatform, GuestStorePort, ShareExportPort, WorkbenchGatewayPort } from "../../../platform/ports";
+import type { WalkRouteLoader } from "./walk-route-loader";
 
 /** Browser connectivity as the walk bar consumes it. */
 export interface ConnectivitySource {
@@ -30,6 +31,9 @@ export interface WalkRouteDeps {
   readonly geo: GeoPlatform;
   readonly connectivity: ConnectivitySource;
   readonly objectUrls: ObjectUrlFactory;
+  /** Loads the owned saved route for `/walk/<saved-id>` — absent or
+   * answering `undefined` hands hydration to the validated guest draft. */
+  readonly loadRoute?: WalkRouteLoader;
   readonly now?: () => number;
   /** One-shot entry ids: stable per check-in, unique per tap. */
   readonly mintEntryId?: () => string;
