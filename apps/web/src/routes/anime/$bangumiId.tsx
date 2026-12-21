@@ -73,15 +73,23 @@ export const Route = createFileRoute("/anime/$bangumiId")({
   component: BangumiDetailRoute,
 });
 
+function PinnedDetail({ bangumiId, hl }: Readonly<{ bangumiId: string; hl: Locale | undefined }>) {
+  return (
+    <LocaleProvider pinned={hl}>
+      <main>
+        <BangumiDetailPage bangumiId={bangumiId} hueFor={bangumiHueFor} />
+      </main>
+    </LocaleProvider>
+  );
+}
+
+/* The page follows the language in force: `?hl=` when the URL pins one, the
+ * visitor's own language otherwise — the loader's locale only ever feeds the
+ * head, never the copy. */
 function BangumiDetailRoute() {
   useRegisterDirectorySw();
   const { bangumiId } = Route.useParams();
-  const { locale } = Route.useLoaderData();
-  return (
-    <main>
-      <BangumiDetailPage bangumiId={bangumiId} locale={locale} hueFor={bangumiHueFor} />
-    </main>
-  );
+  return <PinnedDetail bangumiId={bangumiId} hl={Route.useSearch().hl} />;
 }
 
 /* Error and pending surfaces read the visitor's language the same way the

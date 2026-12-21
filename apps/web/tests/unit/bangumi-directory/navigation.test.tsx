@@ -13,6 +13,7 @@ import { server } from "../../msw/node";
 import { animeOverviewHandler, fullOverviewFixture } from "../../msw/anime-overview";
 import { popularHandler } from "../../msw/popular";
 import { renderHome } from "../home/_render";
+import { Pinned } from "./_pinned";
 
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", async (orig) => ({
@@ -28,7 +29,7 @@ afterEach(() => {
 describe("catalog navigation", () => {
   it("opening a work navigates to its directory with the bangumi id", async () => {
     server.use(popularHandler);
-    renderHome(<BangumiCatalogPage locale="ja" hueFor={bangumiHueFor} />);
+    renderHome(<Pinned locale="ja"><BangumiCatalogPage hueFor={bangumiHueFor} /></Pinned>);
     fireEvent.click(await screen.findByText("Your Name"));
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ to: "/anime/$bangumiId", params: { bangumiId: "1" } }));
   });
@@ -37,7 +38,7 @@ describe("catalog navigation", () => {
 describe("the chat handoff navigation", () => {
   it("starting the itinerary carries the typed bangumiId and comma-joined selection", async () => {
     server.use(animeOverviewHandler);
-    renderHome(<BangumiDetailPage bangumiId={fullOverviewFixture.bangumi_id} locale="ja" hueFor={bangumiHueFor} />);
+    renderHome(<Pinned locale="ja"><BangumiDetailPage bangumiId={fullOverviewFixture.bangumi_id} hueFor={bangumiHueFor} /></Pinned>);
     const row = await screen.findByText("Suga Shrine Stairs");
     const button = row.closest("button");
     if (button === null) throw new Error("row button missing");

@@ -30,12 +30,17 @@ export const Route = createFileRoute("/anime/")({
   component: AnimeCatalogRoute,
 });
 
+/* The page follows the language in force: `?hl=` when the URL pins one, the
+ * visitor's own language otherwise — the loader's locale only ever feeds the
+ * head, never the copy. */
 function AnimeCatalogRoute() {
-  const { locale } = Route.useLoaderData();
+  const { hl } = Route.useSearch();
   return (
-    <main>
-      <BangumiCatalogPage locale={locale} hueFor={bangumiHueFor} />
-    </main>
+    <LocaleProvider pinned={hl}>
+      <main>
+        <BangumiCatalogPage hueFor={bangumiHueFor} />
+      </main>
+    </LocaleProvider>
   );
 }
 

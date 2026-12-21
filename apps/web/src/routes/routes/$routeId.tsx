@@ -32,15 +32,23 @@ export const Route = createFileRoute("/routes/$routeId")({
   component: TimetableRoute,
 });
 
+function PinnedTimetable({ routeId, hl }: Readonly<{ routeId: string; hl: Locale | undefined }>) {
+  return (
+    <LocaleProvider pinned={hl}>
+      <main>
+        <SavedRouteTimetablePage routeId={routeId} />
+      </main>
+    </LocaleProvider>
+  );
+}
+
+/* The timetable follows the language in force: `?hl=` when the URL pins one,
+ * the visitor's own language otherwise — the loader's locale never feeds copy. */
 function TimetableRoute() {
-  const { signedIn, locale, hl } = Route.useLoaderData();
+  const { signedIn, hl } = Route.useLoaderData();
   const { routeId } = Route.useParams();
   if (!signedIn) return <SavedRouteSignInRequired routeId={routeId} hl={hl} />;
-  return (
-    <main>
-      <SavedRouteTimetablePage routeId={routeId} locale={locale} />
-    </main>
-  );
+  return <PinnedTimetable routeId={routeId} hl={hl} />;
 }
 
 /** What the timetable shows when a read fails. A refusal for want of a

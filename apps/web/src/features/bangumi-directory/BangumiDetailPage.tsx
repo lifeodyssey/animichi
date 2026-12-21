@@ -12,6 +12,7 @@
 import { useNavigate } from "@tanstack/react-router";
 import { useCallback, useMemo, useState } from "react";
 import { useBangumiDirectory } from "../../api/hooks/use-bangumi-directory";
+import { useLocale } from "../../i18n/LocaleProvider";
 import { BangumiDetailView } from "./BangumiDetailView";
 import { directoryCopyFor } from "./copy";
 import { handoffSearchOf } from "./lib/handoff";
@@ -21,7 +22,6 @@ import type { DirectoryLocale, PointSelection } from "./lib/types";
 
 export type BangumiDetailPageProps = Readonly<{
   bangumiId: string;
-  locale: DirectoryLocale;
   /** The one canonical hue derivation, supplied by the route composition. */
   hueFor: HueDerivation;
 }>;
@@ -58,7 +58,10 @@ function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: Hue
   return { ...identity, ...selectionProps(rows, rawSelection, setSelection, onStartItinerary), ...scroll };
 }
 
-export function BangumiDetailPage({ bangumiId, locale, hueFor }: BangumiDetailPageProps) {
+/* The directory speaks the language in force — the provider the route pins,
+ * never a loader-time default, so a zh or en browser reads zh or en chrome. */
+export function BangumiDetailPage({ bangumiId, hueFor }: BangumiDetailPageProps) {
+  const locale = useLocale();
   const overview = useBangumiDirectory(bangumiId);
   const rows = useMemo(() => projectDirectoryRows(overview), [overview]);
   const [rawSelection, setSelection] = useState<readonly string[]>([]);

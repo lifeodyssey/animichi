@@ -14,20 +14,21 @@ import { server } from "../../msw/node";
 import { animeOverviewHandler, fullOverviewFixture } from "../../msw/anime-overview";
 import { popularHandler } from "../../msw/popular";
 import { renderHome } from "../home/_render";
+import { Pinned } from "./_pinned";
 
 afterEach(cleanup);
 
 describe("BangumiCatalogPage — the composed catalog", () => {
   it("lists the popular works the catalog returns, with point counts", async () => {
     server.use(popularHandler);
-    renderHome(<BangumiCatalogPage locale="ja" hueFor={bangumiHueFor} />);
+    renderHome(<Pinned locale="ja"><BangumiCatalogPage hueFor={bangumiHueFor} /></Pinned>);
     expect(await screen.findByText("Your Name")).toBeTruthy();
     expect(await screen.findByText("Euphonium")).toBeTruthy();
   });
 
   it("the visitor's filter narrows the rendered list without a new read", async () => {
     server.use(popularHandler);
-    renderHome(<BangumiCatalogPage locale="ja" hueFor={bangumiHueFor} />);
+    renderHome(<Pinned locale="ja"><BangumiCatalogPage hueFor={bangumiHueFor} /></Pinned>);
     await screen.findByText("Your Name");
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "euphonium" } });
     await waitFor(() => { expect(screen.queryByText("Your Name")).toBeNull(); });
@@ -38,13 +39,13 @@ describe("BangumiCatalogPage — the composed catalog", () => {
 describe("BangumiDetailPage — the composed directory", () => {
   it("renders the overview's directory rows in scene order", async () => {
     server.use(animeOverviewHandler);
-    renderHome(<BangumiDetailPage bangumiId={fullOverviewFixture.bangumi_id} locale="ja" hueFor={bangumiHueFor} />);
+    renderHome(<Pinned locale="ja"><BangumiDetailPage bangumiId={fullOverviewFixture.bangumi_id} hueFor={bangumiHueFor} /></Pinned>);
     expect(await screen.findByText("Suga Shrine Stairs")).toBeTruthy();
   });
 
   it("selecting rows accumulates the selection count the bar announces", async () => {
     server.use(animeOverviewHandler);
-    renderHome(<BangumiDetailPage bangumiId={fullOverviewFixture.bangumi_id} locale="ja" hueFor={bangumiHueFor} />);
+    renderHome(<Pinned locale="ja"><BangumiDetailPage bangumiId={fullOverviewFixture.bangumi_id} hueFor={bangumiHueFor} /></Pinned>);
     const row = await screen.findByText("Suga Shrine Stairs");
     const button = row.closest("button");
     if (button === null) throw new Error("row button missing");
@@ -133,7 +134,7 @@ describe("BangumiDetailPage — scroll memory across unmount and remount", () =>
     })));
     Object.defineProperty(HTMLDivElement.prototype, "clientHeight", { value: 560, configurable: true });
     try {
-      const first = renderHome(<BangumiDetailPage bangumiId="123" locale="ja" hueFor={bangumiHueFor} />);
+      const first = renderHome(<Pinned locale="ja"><BangumiDetailPage bangumiId="123" hueFor={bangumiHueFor} /></Pinned>);
       await screen.findByText("Shrine 0");
       const scroller = document.querySelector('[data-testid="point-directory-scroll"]');
       if (scroller === null) throw new Error("no scroll container");
@@ -141,7 +142,7 @@ describe("BangumiDetailPage — scroll memory across unmount and remount", () =>
       fireEvent.scroll(scroller);
       await waitFor(() => { expect(screen.queryByText("Shrine 40")).toBeTruthy(); });
       first.view.unmount();
-      renderHome(<BangumiDetailPage bangumiId="123" locale="ja" hueFor={bangumiHueFor} />);
+      renderHome(<Pinned locale="ja"><BangumiDetailPage bangumiId="123" hueFor={bangumiHueFor} /></Pinned>);
       await waitFor(() => { expect(screen.queryByText("Shrine 40")).toBeTruthy(); });
       // the restored mount never paints the cold-start top row
       expect(screen.queryByText("Shrine 0")).toBeNull();

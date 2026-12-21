@@ -16,6 +16,7 @@ import { usersSavedRoutesAllStagesHandler, savedRoute } from "../../msw/users";
 import { routePlanningItineraryHandler } from "../../msw/route-planning-itinerary";
 import { Component, Suspense, type ReactNode } from "react";
 import { renderHome } from "../home/_render";
+import { Pinned } from "./_pinned";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { makeQueryClient } from "../../../src/api/query-client";
 
@@ -106,13 +107,13 @@ describe("useVirtualRows — the scroll binding", () => {
 describe("SavedRouteTimetablePage — the composed timetable", () => {
   it("renders the route's stops through the two reads", async () => {
     server.use(usersSavedRoutesAllStagesHandler, routePlanningItineraryHandler);
-    renderHome(<SavedRouteTimetablePage routeId={savedRoute.id} locale="ja" />);
+    renderHome(<Pinned locale="ja"><SavedRouteTimetablePage routeId={savedRoute.id} /></Pinned>);
     expect(await screen.findByText(savedRoute.title)).toBeTruthy();
   });
 
   it("renders no walk CTA while /walk/$savedRouteId does not exist on main", async () => {
     server.use(usersSavedRoutesAllStagesHandler, routePlanningItineraryHandler);
-    renderHome(<SavedRouteTimetablePage routeId={savedRoute.id} locale="ja" />);
+    renderHome(<Pinned locale="ja"><SavedRouteTimetablePage routeId={savedRoute.id} /></Pinned>);
     await screen.findByText(savedRoute.title);
     expect(screen.queryByText("歩くモードで開く")).toBeNull();
   });
@@ -124,7 +125,7 @@ describe("SavedRouteTimetablePage — the composed timetable", () => {
       <QueryClientProvider client={makeQueryClient()}>
         <Boundary>
           <Suspense fallback={null}>
-            <SavedRouteTimetablePage routeId="99999999-9999-4999-8999-999999999999" locale="ja" />
+            <Pinned locale="ja"><SavedRouteTimetablePage routeId="99999999-9999-4999-8999-999999999999" /></Pinned>
           </Suspense>
         </Boundary>
       </QueryClientProvider>,

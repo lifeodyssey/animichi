@@ -8,7 +8,7 @@
 import { useSuspenseQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { listSavedRoutesOptions, planTimetableOptions } from "../../api/hooks/use-bangumi-directory";
-import type { Locale } from "../../i18n/locales";
+import { useLocale } from "../../i18n/LocaleProvider";
 import { SavedRouteTimetableView } from "./SavedRouteTimetableView";
 import { selectOwnedRoute } from "./lib/auth-projection";
 import { projectTimetable } from "./lib/timetable";
@@ -16,17 +16,17 @@ import { directoryCopyFor } from "./copy";
 
 export type SavedRouteTimetablePageProps = Readonly<{
   routeId: string;
-  locale: Locale;
 }>;
 
-export function SavedRouteTimetablePage({ routeId, locale }: SavedRouteTimetablePageProps) {
+export function SavedRouteTimetablePage({ routeId }: SavedRouteTimetablePageProps) {
   const { data: list } = useSuspenseQuery(listSavedRoutesOptions());
   const route = selectOwnedRoute(list.saved_routes, routeId);
   if (route === undefined) throw new Error("unknown route id");
-  return <OwnedTimetable key={route.id} route={route} locale={locale} />;
+  return <OwnedTimetable key={route.id} route={route} />;
 }
 
-function OwnedTimetable({ route, locale }: Readonly<{ route: { id: string; title: string; status: string; point_ids: readonly string[] }; locale: Locale }>) {
+function OwnedTimetable({ route }: Readonly<{ route: { id: string; title: string; status: string; point_ids: readonly string[] } }>) {
+  const locale = useLocale();
   const { data: itinerary } = useSuspenseQuery(planTimetableOptions(route.point_ids));
   const data = useMemo(() => projectTimetable(route, itinerary), [route, itinerary]);
   /* The walk CTA stays in the view for the walk surface FE-T3B lands: today

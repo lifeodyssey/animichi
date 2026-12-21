@@ -7,6 +7,7 @@
 
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
+import { useLocale } from "../../i18n/LocaleProvider";
 import { usePopularCatalog } from "../../api/hooks/use-bangumi-directory";
 import { BangumiCatalogView } from "./BangumiCatalogView";
 import { directoryCopyFor } from "./copy";
@@ -14,7 +15,6 @@ import { projectCatalogEntries, type HueDerivation } from "./lib/projection";
 import type { DirectoryLocale } from "./lib/types";
 
 export type BangumiCatalogPageProps = Readonly<{
-  locale: DirectoryLocale;
   /** The one canonical hue derivation, supplied by the route composition. */
   hueFor: HueDerivation;
 }>;
@@ -37,7 +37,11 @@ function catalogViewProps(locale: DirectoryLocale, hueFor: HueDerivation, popula
   };
 }
 
-export function BangumiCatalogPage({ locale, hueFor }: BangumiCatalogPageProps) {
+/* The page speaks the language in force — the provider the route pins, never
+ * a loader-time default: a visitor whose browser is zh or en reads the catalog
+ * in their language even without a `?hl=`. */
+export function BangumiCatalogPage({ hueFor }: BangumiCatalogPageProps) {
+  const locale = useLocale();
   const popular = usePopularCatalog();
   const [query, setQuery] = useState("");
   const onOpenBangumi = useCatalogNavigation();

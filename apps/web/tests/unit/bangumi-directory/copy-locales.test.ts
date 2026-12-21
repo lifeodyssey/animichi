@@ -58,3 +58,36 @@ describe("the copy tables are complete in every locale", () => {
     expect(directoryCopyFor("zh").episodeLabel(2)).not.toBe(directoryCopyFor("en").episodeLabel(2));
   });
 });
+
+/* The same regexes e2e/web-page-language.spec.ts sweeps the rendered page
+ * with, applied to the source of every copy the directory can draw: the zh
+ * table carries no kana and no latin word, the en table carries no kana and
+ * no Han. Copy is a table, so the table itself is what must obey the law. */
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
+const HAN = /\p{Script=Han}/u;
+const LATIN_WORD = /[A-Za-z]{3,}/u;
+
+/* Every string the table can emit: constants verbatim, count phrases with a
+ * sample count shaped for their arity. */
+function copyStrings(copy: ReturnType<typeof directoryCopyFor>): readonly string[] {
+  return [
+    ...Object.values(copy).filter((value): value is string => typeof value === "string"),
+    copy.pointsCountLabel(3), copy.episodeLabel(2), copy.selectedCountLabel(1, 50), copy.stopsCountLabel(4),
+  ];
+}
+
+describe("the copy tables are pure in their own script", () => {
+  it("zh carries zero kana and zero latin words", () => {
+    for (const text of copyStrings(directoryCopyFor("zh"))) {
+      expect(text).not.toMatch(KANA);
+      expect(text).not.toMatch(LATIN_WORD);
+    }
+  });
+
+  it("en carries zero kana and zero Han", () => {
+    for (const text of copyStrings(directoryCopyFor("en"))) {
+      expect(text).not.toMatch(KANA);
+      expect(text).not.toMatch(HAN);
+    }
+  });
+});
