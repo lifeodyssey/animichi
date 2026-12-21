@@ -14,7 +14,8 @@
 
 import { describe, expect, it } from "vitest";
 import { popularBangumiDb, type PopularBangumiRow } from "../src/adapters/outbound/popular-bangumi";
-import { countingCatalogPrisma, fakeCatalogPrisma } from "./fakes/fake-catalog-prisma";
+import { catalogClient } from "../src/db/prisma";
+import { countingCatalogPrisma, fakeCatalogPrisma, withJoinedTransaction } from "./fakes/fake-catalog-prisma";
 
 function row(overrides: Partial<PopularBangumiRow> = {}): PopularBangumiRow {
   return {
@@ -68,6 +69,19 @@ describe("popularBangumiDb", () => {
     const rows = await popularBangumiDb(fakeCatalogPrisma(answered)).listPopular(8);
     expect(rows).toEqual(answered);
     expect(rows).not.toBe(answered);
+  });
+
+  it("emits ORDER BY rating DESC NULLS LAST so PostgreSQL matches idx_bangumi_popular", async () => {
+    const sqls: string[] = [];
+    const client = catalogClient();
+    const query = withJoinedTransaction({
+      builder: client.sql,
+      executor: { query: (plan) => { sqls.push(client.toSql(plan).sql); return Promise.resolve([]); } },
+    });
+    await popularBangumiDb(query).listPopular(8);
+    expect(sqls).toHaveLength(1);
+    expect(sqls[0]).toContain('ORDER BY "rating" DESC NULLS LAST');
+    expect(sqls[0]?.toLowerCase()).not.toContain("is null");
   });
 });
 

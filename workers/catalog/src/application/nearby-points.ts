@@ -1,9 +1,8 @@
 /**
  * `nearby` application use case (card CATALOG-3): pilgrimage points within a
  * radius of a coordinate, nearest first. Orchestration only — the PostGIS read
- * arrives through the `NearbyPointsPort` and detail enrichment through
- * `PointDetailsPort` (both adapted in `adapters/outbound/nearby-points.ts`).
- * No I/O, no SQL here.
+ * arrives through `NearbyPointsPort` (adapted in `adapters/outbound/nearby-points.ts`)
+ * as a single query returning both distance and point details. No I/O, no SQL here.
  *
  * Policy owned by this use case, not the transport or the adapter: radius
  * validation (non-positive radii are rejected; radii over `MAX_RADIUS_M` are
@@ -20,36 +19,26 @@ import { toPoint } from "./point-row";
 /** Hard ceiling on the searched radius; larger requests are clamped, not rejected. */
 export const MAX_RADIUS_M = 50_000;
 
-/** One geo hit: enough to order and merge; coordinates are never observed. */
+/** One geo hit with its point columns; coordinates are never observed. */
 export interface NearbyPoint {
   id: string;
   name: string;
   latitude: number;
   longitude: number;
   distanceM: number;
-}
-
-/** The point-detail columns a geo hit omits, keyed by id for the merge. */
-export interface PointDetail {
-  id: string;
-  bangumi_id: string | null;
-  name_cn: string | null;
-  image: string | null;
-  episode: number | null;
-  time_seconds: number | null;
-  origin: string | null;
-  origin_url: string | null;
+  bangumi_id?: string | null;
+  name_cn?: string | null;
+  image?: string | null;
+  episode?: number | null;
+  time_seconds?: number | null;
+  origin?: string | null;
+  origin_url?: string | null;
   city?: string | null;
 }
 
 /** Outbound capability: points within `radiusM` meters of (lat, lng). */
 export interface NearbyPointsPort {
   pointsWithin(lat: number, lng: number, radiusM: number): Promise<NearbyPoint[]>;
-}
-
-/** Outbound capability: the detail columns for `ids` (absent ids are missing). */
-export interface PointDetailsPort {
-  detailsFor(ids: string[]): Promise<Map<string, PointDetail>>;
 }
 
 /** Coarse radius bucket for observability — never the raw value or coordinates. */
@@ -96,7 +85,6 @@ export class InvalidRadiusError extends Error {
 /** Points within `input.radius_m` meters of (lat, lng), nearest first, with `distance_m`. */
 export async function nearbyPoints(
   geo: NearbyPointsPort,
-  details: PointDetailsPort,
   input: NearbyPointsInput,
   opts: NearbyPointsOptions = {},
 ): Promise<{ rows: Point[] }> {
@@ -104,7 +92,7 @@ export async function nearbyPoints(
   const started = clock.now();
   const radius = validatedRadius(input.radius_m);
   try {
-    const rows = await mergedRows(geo, details, input, radius);
+    const rows = await nearbyRows(geo, input, radius);
     observeOk(opts.observer, input.radius_m, rows.length, clock.now() - started);
     return { rows };
   } catch (err) {
@@ -113,16 +101,14 @@ export async function nearbyPoints(
   }
 }
 
-/** Load, order, and enrich: the pipeline behind one nearby response. */
-async function mergedRows(
+/** Load and deterministically order the single nearby read into contract points. */
+async function nearbyRows(
   geo: NearbyPointsPort,
-  details: PointDetailsPort,
   input: NearbyPointsInput,
   radiusM: number,
 ): Promise<Point[]> {
   const near = sortByDistance(await geo.pointsWithin(input.lat, input.lng, radiusM));
-  const byId = await details.detailsFor(near.map((point) => point.id));
-  return near.map((point) => merge(point, byId.get(point.id)));
+  return near.map(toNearbyContractPoint);
 }
 
 /** Apply the radius policy: reject non-positive; clamp over-cap, never widen. */
@@ -143,15 +129,14 @@ function compareDistance(left: NearbyPoint, right: NearbyPoint): number {
   return left.id < right.id ? -1 : 1;
 }
 
-/** The detail columns of a geo hit that has no detail row: none of them. */
-const NO_DETAIL: Omit<PointDetail, "id"> = {
-  bangumi_id: null, name_cn: null, image: null, episode: null,
-  time_seconds: null, origin: null, origin_url: null, city: null,
-};
-
-/** Merge a geo hit with its detail row (or none) into a contract `Point` with its distance. */
-function merge(near: NearbyPoint, detail: PointDetail | undefined): Point {
-  const row = { ...NO_DETAIL, ...detail, id: near.id, name: near.name, latitude: near.latitude, longitude: near.longitude };
+/** Map a single nearby hit into a contract `Point` with its distance. */
+function toNearbyContractPoint(near: NearbyPoint): Point {
+  const row = {
+    id: near.id, name: near.name, latitude: near.latitude, longitude: near.longitude,
+    bangumi_id: near.bangumi_id ?? null, name_cn: near.name_cn ?? null, image: near.image ?? null,
+    episode: near.episode ?? null, time_seconds: near.time_seconds ?? null,
+    origin: near.origin ?? null, origin_url: near.origin_url ?? null, city: near.city ?? null,
+  };
   return { ...toPoint(row), distance_m: near.distanceM };
 }
 

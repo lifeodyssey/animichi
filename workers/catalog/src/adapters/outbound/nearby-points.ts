@@ -1,38 +1,32 @@
 /**
  * Outbound adapter for the nearby-points path (card CATALOG-3; moved onto the
- * Prisma data plane by #1628): the PostGIS read (`NearbyPointsPort`) and the
- * point-detail enrichment (`PointDetailsPort`).
+ * Prisma data plane by #1628): a single PostGIS read (`NearbyPointsPort`)
+ * returning distance and all point detail columns in one query.
  *
- * Both reads are served through the Prisma query builder and the request's
- * runtime ({@link CatalogPrisma}) — the Drizzle seam this adapter used to share
- * with the rest of the catalog now serves everything except the nearby path.
- * The PostGIS predicates and the ordering are composed from the geography
- * pack's typed operations, so the dialect parameterizes and binds them flatly.
- *
- * ONE metric, the spheroid (spec §4.11). Before #1628 the ordering and the
- * reported `distance_m` disagreed by accident: `location <-> point` is the
- * sphere while `ST_Distance(location, point)` defaults to `use_spheroid = true`,
- * and at Tokyo the two orderings disagree on the capped row set. Ordering and
- * reporting now use the same `ST_Distance` expression, so the `MAX_RESULTS` cap
- * keeps the rows the reported metric calls nearest.
+ * ONE metric, the spheroid (spec §4.11). Ordering and reporting both use the
+ * same `ST_Distance` expression, so the `MAX_RESULTS` cap keeps the rows the
+ * reported metric calls nearest.
  */
 
 import { geographyPoint, type GeographyPoint } from "@animichi/prisma-geography";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
-import type {
-  NearbyPoint,
-  NearbyPointsPort,
-  PointDetail,
-  PointDetailsPort,
-} from "../../application/nearby-points";
+import type { NearbyPoint, NearbyPointsPort } from "../../application/nearby-points";
 import type { CatalogPrisma } from "../../db/prisma";
 
-/** The geo columns the adapter selects; `distanceM` is meters. */
+/** The point columns the single nearby query selects; `distanceM` is meters. */
 export interface NearbyRow {
   id: string;
   name: string;
   latitude: number;
   longitude: number;
+  bangumi_id: string | null;
+  name_cn: string | null;
+  image: string | null;
+  episode: number | null;
+  time_seconds: number | null;
+  origin: string | null;
+  origin_url: string | null;
+  city: string | null;
   distanceM: number;
 }
 
@@ -58,11 +52,8 @@ async function fetchNearby(
 }
 
 /**
- * The geo plan: `ST_DWithin` radius filter, `ST_Distance` ordering, capped.
- *
- * The ordering expression is the same one the projection reports, and the
- * `id` tie-break keeps the order total, so the cap can never depend on
- * physical row order.
+ * The single nearby plan: `ST_DWithin` radius filter, `ST_Distance` ordering,
+ * capped, projecting all point columns alongside `distanceM`.
  */
 function nearbyPlan(
   query: CatalogPrisma,
@@ -70,7 +61,7 @@ function nearbyPlan(
   radiusM: number,
 ): SqlOrmPlan<NearbyRow> {
   return query.builder.public.points
-    .select("id", "name", "latitude", "longitude")
+    .select("id", "name", "latitude", "longitude", "bangumi_id", "name_cn", "image", "episode", "time_seconds", "origin", "origin_url", "city")
     .select("distanceM", (fields, operations) => operations.distanceMeters(fields.location, point))
     .where((fields, operations) => operations.dwithinMeters(fields.location, point, radiusM))
     .orderBy((fields, operations) => operations.distanceMeters(fields.location, point))
@@ -79,33 +70,13 @@ function nearbyPlan(
     .build();
 }
 
-/** Map a geo row to the port's `NearbyPoint` shape. */
+/** Map a nearby row to the port's `NearbyPoint` shape. */
 function toNearbyPoint(row: NearbyRow): NearbyPoint {
   return {
-    id: row.id,
-    name: row.name,
-    latitude: row.latitude,
-    longitude: row.longitude,
+    id: row.id, name: row.name, latitude: row.latitude, longitude: row.longitude,
+    bangumi_id: row.bangumi_id, name_cn: row.name_cn, image: row.image,
+    episode: row.episode, time_seconds: row.time_seconds,
+    origin: row.origin, origin_url: row.origin_url, city: row.city,
     distanceM: row.distanceM,
   };
-}
-
-/** Build the `PointDetailsPort` backed by one request's Prisma runtime. */
-export function nearbyDetailsPort(query: CatalogPrisma): PointDetailsPort {
-  return { detailsFor: (ids) => loadDetails(query, ids) };
-}
-
-/** The point detail columns for `ids`; no row means the caller keeps defaults. */
-async function loadDetails(query: CatalogPrisma, ids: string[]): Promise<Map<string, PointDetail>> {
-  if (ids.length === 0) return new Map();
-  const rows = await query.executor.query(detailsPlan(query, ids));
-  return new Map(rows.map((row) => [row.id, row]));
-}
-
-/** The detail IN-select: the columns the geo read omits, keyed by id. */
-function detailsPlan(query: CatalogPrisma, ids: string[]): SqlOrmPlan<PointDetail> {
-  return query.builder.public.points
-    .select("id", "bangumi_id", "name_cn", "image", "episode", "time_seconds", "origin", "origin_url", "city")
-    .where((fields, match) => match.in(fields.id, ids))
-    .build();
 }
