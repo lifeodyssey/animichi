@@ -1,5 +1,4 @@
 import { notFound } from "@tanstack/react-router";
-import { routePlanning, users } from "../../api/orpc";
 import type { Itinerary, SavedRoute } from "@animichi/contract";
 import type { RouteDetail } from "./lib/data-state";
 
@@ -47,9 +46,3 @@ export async function loadRouteDetail(port: RouteDetailReadPort, routeId: string
   const itinerary = await port.planItinerary(route.point_ids);
   return projectRouteDetail(route, itinerary);
 }
-
-/** Live read port bound to the Users and RoutePlanning clients (test seams use a fake). */
-export const liveRouteDetailPort: RouteDetailReadPort = {
-  listOwned: async (): Promise<{ readonly saved_routes: readonly SavedRoute[] }> => users().listSavedRoutes.call(),
-  planItinerary: async (pointIds: readonly string[]): Promise<Itinerary> => routePlanning().planItinerary.call({ point_ids: [...pointIds] }),
-};

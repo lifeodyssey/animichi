@@ -1,5 +1,6 @@
 import { QueryClientContext, useSuspenseQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
+import type { Itinerary, SavedRoute } from "@animichi/contract";
 import { routePlanning, users } from "../../api/orpc";
 import { projectRouteDetail, selectSavedRoute } from "./load-route-detail";
 import type { RouteDetail } from "./lib/data-state";
@@ -39,9 +40,11 @@ export function useForgetSignedInReads(): void {
   }, [client]);
 }
 
-/* The wire composition itself lives with the read journey; this re-export
- * keeps the historical import surface for the route-detail tests. */
-export { liveRouteDetailPort } from "./load-route-detail";
+/** Live read port bound to the Users and RoutePlanning clients (test seams use a fake). */
+export const liveRouteDetailPort = {
+  listOwned: async (): Promise<{ readonly saved_routes: readonly SavedRoute[] }> => users().listSavedRoutes.call(),
+  planItinerary: async (pointIds: readonly string[]): Promise<Itinerary> => routePlanning().planItinerary.call({ point_ids: [...pointIds] }),
+};
 
 function msUntilNextLocalDay(from: Date): number {
   const midnight = new Date(from);

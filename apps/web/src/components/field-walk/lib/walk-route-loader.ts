@@ -1,7 +1,9 @@
 /**
  * `loadRoute` — the narrow seam the walk controller uses to hydrate
  * `/walk/<saved-route-id>`: load the owned saved route through the Users +
- * Route-Planning readers (the same composition `route-detail` owns), project
+ * Route-Planning readers (the walk-owned composition in
+ * `load-route-detail.ts` — the legacy feature module it once shared is
+ * retired), project
  * its ordered points into walk clusters, and — once loaded online — persist
  * a route-keyed snapshot so the mountain offline reload still shows the
  * stops. On any failure (offline, unauthorized, unknown id) the snapshot is
@@ -14,8 +16,8 @@
  */
 
 import type { Itinerary } from "@animichi/contract";
-import type { RouteDetailReadPort } from "../../../features/route-detail/load-route-detail";
-import { loadRouteDetail } from "../../../features/route-detail/load-route-detail";
+import type { WalkRouteReadPort } from "./load-route-detail";
+import { loadOwnedRouteDetail } from "./load-route-detail";
 import type { PointClusterView } from "../../../features/itinerary-session/contract";
 import { parseSeedClusters } from "./walk-ledger";
 import { readWalkSnapshot, writeWalkSnapshot } from "../../../lib/walk/walk-snapshot-storage";
@@ -69,7 +71,7 @@ export function clustersOfItinerary(itinerary: Itinerary): readonly PointCluster
 }
 
 /** Compose the loader over the owned read port and the snapshot store. */
-export function createWalkRouteLoader(port: RouteDetailReadPort, snapshots: WalkSnapshotStore): WalkRouteLoader {
+export function createWalkRouteLoader(port: WalkRouteReadPort, snapshots: WalkSnapshotStore): WalkRouteLoader {
   return async (routeId) => {
     const detail = await loadDetailSafely(port, routeId);
     if (detail === undefined) return snapshotPayload(snapshots, routeId);
@@ -78,9 +80,9 @@ export function createWalkRouteLoader(port: RouteDetailReadPort, snapshots: Walk
   };
 }
 
-async function loadDetailSafely(port: RouteDetailReadPort, routeId: string) {
+async function loadDetailSafely(port: WalkRouteReadPort, routeId: string) {
   try {
-    return await loadRouteDetail(port, routeId);
+    return await loadOwnedRouteDetail(port, routeId);
   } catch {
     return undefined;
   }
