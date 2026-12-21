@@ -76,10 +76,17 @@ describe("useVirtualRows — the scroll binding", () => {
   });
 
   it("the mount measurement feeds the window before the first scroll", () => {
-    render(<HookProbe rows={200} />);
-    const scroller = screen.getByTestId("scroller");
-    Object.defineProperty(scroller, "clientHeight", { value: 560, configurable: true });
-    expect(screen.getByTestId("window-end").textContent).not.toBe("0");
+    // jsdom elements report zero height; define it on the prototype BEFORE
+    // render so the measurement effect is the only way the window can know it.
+    Object.defineProperty(HTMLDivElement.prototype, "clientHeight", { value: 560, configurable: true });
+    try {
+      render(<HookProbe rows={200} />);
+      // 560px viewport = 10 rows at 56px, plus 4 overscan rows: end 14, not the
+      // unmeasured overscan-only 4 the window would report without measuring.
+      expect(Number(screen.getByTestId("window-end").textContent)).toBe(14);
+    } finally {
+      delete (HTMLDivElement.prototype as { clientHeight?: number }).clientHeight;
+    }
   });
 
   it("a scroll event re-derives the window from the new position", async () => {

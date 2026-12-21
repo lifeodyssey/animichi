@@ -23,12 +23,20 @@ function bangumiIdParam(value: unknown): string | undefined {
   return text !== undefined && BANGUMI_ID_PATTERN.test(text) ? text : undefined;
 }
 
+/* The handoff joins point ids with commas, so a lone all-digit id is the only
+ * shape the JSON search parser can mistype as a number; normalize it back to
+ * its string form the same way `bangumiIdParam` does. */
+function pointIdsParam(value: unknown): string | undefined {
+  if (typeof value === "number" && Number.isInteger(value) && value > 0) return String(value);
+  return stringParam(value);
+}
+
 export function parseChatSearch(input: Record<string, unknown>): ChatSearch {
   return {
     q: stringParam(input.q),
     session: stringParam(input.session),
     route: stringParam(input.route),
     bangumiId: bangumiIdParam(input.bangumiId),
-    pointIds: stringParam(input.pointIds),
+    pointIds: pointIdsParam(input.pointIds),
   };
 }

@@ -38,11 +38,8 @@ const CONTROL_BASE =
 /* Flat washi controls have no third accent step: hover and press share the
  * `*-pressed` ground, and the press itself reads through the same frame —
  * the honest documentation of that choice lives in the PrimitivesGallery. */
-/* A disabled control falls back to quiet paper and readable ink instead of
- * washed-out accent-on-accent translucency: inactive elements are exempt
- * from the contrast ratio, but the copy inside them must still read crisp. */
 const VARIANT_CLASSES: Readonly<Record<ButtonVariant, string>> = {
-  primary: "bg-inari text-on-inari hover:bg-inari-pressed active:bg-inari-pressed disabled:border disabled:border-hairline disabled:bg-washi disabled:text-ink-secondary disabled:opacity-100",
+  primary: "bg-inari text-on-inari hover:bg-inari-pressed active:bg-inari-pressed",
   secondary: "border border-hairline bg-washi text-ink hover:bg-surface-subtle active:bg-surface-subtle",
   ghost: "text-ink hover:bg-surface-subtle active:bg-surface-subtle",
   destructive: "bg-negative text-on-inari",

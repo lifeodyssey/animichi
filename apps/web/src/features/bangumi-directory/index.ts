@@ -19,7 +19,7 @@ export { togglePointSelection, selectionIsFull, pruneSelection } from "./lib/sel
 export { virtualWindowFor, windowRowCount } from "./lib/virtual-rows";
 export type { VirtualWindow } from "./lib/virtual-rows";
 export { foldLegSegments, legsByArrivalStop, projectTimetable, routeBangumiTitles } from "./lib/timetable";
-export { handoffSearchOf, handoffPointIds } from "./lib/handoff";
+export { handoffSearchOf } from "./lib/handoff";
 export type { ChatHandoffSearch } from "./lib/handoff";
 export { projectCatalogEntries, projectCatalogEntry, projectDirectoryRow, projectDirectoryRows } from "./lib/projection";
 export type { HueDerivation } from "./lib/projection";
@@ -28,7 +28,6 @@ export type { BangumiHead, BangumiHeadMeta, HreflangLink } from "./lib/seo";
 export { useVirtualRows } from "./use-virtual-rows";
 export type { VirtualRowsBinding } from "./use-virtual-rows";
 export {
-  MAX_HANDOFF_POINTS,
   MAX_ITINERARY_POINTS,
   POINT_LIST_VIRTUALIZATION_THRESHOLD,
   VIRTUAL_OVERSCAN_ROWS,

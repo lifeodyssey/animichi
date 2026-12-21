@@ -131,11 +131,19 @@ export interface VirtualListProps extends ListSharedProps {
   readonly onScrollChange?: ((scrollTopPx: number) => void) | undefined;
 }
 
+/* Restoring a position must restore the rendered slice, not only the DOM
+ * property: writing `scrollTop` without firing the metrics update would pin
+ * the window at row 0 until the visitor scrolls. The assignment fires the
+ * scroll event in real browsers, but the state is seeded synchronously first
+ * so even one frame never paints the wrong rows. */
 function useRestoredScroll(binding: ReturnType<typeof useVirtualRows>, initialScrollTopPx: number): void {
+  const { containerRef, onScroll } = binding;
   useEffect(() => {
-    const element = binding.containerRef.current;
-    if (element !== null && initialScrollTopPx > 0) element.scrollTop = initialScrollTopPx;
-  }, [binding.containerRef, initialScrollTopPx]);
+    const element = containerRef.current;
+    if (element === null || initialScrollTopPx <= 0) return;
+    element.scrollTop = initialScrollTopPx;
+    onScroll({ currentTarget: element } as UIEvent<HTMLDivElement>);
+  }, [containerRef, onScroll, initialScrollTopPx]);
 }
 
 function WindowRows({ rows, copy, selected, full, onToggle, window }: ListSharedProps & Readonly<{ window: { startIndex: number; endIndex: number } }>) {

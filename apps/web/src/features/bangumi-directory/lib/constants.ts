@@ -6,9 +6,6 @@
 
 export { MAX_ITINERARY_POINTS } from "@animichi/contract";
 
-/** The handoff never offers more Points than one Itinerary may carry. */
-export const MAX_HANDOFF_POINTS = 50;
-
 /** A Point list longer than this many rows virtualizes instead of rendering
  * every row into the DOM. */
 export const POINT_LIST_VIRTUALIZATION_THRESHOLD = 30;

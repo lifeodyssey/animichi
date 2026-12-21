@@ -16,10 +16,8 @@ export interface BangumiCatalogEntry {
   readonly title: string;
   /** The localized title when the catalog knows one (zh today). */
   readonly localizedTitle: string | undefined;
-  readonly coverUrl: string | undefined;
   readonly city: string | undefined;
   readonly pointsCount: number;
-  readonly rating: number | undefined;
   /** Deterministic hue (degrees) from `bangumiHueFor` — data, not a token. */
   readonly hueDegrees: number;
 }
@@ -117,9 +115,7 @@ export interface DirectoryCopy {
   readonly dwellLabel: string;
   readonly totalLabel: string;
   readonly openWalkLabel: string;
-  readonly shareLabel: string;
   readonly signInTitle: string;
   readonly signInBody: string;
   readonly signInCta: string;
-  readonly homeLabel: string;
 }

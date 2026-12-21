@@ -69,8 +69,8 @@ export const NoWalkModeHost: Story = {
     const { onOpenWalk: _omitted, ...rest } = props;
     return <SavedRouteTimetableView {...rest} />;
   },
-  play: async ({ canvasElement }) => {
-    const copy = directoryCopyFor("ja");
+  play: async ({ canvasElement, globals }) => {
+    const copy = directoryCopyFor(storyLocaleOf(globals));
     await expect(within(canvasElement).queryByText(copy.openWalkLabel)).toBeNull();
   },
 };

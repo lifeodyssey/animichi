@@ -29,12 +29,10 @@ describe("projectCatalogEntry", () => {
     expect(e.bangumiId).toBe("12345");
     expect(e.localizedTitle).toBe("你的名字");
     expect(e.pointsCount).toBe(42);
-    expect(e.rating).toBe(8.5);
   });
 
   it("drops empty wire strings to undefined", () => {
     const e = projectCatalogEntry({ ...row, cover_url: "", city: "", title_cn: "" }, hueFor);
-    expect(e.coverUrl).toBeUndefined();
     expect(e.city).toBeUndefined();
     expect(e.localizedTitle).toBeUndefined();
   });
@@ -65,9 +63,9 @@ describe("projectDirectoryRows", () => {
 });
 
 describe("projection branch coverage", () => {
-  it("a row with null rating drops it; a present one survives", () => {
-    const row: PopularBangumi = { bangumi_id: "1", title: "T", title_cn: "cn", cover_url: "u", city: "c", points_count: 1, rating: null };
-    expect(projectCatalogEntry(row, hueFor).rating).toBeUndefined();
+  it("a row whose city is null projects no region", () => {
+    const row: PopularBangumi = { bangumi_id: "1", title: "T", title_cn: "cn", cover_url: "u", city: null, points_count: 1, rating: null };
+    expect(projectCatalogEntry(row, hueFor).city).toBeUndefined();
   });
 
   it("a directory point without episode/time projects undefined, and absent points project empty", () => {

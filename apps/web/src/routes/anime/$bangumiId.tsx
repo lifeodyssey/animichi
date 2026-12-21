@@ -1,10 +1,16 @@
 import { ORPCError } from "@orpc/client";
 import type { QueryClient } from "@tanstack/react-query";
-import { createFileRoute, notFound } from "@tanstack/react-router";
+import { useQueryErrorResetBoundary } from "@tanstack/react-query";
+import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { bangumiDirectoryOptions } from "../../api/hooks/use-bangumi-directory";
 import { resolveOrigin } from "../../api/config";
 import { currentRuntimeConfig } from "../../lib/runtime-config/provider";
+import { StateNotice } from "../../components/ui";
 import { BangumiDetailPage } from "../../features/bangumi-directory/BangumiDetailPage";
+import { StateShell } from "../../features/bangumi-directory/StateShell";
+import { directoryCopyFor } from "../../features/bangumi-directory/copy";
+import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
 import { useRegisterDirectorySw } from "../../features/bangumi-directory/register-sw";
 import { bangumiHead, buildBangumiJsonLd } from "../../features/bangumi-directory/lib/seo";
 import { bangumiHueFor } from "../../features/itinerary-session/bangumi-hue";
@@ -61,6 +67,8 @@ export const Route = createFileRoute("/anime/$bangumiId")({
       indexable: loaderData?.indexable ?? true,
       jsonLd: loaderData?.jsonLd ?? [],
     }),
+  errorComponent: DetailErrorState,
+  pendingComponent: DetailPendingState,
   component: BangumiDetailRoute,
 });
 
@@ -69,8 +77,39 @@ function BangumiDetailRoute() {
   const { bangumiId } = Route.useParams();
   const { locale } = Route.useLoaderData();
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col px-4 py-8">
+    <main>
       <BangumiDetailPage bangumiId={bangumiId} locale={locale} hueFor={bangumiHueFor} />
     </main>
   );
+}
+
+/* Error and pending surfaces read the visitor's language the same way the
+ * page does: `?hl=` when the URL pins one, the adopted locale otherwise. */
+function useRetry(): () => void {
+  const router = useRouter();
+  const boundary = useQueryErrorResetBoundary();
+  useEffect(() => {
+    boundary.reset();
+  }, [boundary]);
+  return () => void router.invalidate();
+}
+
+function DetailLoadFailed() {
+  const copy = directoryCopyFor(useLocale());
+  return <StateShell><StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={useRetry()} /></StateShell>;
+}
+
+function DetailErrorState() {
+  const { hl } = Route.useSearch();
+  return <LocaleProvider pinned={hl}><DetailLoadFailed /></LocaleProvider>;
+}
+
+function DetailLoading() {
+  const copy = directoryCopyFor(useLocale());
+  return <StateShell><StateNotice state="loading" label={copy.loadingLabel} rows={6} /></StateShell>;
+}
+
+function DetailPendingState() {
+  const { hl } = Route.useSearch();
+  return <LocaleProvider pinned={hl}><DetailLoading /></LocaleProvider>;
 }

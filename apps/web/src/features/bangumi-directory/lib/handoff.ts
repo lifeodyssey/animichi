@@ -17,8 +17,3 @@ export interface ChatHandoffSearch {
 export function handoffSearchOf(selection: PointSelection): ChatHandoffSearch {
   return { bangumiId: selection.bangumiId, pointIds: selection.pointIds.join(",") };
 }
-
-/** Parse the wire form back into the selection's id list, dropping blanks. */
-export function handoffPointIds(pointIds: string): readonly string[] {
-  return pointIds.split(",").map((id) => id.trim()).filter((id) => id !== "");
-}

@@ -32,18 +32,29 @@ function metricsOf(element: HTMLDivElement): ScrollMetrics {
   return { topPx: element.scrollTop, viewportHeightPx: element.clientHeight };
 }
 
-/** Track the directory list's scroll metrics. The ref callback measures the
- * viewport once on mount (clientHeight is stable for a fixed-height CSS
- * container); the scroll handler updates thereafter. State never copies the
- * row list — only the two numbers the window arithmetic needs. */
+/** Track the directory list's scroll metrics. The effect measures the
+ * viewport once mounted (and again when the row list changes identity) and
+ * keeps it accurate through resize and orientation change with a
+ * `ResizeObserver` where the platform offers one; without it the one-shot
+ * measurement still holds (jsdom and very old browsers). The scroll handler
+ * alone would never learn the height before the first scroll. State never
+ * copies the row list — only the two numbers the window arithmetic needs. */
+/* Measure the element now and subscribe to future resizes where the platform
+ * offers `ResizeObserver`; the return is the effect cleanup, or undefined
+ * when there is nothing to clean up. */
+function measureAndObserve(element: HTMLDivElement, setMetrics: (metrics: ScrollMetrics) => void): (() => void) | undefined {
+  setMetrics(metricsOf(element));
+  if (typeof ResizeObserver === "undefined") return undefined;
+  const observer = new ResizeObserver(() => { setMetrics(metricsOf(element)); });
+  observer.observe(element);
+  return () => { observer.disconnect(); };
+}
+
 function useMeasuredViewport(containerRef: RefObject<HTMLDivElement | null>, rowCount: number, setMetrics: (metrics: ScrollMetrics) => void): void {
-  /* Measure the viewport once mounted (and again when the row list changes
-   * identity, which usually accompanies a container resize anyway): the
-   * scroll handler alone would never learn the height before the first
-   * scroll, so the window would open at overscan size only. */
   useEffect(() => {
     const element = containerRef.current;
-    if (element !== null) setMetrics(metricsOf(element));
+    if (element === null) return undefined;
+    return measureAndObserve(element, setMetrics);
   }, [containerRef, rowCount, setMetrics]);
 }
 

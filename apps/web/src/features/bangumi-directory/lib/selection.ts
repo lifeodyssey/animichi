@@ -4,7 +4,7 @@
  * chat handoff can present the picks exactly as they were gathered.
  */
 
-import { MAX_HANDOFF_POINTS } from "./constants";
+import { MAX_ITINERARY_POINTS } from "./constants";
 
 /** Toggle one Point id in the selection: append when absent (subject to the
  * handoff cap), remove when present. The cap refuses silently here — the view
@@ -12,7 +12,7 @@ import { MAX_HANDOFF_POINTS } from "./constants";
 export function togglePointSelection(
   selected: readonly string[],
   pointId: string,
-  cap: number = MAX_HANDOFF_POINTS,
+  cap: number = MAX_ITINERARY_POINTS,
 ): readonly string[] {
   if (selected.includes(pointId)) return selected.filter((id) => id !== pointId);
   if (selected.length >= cap) return selected;
@@ -20,7 +20,7 @@ export function togglePointSelection(
 }
 
 /** Whether the selection has reached the handoff cap: further taps refuse. */
-export function selectionIsFull(selected: readonly string[], cap: number = MAX_HANDOFF_POINTS): boolean {
+export function selectionIsFull(selected: readonly string[], cap: number = MAX_ITINERARY_POINTS): boolean {
   return selected.length >= cap;
 }
 

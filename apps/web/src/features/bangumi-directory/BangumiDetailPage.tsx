@@ -1,13 +1,16 @@
 /**
  * `BangumiDetailPage` — the composition wrapper of `/anime/$bangumiId`. It
- * owns the directory read, the controlled selection state and the handoff
- * navigation into `/chat`; the view underneath stays pure-props. The scroll
- * restoration of the inner list is the router's own contract
- * (`data-scroll-restoration-id`), so no position is copied into local state.
+ * owns the directory read, the controlled selection state, the handoff
+ * navigation into `/chat` and the scroll memory of the inner directory list;
+ * the view underneath stays pure-props. The list scrolls inside its own
+ * overflow container, which the router's window scroll restoration cannot
+ * reach, so the position is kept in a module-level store keyed by Bangumi
+ * id: navigate away and back, and the directory remounts at the slice the
+ * visitor was reading.
  */
 
 import { useNavigate } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useBangumiDirectory } from "../../api/hooks/use-bangumi-directory";
 import { BangumiDetailView } from "./BangumiDetailView";
 import { directoryCopyFor } from "./copy";
@@ -23,6 +26,22 @@ export type BangumiDetailPageProps = Readonly<{
   hueFor: HueDerivation;
 }>;
 
+/* The directory's scroll memory, keyed by Bangumi id. Module-level because
+ * the position must survive the page's unmount on navigation; keyed because
+ * two works never share one reading position. Memory only — a fresh tab
+ * starts at the top, which is the honest cold start. */
+const scrollMemoryPx = new Map<string, number>();
+
+/* The initial position is read exactly once per mount: a live read would
+ * re-fire the restore effect on every scroll and pin the list in a loop.
+ * `useState` is the stable read — on remount after navigation the initializer
+ * runs again and finds the position the last visit left behind. */
+function useScrollMemory(bangumiId: string): { readonly initialScrollTopPx: number; readonly onScrollChange: (px: number) => void } {
+  const [initialScrollTopPx] = useState(() => scrollMemoryPx.get(bangumiId) ?? 0);
+  const onScrollChange = useCallback((px: number) => { scrollMemoryPx.set(bangumiId, px); }, [bangumiId]);
+  return { initialScrollTopPx, onScrollChange };
+}
+
 function useChatHandoff(): (selection: PointSelection) => void {
   const navigate = useNavigate();
   return (selection) => {
@@ -34,9 +53,9 @@ function selectionProps(rows: ReturnType<typeof projectDirectoryRows>, rawSelect
   return { selectedPointIds: pruneSelection(rawSelection, rows), onSelectionChange: setSelection, onStartItinerary };
 }
 
-function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: HueDerivation, rows: ReturnType<typeof projectDirectoryRows>, rawSelection: readonly string[], setSelection: (ids: readonly string[]) => void, onStartItinerary: (selection: PointSelection) => void) {
+function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: HueDerivation, rows: ReturnType<typeof projectDirectoryRows>, rawSelection: readonly string[], setSelection: (ids: readonly string[]) => void, onStartItinerary: (selection: PointSelection) => void, scroll: ReturnType<typeof useScrollMemory>) {
   const identity = { bangumiId, hueDegrees: hueFor(bangumiId), rows, copy: directoryCopyFor(locale), dataState: "ready" as const };
-  return { ...identity, ...selectionProps(rows, rawSelection, setSelection, onStartItinerary) };
+  return { ...identity, ...selectionProps(rows, rawSelection, setSelection, onStartItinerary), ...scroll };
 }
 
 export function BangumiDetailPage({ bangumiId, locale, hueFor }: BangumiDetailPageProps) {
@@ -44,5 +63,6 @@ export function BangumiDetailPage({ bangumiId, locale, hueFor }: BangumiDetailPa
   const rows = useMemo(() => projectDirectoryRows(overview), [overview]);
   const [rawSelection, setSelection] = useState<readonly string[]>([]);
   const onStartItinerary = useChatHandoff();
-  return <BangumiDetailView {...detailViewProps(bangumiId, locale, hueFor, rows, rawSelection, setSelection, onStartItinerary)} />;
+  const scroll = useScrollMemory(bangumiId);
+  return <BangumiDetailView {...detailViewProps(bangumiId, locale, hueFor, rows, rawSelection, setSelection, onStartItinerary, scroll)} />;
 }

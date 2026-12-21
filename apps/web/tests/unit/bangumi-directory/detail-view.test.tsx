@@ -124,8 +124,9 @@ describe("BangumiDetailView — meta facts and restoration branches", () => {
     const bareRows: DirectoryPointRow[] = [
       { pointId: "p0", name: "Bare", episode: undefined, timeSeconds: undefined, city: undefined, latitude: 1, longitude: 1 },
     ];
-    const { container } = render(<BangumiDetailView {...baseProps(bareRows)} />);
-    expect(container.querySelectorAll(".text-caption").length).toBeLessThan(3);
+    render(<BangumiDetailView {...baseProps(bareRows)} />);
+    expect(screen.getByText("Bare")).toBeTruthy();
+    expect(screen.queryByText(/第\d+話/u)).toBeNull();
   });
 
   it("restores the initial scroll position into the scroll container", () => {
@@ -141,5 +142,16 @@ describe("BangumiDetailView — meta facts and restoration branches", () => {
     const full = rows.map((row) => row.pointId).concat(Array.from({ length: 45 }, (_, i) => `x${String(i)}`));
     render(<BangumiDetailView {...baseProps(rows, full)} />);
     expect(screen.getByText(copy.selectionFullHint)).toBeTruthy();
+    const pressed = document.querySelectorAll('button[aria-pressed="true"]');
+    const unpressed = document.querySelectorAll('button[aria-pressed="false"]');
+    // every selected row stays interactive; the unselected "x*" rows are disabled
+    for (const button of pressed) expect((button as HTMLButtonElement).disabled).toBe(false);
+    expect(unpressed.length).toBe(0);
+    const bare = rowsOf(2);
+    cleanup();
+    render(<BangumiDetailView {...baseProps(bare, Array.from({ length: 50 }, (_, i) => `x${String(i)}`))} />);
+    const blocked = document.querySelectorAll('button[aria-pressed="false"]');
+    expect(blocked.length).toBe(2);
+    for (const button of blocked) expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 });

@@ -57,7 +57,7 @@ describe("BangumiDetailPage — the composed directory", () => {
 
 describe("SavedRouteSignInRequired — the wall", () => {
   it("names the sign-in affordance and never renders the timetable", () => {
-    renderHome(<SavedRouteSignInRequired routeId="11111111-1111-4111-8111-111111111111" locale="ja" hl="ja" />);
+    renderHome(<SavedRouteSignInRequired routeId="11111111-1111-4111-8111-111111111111" hl="ja" />);
     expect(screen.getByRole("button")).toBeTruthy();
     expect(screen.queryByText("旅程の時刻表")).toBeNull();
   });
@@ -72,16 +72,81 @@ describe("savedRouteReturnTarget — the login round trip", () => {
 
 describe("SavedRouteSignInRequired — the wall interaction", () => {
   it("pressing the sign-in button opens the magic-link dialog", async () => {
-    renderHome(<SavedRouteSignInRequired routeId="11111111-1111-4111-8111-111111111111" locale="ja" hl="ja" />);
+    renderHome(<SavedRouteSignInRequired routeId="11111111-1111-4111-8111-111111111111" hl="ja" />);
     fireEvent.click(screen.getByRole("button"));
     await screen.findByRole("dialog");
   });
 
   it("closing the dialog hands the wall back to the visitor", async () => {
-    renderHome(<SavedRouteSignInRequired routeId="11111111-1111-4111-8111-111111111111" locale="ja" hl="ja" />);
+    renderHome(<SavedRouteSignInRequired routeId="11111111-1111-4111-8111-111111111111" hl="ja" />);
     fireEvent.click(screen.getByRole("button"));
     const dialog = await screen.findByRole("dialog");
     fireEvent.keyDown(dialog, { key: "Escape" });
     await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+  });
+});
+
+describe("SavedRouteSignInRequired — the ended session's reads are forgotten", () => {
+  it("mounting the wall evicts the saved-routes list and planned itineraries from the cache", async () => {
+    const { routePlanning, users } = await import("../../../src/api/orpc");
+    const { makeQueryClient } = await import("../../../src/api/query-client");
+    const { QueryClientProvider } = await import("@tanstack/react-query");
+    const client = makeQueryClient();
+    client.setQueryData([...users().listSavedRoutes.key(), { type: "query" }], { saved_routes: [] });
+    client.setQueryData([...routePlanning().planItinerary.key(), { type: "query" }], {});
+    const probe = () => ({
+      listBefore: client.getQueryCache().findAll({ queryKey: users().listSavedRoutes.key() }).length,
+      planBefore: client.getQueryCache().findAll({ queryKey: routePlanning().planItinerary.key() }).length,
+    });
+    expect(probe()).toEqual({ listBefore: 1, planBefore: 1 });
+    renderHome(
+      <QueryClientProvider client={client}>
+        <SavedRouteSignInRequired routeId="11111111-1111-4111-8111-111111111111" hl="ja" />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => {
+      expect(client.getQueryCache().findAll({ queryKey: users().listSavedRoutes.key() })).toHaveLength(0);
+      expect(client.getQueryCache().findAll({ queryKey: routePlanning().planItinerary.key() })).toHaveLength(0);
+    });
+  });
+
+  it("dev-mock mode offers the mock sign-in jump instead of the dead-end dialog", () => {
+    renderHome(<SavedRouteSignInRequired routeId="11111111-1111-4111-8111-111111111111" hl="ja" devMockActive />);
+    const link = document.querySelector('[data-dev-mock-signin="true"]');
+    expect(link).toBeTruthy();
+    expect((link as HTMLAnchorElement).getAttribute("href")).toContain("mockAuth=signed-in");
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("BangumiDetailPage — scroll memory across unmount and remount", () => {
+  it("a scrolled directory remounts at the slice the visitor was reading", async () => {
+    const { BangumiDirectoryPoint } = await import("@animichi/contract");
+    const { http, HttpResponse } = await import("msw");
+    const { ANIME_OVERVIEW_PATH } = await import("../../msw/anime-overview");
+    const points = Array.from({ length: 80 }, (_, index) => BangumiDirectoryPoint.parse({
+      id: `sp-${String(index)}`, name: `Shrine ${String(index)}`, screenshot_url: null,
+      episode: 1, time_seconds: index * 10, lat: 35.6, lng: 139.7,
+    }));
+    server.use(http.get(ANIME_OVERVIEW_PATH, () => HttpResponse.json({
+      bangumi_id: "123", points_length: points.length, circles: [], scenes: [], sample_itineraries: [], points,
+    })));
+    Object.defineProperty(HTMLDivElement.prototype, "clientHeight", { value: 560, configurable: true });
+    try {
+      const first = renderHome(<BangumiDetailPage bangumiId="123" locale="ja" hueFor={bangumiHueFor} />);
+      await screen.findByText("Shrine 0");
+      const scroller = document.querySelector('[data-testid="point-directory-scroll"]');
+      if (scroller === null) throw new Error("no scroll container");
+      Object.defineProperty(scroller, "scrollTop", { value: 56 * 40, configurable: true });
+      fireEvent.scroll(scroller);
+      await waitFor(() => { expect(screen.queryByText("Shrine 40")).toBeTruthy(); });
+      first.view.unmount();
+      renderHome(<BangumiDetailPage bangumiId="123" locale="ja" hueFor={bangumiHueFor} />);
+      await waitFor(() => { expect(screen.queryByText("Shrine 40")).toBeTruthy(); });
+      // the restored mount never paints the cold-start top row
+      expect(screen.queryByText("Shrine 0")).toBeNull();
+    } finally {
+      delete (HTMLDivElement.prototype as { clientHeight?: number }).clientHeight;
+    }
   });
 });

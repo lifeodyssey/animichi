@@ -21,10 +21,10 @@ type Story = StoryObj<typeof meta>;
 
 function fixtureEntries(): BangumiCatalogEntry[] {
   return [
-    { bangumiId: "1001", title: "君の名は。", localizedTitle: "你的名字", coverUrl: undefined, city: "Hida", pointsCount: 42, rating: 8.4, hueDegrees: 352 },
-    { bangumiId: "1002", title: "響け！ユーフォニアム", localizedTitle: "吹响吧！上低音号", coverUrl: undefined, city: "Uji", pointsCount: 31, rating: 8.9, hueDegrees: 212 },
-    { bangumiId: "1003", title: "ヤマノススメ", localizedTitle: "向山进发", coverUrl: undefined, city: "Hanno", pointsCount: 18, rating: undefined, hueDegrees: 130 },
-    { bangumiId: "1004", title: "花咲くいろは", localizedTitle: undefined, coverUrl: undefined, city: undefined, pointsCount: 7, rating: 8.1, hueDegrees: 28 },
+    { bangumiId: "1001", title: "君の名は。", localizedTitle: "你的名字", city: "Hida", pointsCount: 42, hueDegrees: 352 },
+    { bangumiId: "1002", title: "響け！ユーフォニアム", localizedTitle: "吹响吧！上低音号", city: "Uji", pointsCount: 31, hueDegrees: 212 },
+    { bangumiId: "1003", title: "ヤマノススメ", localizedTitle: "向山进发", city: "Hanno", pointsCount: 18, hueDegrees: 130 },
+    { bangumiId: "1004", title: "花咲くいろは", localizedTitle: undefined, city: undefined, pointsCount: 7, hueDegrees: 28 },
   ];
 }
 

@@ -19,8 +19,6 @@ export type SavedRouteTimetableViewProps = Readonly<{
   copy: DirectoryCopy;
   /** Opens the walk mode for this route, when the host offers it. */
   onOpenWalk?: () => void;
-  /** Shares or copies the route, when the host offers it. */
-  onShare?: () => void;
   dataState?: "ready" | "loading" | "error";
   onRetry?: () => void;
   className?: string;
@@ -120,12 +118,11 @@ function TimetableTotals({ data, copy }: Readonly<{ data: SavedRouteTimetableDat
   );
 }
 
-function TimetableActions({ copy, onOpenWalk, onShare }: Readonly<{ copy: DirectoryCopy; onOpenWalk?: (() => void) | undefined; onShare?: (() => void) | undefined }>) {
-  if (onOpenWalk === undefined && onShare === undefined) return null;
+function TimetableActions({ copy, onOpenWalk }: Readonly<{ copy: DirectoryCopy; onOpenWalk?: (() => void) | undefined }>) {
+  if (onOpenWalk === undefined) return null;
   return (
     <div className="flex flex-wrap gap-3">
-      {onOpenWalk === undefined ? null : <Button variant="primary" onClick={onOpenWalk}>{copy.openWalkLabel}</Button>}
-      {onShare === undefined ? null : <Button variant="secondary" onClick={onShare}>{copy.shareLabel}</Button>}
+      <Button variant="primary" onClick={onOpenWalk}>{copy.openWalkLabel}</Button>
     </div>
   );
 }
@@ -174,7 +171,7 @@ function TimetableColumn(props: SavedRouteTimetableViewProps) {
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
       <TimetableHeader data={props.data} copy={props.copy} />
       <TimetableBody {...props} />
-      <TimetableActions copy={props.copy} onOpenWalk={props.onOpenWalk} onShare={props.onShare} />
+      <TimetableActions copy={props.copy} onOpenWalk={props.onOpenWalk} />
     </div>
   );
 }

@@ -22,8 +22,8 @@ function catalogIdentity(row: PopularBangumi, hueFor: HueDerivation): Pick<Bangu
 
 /** Project one popular-ranking row into a catalog entry. */
 export function projectCatalogEntry(row: PopularBangumi, hueFor: HueDerivation): BangumiCatalogEntry {
-  const display = { localizedTitle: optionalText(row.title_cn), coverUrl: optionalText(row.cover_url), city: optionalText(row.city) };
-  const facts = { pointsCount: row.points_count, rating: row.rating ?? undefined };
+  const display = { localizedTitle: optionalText(row.title_cn), city: optionalText(row.city) };
+  const facts = { pointsCount: row.points_count };
   return { ...catalogIdentity(row, hueFor), ...display, ...facts };
 }
 

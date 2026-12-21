@@ -28,6 +28,20 @@ describe("parseChatSearch — the Point-directory handoff keys", () => {
     expect(parseChatSearch({ pointIds: "p1,p2,p3" }).pointIds).toBe("p1,p2,p3");
   });
 
+  it("a lone all-digit point id decoded as a number normalizes back to its string", () => {
+    expect(parseChatSearch({ pointIds: 12345 }).pointIds).toBe("12345");
+  });
+
+  it("non-positive or fractional pointIds numbers drop instead of forging an id", () => {
+    expect(parseChatSearch({ pointIds: 0 }).pointIds).toBeUndefined();
+    expect(parseChatSearch({ pointIds: -7 }).pointIds).toBeUndefined();
+    expect(parseChatSearch({ pointIds: 1.5 }).pointIds).toBeUndefined();
+  });
+
+  it("a numeric bangumiId that is not an integer drops as well", () => {
+    expect(parseChatSearch({ bangumiId: 12.5 }).bangumiId).toBeUndefined();
+  });
+
   it("round-trips the whole handoff triple alongside the existing keys", () => {
     const parsed = parseChatSearch({ q: "kyoto", bangumiId: "12345", pointIds: "a,b" });
     expect(parsed).toEqual({ q: "kyoto", session: undefined, route: undefined, bangumiId: "12345", pointIds: "a,b" });

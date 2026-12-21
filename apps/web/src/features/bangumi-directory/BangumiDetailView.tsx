@@ -12,7 +12,7 @@
  *    `aria-posinset` the true 1-based position, so the a11y tree stays honest
  *    about rows the DOM does not carry.
  * 3. Multi-select handoff: selection lives outside the windowing, so a pick
- *    survives any scroll; it is capped by `MAX_HANDOFF_POINTS` and leaves
+ *    survives any scroll; it is capped by `MAX_ITINERARY_POINTS` and leaves
  *    through the `onStartItinerary` callback only.
  *
  * The shell is the page: the washi ground spans the whole viewport (no seam
@@ -24,7 +24,7 @@
 import { useMemo } from "react";
 import { Button, StateNotice } from "../../components/ui/index";
 import { cn } from "../../lib/utils";
-import { MAX_HANDOFF_POINTS, POINT_LIST_VIRTUALIZATION_THRESHOLD } from "./lib/constants";
+import { MAX_ITINERARY_POINTS, POINT_LIST_VIRTUALIZATION_THRESHOLD } from "./lib/constants";
 import { selectionIsFull, togglePointSelection } from "./lib/selection";
 import type { DirectoryCopy, PointSelection } from "./lib/types";
 import { HueAccent, hueStyle } from "./HueAccent";
@@ -51,11 +51,16 @@ export type BangumiDetailViewProps = Readonly<{
 function SelectionCount({ count, full, copy }: Readonly<{ count: number; full: boolean; copy: DirectoryCopy }>) {
   return (
     <>
-      <span className="tabular-nums text-caption text-ink-secondary" aria-live="polite">{copy.selectedCountLabel(count, MAX_HANDOFF_POINTS)}</span>
+      <span className="tabular-nums text-caption text-ink-secondary" aria-live="polite">{copy.selectedCountLabel(count, MAX_ITINERARY_POINTS)}</span>
       {full ? <span className="text-caption text-warning-ink">{copy.selectionFullHint}</span> : null}
     </>
   );
 }
+
+/* A disabled CTA keeps quiet paper and readable ink instead of washed-out
+ * accent translucency — scoped to this button only; the shared primitive
+ * stays untouched. */
+const DISABLED_CTA = "disabled:opacity-100 disabled:border disabled:border-hairline disabled:bg-washi disabled:text-ink-secondary";
 
 function SelectionBar({ count, full, copy, onClear, onStart }: Readonly<{ count: number; full: boolean; copy: DirectoryCopy; onClear: () => void; onStart: () => void }>) {
   return (
@@ -63,7 +68,7 @@ function SelectionBar({ count, full, copy, onClear, onStart }: Readonly<{ count:
       <SelectionCount count={count} full={full} copy={copy} />
       <span className="flex-1" />
       <Button variant="ghost" disabled={count === 0} onClick={onClear}>{copy.clearSelectionLabel}</Button>
-      <Button variant="primary" disabled={count === 0} onClick={onStart}>{copy.startItineraryLabel}</Button>
+      <Button variant="primary" className={DISABLED_CTA} disabled={count === 0} onClick={onStart}>{copy.startItineraryLabel}</Button>
     </div>
   );
 }

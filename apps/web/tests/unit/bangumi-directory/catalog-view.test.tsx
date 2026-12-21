@@ -11,7 +11,7 @@ afterEach(cleanup);
 const copy = directoryCopyFor("ja");
 
 function entry(bangumiId: string, title: string, partial: Partial<BangumiCatalogEntry> = {}): BangumiCatalogEntry {
-  return { bangumiId, title, localizedTitle: undefined, coverUrl: undefined, city: undefined, rating: undefined, pointsCount: 10, hueDegrees: 28, ...partial };
+  return { bangumiId, title, localizedTitle: undefined, city: undefined, pointsCount: 10, hueDegrees: 28, ...partial };
 }
 
 function baseProps(entries: BangumiCatalogEntry[]) {

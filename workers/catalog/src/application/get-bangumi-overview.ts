@@ -93,18 +93,13 @@ function compareSceneOrder(a: OverviewPointRow, b: OverviewPointRow): number {
   return a.id.localeCompare(b.id);
 }
 
+function directoryPointBase(row: OverviewPointRow): Pick<BangumiDirectoryPoint, "id" | "name" | "screenshot_url" | "episode" | "time_seconds" | "lat" | "lng"> {
+  return { id: row.id, name: row.name, screenshot_url: row.image, episode: row.episode, time_seconds: row.time_seconds, lat: row.latitude, lng: row.longitude };
+}
+
 function toDirectoryPoint(row: OverviewPointRow): BangumiDirectoryPoint {
-  const base = {
-    id: row.id,
-    name: row.name,
-    screenshot_url: row.image,
-    episode: row.episode,
-    time_seconds: row.time_seconds,
-    lat: row.latitude,
-    lng: row.longitude,
-  };
   const meta = { city: namedCity(row.city), origin: row.origin, origin_url: parseHttpUrl(row.origin_url) };
-  return { ...base, ...optional(meta) };
+  return { ...directoryPointBase(row), ...optional(meta) };
 }
 
 /** The full browsable Point directory in deterministic scene order, bounded. */

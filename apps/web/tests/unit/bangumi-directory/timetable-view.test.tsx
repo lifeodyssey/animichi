@@ -89,11 +89,6 @@ describe("SavedRouteTimetableView — remaining branches", () => {
     expect(screen.queryByText("Kimi no Na wa")).toBeNull();
   });
 
-  it("the share action renders alongside walk when the host offers both", () => {
-    render(<SavedRouteTimetableView {...baseProps()} onOpenWalk={() => undefined} onShare={() => undefined} />);
-    expect(screen.getByText(copy.shareLabel)).toBeTruthy();
-  });
-
   it("an empty timetable shows the honest empty copy", () => {
     render(<SavedRouteTimetableView {...baseProps({ stops: [], totalTransitMinutes: 0, totalWalkMinutes: 0, totalDwellMinutes: 0 })} />);
     expect(screen.getByText(copy.noPointsTitle)).toBeTruthy();
@@ -104,12 +99,6 @@ describe("SavedRouteTimetableView — remaining branches", () => {
     const { dataState: _omitted, ...rest } = props;
     render(<SavedRouteTimetableView {...rest} />);
     expect(screen.getByText("Suga Shrine")).toBeTruthy();
-  });
-
-  it("a share-only host renders the share button without the walk one", () => {
-    render(<SavedRouteTimetableView {...baseProps()} onShare={() => undefined} />);
-    expect(screen.getByText(copy.shareLabel)).toBeTruthy();
-    expect(screen.queryByText(copy.openWalkLabel)).toBeNull();
   });
 
   it("a walk-only leg omits the transit figure rather than zero-padding it", () => {

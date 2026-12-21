@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { directoryCopyFor, minutesText, handoffPointIds } from "../../../src/features/bangumi-directory";
+import { directoryCopyFor, minutesText } from "../../../src/features/bangumi-directory";
 
 describe("directoryCopyFor — one honest table per locale", () => {
   it("ja counts and episodes read in japanese", () => {
@@ -34,17 +34,6 @@ describe("directoryCopyFor — one honest table per locale", () => {
 
   it("minutesText composes the localized minutes unit", () => {
     expect(minutesText(30, directoryCopyFor("ja").minutesUnit)).toBe("30 分");
-  });
-});
-
-describe("handoffPointIds — the wire form back to the selection", () => {
-  it("splits the comma-joined form and drops blanks", () => {
-    expect(handoffPointIds("p1,p2,,p3")).toEqual(["p1", "p2", "p3"]);
-    expect(handoffPointIds("")).toEqual([]);
-  });
-
-  it("trims whitespace around ids", () => {
-    expect(handoffPointIds(" p1 , p2 ")).toEqual(["p1", "p2"]);
   });
 });
 

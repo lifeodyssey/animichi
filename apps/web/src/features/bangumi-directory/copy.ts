@@ -38,11 +38,9 @@ const JA_COPY: DirectoryCopy = {
   dwellLabel: "滞在",
   totalLabel: "合計",
   openWalkLabel: "歩くモードで開く",
-  shareLabel: "共有する",
   signInTitle: "このルートを見るにはログイン",
   signInBody: "保存したルートはアカウントに紐づいています",
   signInCta: "ログインする",
-  homeLabel: "ホームへ戻る",
 };
 
 const ZH_COPY: DirectoryCopy = {
@@ -74,11 +72,9 @@ const ZH_COPY: DirectoryCopy = {
   dwellLabel: "停留",
   totalLabel: "合计",
   openWalkLabel: "打开步行模式",
-  shareLabel: "分享",
   signInTitle: "登录后查看这条路线",
   signInBody: "保存的路线与账号绑定",
   signInCta: "登录",
-  homeLabel: "返回首页",
 };
 
 const EN_COPY: DirectoryCopy = {
@@ -110,11 +106,9 @@ const EN_COPY: DirectoryCopy = {
   dwellLabel: "stay",
   totalLabel: "Total",
   openWalkLabel: "Open walk mode",
-  shareLabel: "Share",
   signInTitle: "Sign in to see this route",
   signInBody: "Saved routes belong to your account",
   signInCta: "Sign in",
-  homeLabel: "Back home",
 };
 
 const COPIES: Readonly<Record<DirectoryLocale, DirectoryCopy>> = { ja: JA_COPY, zh: ZH_COPY, en: EN_COPY };

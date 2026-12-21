@@ -8,6 +8,8 @@ import { SavedRouteTimetablePage } from "../../features/bangumi-directory/SavedR
 import { directoryCopyFor } from "../../features/bangumi-directory/copy";
 import { DEFAULT_LOCALE, LOCALES, type Locale } from "../../i18n/locales";
 import { StateNotice } from "../../components/ui";
+import { StateShell } from "../../features/bangumi-directory/StateShell";
+import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
 
 function parseSearch(search: Record<string, unknown>): { readonly hl?: Locale } {
   const hl = search.hl;
@@ -32,9 +34,9 @@ export const Route = createFileRoute("/routes/$routeId")({
 function TimetableRoute() {
   const { signedIn, locale, hl } = Route.useLoaderData();
   const { routeId } = Route.useParams();
-  if (!signedIn) return <SavedRouteSignInRequired routeId={routeId} locale={locale} hl={hl} />;
+  if (!signedIn) return <SavedRouteSignInRequired routeId={routeId} hl={hl} />;
   return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col px-4 py-8">
+    <main>
       <SavedRouteTimetablePage routeId={routeId} locale={locale} />
     </main>
   );
@@ -47,9 +49,9 @@ function TimetableErrorState({ error }: { readonly error?: unknown }) {
   const { routeId } = useParams({ strict: false });
   const { hl } = Route.useSearch();
   if (isUnauthorized(error) && routeId !== undefined) {
-    return <SavedRouteSignInRequired routeId={routeId} locale={hl ?? DEFAULT_LOCALE} hl={hl} />;
+    return <SavedRouteSignInRequired routeId={routeId} hl={hl} />;
   }
-  return <TimetableLoadFailed />;
+  return <TimetableLocalizedError />;
 }
 
 function useRetry(): () => void {
@@ -62,20 +64,23 @@ function useRetry(): () => void {
 }
 
 function TimetableLoadFailed() {
-  const onRetry = useRetry();
-  const copy = directoryCopyFor(DEFAULT_LOCALE);
-  return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col px-4 py-8">
-      <StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={onRetry} />
-    </main>
-  );
+  const copy = directoryCopyFor(useLocale());
+  return <StateShell><StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={useRetry()} /></StateShell>;
+}
+
+/* Error and pending surfaces read the visitor's language the same way the
+ * page does: `?hl=` when the URL pins one, the adopted locale otherwise. */
+function TimetableLocalizedError() {
+  const { hl } = Route.useSearch();
+  return <LocaleProvider pinned={hl}><TimetableLoadFailed /></LocaleProvider>;
+}
+
+function TimetableLoading() {
+  const copy = directoryCopyFor(useLocale());
+  return <StateShell><StateNotice state="loading" label={copy.loadingLabel} rows={6} /></StateShell>;
 }
 
 function TimetablePendingState() {
-  const copy = directoryCopyFor(DEFAULT_LOCALE);
-  return (
-    <main className="mx-auto flex w-full max-w-3xl flex-col px-4 py-8">
-      <StateNotice state="loading" label={copy.loadingLabel} rows={6} />
-    </main>
-  );
+  const { hl } = Route.useSearch();
+  return <LocaleProvider pinned={hl}><TimetableLoading /></LocaleProvider>;
 }

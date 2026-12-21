@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  MAX_HANDOFF_POINTS,
+  MAX_ITINERARY_POINTS,
   entryMatchesQuery,
   filterCatalogEntries,
   normalizeQuery,
@@ -12,7 +12,7 @@ import {
 } from "../../../src/features/bangumi-directory";
 
 function entry(partial: Partial<BangumiCatalogEntry>): BangumiCatalogEntry {
-  return { bangumiId: "1", title: "T", localizedTitle: undefined, coverUrl: undefined, city: undefined, rating: undefined, pointsCount: 3, hueDegrees: 28, ...partial };
+  return { bangumiId: "1", title: "T", localizedTitle: undefined, city: undefined, pointsCount: 3, hueDegrees: 28, ...partial };
 }
 
 function row(pointId: string): DirectoryPointRow {
@@ -26,16 +26,16 @@ describe("togglePointSelection", () => {
   });
 
   it("refuses the point past the handoff cap without dropping existing picks", () => {
-    const full = Array.from({ length: MAX_HANDOFF_POINTS }, (_, i) => `p${String(i)}`);
+    const full = Array.from({ length: MAX_ITINERARY_POINTS }, (_, i) => `p${String(i)}`);
     expect(togglePointSelection(full, "extra")).toEqual(full);
-    expect(togglePointSelection(full, "p0")).toHaveLength(MAX_HANDOFF_POINTS - 1);
+    expect(togglePointSelection(full, "p0")).toHaveLength(MAX_ITINERARY_POINTS - 1);
   });
 });
 
 describe("selectionIsFull / pruneSelection", () => {
   it("full at exactly the cap, and not before", () => {
-    expect(selectionIsFull(Array.from({ length: MAX_HANDOFF_POINTS - 1 }, (_, i) => `p${String(i)}`))).toBe(false);
-    expect(selectionIsFull(Array.from({ length: MAX_HANDOFF_POINTS }, (_, i) => `p${String(i)}`))).toBe(true);
+    expect(selectionIsFull(Array.from({ length: MAX_ITINERARY_POINTS - 1 }, (_, i) => `p${String(i)}`))).toBe(false);
+    expect(selectionIsFull(Array.from({ length: MAX_ITINERARY_POINTS }, (_, i) => `p${String(i)}`))).toBe(true);
   });
 
   it("prune drops ids no longer present in the rows, in order", () => {

@@ -57,7 +57,7 @@ describe("/anime/$bangumiId route — validation, loader and not-found", () => {
 
   it("a non-digit bangumi id is the router's 404 before any read is spent", async () => {
     const loader = AnimeDetailRoute.options.loader as (args: LoaderArgs) => Promise<unknown>;
-    await expect(loader(loaderArgs({ bangumiId: "abc" }))).rejects.toThrow();
+    await expect(loader(loaderArgs({ bangumiId: "abc" }))).rejects.toMatchObject({ isNotFound: true });
   });
 
   it("an unknown work is the 404; a real one answers locale, indexability and json-ld", async () => {
@@ -69,10 +69,18 @@ describe("/anime/$bangumiId route — validation, loader and not-found", () => {
     expect(result.jsonLd.length).toBeGreaterThan(0);
   });
 
-  it("an empty overview is served but not indexable", async () => {
+  it("an unknown work maps to the router's typed 404", async () => {
     server.use(animeOverviewNotFoundHandler);
     const loader = AnimeDetailRoute.options.loader as (args: LoaderArgs) => Promise<unknown>;
-    await expect(loader(loaderArgs({ bangumiId: "999999" }))).rejects.toThrow();
+    await expect(loader(loaderArgs({ bangumiId: "999999" }))).rejects.toMatchObject({ isNotFound: true });
+  });
+
+  it("an empty-but-valid overview is served yet not indexable", async () => {
+    server.use(animeOverviewHandler);
+    const loader = AnimeDetailRoute.options.loader as (args: LoaderArgs) => Promise<{ indexable: boolean; locale: string }>;
+    // any id other than the fixture's own resolves to the empty-but-valid shape
+    const result = await loader(loaderArgs({ bangumiId: "424242" }));
+    expect(result.indexable).toBe(false);
   });
 });
 
@@ -123,7 +131,8 @@ describe("/anime/$bangumiId head — the origin branch", () => {
     expect(indexed.scripts.length).toBe(0);
     const unindexed = head({ loaderData: { locale: "ja", indexable: false, jsonLd: [] }, params: { bangumiId: fullOverviewFixture.bangumi_id } });
     expect(unindexed.meta.some((m) => JSON.stringify(m).includes("noindex"))).toBe(true);
-    expect(head({ params: { bangumiId: fullOverviewFixture.bangumi_id } }).links.length).toBeGreaterThanOrEqual(0);
+    const bare = head({ params: { bangumiId: fullOverviewFixture.bangumi_id } });
+    expect(bare.links.filter((l) => l.rel === "alternate")).toHaveLength(4);
   });
 });
 

@@ -15,6 +15,8 @@ import { animeOverviewHandler, fullOverviewFixture } from "../../msw/anime-overv
 import { popularHandler } from "../../msw/popular";
 import { routePlanningItineraryHandler, routePlanningItineraryOutageHandler, routePlanningItineraryUnauthorizedHandler } from "../../msw/route-planning-itinerary";
 import { usersSavedRoutesAllStagesHandler, usersSavedRoutesUnauthorizedHandler, savedRoute } from "../../msw/users";
+import { Route as AnimeIndexRouteFile } from "../../../src/routes/anime/index";
+import { Route as AnimeDetailRouteFile } from "../../../src/routes/anime/$bangumiId";
 
 
 vi.mock("../../../src/lib/auth/session", () => ({ useAuthStatus: () => "authenticated" }));
@@ -76,21 +78,88 @@ describe("/routes/$routeId through the router", () => {
 });
 
 describe("the route error surfaces through the router's error boundary", () => {
-  // Both failures arrive only after the transport's retries settle, so these
-  // assertions carry the timebox that settling takes.
-  it("a session that expired mid-read is the wall inside the error component", { timeout: 20_000 }, async () => {
+  /* The transport's retries settle on backoff timers: swapping in fake
+   * timers just long enough to skip the backoff keeps the test fast without
+   * freezing testing-library's own polling (which needs real timers). */
+  async function skipRetryBackoff(): Promise<void> {
+    vi.useFakeTimers();
+    await vi.advanceTimersByTimeAsync(8_000);
+    vi.useRealTimers();
+  }
+
+  it("a session that expired mid-read is the wall inside the error component", async () => {
     server.use(usersSavedRoutesAllStagesHandler, routePlanningItineraryUnauthorizedHandler);
     const router = getRouter();
     await router.navigate({ to: "/routes/$routeId", params: { routeId: savedRoute.id } });
     render(<RouterProvider router={router} />);
-    expect(await screen.findByText("このルートを見るにはログイン", {}, { timeout: 15_000 })).toBeTruthy();
+    await skipRetryBackoff();
+    expect(await screen.findByText("このルートを見るにはログイン", {}, { timeout: 4_000 })).toBeTruthy();
   });
 
-  it("any other failure offers the retry control", { timeout: 20_000 }, async () => {
+  it("any other failure offers the retry control", async () => {
     server.use(usersSavedRoutesAllStagesHandler, routePlanningItineraryOutageHandler);
     const router = getRouter();
     await router.navigate({ to: "/routes/$routeId", params: { routeId: savedRoute.id } });
     render(<RouterProvider router={router} />);
-    expect((await screen.findAllByRole("button", { name: "もう一度試す" }, { timeout: 15_000 })).length).toBeGreaterThan(0);
+    await skipRetryBackoff();
+    expect((await screen.findAllByRole("button", { name: "もう一度試す" }, { timeout: 4_000 })).length).toBeGreaterThan(0);
+  });
+});
+
+describe("/anime route-level error and pending surfaces", () => {
+  it("a catalog outage renders the localized retry surface instead of a bare root error", async () => {
+    const { popularErrorHandler } = await import("../../msw/popular");
+    server.use(popularErrorHandler);
+    const router = getRouter();
+    await router.navigate({ to: "/anime" });
+    render(<RouterProvider router={router} />);
+    expect((await screen.findAllByRole("button", { name: "もう一度試す" }, { timeout: 8_000 })).length).toBeGreaterThan(0);
+  });
+
+  it("the error copy follows ?hl=en instead of hardcoding Japanese", async () => {
+    const { popularErrorHandler } = await import("../../msw/popular");
+    server.use(popularErrorHandler);
+    const router = getRouter();
+    await router.navigate({ to: "/anime", search: { hl: "en" } });
+    render(<RouterProvider router={router} />);
+    await waitFor(() => {
+      expect(document.documentElement.lang).toBe("en");
+    }, { timeout: 8_000 });
+  });
+
+  it("an overview outage on the detail route renders the retry surface", async () => {
+    server.use((await import("../../msw/anime-overview")).animeOverviewOutageHandler);
+    const router = getRouter();
+    await router.navigate({ to: "/anime/$bangumiId", params: { bangumiId: fullOverviewFixture.bangumi_id } });
+    render(<RouterProvider router={router} />);
+    expect((await screen.findAllByRole("button", { name: "もう一度試す" }, { timeout: 8_000 })).length).toBeGreaterThan(0);
+  });
+});
+
+describe("/anime route-level pending surfaces", () => {
+  /* The framework owns WHEN a pending component shows (its pendingMs
+   * discipline); what is ours is the composition: locale-aware skeleton rows
+   * inside the washi shell. Rendering the route's own option inside the live
+   * router proves exactly that, without timing harnesses. */
+  it("the catalog pending surface announces the localized loading state", async () => {
+    server.use(popularHandler);
+    const router = getRouter();
+    await router.navigate({ to: "/anime" });
+    const Pending = AnimeIndexRouteFile.options.pendingComponent as () => React.JSX.Element;
+    render(<RouterProvider router={router} InnerWrap={() => <Pending />} />);
+    expect(document.querySelectorAll('[role="status"]').length).toBeGreaterThan(0);
+    expect(document.documentElement.lang).toBe("ja");
+  });
+
+  it("the detail pending surface follows ?hl=en instead of hardcoding Japanese", async () => {
+    server.use(animeOverviewHandler);
+    const router = getRouter();
+    await router.navigate({ to: "/anime/$bangumiId", params: { bangumiId: fullOverviewFixture.bangumi_id }, search: { hl: "en" } });
+    const Pending = AnimeDetailRouteFile.options.pendingComponent as () => React.JSX.Element;
+    render(<RouterProvider router={router} InnerWrap={() => <Pending />} />);
+    await waitFor(() => {
+      expect(document.documentElement.lang).toBe("en");
+    });
+    expect(document.querySelectorAll('[role="status"]').length).toBeGreaterThan(0);
   });
 });
