@@ -1,0 +1,168 @@
+/**
+ * Field-walk frame behaviours — the Senbon Torii welcome convergence
+ * keyframes, the portal mist halo, the stop-switcher floor and its overflow
+ * fade. Token values come only from `v4-tokens.css` custom properties; this
+ * file adds no colours of its own, only the motion and masks Tailwind cannot
+ * express. Mirrors the `ui.css` contract: unlayered class hooks so the
+ * legacy unlayered element rules can never win.
+ */
+
+/* The walker steps INTO the tunnel: the colonnade glides gently forward
+ * across the 540ms convergence window and settles framing the wordmark —
+ * the settled composition keeps the vermilion gates standing around the
+ * lockup, exactly the frame the reader remembers from Fushimi Inari. */
+@keyframes walk-tunnel-converge {
+  from {
+    transform: scale(0.94);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/* The wordmark arrives with the converge and settles crisply by 540ms; the
+ * remaining 360ms tail is pure rest — the calm Kyoto pause the owner locked. */
+@keyframes walk-lockup-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.walk-tunnel {
+  transform-origin: 50% 62%;
+  animation: walk-tunnel-converge 540ms cubic-bezier(0.22, 0.61, 0.21, 1) both;
+}
+
+.walk-lockup {
+  animation: walk-lockup-in 460ms cubic-bezier(0.22, 0.61, 0.21, 1) 80ms both;
+}
+
+/* The portal mist halo behind the lockup: a radial wash of the page ground
+ * that keeps the ink legible over the tunnel in BOTH themes without ever
+ * painting a hard card — in light it is washi, in dark it is sumi. */
+.walk-portal-halo {
+  position: absolute;
+  inset-inline: -8%;
+  bottom: 4%;
+  height: 52%;
+  background: radial-gradient(ellipse 62% 58% at 50% 58%, color-mix(in oklch, var(--v4-bg) 78%, transparent) 0%, color-mix(in oklch, var(--v4-bg) 45%, transparent) 44%, transparent 72%);
+  pointer-events: none;
+}
+
+/* Reduced-motion readers and the pinned settled frames never animate: the
+ * tunnel is already standing and the lockup already present — a static
+ * frame, identical in both light and dark. */
+@media (prefers-reduced-motion: reduce) {
+  .walk-tunnel,
+  .walk-lockup {
+    animation: none;
+  }
+}
+
+/* The pinned gates phase hides the lockup; every other frame shows the
+ * full settled composition — the tunnel is the welcome, so it never fades
+ * away at any phase. */
+[data-welcome-phase="gates"] .walk-lockup {
+  opacity: 0;
+}
+
+[data-welcome-phase="done"] .walk-lockup,
+[data-welcome-phase="converged"] .walk-lockup {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+/* The stop switcher strip: 44px minimum square targets, horizontal scroll
+ * inside the strip only — never page-level overflow — with a soft fade at
+ * the overflow edge so a clipped pill dissolves instead of slicing a glyph. */
+.walk-stop-tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+.walk-stop-strip {
+  mask-image: linear-gradient(to right, black 0%, black calc(100% - 44px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to right, black 0%, black calc(100% - 44px), transparent 100%);
+}
+
+/* The field hero keeps the postcard's natural 4/5 aspect: the full-viewport
+ * shell already fits the whole field posture at 375×812, and any compression
+ * would crop the bottom of the anime frame's own caption across the object-cover
+ * centering (V2). The footer padding tightens slightly — the calm density a
+ * field phone wants. */
+.walk-field-compare .border-separator {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
+
+/* The wordmark lockup's typography, expressed once here instead of repeated
+ * utility strings in the markup — the exact computed values the utilities
+ * produced (the caption lines consume the design-system caption token,
+ * 0.8125rem at leading 1.5), and the classes stop costing landing-entry JS
+ * bytes. The display stack reads `--app-font-display` first so the zh glyph
+ * flip mirrors the rest of the app, falling back to the v4 token. */
+.walk-wordmark {
+  font-family: var(--app-font-display, var(--v4-font-display));
+  font-size: 2.25rem;
+  line-height: 2.5rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  color: var(--v4-text);
+}
+
+.walk-wordmark-latin {
+  font-size: var(--v4-text-caption);
+  line-height: 1.5;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+  color: var(--v4-accent);
+}
+
+.walk-wordmark-seal {
+  margin-top: 0.5rem;
+  display: inline-flex;
+  border-radius: 4px;
+  background-color: var(--v4-hanko);
+  padding: 0.25rem 0.625rem;
+  font-size: var(--v4-text-caption);
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--v4-on-accent);
+}
+
+.walk-tagline {
+  margin-top: 0.25rem;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  color: var(--v4-text-secondary);
+}
+
+.walk-lockup-row {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 4rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The gate mist ladder: depth-mixed vermilion per MIST_MIX_DEPTH_STEP step,
+ * matching `toriiMistClass` — washi mist creeps in as the colonnade recedes,
+ * resolving through the raw tokens so dark mode flips in the same frame. */
+.walk-gate-mist-0 { color: color-mix(in oklch, var(--v4-accent) 100%, var(--v4-bg)); }
+.walk-gate-mist-1 { color: color-mix(in oklch, var(--v4-accent) 92%, var(--v4-bg)); }
+.walk-gate-mist-2 { color: color-mix(in oklch, var(--v4-accent) 85%, var(--v4-bg)); }
+.walk-gate-mist-3 { color: color-mix(in oklch, var(--v4-accent) 78%, var(--v4-bg)); }
+.walk-gate-mist-4 { color: color-mix(in oklch, var(--v4-accent) 70%, var(--v4-bg)); }
+.walk-gate-mist-5 { color: color-mix(in oklch, var(--v4-accent) 62%, var(--v4-bg)); }
+.walk-gate-mist-6 { color: color-mix(in oklch, var(--v4-accent) 55%, var(--v4-bg)); }
+.walk-gate-mist-7 { color: color-mix(in oklch, var(--v4-accent) 48%, var(--v4-bg)); }
+.walk-gate-mist-8 { color: color-mix(in oklch, var(--v4-accent) 40%, var(--v4-bg)); }
+.walk-gate-mist-9 { color: color-mix(in oklch, var(--v4-accent) 32%, var(--v4-bg)); }
