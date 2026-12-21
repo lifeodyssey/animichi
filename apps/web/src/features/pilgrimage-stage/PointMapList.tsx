@@ -63,4 +63,3 @@ export function AccessiblePointList({ points, selectedPointId, onSelectPoint, li
     </nav>
   );
 }
-

@@ -140,10 +140,11 @@ function syncMapPoints(mapSurface: MapSurfacePort | undefined, firstSymbolId: st
  * focus bookkeeping resets so re-selecting the same point refocuses. */
 function fitWhenSelectionCleared(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, points: readonly Point[], bookkeeping: { current: MountBookkeeping }): void {
   if (mapSurface === undefined || selectedPointId !== undefined || !bookkeeping.current.mounted) return;
+  bookkeeping.current = { ...bookkeeping.current, focusedPointId: undefined };
   if (bookkeeping.current.fitted || points.length === 0) return;
   const bounds = boundsOfPoints(points);
   if (bounds !== undefined) mapSurface.fitBounds(bounds);
-  bookkeeping.current = { mounted: true, fitted: true, focusedPointId: undefined };
+  bookkeeping.current = { ...bookkeeping.current, fitted: true };
 }
 
 function useSelectionFocus(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, pointsSignature: string, pointsRef: Readonly<{ current: readonly Point[] }>, bookkeeping: { current: MountBookkeeping }): void {

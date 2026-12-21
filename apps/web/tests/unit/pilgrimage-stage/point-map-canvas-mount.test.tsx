@@ -159,3 +159,16 @@ describe("PointMapCanvas fit/focus resolution differentials (B3)", () => {
     await waitFor(() => { expect(surface.calls.fitBounds).toBe(1); });
   });
 });
+
+describe("PointMapCanvas reselection differential (F1)", () => {
+  it("selecting a point, clearing, then re-selecting the same point focuses twice", async () => {
+    const surface = deferredMountSurface();
+    const { rerender } = render(<PointMapCanvas {...propsOf({ mapSurface: surface, selectedPointId: UJI_BRIDGE.id })} />);
+    surface.resolvers[0]?.();
+    await waitFor(() => { expect(surface.calls.focus).toBe(1); });
+    rerender(<PointMapCanvas {...propsOf({ mapSurface: surface, selectedPointId: undefined })} />);
+    await waitFor(() => { expect(surface.calls.fitBounds).toBe(1); });
+    rerender(<PointMapCanvas {...propsOf({ mapSurface: surface, selectedPointId: UJI_BRIDGE.id })} />);
+    await waitFor(() => { expect(surface.calls.focus).toBe(2); });
+  });
+});
