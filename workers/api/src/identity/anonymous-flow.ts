@@ -3,6 +3,7 @@ import { withAnonymousCookie } from "./anonymous-id.ts";
 import { budgetGuidanceResponse, budgetLatched, isBudgetRejection, latchBudget, utcDayKey } from "../protect/cost-breaker.ts";
 import { readStoreOrString, type Env } from "../env.ts";
 import { rateLimitConfigFrom } from "../protect/rate-limiter.ts";
+import { clientIpOf } from "../gateway/read-key.ts";
 import { guardPolicy } from "../protect/burst-guard.ts";
 import type { RatePolicy } from "../gateway/rate-policy.ts";
 import { type TurnstileGate, guardTurnstile } from "../protect/turnstile.ts";
@@ -36,8 +37,8 @@ async function guardBudget(env: Env, response: Response, dayKey: string): Promis
  * path, and the write window is per-visitor by design. */
 function anonymousMeterKey(request: Request, rate: RatePolicy, identity: string): string {
   if (rate.limiter !== "native") return identity;
-  const ip = request.headers.get("CF-Connecting-IP");
-  return ip && ip.length > 0 ? `ip:${ip}` : "ip:unknown";
+  const ip = clientIpOf(request);
+  return ip === undefined ? "ip:unknown" : `ip:${ip}`;
 }
 
 async function limitedOrNull(env: Env, request: Request, rate: RatePolicy, identity: string): Promise<Response | null> {

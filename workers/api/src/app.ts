@@ -7,6 +7,10 @@ import { authenticate as realAuthenticate } from "./identity/auth.ts";
 import type { GatewayDeps } from "./gateway/route-services.ts";
 import { routeGateway, routingPath, type GatewayApp, type GatewayEnv } from "./gateway/router.ts";
 import { createTurnstileGate, type TurnstileGate } from "./protect/turnstile.ts";
+import { MemoryV2SessionStore, type V2SessionStorePort } from "./v2/session-store.ts";
+import { MemoryV2CheckInStore, type V2CheckInStore } from "./v2/check-in-store.ts";
+import { MemoryV2GuestClaimStore, type V2GuestClaimStore } from "./v2/guest-claim-store.ts";
+import { EMPTY_SCREENSHOT_RECOGNIZER, type V2ScreenshotRecognizer } from "./v2/screenshot-recognizer.ts";
 import { neonAgentTurnTier, type AgentTurnTier } from "./gateway/agent-turn.ts";
 import { requestIdScope } from "./gateway/request-id.ts";
 import type { SessionAdoptionStore } from "./identity/session-adopt.ts";
@@ -29,6 +33,14 @@ export interface WorkerDeps {
    * and two Durable Object stubs, so tests substitute it to stay hermetic. */
   agentTurns?: AgentTurnTier;
   sessionAdoption?: SessionAdoptionStore;
+  /** Injectable v2 Session storage seam; production resolves EdgeGuard durable storage. */
+  v2Sessions?: V2SessionStorePort;
+  /** Injectable idempotent check-in outbox persistence seam. */
+  v2CheckIns?: V2CheckInStore;
+  /** Injectable idempotent guest-claim persistence seam. */
+  v2Claims?: V2GuestClaimStore;
+  /** Injectable screenshot recognition seam; defaults to honest zero candidates. */
+  v2Screenshots?: V2ScreenshotRecognizer;
 }
 
 function resolveGates(deps: WorkerDeps): GatewayDeps {
@@ -40,6 +52,13 @@ function resolveGates(deps: WorkerDeps): GatewayDeps {
     turnstileGate: deps.turnstileGate ?? createTurnstileGate(),
     agentTurns: deps.agentTurns ?? neonAgentTurnTier(),
     sessionAdoption: deps.sessionAdoption,
+    v2Sessions: deps.v2Sessions,
+    v2SessionFallback: new MemoryV2SessionStore(),
+    v2CheckIns: deps.v2CheckIns,
+    v2CheckInFallback: new MemoryV2CheckInStore(),
+    v2Claims: deps.v2Claims,
+    v2ClaimFallback: new MemoryV2GuestClaimStore(),
+    v2Screenshots: deps.v2Screenshots ?? EMPTY_SCREENSHOT_RECOGNIZER,
   };
 }
 

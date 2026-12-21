@@ -55,5 +55,6 @@ export const STORAGE_ADAPTERS: readonly string[] = [
   "features/chat/save/deferred-save.ts",
   "features/config/lib/theme-storage.ts",
   "lib/i18n/locale-storage.ts",
+  "lib/guest-token-storage.ts",
   "components/theme-bootstrap.ts",
 ];

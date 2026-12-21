@@ -40,6 +40,32 @@ const webGeoPlatform: GeoPlatform = {
   requestPermission: () => new Promise(requestFromBrowser),
 };
 
+/** Production browser implementation of the GeoPlatform port. */
+export const BrowserGeoAdapter: GeoPlatform = webGeoPlatform;
+
+/** Deterministic fixed/denied geolocation for Storybook, Vitest and QA. */
+export class FakeGeoAdapter implements GeoPlatform {
+  private readonly permission: GeoPermission;
+
+  constructor(permission: GeoPermission = { status: "denied" }) {
+    this.permission = clonePermission(permission);
+  }
+
+  requestPermission(): Promise<GeoPermission> {
+    return Promise.resolve(clonePermission(this.permission));
+  }
+}
+
+/** Factory form for composition roots and story fixtures. */
+export function createFakeGeoAdapter(permission?: GeoPermission): GeoPlatform {
+  return new FakeGeoAdapter(permission);
+}
+
+function clonePermission(permission: GeoPermission): GeoPermission {
+  if (permission.status === "denied") return { status: "denied" };
+  return { status: "granted", lat: permission.lat, lng: permission.lng };
+}
+
 let activePlatform: GeoPlatform = webGeoPlatform;
 
 export function setGeoPlatform(platform: GeoPlatform): void {
