@@ -63,6 +63,7 @@ export type Layer = "ui" | "feature" | "base";
 /** UI owns routes + components; features own `features/*`; everything else
  * (api, lib, platform, i18n, server) is base. Root files are unclassified. */
 export function layerOf(relativePath: string): Layer | undefined {
+  if (relativePath.startsWith("components/ui/")) return "base";
   if (relativePath.startsWith("routes/") || relativePath.startsWith("components/")) return "ui";
   if (relativePath.startsWith("features/")) return "feature";
   if (

@@ -42,6 +42,7 @@ describe("AC1: import boundaries enforce UI → feature → API/platform", () =>
   });
 
   it("classifies layers so the rules are meaningful", () => {
+    expect(layerOf("components/ui/Button.tsx")).toBe("base");
     expect(layerOf("routes/chat.tsx")).toBe("ui");
     expect(layerOf("components/landing/Hero.tsx")).toBe("ui");
     expect(layerOf("features/chat/ChatPage.tsx")).toBe("feature");
