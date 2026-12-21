@@ -11,7 +11,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
 import type { V4RuntimePorts } from "../../../src/platform/ports";
-import { DRAFT, makeRuntime } from "./fixtures";
+import { DRAFT, makeRuntime, streamingGatewayOf } from "./fixtures";
 
 const USER = { details: { source: "user" as const } };
 
@@ -58,7 +58,7 @@ describe("sendMessage", () => {
     session.dispose();
   });
 
-  it("marks the turn active while the send is in flight and settles on the draft", async () => {
+  it("is busy while the send is in flight and settles when it resolves — even with no parts at all", async () => {
     const { ports, workbench } = makeRuntime({ draft: DRAFT });
     let releaseSend: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => { releaseSend = resolve; });
@@ -76,6 +76,36 @@ describe("sendMessage", () => {
     expect(session.snapshot().turnActive).toBe(true);
     releaseSend?.();
     await streaming;
+    /* The production stuck-busy bug died here: the response carried NO parts
+     * at all, yet the turn settles at send resolution. */
+    expect(session.snapshot().turnActive).toBe(false);
+    session.dispose();
+  });
+
+});
+
+describe("sendMessage settlement shapes", () => {
+  it("a draft-emitting response settles busy and applies the draft", async () => {
+    const { ports, workbench } = makeRuntime({ draft: DRAFT });
+    const session = createItinerarySession({ sessionId: "s-draft", ports: { ...ports, workbench: streamingGatewayOf(workbench, [DRAFT]) }, deviceId: "dev-d" });
+    const result = await session.sendMessage("half day", USER);
+    expect(result).toMatchObject({ type: "accepted" });
+    await tick();
+    expect(session.snapshot().turnActive).toBe(false);
+    await vi.waitFor(() => { expect(session.snapshot().stage).toBe("settled"); });
+    expect(session.snapshot().clusters.length).toBeGreaterThan(0);
+    session.dispose();
+  });
+
+  it("a fox_stage-only response (the production text-only reply) still settles busy", async () => {
+    const { ports, workbench } = makeRuntime({ draft: DRAFT });
+    const foxStageOnly = [{ type: "fox_stage" as const, stage: "planning" as const }];
+    const session = createItinerarySession({ sessionId: "s-fox", ports: { ...ports, workbench: streamingGatewayOf(workbench, foxStageOnly) }, deviceId: "dev-x" });
+    const result = await session.sendMessage("just text", USER);
+    expect(result).toMatchObject({ type: "accepted" });
+    await tick();
+    /* Differential: before the fix turnActive stayed true forever here. */
+    expect(session.snapshot().turnActive).toBe(false);
     session.dispose();
   });
 

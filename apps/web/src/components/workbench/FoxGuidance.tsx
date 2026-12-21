@@ -14,6 +14,10 @@ export type FoxGuidanceTone = "quiet" | "working" | "alert";
 export type FoxGuidanceProps = Readonly<{
   guidance: GuidanceKey;
   copy: WorkbenchCopy;
+  /** The specific failure copy for alert posture — validation errors name
+   * their own cause instead of the generic error line. */
+  detail?: string;
+  onDismissError?: () => void;
   className?: string;
 }>;
 
@@ -36,12 +40,27 @@ function guidanceLabel(copy: WorkbenchCopy, guidance: GuidanceKey): string {
   return copy[guidance];
 }
 
-export function FoxGuidance({ guidance, copy, className }: FoxGuidanceProps) {
+function DismissButton({ copy, onDismissError }: Readonly<{ copy: WorkbenchCopy; onDismissError?: () => void }>) {
+  if (onDismissError === undefined) return null;
+  return (
+    <button type="button" aria-label={copy.dismissErrorLabel} onClick={onDismissError} className="ui-tap v4-focus-ring ml-auto flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary">
+      <span aria-hidden="true">×</span>
+    </button>
+  );
+}
+
+function guidanceText(copy: WorkbenchCopy, guidance: GuidanceKey, detail: string | undefined): string {
+  if (guidance === "guidanceError" && detail !== undefined) return detail;
+  return guidanceLabel(copy, guidance);
+}
+
+export function FoxGuidance({ guidance, copy, detail, onDismissError, className }: FoxGuidanceProps) {
   const tone = foxGuidanceToneOf(guidance);
   return (
     <div role="status" aria-label={copy.guidanceStatusLabel} className={cn("flex items-center gap-2 px-4 py-2 text-caption", className)}>
       <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", toneClasses(tone))} />
-      <span className="text-ink-secondary">{guidanceLabel(copy, guidance)}</span>
+      <span className="text-ink-secondary">{guidanceText(copy, guidance, detail)}</span>
+      <DismissButton copy={copy} onDismissError={onDismissError} />
     </div>
   );
 }

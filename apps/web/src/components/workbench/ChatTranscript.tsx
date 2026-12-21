@@ -7,7 +7,7 @@
  * nested card boxes.
  */
 
-import type { MicroBlock } from "@animichi/contract";
+import type { MicroBlock, RecognizedPoint } from "@animichi/contract";
 import { MicroBlockRenderer } from "../../features/micro-blocks/MicroBlockRenderer";
 import { cn } from "../../lib/utils";
 import type { WorkbenchCopy } from "./workbench-copy";
@@ -22,8 +22,11 @@ export type ChatTranscriptProps = Readonly<{
   copy: WorkbenchCopy;
   messages: readonly WorkbenchMessage[];
   microBlocks: readonly MicroBlock[];
+  recognizedCandidates?: readonly RecognizedPoint[];
+  recognitionClarification?: string;
   disabled?: boolean;
   onSelectChoice?: (choiceId: string) => void;
+  onPlanCandidate?: (pointId: string) => void;
   className?: string;
 }>;
 
@@ -59,6 +62,48 @@ function TranscriptTurn({ copy, message }: Readonly<{ copy: WorkbenchCopy; messa
   return <AssistantTurn copy={copy} message={message} />;
 }
 
+function confidenceText(copy: WorkbenchCopy, confidence: number): string {
+  return `${copy.confidenceLabel} ${String(Math.round(confidence * 100))}%`;
+}
+
+function chipPropsOf(copy: WorkbenchCopy, candidate: RecognizedPoint, disabled: boolean, onPlanCandidate?: (pointId: string) => void) {
+  return {
+    type: "button" as const,
+    disabled: disabled || onPlanCandidate === undefined,
+    "aria-label": `${copy.candidatePlanLabel}: ${candidate.point.name}`,
+    onClick: () => { onPlanCandidate?.(candidate.point.id); },
+    className: "ui-tap v4-focus-ring flex min-h-11 flex-col items-start rounded-xl border border-hairline bg-surface px-3 py-1.5 text-left",
+  };
+}
+
+/* One recognized candidate: a quiet Washi chip the visitor taps to plan
+ * around that Point — name, confidence, nothing else. */
+function CandidateChip({ copy, candidate, disabled, onPlanCandidate }: Readonly<{ copy: WorkbenchCopy; candidate: RecognizedPoint; disabled: boolean; onPlanCandidate?: (pointId: string) => void }>) {
+  return (
+    <button {...chipPropsOf(copy, candidate, disabled, onPlanCandidate)}>
+      <span lang="ja" className="text-caption font-medium text-ink">{candidate.point.name}</span>
+      <span className="text-caption text-ink-secondary">{confidenceText(copy, candidate.confidence)}</span>
+    </button>
+  );
+}
+
+function RecognitionStrip({ copy, candidates, clarification, disabled, onPlanCandidate }: Readonly<{ copy: WorkbenchCopy; candidates: readonly RecognizedPoint[]; clarification: string | undefined; disabled: boolean; onPlanCandidate?: (pointId: string) => void }>) {
+  return (
+    <section aria-label={copy.recognitionStripLabel} className="px-4 py-3">
+      {clarification === undefined ? null : <p aria-label={copy.recognitionClarificationLabel} className="mb-2 text-caption text-ink-secondary">{clarification}</p>}
+      <ul className="flex flex-wrap gap-2">
+        {candidates.map((candidate) => <li key={candidate.point.id}><CandidateChip copy={copy} candidate={candidate} disabled={disabled} onPlanCandidate={onPlanCandidate} /></li>)}
+      </ul>
+    </section>
+  );
+}
+
+function recognitionOf(props: ChatTranscriptProps) {
+  const candidates = props.recognizedCandidates ?? [];
+  if (candidates.length === 0 && props.recognitionClarification === undefined) return null;
+  return <RecognitionStrip copy={props.copy} candidates={candidates} clarification={props.recognitionClarification} disabled={props.disabled === true} onPlanCandidate={props.onPlanCandidate} />;
+}
+
 function MicroBlockRow({ copy, block, disabled, onSelectChoice }: Readonly<{ copy: WorkbenchCopy; block: MicroBlock; disabled: boolean; onSelectChoice?: (choiceId: string) => void }>) {
   return (
     <div className="px-4 py-3">
@@ -76,11 +121,16 @@ function MicroBlockRail({ copy, microBlocks, disabled, onSelectChoice }: Readonl
   );
 }
 
+function transcriptIsEmpty(props: ChatTranscriptProps): boolean {
+  return props.messages.length === 0 && props.microBlocks.length === 0 && (props.recognizedCandidates ?? []).length === 0 && props.recognitionClarification === undefined;
+}
+
 function transcriptContent(props: ChatTranscriptProps) {
-  if (props.messages.length === 0 && props.microBlocks.length === 0) return <EmptyConversation copy={props.copy} />;
+  if (transcriptIsEmpty(props)) return <EmptyConversation copy={props.copy} />;
   return (
     <>
       {props.messages.map((message) => <TranscriptTurn key={message.id} copy={props.copy} message={message} />)}
+      {recognitionOf(props)}
       <MicroBlockRail copy={props.copy} microBlocks={props.microBlocks} disabled={props.disabled === true} onSelectChoice={props.onSelectChoice} />
     </>
   );

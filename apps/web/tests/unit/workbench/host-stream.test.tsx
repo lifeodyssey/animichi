@@ -29,6 +29,34 @@ const GUIDANCE_PARTS: readonly SessionStreamPartV2[] = [
   { type: "micro_block", block: { kind: "ClarifyChoiceChips", question: "Which day?", choices: [{ id: "sat", label: "Saturday" }, { id: "sun", label: "Sunday" }] } },
 ];
 
+function composerInput(): HTMLTextAreaElement {
+  return firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" })) as HTMLTextAreaElement;
+}
+
+/* A stream transport whose send blocks until `release` — the honest model of
+ * a slow edge response: the composer must lock for exactly that window. */
+function deferredSendHarness() {
+  const base = createMemoryWorkbenchGateway({ authStatus: { status: "signed_in", accountId: "u1" } });
+  let releaseSend: (() => void) | undefined;
+  const gate = new Promise<void>((resolve) => { releaseSend = resolve; });
+  const transport = { parts: noParts(), send: async (text: string) => { base.sentMessages.push(text); await gate; }, close: () => undefined };
+  const deferred = Object.create(base, { openSessionStream: { value: () => Promise.resolve(transport) } }) as typeof base;
+  const runtime = makeRuntime();
+  const ports = { ...runtime.ports, workbench: deferred };
+  const session = createItinerarySession({ sessionId: "s-lock", ports, deviceId: "dev-1" });
+  render(<AgentBridgeHost copy={workbenchCopyFor("en")} session={session} ports={ports} magicLink={() => Promise.resolve()} />);
+  const release = (): void => {
+    if (releaseSend === undefined) throw new Error("send never started");
+    releaseSend();
+  };
+  return { base, session, release };
+}
+
+function noParts(): AsyncIterable<SessionStreamPartV2> {
+  const end = (): Promise<IteratorResult<SessionStreamPartV2>> => Promise.resolve({ done: true, value: undefined as never });
+  return { [Symbol.asyncIterator]() { return { next: end }; } };
+}
+
 describe("stream-driven guidance", () => {
   it("fox stages drive the guidance strip text", async () => {
     const { session } = renderHost({ streamParts: GUIDANCE_PARTS });
@@ -52,12 +80,30 @@ describe("stream-driven guidance", () => {
     session.dispose();
   });
 
-  it("the composer unlocks once a streamed draft settles the turn", async () => {
-    const { session } = renderHost({ streamParts: [DRAFT] });
-    await waitFor(() => { expect(session.snapshot().turnActive).not.toBe(true); });
+  it("the composer locks while a send is in flight and unlocks when the deferred response lands", async () => {
+    const harness = deferredSendHarness();
     await flush();
-    const input = firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" })) as HTMLTextAreaElement;
-    expect(input.disabled).toBe(false);
+    const input = firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" }));
+    await userEvent.type(input, "locked test{Enter}");
+    await waitFor(() => { expect(composerInput().disabled).toBe(true); });
+    harness.release();
+    await waitFor(() => { expect(composerInput().disabled).toBe(false); });
+    harness.session.dispose();
+  });
+
+  it("the composer unlocks after a fox_stage-only response — the production text-only reply", async () => {
+    const base = createMemoryWorkbenchGateway({ authStatus: { status: "signed_in", accountId: "u1" } });
+    const streaming = streamingGatewayOf(base, [{ type: "fox_stage", stage: "planning" }]);
+    const runtime = makeRuntime();
+    const ports = { ...runtime.ports, workbench: streaming };
+    const session = createItinerarySession({ sessionId: "s-fox", ports, deviceId: "dev-1" });
+    render(<AgentBridgeHost copy={workbenchCopyFor("en")} session={session} ports={ports} magicLink={() => Promise.resolve()} />);
+    await flush();
+    const input = firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" }));
+    await userEvent.type(input, "fox stage only{Enter}");
+    await waitFor(() => { expect(base.sentMessages).toEqual(["fox stage only"]); });
+    await waitFor(() => { expect((firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" })) as HTMLTextAreaElement).disabled).toBe(false); });
+    expect(session.snapshot().turnActive).not.toBe(true);
     session.dispose();
   });
 });

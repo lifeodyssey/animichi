@@ -80,14 +80,14 @@ function agentPointsOf(view: ItinerarySessionView) {
   return view.clusters.map((cluster) => ({ id: cluster.anchorPoint.id, name: cluster.anchorPoint.name }));
 }
 
-type BridgeHandleProps = Readonly<{ session: ItinerarySession; copy: WorkbenchCopy; onSelectPoint: (pointId: string) => void; view: ItinerarySessionView }>;
+type BridgeHandleProps = Readonly<{ session: ItinerarySession; copy: WorkbenchCopy; onSelectPoint: (pointId: string | null) => void; view: ItinerarySessionView }>;
 
-function bridgeOptions(session: ItinerarySession, view: ItinerarySessionView, onSelectPoint: (pointId: string) => void) {
+function bridgeOptions(session: ItinerarySession, view: ItinerarySessionView, onSelectPoint: (pointId: string | null) => void) {
   return {
     dispatchCommand: (command: ItineraryCommand) => session.act(command, agentOrigin()),
     sendMessage: (text: string) => session.sendMessage(text, agentOrigin()),
     runQuery: session.query.bind(session),
-    onValueChange: (pointId: string | null) => { if (pointId !== null) onSelectPoint(pointId); },
+    onValueChange: (pointId: string | null) => { onSelectPoint(pointId); },
     points: agentPointsOf(view),
     stage: view.stage,
   };
@@ -164,21 +164,48 @@ function attachVisitorScreenshots(session: ItinerarySession, files: readonly Fil
   session.recognizeScreenshots(files, userOrigin()).catch(() => undefined);
 }
 
-function workbenchCallbacks(props: AgentBridgeHostProps, patch: PatchHost, onCommand: (command: ItineraryCommand) => void, append: (text: string) => void) {
+function paneCallbacks(patch: PatchHost, onCommand: (command: ItineraryCommand) => void) {
   return {
     onCommand,
     onPaneChange: (pane: WorkbenchPane) => { patch({ activePane: pane }); },
     onSelectPoint: (pointId: string) => { patch({ selectedPointId: pointId }); },
     onSelectChoice: (choiceId: string) => { onCommand({ type: "answer_clarification", choiceId }); },
-    onSendMessage: (text: string) => { sendVisitorMessage(props.session, append, text); },
-    onAttachScreenshots: (files: readonly File[]) => { attachVisitorScreenshots(props.session, files); },
+    onDismissError: () => { onCommand({ type: "dismiss_error" }); },
   };
+}
+
+function turnCallbacks(session: ItinerarySession, append: (text: string) => void) {
+  return {
+    onSendMessage: (text: string) => { sendVisitorMessage(session, append, text); },
+    onAttachScreenshots: (files: readonly File[]) => { attachVisitorScreenshots(session, files); },
+    onPlanCandidate: (pointId: string) => { planCandidate(session, pointId); },
+  };
+}
+
+function workbenchCallbacks(props: AgentBridgeHostProps, patch: PatchHost, onCommand: (command: ItineraryCommand) => void, append: (text: string) => void) {
+  return { ...paneCallbacks(patch, onCommand), ...turnCallbacks(props.session, append) };
+}
+
+/* Tapping a recognized candidate plans around it — the same verb the URL
+ * handoff uses, so the draft lands in the Draft pane as curated clusters. */
+function planCandidate(session: ItinerarySession, pointId: string): void {
+  session.planPoints([pointId], userOrigin()).catch(() => undefined);
+}
+
+/* The specific failure copy: validation errors name their own cause in the
+ * visitor's locale; stream errors fall back to the generic error guidance. */
+function errorDetailOf(view: ItinerarySessionView, copy: WorkbenchCopy): string | undefined {
+  if (view.error === "unsupported_file") return copy.errorUnsupportedFile;
+  if (view.error === "file_too_large") return copy.errorFileTooLarge;
+  if (view.error === "files_required") return copy.errorFilesRequired;
+  return undefined;
 }
 
 function workbenchProps(props: AgentBridgeHostProps, view: ItinerarySessionView, messages: readonly WorkbenchMessage[], ui: HostUiState, callbacks: ReturnType<typeof workbenchCallbacks>) {
   return {
     copy: props.copy, view, messages,
     guidance: guidanceOf(view, ui.drawerOpen), activePane: ui.activePane, selectedPointId: ui.selectedPointId,
+    errorDetail: errorDetailOf(view, props.copy),
     busy: hostBusy(view), mapSurface: props.ports.mapSurface, className: props.className, ...callbacks,
   };
 }
@@ -211,8 +238,9 @@ function useBridgeInstance(onBridgeReady: AgentBridgeHostProps["onBridgeReady"])
   return bridge;
 }
 
-function selectPoint(patch: PatchHost): (pointId: string) => void {
-  return (pointId) => { patch({ selectedPointId: pointId }); };
+/* The bridge's null value is an honest deselection: no point is selected. */
+function selectPoint(patch: PatchHost): (pointId: string | null) => void {
+  return (pointId) => { patch({ selectedPointId: pointId ?? undefined }); };
 }
 
 function useHostComposition(props: AgentBridgeHostProps) {

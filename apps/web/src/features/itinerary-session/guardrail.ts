@@ -24,7 +24,7 @@ export function isUserGestureOnlyAction(action: string): action is UserGestureOn
  * are both blocked: the guardrail cannot depend on which casing a future
  * command vocabulary or a crafted payload happens to carry. */
 const USER_GESTURE_ONLY_COMMANDS: readonly string[] = [
-  "save_route", "save_itinerary", "saveItinerary", "delete_saved_route",
+  "save_route", "saveRoute", "save_itinerary", "saveItinerary", "delete_saved_route",
   "deleteSavedRoute", "retain_exif", "save", "delete", "retainExif",
 ];
 

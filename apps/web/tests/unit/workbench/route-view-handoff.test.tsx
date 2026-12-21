@@ -63,7 +63,7 @@ function liveSession(harness: Harness): ItinerarySession {
 }
 
 describe("lifecycle discipline", () => {
-  it("render is pure: nothing is created before the mount effect flushes", async () => {
+  it("the mount effect opens exactly one stream and renders the workbench", async () => {
     const harness = buildHarness();
     const openSpy = vi.spyOn(harness.workbench, "openSessionStream");
     renderView(harness, {});

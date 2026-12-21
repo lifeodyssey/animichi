@@ -8,14 +8,15 @@
 
 import { act, render } from "@testing-library/react";
 import type { ReactElement } from "react";
-import type { SessionStreamPartV2 } from "@animichi/contract";
 import { AgentBridgeHost, type AgentBridgeHostProps, type WorkbenchAgentBridge } from "../../../src/components/workbench/AgentBridgeHost";
 import { workbenchCopyFor } from "../../../src/components/workbench/workbench-copy";
 import type { ItinerarySession } from "../../../src/features/itinerary-session/contract";
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
-import type { SessionStreamTransport, V4RuntimePorts } from "../../../src/platform/ports";
+import type { V4RuntimePorts } from "../../../src/platform/ports";
 import { createMemoryWorkbenchGateway, type MemoryWorkbenchGateway, type MemoryWorkbenchOptions } from "../../../src/platform/workbench/memory";
-import { DRAFT, SEED, makeRuntime } from "../itinerary-session/fixtures";
+import { DRAFT, SEED, makeRuntime, streamingGatewayOf } from "../itinerary-session/fixtures";
+
+export { streamingGatewayOf };
 
 export interface HostHarness {
   readonly session: ItinerarySession;
@@ -71,57 +72,6 @@ export async function runBridge(bridge: { current: WorkbenchAgentBridge | undefi
   });
   if (verdict === undefined) throw new Error("bridge never settled");
   return verdict;
-}
-
-/* A pull queue for stream parts: consumers await the next part, producers
- * (`send`) push response parts in, `close` ends the iteration. */
-function partQueue() {
-  const buffered: SessionStreamPartV2[] = [];
-  const waiting: ((part: SessionStreamPartV2 | undefined) => void)[] = [];
-  let closed = false;
-  const next = (): Promise<SessionStreamPartV2 | undefined> => new Promise((resolve) => {
-    const part = buffered.shift();
-    if (part !== undefined) { resolve(part); return; }
-    if (closed) { resolve(undefined); return; }
-    waiting.push(resolve);
-  });
-  const push = (part: SessionStreamPartV2): void => {
-    const waiter = waiting.shift();
-    if (waiter !== undefined) waiter(part);
-    else buffered.push(part);
-  };
-  const close = (): void => {
-    closed = true;
-    for (const waiter of waiting.splice(0)) waiter(undefined);
-  };
-  return { next, push, close };
-}
-
-async function* iterateParts(queue: ReturnType<typeof partQueue>): AsyncGenerator<SessionStreamPartV2> {
-  for (;;) {
-    const part = await queue.next();
-    if (part === undefined) return;
-    yield part;
-  }
-}
-
-/* A streaming transport whose `send` publishes the configured parts back
- * into the SAME parts iterable the Session consumes — the edge's real SSE
- * shape: one transport, both directions. */
-export function responsiveTransport(parts: readonly SessionStreamPartV2[], sent: string[]): SessionStreamTransport {
-  const queue = partQueue();
-  return {
-    parts: iterateParts(queue),
-    send: (text) => { sent.push(text); for (const part of parts) queue.push(part); return Promise.resolve(); },
-    close: () => { queue.close(); },
-  };
-}
-
-export function streamingGatewayOf(base: MemoryWorkbenchGateway, parts: readonly SessionStreamPartV2[]): MemoryWorkbenchGateway {
-  const sent = base.sentMessages;
-  return Object.create(base, {
-    openSessionStream: { value: () => Promise.resolve(responsiveTransport(parts, sent)) },
-  }) as MemoryWorkbenchGateway;
 }
 
 export function renderElement(element: ReactElement): void {

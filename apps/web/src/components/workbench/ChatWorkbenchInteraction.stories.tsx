@@ -11,10 +11,10 @@ import { expect, userEvent, within } from "storybook/test";
 import { ChatWorkbench, type ChatWorkbenchProps } from "./ChatWorkbench";
 import { workbenchCopyFor, workbenchLocaleOf } from "./workbench-copy";
 import { KEIHAN_UJI_STATION, UJI_BRIDGE, sessionViewOf } from "../../features/pilgrimage-stage/stories-fixtures";
-import { baseArgs, firstOf, renderWithState } from "./ChatWorkbench.stories";
+import { baseArgs, firstOf, renderWithState } from "./stories-helpers";
 
 const meta = {
-  title: "Washi/Workbench/ChatWorkbench",
+  title: "Washi/Workbench/ChatWorkbench Interactions",
   component: ChatWorkbench,
   parameters: { layout: "fullscreen" },
 } satisfies Meta<typeof ChatWorkbench>;

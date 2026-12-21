@@ -36,11 +36,14 @@ export type ChatWorkbenchProps = Readonly<{
   onPaneChange: (pane: WorkbenchPane, source: unknown) => void;
   selectedPointId?: string;
   busy?: boolean;
+  errorDetail?: string;
+  onDismissError?: () => void;
   onCommand: (command: ItineraryCommand) => void;
   onSendMessage: (text: string) => void;
   onAttachScreenshots: (files: readonly File[]) => void;
   onSelectPoint?: (pointId: string) => void;
   onSelectChoice?: (choiceId: string) => void;
+  onPlanCandidate?: (pointId: string) => void;
   mapSurface?: MapSurfacePort;
   mapStatus?: MapSurfaceStatus;
   mapSlot?: ReactNode;
@@ -61,18 +64,20 @@ function paneTabLabel(copy: WorkbenchCopy, pane: WorkbenchPane): string {
   return copy.mapTab;
 }
 
-function paneAriaLabel(copy: WorkbenchCopy, pane: WorkbenchPane): string {
-  if (pane === "conversation") return copy.conversationPaneLabel;
-  if (pane === "draft") return copy.draftPaneLabel;
-  return copy.mapPaneLabel;
+function transcriptPropsOf(props: ChatWorkbenchProps, busy: boolean) {
+  return {
+    copy: props.copy, messages: props.messages, microBlocks: props.view.microBlocks,
+    recognizedCandidates: props.view.recognizedCandidates ?? [], recognitionClarification: props.view.recognitionClarification,
+    disabled: busy, onSelectChoice: props.onSelectChoice, onPlanCandidate: props.onPlanCandidate, className: "min-h-0 flex-1",
+  };
 }
 
 function ConversationBody({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  const { copy, view, messages, busy = false } = props;
+  const { copy, busy = false } = props;
   return (
     <>
-      <FoxGuidance guidance={props.guidance} copy={copy} className="border-b border-separator" />
-      <ChatTranscript copy={copy} messages={messages} microBlocks={view.microBlocks} disabled={busy} onSelectChoice={props.onSelectChoice} className="min-h-0 flex-1" />
+      <FoxGuidance guidance={props.guidance} copy={copy} detail={props.errorDetail} onDismissError={props.onDismissError} className="border-b border-separator" />
+      <ChatTranscript {...transcriptPropsOf(props, busy)} />
       <WorkbenchComposer copy={copy} busy={busy} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 border-t border-separator px-4 py-3" />
     </>
   );
@@ -173,11 +178,11 @@ function paneVisibility(props: ChatWorkbenchProps, pane: WorkbenchPane): string 
 }
 
 /* Each pane is the tabpanel of its switcher tab: `aria-labelledby` names it
- * after the tab and `aria-label` keeps the distinct landmark label the
- * mobile-collapsed panes need even when the tab is hidden on desktop. */
+ * after the tab — per the ARIA naming rules it wins over any aria-label, so
+ * a redundant label would be dead markup. */
 function PaneRegion({ pane, props }: Readonly<{ pane: WorkbenchPane; props: ChatWorkbenchProps }>) {
   return (
-    <section id={PANE_IDS[pane]} role="tabpanel" aria-labelledby={`workbench-tab-${pane}`} aria-label={paneAriaLabel(props.copy, pane)} className={cn("min-h-0 min-w-0 overflow-hidden", paneVisibility(props, pane))}>
+    <section id={PANE_IDS[pane]} role="tabpanel" aria-labelledby={`workbench-tab-${pane}`} className={cn("min-h-0 min-w-0 overflow-hidden", paneVisibility(props, pane))}>
       {paneBody(props, pane)}
     </section>
   );

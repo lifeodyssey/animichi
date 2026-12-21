@@ -58,7 +58,13 @@ export interface ItinerarySessionView {
   /** Screenshot-recognition candidates of the latest recognition turn.
    * Optional so fixtures and seeds built before recognition can omit it. */
   readonly recognizedCandidates?: readonly RecognizedPoint[];
-  readonly error: SessionStreamErrorCode | undefined;
+  /** The fox's fallback clarification the recognition pass returned — the
+   * visitor reads it as the transcript's recognition note. */
+  readonly recognitionClarification?: string;
+  /** Stream errors come from the edge's enum; client-side attachment
+   * validation adds its own three structured codes so picking an oversized
+   * or non-image file is never invisible. */
+  readonly error: SessionStreamErrorCode | "unsupported_file" | "file_too_large" | "files_required" | undefined;
   readonly undoAvailableUntil: number | undefined;
   /** True while a send/plan/recognize turn is actively running — the one
    * honest signal for composer blocking, immune to server replay posture.

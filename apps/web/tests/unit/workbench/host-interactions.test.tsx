@@ -30,12 +30,17 @@ function mustPointButton(pane: HTMLElement | null, name: string): HTMLElement {
 }
 
 describe("cross-pane selection and the mobile switcher", () => {
-  it("selecting a Point in the map accessible list highlights the draft row", async () => {
+  it("selecting a Point in the map list marks it current in the map AND pressed in the draft row", async () => {
     const { session } = renderHost();
     await flush();
     const mapPane = document.getElementById("workbench-pane-map");
-    await userEvent.click(mustPointButton(mapPane, "Point B"));
+    /* Point A is the cluster anchor: the draft row presses exactly for the
+     * anchor selection, while the map list marks the same point current. */
+    await userEvent.click(mustPointButton(mapPane, "Point A"));
     expect(document.querySelectorAll("[aria-current='location']").length).toBeGreaterThan(0);
+    const draftPane = document.getElementById("workbench-pane-draft");
+    const pressed = draftPane?.querySelectorAll("[aria-pressed='true']") ?? [];
+    expect(pressed.length).toBeGreaterThan(0);
     session.dispose();
   });
 

@@ -60,13 +60,29 @@ describe("planPoints", () => {
   });
 });
 
+const CANDIDATE_POINT = { id: "cand-1", name: "宇治橋", bangumi_id: "eupho", screenshot_url: "u.jpg", latitude: 34.9, longitude: 135.8 };
+
+function recognitionRuntime() {
+  const recognition = {
+    candidates: [{ point: CANDIDATE_POINT, confidence: 0.87 }],
+    clarification: "宇治橋で合っていますか？",
+  };
+  const { ports, workbench } = makeRuntime({ draft: DRAFT, recognition });
+  return { ports, workbench };
+}
+
 describe("recognizeScreenshots acceptance", () => {
-  it("feeds recognition candidates into the Session state", async () => {
-    const { session } = unseeded();
+  it("feeds real candidates AND the clarification into the Session state", async () => {
+    const { ports } = recognitionRuntime();
+    const session = createItinerarySession({ sessionId: "s-rec-ok", ports, deviceId: "dev-ok" });
     const result = await session.recognizeScreenshots([png()], USER);
     expect(result).toMatchObject({ type: "accepted" });
     expect(session.snapshot().turnActive).toBe(false);
-    expect(session.snapshot().recognizedCandidates).toBeDefined();
+    const candidates = session.snapshot().recognizedCandidates ?? [];
+    expect(candidates.length).toBe(1);
+    expect(candidates[0]?.point.name).toBe("宇治橋");
+    expect(candidates[0]?.confidence).toBeCloseTo(0.87);
+    expect(session.snapshot().recognitionClarification).toBe("宇治橋で合っていますか？");
     session.dispose();
   });
 
@@ -79,6 +95,9 @@ describe("recognizeScreenshots validation and failure posture", () => {
     const big = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "huge.png", { type: "image/png" });
     expect(await session.recognizeScreenshots([big], USER)).toMatchObject({ type: "rejected", reason: "file_too_large" });
     expect(recognizeSpy).not.toHaveBeenCalled();
+    /* The validation refusal is visible: the structured error commits into
+     * the view so the guidance strip can name the cause. */
+    expect(session.snapshot().error).toBe("file_too_large");
     session.dispose();
   });
 
@@ -87,8 +106,10 @@ describe("recognizeScreenshots validation and failure posture", () => {
     const recognizeSpy = vi.spyOn(workbench, "recognizeScreenshots");
     const text = new File(["hello"], "notes.txt", { type: "text/plain" });
     expect(await session.recognizeScreenshots([text], USER)).toMatchObject({ type: "rejected", reason: "unsupported_file" });
+    expect(session.snapshot().error).toBe("unsupported_file");
     expect(await session.recognizeScreenshots([], USER)).toMatchObject({ type: "rejected", reason: "files_required" });
     expect(recognizeSpy).not.toHaveBeenCalled();
+    expect(session.snapshot().error).toBe("files_required");
     session.dispose();
   });
 

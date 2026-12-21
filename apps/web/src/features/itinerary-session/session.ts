@@ -8,6 +8,7 @@
 import {
   MAX_ITINERARY_POINTS,
   MAX_SWAP_CANDIDATES,
+  type RecognizedPoint,
   SessionStreamPartV2Schema,
   UNDO_WINDOW_MS,
   type ItineraryDraftPart,
@@ -39,6 +40,10 @@ const MAX_VISIBLE_MICRO_BLOCKS = 50;
  * validated client-side so an oversized pick fails fast instead of round-tripping. */
 const SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
 const SCREENSHOT_IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
+
+function isValidationErrorCode(reason: string): reason is "unsupported_file" | "file_too_large" | "files_required" {
+  return reason === "unsupported_file" || reason === "file_too_large" || reason === "files_required";
+}
 
 function screenshotRefusal(files: readonly Blob[]): string | undefined {
   if (files.length === 0) return "files_required";
@@ -169,42 +174,79 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   /* The synchronous entry conditions of every turn verb, shared: disposal,
-   * one-turn-at-a-time, and the verb's own validation refusal. */
+   * one-turn-at-a-time, and the verb's own validation refusal. A validation
+   * refusal is visitor-visible: it commits the structured error the
+   * guidance strip renders, so picking an oversized or non-image file never
+   * fails silently. Disposal and in-flight refusals stay silent — there is
+   * no workbench left to show them. */
   private turnGate(intent: SessionTurnIntent, validation: string | undefined): DispatchResult | undefined {
     if (this.disposed) return rejected(intent, "session_disposed");
     if (this.view.turnActive === true) return rejected(intent, "turn_in_flight");
-    if (validation !== undefined) return rejected(intent, validation);
+    if (validation !== undefined) {
+      if (isValidationErrorCode(validation)) this.commit({ error: validation });
+      return rejected(intent, validation);
+    }
     return undefined;
   }
 
-  private async deliverMessage(intent: SessionTurnIntent, text: string, origin: CommandOrigin): Promise<DispatchResult> {
+  /* Turn settlement is verb-completion: `transport.send` resolves only after
+   * the whole response has been pushed into the consumed queue (edge-http
+   * `sendMessage` awaits `pushAll`), so a response-shaped part can never
+   * still be in flight at resolution. Ending here — rather than waiting for
+   * an itinerary_draft that a text-only response never carries — is what
+   * keeps the composer from locking permanently on a fox_stage-only reply.
+   * Because turn_in_flight is the gate for the next verb, no endTurn can
+   * ever execute while a LATER turn runs: the later turn could only begin
+   * after this one ended. */
+  private async sendOnTransport(text: string): Promise<boolean> {
     const transport = await this.transportReady;
-    if (this.disposed || transport === undefined) return this.failTurn(intent, "upstream_unavailable");
+    if (this.disposed || transport === undefined) return false;
     try {
       await transport.send(text);
     } catch {
-      return this.failTurn(intent, "upstream_unavailable");
+      return false;
     }
+    return true;
+  }
+
+  private async deliverMessage(intent: SessionTurnIntent, text: string, origin: CommandOrigin): Promise<DispatchResult> {
+    if (!await this.sendOnTransport(text)) return this.failTurn(intent, "upstream_unavailable");
+    if (this.disposed) return rejected(intent, "session_disposed");
+    this.endTurn();
     return this.accepted(intent, origin);
+  }
+
+  private async fetchPlan(pointIds: readonly string[]): Promise<ItineraryDraftPart | undefined> {
+    try {
+      return await this.ports.workbench.planGuestItinerary({ pointIds: [...pointIds] });
+    } catch {
+      return undefined;
+    }
   }
 
   private async deliverPlan(intent: SessionTurnIntent, pointIds: readonly string[], origin: CommandOrigin): Promise<DispatchResult> {
-    try {
-      this.applyDraft(await this.ports.workbench.planGuestItinerary({ pointIds: [...pointIds] }));
-    } catch {
-      return this.failTurn(intent, "upstream_unavailable");
-    }
+    const draft = await this.fetchPlan(pointIds);
+    if (draft === undefined) return this.failTurn(intent, "upstream_unavailable");
+    if (this.disposed) return rejected(intent, "session_disposed");
+    this.applyDraft(draft);
+    this.endTurn();
     return this.accepted(intent, origin);
   }
 
-  private async deliverRecognition(intent: SessionTurnIntent, files: readonly Blob[], origin: CommandOrigin): Promise<DispatchResult> {
+  private async fetchRecognition(files: readonly Blob[]): Promise<{ readonly candidates: readonly RecognizedPoint[]; readonly clarification?: string } | undefined> {
     try {
-      const result = await this.ports.workbench.recognizeScreenshots(files);
-      this.commit({ recognizedCandidates: result.candidates });
-      this.endTurn();
+      return await this.ports.workbench.recognizeScreenshots(files);
     } catch {
-      return this.failTurn(intent, "upstream_unavailable");
+      return undefined;
     }
+  }
+
+  private async deliverRecognition(intent: SessionTurnIntent, files: readonly Blob[], origin: CommandOrigin): Promise<DispatchResult> {
+    const result = await this.fetchRecognition(files);
+    if (result === undefined) return this.failTurn(intent, "upstream_unavailable");
+    if (this.disposed) return rejected(intent, "session_disposed");
+    this.commit({ recognizedCandidates: result.candidates, recognitionClarification: result.clarification });
+    this.endTurn();
     return this.accepted(intent, origin);
   }
 
@@ -504,10 +546,19 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const parsed = SessionStreamPartV2Schema.safeParse(raw);
     if (!parsed.success) return;
     const part = parsed.data;
-    if (part.type === "fox_stage") this.commit({ stage: part.stage });
+    /* A fox_stage is meaningful only where work exists: inside an active
+     * turn, or for a seeded session whose refinement continues server-side.
+     * On a fresh untouched session the GET replay's `recognizing` is noise —
+     * no draft, no message, no turn — and the idle posture must hold. */
+    if (part.type === "fox_stage") this.applyFoxStage(part.stage);
     else if (part.type === "itinerary_draft") this.applyDraft(part);
     else if (part.type === "micro_block") this.applyMicroBlock(part.block);
     else if (part.type === "session_error") this.applyError(part.code);
+  }
+
+  private applyFoxStage(stage: "recognizing" | "planning" | "curating" | "settled"): void {
+    if (this.view.turnActive !== true && this.view.clusters.length === 0) return;
+    this.commit({ stage });
   }
 
   private applyDraft(draft: ItineraryDraftPart): void {
@@ -516,7 +567,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const seed: StageSeed = { sessionId: this.view.sessionId, draftId: draft.draftId, clusters, totalPointCount };
     this.draftId = draft.draftId;
     this.syncConfirmedAnchors(clusters);
-    this.commit({ stage: "settled", seed, clusters, turnActive: false });
+    this.commit({ stage: "settled", seed, clusters });
     void this.persistDraft(clusters);
   }
 
@@ -526,12 +577,12 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   private applyError(code: Extract<ItinerarySessionView["error"], string>): void {
-    this.commit({ error: code, turnActive: false });
+    this.commit({ error: code });
     this.transport?.close();
   }
 
   private setError(code: "upstream_unavailable"): void {
-    this.commit({ error: code, turnActive: false });
+    this.commit({ error: code });
   }
 
   private clusterContaining(pointId: string): ItineraryQueryResult {

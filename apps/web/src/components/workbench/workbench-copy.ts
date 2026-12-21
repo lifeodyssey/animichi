@@ -45,6 +45,14 @@ const WORKBENCH_COPY = {
   saveTitleDefault: { ja: "宇治の巡礼", zh: "宇治巡礼", en: "Uji pilgrimage" },
   microBlocksLabel: { ja: "キツネからの提案", zh: "狐狸的建议", en: "Suggestions from the fox" },
   openPaneHint: { ja: "左右キーで画面を切り替えられます", zh: "用左右方向键切换面板", en: "Use the arrow keys to switch panes" },
+  errorUnsupportedFile: { ja: "画像ファイルを選んでください（PNG・JPEG・WebP）", zh: "请选择图片文件（PNG、JPEG、WebP）", en: "Choose an image file (PNG, JPEG, or WebP)" },
+  errorFileTooLarge: { ja: "画像は5MBまでです。小さい画像を選んでください", zh: "图片最大 5MB，请选择更小的图片", en: "Images must be 5 MB or smaller — pick a smaller one" },
+  errorFilesRequired: { ja: "画像が選ばれていません", zh: "没有选择图片", en: "No image was selected" },
+  dismissErrorLabel: { ja: "エラーを閉じる", zh: "关闭错误提示", en: "Dismiss the error" },
+  recognitionStripLabel: { ja: "写真から見つけた聖地の候補", zh: "从照片中找到的圣地候选", en: "Candidates recognized from your screenshots" },
+  recognitionClarificationLabel: { ja: "キツネからの確認", zh: "狐狸的确认", en: "The fox asks" },
+  candidatePlanLabel: { ja: "この聖地で旅程を立てる", zh: "用这个圣地规划行程", en: "Plan around this Point" },
+  confidenceLabel: { ja: "確からしさ", zh: "置信度", en: "confidence" },
 } as const satisfies Record<string, Record<WorkbenchLocale, string>>;
 
 /** Trilingual `DeferredAuthDrawer` copy — the drawer's labels prop is
@@ -75,10 +83,16 @@ const DRAWER_COPY = {
   retryLabel: { ja: "もう一度試す", zh: "重试", en: "Try again" },
 } as const satisfies Record<string, Record<WorkbenchLocale, string>>;
 
-/** The full `DeferredAuthLabels` surface in one workbench locale. */
+/** The full `DeferredAuthLabels` surface in one workbench locale — built as
+ * an explicitly typed object so a drift between the drawer keys and the
+ * labels interface fails typecheck instead of slipping past a blind cast. */
 export function deferredAuthLabelsFor(locale: WorkbenchLocale): DeferredAuthLabels {
-  const entries = Object.keys(DRAWER_COPY).map((key) => [key, DRAWER_COPY[key as keyof typeof DRAWER_COPY][locale]]);
-  return Object.fromEntries(entries) as DeferredAuthLabels;
+  const pick = (key: keyof typeof DRAWER_COPY): string => DRAWER_COPY[key][locale];
+  const email = { emailLabel: pick("emailLabel"), emailPlaceholder: pick("emailPlaceholder"), emailRequiredError: pick("emailRequiredError"), emailInvalidError: pick("emailInvalidError") };
+  const sending = { submitLabel: pick("submitLabel"), sendingLabel: pick("sendingLabel"), sentHeading: pick("sentHeading"), sentBody: pick("sentBody"), resendLabel: pick("resendLabel"), changeEmailLabel: pick("changeEmailLabel") };
+  const claim = { checkingAuthLabel: pick("checkingAuthLabel"), claimBody: pick("claimBody"), claimingLabel: pick("claimingLabel"), claimedHeading: pick("claimedHeading"), claimedBody: pick("claimedBody"), claimErrorTitle: pick("claimErrorTitle"), claimErrorHint: pick("claimErrorHint") };
+  const errors = { sendErrorTitle: pick("sendErrorTitle"), sendErrorHint: pick("sendErrorHint"), retryLabel: pick("retryLabel"), closeLabel: pick("closeLabel"), drawerTitle: pick("drawerTitle"), saveHint: pick("saveHint") };
+  return { ...email, ...sending, ...claim, ...errors } satisfies DeferredAuthLabels;
 }
 
 export type WorkbenchCopyKey = keyof typeof WORKBENCH_COPY;

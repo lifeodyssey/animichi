@@ -44,7 +44,7 @@ describe("itinerary-session fail-closed origin guardrail", () => {
 
   it("blocks the snake_case and camelCase spellings of the same intents", () => {
     const blocked = [
-      "save_route", "save_itinerary", "saveItinerary", "delete_saved_route",
+      "save_route", "saveRoute", "save_itinerary", "saveItinerary", "delete_saved_route",
       "deleteSavedRoute", "retain_exif", "save", "delete", "retainExif",
     ];
     for (const commandType of blocked) {

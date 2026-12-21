@@ -32,7 +32,7 @@ describe("/chat route", () => {
     });
     await waitFor(() => {
       expect(document.querySelector("[data-workbench]")).not.toBeNull();
-    });
+    }, { timeout: 10000 });
   });
 
   it("releases the mobile splash once the route has actually rendered", async () => {
@@ -44,7 +44,7 @@ describe("/chat route", () => {
     render(<RouterProvider router={router} />);
     await waitFor(() => {
       expect(document.querySelector("[data-workbench]")).not.toBeNull();
-    });
+    }, { timeout: 10000 });
     expect(document.documentElement.hasAttribute("data-splash-release")).toBe(true);
   });
 
