@@ -6,7 +6,7 @@
  * turn, which the plain memory gateway does not model.
  */
 
-import { act, render } from "@testing-library/react";
+import { act, render, waitFor } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { AgentBridgeHost, type AgentBridgeHostProps, type WorkbenchAgentBridge } from "../../../src/components/workbench/AgentBridgeHost";
 import { workbenchCopyFor } from "../../../src/components/workbench/workbench-copy";
@@ -66,6 +66,9 @@ export function renderHost(options?: MemoryWorkbenchOptions & { magicLink?: (ema
 }
 
 export async function runBridge(bridge: { current: WorkbenchAgentBridge | undefined }, action: string, args: readonly unknown[]): Promise<Awaited<ReturnType<WorkbenchAgentBridge["act"]>>> {
+  /* The bridge module loads on demand in production, so the first act of a
+   * mount must wait for the agent instance to be handed over. */
+  await waitFor(() => { if (bridge.current === undefined) throw new Error("bridge not ready yet"); });
   let verdict: Awaited<ReturnType<WorkbenchAgentBridge["act"]>> | undefined;
   await act(async () => {
     verdict = await bridge.current?.act({ steps: [{ ref: "Agent bridge", action, args: [...args] }] });

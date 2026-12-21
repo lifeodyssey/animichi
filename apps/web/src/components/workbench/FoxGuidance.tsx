@@ -40,8 +40,11 @@ function guidanceLabel(copy: WorkbenchCopy, guidance: GuidanceKey): string {
   return copy[guidance];
 }
 
-function DismissButton({ copy, onDismissError }: Readonly<{ copy: WorkbenchCopy; onDismissError?: () => void }>) {
-  if (onDismissError === undefined) return null;
+/* The dismiss control belongs to an ACTIVE error: every other posture —
+ * idle, working, draft-ready — renders nothing, so a button labelled
+ * "dismiss the error" never sits beside a state that has no error. */
+function DismissButton({ copy, guidance, onDismissError }: Readonly<{ copy: WorkbenchCopy; guidance: GuidanceKey; onDismissError?: () => void }>) {
+  if (guidance !== "guidanceError" || onDismissError === undefined) return null;
   return (
     <button type="button" aria-label={copy.dismissErrorLabel} onClick={onDismissError} className="ui-tap v4-focus-ring ml-auto flex min-h-11 min-w-11 items-center justify-center rounded-full text-ink-secondary">
       <span aria-hidden="true">×</span>
@@ -60,7 +63,7 @@ export function FoxGuidance({ guidance, copy, detail, onDismissError, className 
     <div role="status" aria-label={copy.guidanceStatusLabel} className={cn("flex items-center gap-2 px-4 py-2 text-caption", className)}>
       <span aria-hidden="true" className={cn("h-2 w-2 rounded-full", toneClasses(tone))} />
       <span className="text-ink-secondary">{guidanceText(copy, guidance, detail)}</span>
-      <DismissButton copy={copy} onDismissError={onDismissError} />
+      <DismissButton copy={copy} guidance={guidance} onDismissError={onDismissError} />
     </div>
   );
 }

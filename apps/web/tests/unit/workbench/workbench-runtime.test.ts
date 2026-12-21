@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { nextWorkbenchSessionId, sendWorkbenchMagicLink } from "../../../src/components/workbench/workbench-runtime";
+import { createBrowserWorkbenchPorts, nextWorkbenchSessionId, sendWorkbenchMagicLink } from "../../../src/components/workbench/workbench-runtime";
 
 vi.mock("../../../src/lib/auth/neon-auth", () => ({
   sendMagicLink: vi.fn(() => Promise.resolve("sent")),
@@ -39,5 +39,36 @@ describe("sendWorkbenchMagicLink", () => {
   it("rejects with the structured error message instead of resolving silently", async () => {
     (sendMagicLink as ReturnType<typeof vi.fn>).mockResolvedValueOnce({ error: "rate limited" });
     await expect(sendWorkbenchMagicLink("fox@example.com")).rejects.toThrow("rate limited");
+  });
+});
+
+
+describe("the failed map-surface load", () => {
+  it("falls back to the no-map surface instead of breaking the workbench mount", async () => {
+    /* The pmtiles/maplibre chunks are load-bearing but not mount-blocking:
+     * a network failure loading them degrades the pane to its schematic
+     * preview (status "failed"), exactly as a basemap outage does. */
+    vi.doMock("../../../src/platform/map-surface/maplibre", () => { throw new Error("chunk offline"); });
+    vi.resetModules();
+    const runtime = await import("../../../src/components/workbench/workbench-runtime");
+    const ports = await runtime.createBrowserWorkbenchPorts();
+    expect(ports.mapSurface.status()).toBe("failed");
+    await ports.mapSurface.mount(document.createElement("div"));
+    ports.mapSurface.syncPoints([]);
+    ports.mapSurface.focus({ center: [135, 35], zoom: 12 });
+    ports.mapSurface.fitBounds({ west: 134, south: 34, east: 136, north: 36 });
+    ports.mapSurface.unmount();
+    vi.doUnmock("../../../src/platform/map-surface/maplibre");
+    vi.resetModules();
+  });
+});
+
+describe("createBrowserWorkbenchPorts", () => {
+  it("assembles the browser port bundle with the map surface loading on demand", async () => {
+    const ports = await createBrowserWorkbenchPorts();
+    expect(ports.mapSurface.status()).toBe("loading");
+    expect(typeof ports.workbench.planGuestItinerary).toBe("function");
+    expect(typeof ports.guestStore.readDraft).toBe("function");
+    expect(typeof ports.shareExport.exportCard).toBe("function");
   });
 });

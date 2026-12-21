@@ -57,3 +57,27 @@ describe("itinerary-session stream consumption", () => {
     session.dispose();
   });
 });
+
+describe("seeded fox stages and transport faults", () => {
+  it("a fox_stage applies to a seeded session — refinement continues server-side", async () => {
+    const { ports } = makeRuntime({ streamParts: [{ type: "fox_stage", stage: "planning" }] });
+    const session = createItinerarySession({ sessionId: "s-1", ports, seed: SEED });
+    await vi.waitFor(() => { expect(session.snapshot().stage).toBe("planning"); });
+    session.dispose();
+  });
+
+  it("a rejected transport send is answered as upstream_unavailable, without throwing", async () => {
+    const { ports } = makeRuntime({ streamParts: [] });
+    const transport = {
+      parts: { [Symbol.asyncIterator]() { return { next: () => Promise.resolve({ done: true, value: undefined }) }; } },
+      send: () => Promise.reject(new Error("offline")),
+      close: () => undefined,
+    };
+    const session = createItinerarySession({ sessionId: "s-1", ports, transport });
+    const result = await session.sendMessage("uji", "user");
+    expect(result.type).toBe("rejected");
+    expect(session.snapshot().error).toBe("upstream_unavailable");
+    session.dispose();
+  });
+
+});

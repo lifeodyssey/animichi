@@ -1,5 +1,4 @@
 import type { Locator, Page } from "@playwright/test";
-import { chatDictFor } from "../apps/web/src/features/chat/i18n";
 import { expect, test, type AnonymousVisitor } from "./fixtures/anonymous-visitor";
 
 /**
@@ -20,7 +19,6 @@ import { expect, test, type AnonymousVisitor } from "./fixtures/anonymous-visito
  * web-hero-query.spec.ts's pinned callback path).
  */
 const THEME_STORAGE_KEY = "animichi-theme";
-const ja = chatDictFor("ja");
 
 /**
  * Owner 2026-08-23: the landing that used to carry the fixed day/night pill is
@@ -88,12 +86,7 @@ test("the stable BYOK settings deep link survives reload", { tag: "@browser" }, 
   await expectByokDeepLink(page, section);
 });
 
-test("the rightmost chat setting entry navigates to the dedicated page", { tag: "@browser" }, async ({ page, anonymousVisitor }) => {
-  await anonymousVisitor.stubSignedOutSession();
-  await anonymousVisitor.enterChat();
-  const settings = page.getByRole("link", { name: ja.appbar.settings });
-  await expect(settings).toHaveAttribute("href", "/settings");
-  await settings.click();
-  await expect(page).toHaveURL(/\/settings$/);
-  await expect(page.locator("main.settings-page")).toBeVisible();
-});
+/* The v1 chat app bar — whose rightmost entry linked to `/settings` — retired
+ * with the v1 chat page (FE-T3A): the workbench carries no settings entry of
+ * its own, so there is no in-chat link left to assert. The dedicated page
+ * itself is covered by the deep-link cases above. */

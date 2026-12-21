@@ -45,6 +45,11 @@ describe("visible validation errors", () => {
     expect(session.snapshot().error).toBe("unsupported_file");
     await userEvent.click(firstOf(screen.getAllByRole("button", { name: "Dismiss the error" })));
     await waitFor(() => { expect(session.snapshot().error).toBeUndefined(); });
+    /* Dismissal removes BOTH the session error and the strip evidence:
+     * the button itself and the error text leave the DOM together. */
+    await waitFor(() => { expect(screen.queryAllByRole("button", { name: "Dismiss the error" }).length).toBe(0); });
+    const statuses = screen.getAllByRole("status");
+    expect(statuses.some((status) => status.textContent.includes("Choose an image file"))).toBe(false);
     session.dispose();
   });
 
@@ -58,6 +63,25 @@ describe("visible validation errors", () => {
       expect(statuses.some((status) => status.textContent.includes("5 MB or smaller"))).toBe(true);
     });
     expect(recognizeSpy).not.toHaveBeenCalled();
+    session.dispose();
+  });
+});
+
+describe("the dismiss button only exists for an active error", () => {
+  it("idle, in-flight and settled postures render no dismiss control", async () => {
+    const { session } = renderHost();
+    await flush();
+    expect(screen.queryAllByRole("button", { name: "Dismiss the error" }).length).toBe(0);
+    session.dispose();
+  });
+
+  it("a settled recognition turn renders no dismiss control", async () => {
+    const { session } = renderHost({ unseeded: true });
+    await flush();
+    pickFile(new File(["x"], "scene.png", { type: "image/png" }));
+    await waitFor(() => { expect(session.snapshot().turnActive).not.toBe(true); });
+    expect(session.snapshot().recognitionClarification).not.toBeUndefined();
+    expect(screen.queryAllByRole("button", { name: "Dismiss the error" }).length).toBe(0);
     session.dispose();
   });
 });

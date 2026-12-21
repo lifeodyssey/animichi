@@ -58,14 +58,37 @@ function noParts(): AsyncIterable<SessionStreamPartV2> {
 }
 
 describe("stream-driven guidance", () => {
-  it("fox stages drive the guidance strip text", async () => {
-    const { session } = renderHost({ streamParts: GUIDANCE_PARTS });
+  it("replayed fox stages without an active turn never pulse working guidance — the micro-blocks still render", async () => {
+    /* The GET replay of a settled session can carry `recognizing`; the strip
+     * must stay at rest posture while the transcript still gains the blocks. */
+    const { session } = renderHost({ streamParts: GUIDANCE_PARTS, unseeded: true });
+    await waitFor(() => { expect(document.querySelector("[data-micro-block='ClarifyChoiceChips']")).not.toBeNull(); });
     const copy = workbenchCopyFor("en");
+    const statuses = screen.getAllByRole("status");
+    expect(statuses.some((status) => status.textContent.includes(copy.guidanceRecognizing))).toBe(false);
+    expect(statuses.some((status) => status.textContent.includes(copy.guidanceIdle))).toBe(true);
+    session.dispose();
+  });
+
+});
+
+describe("in-turn working guidance", () => {
+  it("an in-flight send shows working guidance, then settles to rest", async () => {
+    const harness = deferredSendHarness();
+    await flush();
+    const copy = workbenchCopyFor("en");
+    const input = firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" }));
+    await userEvent.type(input, "working posture{Enter}");
     await waitFor(() => {
       const statuses = screen.getAllByRole("status");
       expect(statuses.some((status) => status.textContent.includes(copy.guidanceRecognizing))).toBe(true);
     });
-    session.dispose();
+    harness.release();
+    await waitFor(() => { expect(composerInput().disabled).toBe(false); });
+    const settled = screen.getAllByRole("status");
+    expect(settled.some((status) => status.textContent.includes(copy.guidanceRecognizing))).toBe(false);
+    expect(settled.some((status) => status.textContent.includes(copy.guidancePlanning))).toBe(false);
+    harness.session.dispose();
   });
 
   it("a terminal stream error renders the error guidance tone", async () => {
@@ -91,6 +114,9 @@ describe("stream-driven guidance", () => {
     harness.session.dispose();
   });
 
+});
+
+describe("fox_stage-only settlement", () => {
   it("the composer unlocks after a fox_stage-only response — the production text-only reply", async () => {
     const base = createMemoryWorkbenchGateway({ authStatus: { status: "signed_in", accountId: "u1" } });
     const streaming = streamingGatewayOf(base, [{ type: "fox_stage", stage: "planning" }]);
@@ -104,6 +130,12 @@ describe("stream-driven guidance", () => {
     await waitFor(() => { expect(base.sentMessages).toEqual(["fox stage only"]); });
     await waitFor(() => { expect((firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" })) as HTMLTextAreaElement).disabled).toBe(false); });
     expect(session.snapshot().turnActive).not.toBe(true);
+    /* The settled turn must not leave the strip pulsing a working stage. */
+    const copy = workbenchCopyFor("en");
+    const statuses = screen.getAllByRole("status");
+    expect(statuses.some((status) => status.textContent.includes(copy.guidancePlanning))).toBe(false);
+    expect(statuses.some((status) => status.textContent.includes(copy.guidanceRecognizing))).toBe(false);
+    expect(statuses.some((status) => status.textContent.includes(copy.guidanceIdle))).toBe(true);
     session.dispose();
   });
 });

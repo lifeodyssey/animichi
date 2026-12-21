@@ -42,14 +42,6 @@ async function expectInCorner(page: Page, corner: Corner, neighbours: Locator): 
   expect.soft(await coveredByFox(page, neighbours)).toEqual([]);
 }
 
-/** The sidebar's right border, and the line above its login button. */
-function sidebarCorner(sidebar: Locator): Promise<Corner> {
-  return sidebar.evaluate((aside) => ({
-    right: aside.getBoundingClientRect().left + aside.clientLeft + aside.clientWidth,
-    bottom: aside.lastElementChild?.getBoundingClientRect().top ?? Number.NaN,
-  }));
-}
-
 async function openEmptyHome(page: Page): Promise<void> {
   await page.route("**/api/auth/get-session", (route) =>
     route.fulfill({ headers: { "set-auth-jwt": SESSION_JWT }, json: { session: { token: SESSION_JWT }, user: { id: "e2e-user", email: "fan@example.com" } } }),
@@ -64,16 +56,9 @@ for (const viewport of VIEWPORTS) {
   test.describe(`at ${String(viewport.width)}×${String(viewport.height)}`, () => {
     test.use({ viewport });
 
-    test("the fox peeks from the corner of a guest's sidebar", async ({ page, anonymousVisitor }) => {
-      await anonymousVisitor.stubSignedOutSession();
-      await anonymousVisitor.enterChat();
-      const sidebar = page.getByRole("complementary");
-      await expect(sidebar.locator("p")).toBeInViewport({ ratio: 1 });
-      await expectInCorner(page, await sidebarCorner(sidebar), sidebar.locator("p, a, button"));
-      await sidebar.getByRole("button").click({ trial: true });
-      await sidebar.getByRole("link").last().click({ trial: true });
-    });
-
+    /* The guest-sidebar case retired with the v1 chat page (FE-T3A): the
+     * workbench has no complementary sidebar, so the fox's guest-surface
+     * corner lives on the route list below. */
     test("the fox peeks from the corner of an empty route list", async ({ page }) => {
       await openEmptyHome(page);
       const card = fox(page).locator("..");

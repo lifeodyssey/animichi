@@ -3,13 +3,7 @@ import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { webCwvConfig } from "../apps/web/web-cwv.config";
 import { median } from "../apps/web/src/features/telemetry/lib/vitals-stats";
-import { chatDictFor } from "../apps/web/src/features/chat/i18n";
-import { expect, test, type AnonymousVisitor } from "./fixtures/anonymous-visitor";
-import { solveTurnstileEntry, stubTurnstileEntry } from "./helpers/turnstile";
-
-/* This harness sets no locale, so the app negotiates the browser default
- * (English); the login name comes from the en dictionary, not ja. */
-const en = chatDictFor("en");
+import { expect, test, type WorkbenchVisitor } from "./fixtures/workbench";
 
 interface CwvMetrics {
   cls: number;
@@ -141,9 +135,10 @@ const assertWithin = (metric: number, limit: number, name: string): void => {
   expect(metric, name).toBeLessThanOrEqual(limit);
 };
 
-async function prepareInteraction(page: Page, visitor: AnonymousVisitor): Promise<void> {
-  await stubTurnstileEntry(page);
+async function prepareInteraction(page: Page, visitor: WorkbenchVisitor): Promise<void> {
   await visitor.stubSignedOutSession();
+  await visitor.stubAuthStatus();
+  await visitor.stubReplayStream();
 }
 
 // AC1 + AC2 — every controlled cold-start run over the fixed route inventory
@@ -162,23 +157,21 @@ test(`median LCP and CLS over ${String(webCwvConfig.numberOfRuns)} cold-start ru
 // AC3 — one representative interaction flow on the measured route must produce
 // an Interaction-to-Next-Paint proxy well inside the 200ms "good" boundary.
 // Same cold-start profile and median aggregation.
-test(`a representative mobile interaction drives INP at or below ${String(webCwvConfig.thresholds.inp.error)}ms`, async ({ page, anonymousVisitor }) => {
+test(`a representative mobile interaction drives INP at or below ${String(webCwvConfig.thresholds.inp.error)}ms`, async ({ page, workbenchVisitor }) => {
   await installObservers(page);
-  await prepareInteraction(page, anonymousVisitor);
+  await prepareInteraction(page, workbenchVisitor);
   const route = webCwvConfig.routes[0];
   const inpRuns: number[] = [];
   for (let run = 1; run <= webCwvConfig.numberOfRuns; run++) {
     await applyProfile(page);
     await page.goto(route, { waitUntil: "load" });
-    await solveTurnstileEntry(page);
     await page.waitForFunction(() => (window.__cwv?.lcp ?? 0) > 0);
-    // Representative interaction on /chat: login opens its existing dialog,
-    // a React state update plus a mounted focus trap that stays on the measured
-    // document. Settings is now ordinary navigation, whose document load would
-    // correctly reset this page-scoped Event Timing observer. The mobile bar
-    // carries the login entry on this fixed narrow profile.
-    await page.getByRole("button", { name: en.appbar.login }).click();
-    await expect(page.getByRole("dialog")).toBeVisible();
+    // Representative interaction on the v4 /chat workbench: typing into the
+    // composer is the input every visitor produces — a React state update on
+    // the measured document, with no navigation to reset the observer.
+    const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
+    await input.click();
+    await input.pressSequentially("宇治");
     // Sample after the click's paint so later event entries can update the maximum.
     await page.evaluate(() => new Promise<void>((resolve) => { requestAnimationFrame(() => { requestIdleCallback(() => { resolve(); }); }); }));
     await page.waitForFunction(() => window.__cwv?.inpObserved === true);

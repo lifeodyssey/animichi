@@ -21,10 +21,23 @@ describe("guidanceOf", () => {
     expect(guidanceOf(sessionViewOf(), true)).toBe("guidanceSaving");
   });
 
-  it("the fox stages map onto working guidance", () => {
-    expect(guidanceOf(sessionViewOf({ stage: "recognizing", clusters: [] }), false)).toBe("guidanceRecognizing");
-    expect(guidanceOf(sessionViewOf({ stage: "planning", clusters: [] }), false)).toBe("guidancePlanning");
-    expect(guidanceOf(sessionViewOf({ stage: "curating" }), false)).toBe("guidanceCurating");
+  it("the fox stages map onto working guidance while a turn is in flight", () => {
+    expect(guidanceOf(sessionViewOf({ stage: "recognizing", turnActive: true, clusters: [] }), false)).toBe("guidanceRecognizing");
+    expect(guidanceOf(sessionViewOf({ stage: "planning", turnActive: true, clusters: [] }), false)).toBe("guidancePlanning");
+    expect(guidanceOf(sessionViewOf({ stage: "curating", turnActive: true }), false)).toBe("guidanceCurating");
+  });
+
+  it("an in-flight turn on an out-of-band stage falls back to the rest posture", () => {
+    expect(guidanceOf(sessionViewOf({ stage: "idle", turnActive: true, clusters: [] }), false)).toBe("guidanceIdle");
+    expect(guidanceOf(sessionViewOf({ stage: "settled", turnActive: true }), false)).toBe("guidanceDraftReady");
+  });
+
+  it("a settled turn never shows working guidance, whatever stage it ended on", () => {
+    /* The production fox_stage-only reply settles with stage 'planning': the
+     * strip must not pulse "Planning the order of stops…" forever. */
+    expect(guidanceOf(sessionViewOf({ stage: "planning", turnActive: false, clusters: [] }), false)).toBe("guidanceIdle");
+    expect(guidanceOf(sessionViewOf({ stage: "planning", turnActive: false }), false)).toBe("guidanceDraftReady");
+    expect(guidanceOf(sessionViewOf({ stage: "recognizing", clusters: [] }), false)).toBe("guidanceIdle");
   });
 
   it("settled with clusters is draft-ready; settled empty is idle", () => {

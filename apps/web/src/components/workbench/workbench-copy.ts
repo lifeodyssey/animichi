@@ -12,9 +12,6 @@ export type WorkbenchLocale = "ja" | "zh" | "en";
 import type { DeferredAuthLabels } from "../../features/deferred-auth/lib/labels";
 
 const WORKBENCH_COPY = {
-  conversationPaneLabel: { ja: "コンシェルジュとの会話", zh: "与向导的对话", en: "Conversation with the fox" },
-  draftPaneLabel: { ja: "下書きパネル", zh: "草稿面板", en: "Draft pane" },
-  mapPaneLabel: { ja: "聖地の地図パネル", zh: "圣地地图面板", en: "Pilgrimage map pane" },
   paneSwitcherLabel: { ja: "ワークベンチの画面切り替え", zh: "工作台面板切换", en: "Workbench panes" },
   conversationTab: { ja: "会話", zh: "对话", en: "Chat" },
   draftTab: { ja: "下書き", zh: "草稿", en: "Draft" },

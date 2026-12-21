@@ -7,10 +7,18 @@
  * nested card boxes.
  */
 
+import { Suspense, lazy } from "react";
 import type { MicroBlock, RecognizedPoint } from "@animichi/contract";
-import { MicroBlockRenderer } from "../../features/micro-blocks/MicroBlockRenderer";
 import { cn } from "../../lib/utils";
 import type { WorkbenchCopy } from "./workbench-copy";
+
+/* `@json-render` and the catalog schemas are a reply-time subsystem: they
+ * load with the FIRST micro-block the fox actually sends, never with the
+ * workbench entry — an empty conversation pays nothing for the renderer. */
+const LazyMicroBlockRenderer = lazy(async () => {
+  const module = await import("../../features/micro-blocks/MicroBlockRenderer");
+  return { default: module.MicroBlockRenderer };
+});
 
 export interface WorkbenchMessage {
   readonly id: string;
@@ -87,13 +95,20 @@ function CandidateChip({ copy, candidate, disabled, onPlanCandidate }: Readonly<
   );
 }
 
+function CandidateList({ copy, candidates, disabled, onPlanCandidate }: Readonly<{ copy: WorkbenchCopy; candidates: readonly RecognizedPoint[]; disabled: boolean; onPlanCandidate?: (pointId: string) => void }>) {
+  if (candidates.length === 0) return null;
+  return (
+    <ul className="flex flex-wrap gap-2">
+      {candidates.map((candidate) => <li key={candidate.point.id}><CandidateChip copy={copy} candidate={candidate} disabled={disabled} onPlanCandidate={onPlanCandidate} /></li>)}
+    </ul>
+  );
+}
+
 function RecognitionStrip({ copy, candidates, clarification, disabled, onPlanCandidate }: Readonly<{ copy: WorkbenchCopy; candidates: readonly RecognizedPoint[]; clarification: string | undefined; disabled: boolean; onPlanCandidate?: (pointId: string) => void }>) {
   return (
     <section aria-label={copy.recognitionStripLabel} className="px-4 py-3">
-      {clarification === undefined ? null : <p aria-label={copy.recognitionClarificationLabel} className="mb-2 text-caption text-ink-secondary">{clarification}</p>}
-      <ul className="flex flex-wrap gap-2">
-        {candidates.map((candidate) => <li key={candidate.point.id}><CandidateChip copy={copy} candidate={candidate} disabled={disabled} onPlanCandidate={onPlanCandidate} /></li>)}
-      </ul>
+      {clarification === undefined ? null : <p className="mb-2 text-caption text-ink-secondary">{clarification}</p>}
+      <CandidateList copy={copy} candidates={candidates} disabled={disabled} onPlanCandidate={onPlanCandidate} />
     </section>
   );
 }
@@ -107,7 +122,9 @@ function recognitionOf(props: ChatTranscriptProps) {
 function MicroBlockRow({ copy, block, disabled, onSelectChoice }: Readonly<{ copy: WorkbenchCopy; block: MicroBlock; disabled: boolean; onSelectChoice?: (choiceId: string) => void }>) {
   return (
     <div className="px-4 py-3">
-      <MicroBlockRenderer block={block} disabled={disabled} onSelectChoice={onSelectChoice} fallbackText={copy.emptyConversationHint} />
+      <Suspense fallback={null}>
+        <LazyMicroBlockRenderer block={block} disabled={disabled} onSelectChoice={onSelectChoice} fallbackText={copy.emptyConversationHint} />
+      </Suspense>
     </div>
   );
 }

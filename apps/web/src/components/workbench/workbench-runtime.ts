@@ -9,21 +9,43 @@
 import { createItinerarySession, type ItinerarySessionDeps } from "../../features/itinerary-session/session";
 import { BrowserGeoAdapter } from "../../platform/geo";
 import { createIndexedDbGuestStore } from "../../platform/guest-store/indexeddb";
-import { createMapLibreSurfaceAdapter } from "../../platform/map-surface/maplibre";
 import { createBrowserShareExportAdapter } from "../../platform/share/browser";
 import { createEdgeHttpWorkbenchGateway } from "../../platform/workbench/edge-http";
-import type { V4RuntimePorts } from "../../platform/ports";
-import { createMapStyle } from "../../lib/map/map-style";
-import { sendMagicLink } from "../../lib/auth/neon-auth";
+import type { MapSurfacePort, V4RuntimePorts } from "../../platform/ports";
+
+/* The map surface is a client-only post-mount subsystem: its adapter and
+ * the pmtiles style descriptor load on first mount, never in the route
+ * entry — SSR cannot mount a canvas, and the schematic preview fills the
+ * pane while the surface attaches. A failed load degrades to the no-map
+ * surface rather than breaking the whole workbench mount. */
+async function browserMapSurface(): Promise<MapSurfacePort> {
+  const [{ createMapLibreSurfaceAdapter }, { createMapStyle }] = await Promise.all([
+    import("../../platform/map-surface/maplibre"),
+    import("../../lib/map/map-style"),
+  ]);
+  return createMapLibreSurfaceAdapter({ style: createMapStyle("pmtiles") });
+}
+
+function fallbackMapSurface(): MapSurfacePort {
+  return {
+    mount: () => Promise.resolve(),
+    unmount: () => undefined,
+    status: () => "failed" as const,
+    syncPoints: () => undefined,
+    focus: () => undefined,
+    fitBounds: () => undefined,
+  };
+}
 
 /** The runtime port bundle for the browser: edge gateway, IndexedDB guest
  * store, the persistent MapLibre surface, the 9:16 share exporter and the
  * production geolocation adapter. */
-export function createBrowserWorkbenchPorts(): V4RuntimePorts {
+export async function createBrowserWorkbenchPorts(): Promise<V4RuntimePorts> {
+  const mapSurface = await browserMapSurface().catch(fallbackMapSurface);
   return {
     workbench: createEdgeHttpWorkbenchGateway(),
     guestStore: createIndexedDbGuestStore(),
-    mapSurface: createMapLibreSurfaceAdapter({ style: createMapStyle("pmtiles") }),
+    mapSurface,
     shareExport: createBrowserShareExportAdapter(),
     geo: BrowserGeoAdapter,
   };
@@ -48,6 +70,10 @@ export function createWorkbenchSession(sessionId: string, ports: V4RuntimePorts)
  * current workbench URL so the magic-link tap lands back on `/chat`. */
 export async function sendWorkbenchMagicLink(email: string): Promise<void> {
   const callbackURL = typeof location === "undefined" ? "/chat" : `${location.origin}${location.pathname}${location.search}`;
+  /* The auth client is a save-time subsystem: it loads with the first
+   * magic-link request, not with the workbench entry — `@neondatabase/auth`
+   * is heavy and an anonymous planner may never save. */
+  const { sendMagicLink } = await import("../../lib/auth/neon-auth");
   const result = await sendMagicLink({ email, callbackURL });
   if (typeof result === "object") throw new Error(result.error);
 }

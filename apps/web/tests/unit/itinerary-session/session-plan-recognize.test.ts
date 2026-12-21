@@ -140,6 +140,50 @@ describe("recognizeScreenshots validation and failure posture", () => {
   });
 });
 
+describe("late resolution after dispose", () => {
+  it("a deliverPlan settling after dispose commits nothing and writes no draft", async () => {
+    const { ports, guestStore } = makeRuntime({ draft: DRAFT });
+    let release: ((draft: unknown) => void) | undefined;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const slow = Object.create(ports.workbench, {
+      planGuestItinerary: { value: () => pending },
+    }) as V4RuntimePorts["workbench"];
+    const writeSpy = vi.spyOn(guestStore, "writeDraft");
+    writeSpy.mockClear();
+    const session = createItinerarySession({ sessionId: "s-late", ports: { ...ports, workbench: slow }, deviceId: "dev-late" });
+    const turn = session.planPoints(["point-a"], USER);
+    expect(session.snapshot().turnActive).toBe(true);
+    session.dispose();
+    const revisionAtDispose = session.snapshot().revision;
+    if (release === undefined) throw new Error("plan never started");
+    release(DRAFT);
+    await turn;
+    const after = session.snapshot();
+    expect(after.revision).toBe(revisionAtDispose);
+    expect(after.clusters).toEqual([]);
+    expect(writeSpy).not.toHaveBeenCalled();
+  });
+
+  it("a deliverRecognition settling after dispose commits nothing", async () => {
+    const { ports } = makeRuntime({ draft: DRAFT });
+    let release: ((result: unknown) => void) | undefined;
+    const pending = new Promise((resolve) => { release = resolve; });
+    const slow = Object.create(ports.workbench, {
+      recognizeScreenshots: { value: () => pending },
+    }) as V4RuntimePorts["workbench"];
+    const session = createItinerarySession({ sessionId: "s-late-rec", ports: { ...ports, workbench: slow }, deviceId: "dev-lr" });
+    const turn = session.recognizeScreenshots([png()], USER);
+    session.dispose();
+    const revisionAtDispose = session.snapshot().revision;
+    if (release === undefined) throw new Error("recognize never started");
+    release({ candidates: [{ point: CANDIDATE_POINT, confidence: 0.9 }], clarification: "late" });
+    await turn;
+    const after = session.snapshot();
+    expect(after.revision).toBe(revisionAtDispose);
+    expect(after.recognizedCandidates ?? []).toEqual([]);
+  });
+});
+
 describe("seeded sessions keep their curation posture", () => {
   it("a seeded session starts curating and accepts commands", () => {
     const { ports } = makeRuntime({ draft: DRAFT });

@@ -49,6 +49,7 @@ function devMockPlugin(enabled: boolean): Plugin {
 export default defineConfig(({ command }) => {
   const mockMode = command === "serve" && process.env.VITE_MSW === "true";
   return {
+    build: { sourcemap: process.env.ANALYZE_BUNDLE === "true" },
     define: { __ANIMICHI_DEV_MOCK__: mockMode },
     resolve: { alias: animalIslandAliases, dedupe: ["react", "react-dom"] },
     plugins: [

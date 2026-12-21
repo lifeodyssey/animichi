@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { workbenchCopy, workbenchCopyFor, workbenchLocaleOf } from "../../../src/components/workbench/workbench-copy";
 
 const KEYS = [
-  "conversationPaneLabel", "draftPaneLabel", "mapPaneLabel", "paneSwitcherLabel",
+  "paneSwitcherLabel",
   "conversationTab", "draftTab", "mapTab", "promptLabel", "promptPlaceholder",
   "sendLabel", "attachLabel", "composerBusy", "transcriptLabel", "userTurnLabel",
   "assistantTurnLabel", "emptyConversationTitle", "emptyConversationHint",

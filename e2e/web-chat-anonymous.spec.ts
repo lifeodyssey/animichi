@@ -1,158 +1,69 @@
-import type { Page } from "@playwright/test";
-import { chatDictFor } from "../apps/web/src/features/chat/i18n";
-import { expect, test } from "./fixtures/anonymous-visitor";
-import { SSE_HEADERS, chatStreamRecording } from "./fixtures/chat-stream";
-import { solveTurnstileEntry, stubTurnstileEntry, stubTurnstileSdk } from "./helpers/turnstile";
+import { expect, test, sendWorkbenchMessage, UJI_DRAFT } from "./fixtures/workbench";
 
 /**
- * Issue #274 (S1.8) browser ACs: the whole chat round-trip is reachable without
- * a session, and the edge rate limit surfaces as in-character copy rather than
- * a bare 429. The page carries no Supabase session in these runs — the requests
- * simply omit Authorization, which is exactly what an anonymous visitor sends.
+ * Browser ACs of the anonymous `/chat` round-trip on the v4 workbench:
+ * the composer sends through the v2 session protocol, the fox's streamed
+ * draft lands in the Draft pane, and a failed turn surfaces the localized
+ * error guidance rather than a bare error — with a working dismiss.
  */
 test.use({
   baseURL: process.env.E2E_WEB_BASE_URL ?? "http://localhost:3000",
   locale: "ja-JP",
+  serviceWorkers: "block",
 });
 
-const ja = chatDictFor("ja");
-const states = ja.errorStates;
-
-/**
- * Hand the page a token through the widget's own callback. The transport waits
- * for one before sending an anonymous turn, so with the real loader blocked
- * this is what lets a turn reach the (stubbed) edge at all — and a token the
- * edge then rejects is exactly a spent or expired one.
- */
-async function solveChallenge(page: Page, token: string): Promise<void> {
-  await solveTurnstileEntry(page, token);
-}
-
-async function send(page: Page, text: string): Promise<void> {
-  await page.getByRole("textbox").fill(text);
-  await page.getByRole("button", { name: ja.send }).click();
-}
-
-test("an anonymous visitor completes a full chat round-trip with no login prompt", async ({ page, anonymousVisitor }) => {
-  const authorizations: (string | null)[] = [];
-  await page.route("**/v1/chat", (route) => {
-    authorizations.push(route.request().headers().authorization ?? null);
-    return route.fulfill({ status: 200, headers: SSE_HEADERS, body: chatStreamRecording("search") });
+test("an anonymous visitor completes a full chat round-trip with no login prompt", async ({ page, workbenchVisitor }) => {
+  const guestTokens: (string | null)[] = [];
+  await page.route("**/v1/v2/sessions/*/messages", (route) => {
+    guestTokens.push(route.request().headers()["x-animichi-guest-token"] ?? null);
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: `data: ${JSON.stringify(UJI_DRAFT)}\n\n` });
   });
-  await anonymousVisitor.enterChat();
-  await expect(page.getByRole("textbox")).toBeVisible();
-  await send(page, "ユーフォ");
-  await expect(page.getByText("宇治の聖地を2件、徒歩ルートにまとめました。")).toBeVisible();
-  await expect(page.getByText("宇治橋")).toBeVisible();
-  expect(authorizations).toEqual([null]);
+  await workbenchVisitor.enterWorkbench();
+  await sendWorkbenchMessage(page, "ユーフォ");
+  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  expect(guestTokens.length).toBe(1);
+  expect(guestTokens[0]).toBeTruthy();
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: states.d8Login })).toHaveCount(0);
 });
 
-test("a rate-limited anonymous turn shows the wait copy, not a bare 429", async ({ page, anonymousVisitor }) => {
-  await page.route("**/v1/chat", (route) =>
-    route.fulfill({
-      status: 429,
-      headers: { "content-type": "application/json", "retry-after": "60" },
-      body: JSON.stringify({ error: { code: "rate_limited", message: "少し待ってね" } }),
-    }),
-  );
-  await anonymousVisitor.enterChat();
-  await expect(page.getByRole("textbox")).toBeVisible();
-  await send(page, "ユーフォ");
-  await expect(page.getByText(states.d10Message)).toBeVisible();
-  await expect(page.getByRole("button", { name: states.d10Retry })).toBeVisible();
-  await expect(page.getByText(/429/)).toHaveCount(0);
-  await expect(page.locator(".chat-message--user").getByText("ユーフォ", { exact: true })).toBeVisible();
+test("the visitor turn echoes into the transcript immediately", async ({ page, workbenchVisitor }) => {
+  await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
+  await workbenchVisitor.enterWorkbench();
+  await sendWorkbenchMessage(page, "宇治で半日");
+  await expect(page.getByRole("tabpanel", { name: "会話" }).getByText("宇治で半日")).toBeVisible();
 });
 
-test("the anonymous budget breaker guides the visitor to login instead of failing silently", async ({ page, anonymousVisitor }) => {
-  await page.route("**/v1/chat", (route) =>
-    route.fulfill({
-      status: 403,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        error: {
-          code: "anon_budget_exhausted",
-          message: "今日はここまで。ログインすると続きから一緒に旅の計画を立てられるよ。",
-          action: "login",
-        },
-      }),
-    }),
-  );
-  await anonymousVisitor.enterChat();
-  await expect(page.getByRole("textbox")).toBeVisible();
-  await send(page, "ユーフォ");
-  // A visitor who never had a session must not be told their session expired.
-  await expect(page.getByText(states.d11Message)).toBeVisible();
-  await expect(page.getByRole("button", { name: states.d11Login })).toBeVisible();
-  await expect(page.getByText(states.d8Message)).toHaveCount(0);
+test("a failed turn surfaces the error guidance and the dismiss button clears it", async ({ page, workbenchVisitor }) => {
+  await page.route("**/v1/v2/sessions/*/messages", (route) => route.abort("connectionreset"));
+  await workbenchVisitor.enterWorkbench();
+  await expect(page.getByRole("button", { name: "エラーを閉じる" })).toHaveCount(0);
+  await sendWorkbenchMessage(page, "ユーフォ");
+  await expect(page.getByText("うまく進みませんでした。もう一度試してください")).toBeVisible();
+  await expect(page.getByRole("button", { name: "エラーを閉じる" })).toBeVisible();
+  await page.getByRole("button", { name: "エラーを閉じる" }).click();
+  await expect(page.getByText("うまく進みませんでした。もう一度試してください")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "エラーを閉じる" })).toHaveCount(0);
 });
 
-test("the anonymous challenge owns the full viewport before chat mounts", async ({ page }) => {
-  await stubTurnstileEntry(page);
-  await page.goto("/chat");
-  const widget = page.locator(".turnstile-entry[data-active='true'] .cf-turnstile");
-  await expect(widget).toHaveAttribute("data-sitekey", /^.{24}$/);
-  await expect(widget).toHaveAttribute("data-appearance", "interaction-only");
-  await expect(page.getByRole("textbox")).toHaveCount(0);
+test("a session_error part renders the error guidance in place", async ({ page, workbenchVisitor }) => {
+  await workbenchVisitor.stubTurnAnswers([{ type: "session_error", code: "rate_limited", message: "少し待ってね", retryable: true }]);
+  await workbenchVisitor.enterWorkbench();
+  await sendWorkbenchMessage(page, "ユーフォ");
+  await expect(page.getByText("うまく進みませんでした。もう一度試してください")).toBeVisible();
 });
 
-test("a rejected entry offers the check retry and never mounts chat", async ({ page }) => {
-  await stubTurnstileSdk(page);
-  await page.route("**/v1/turnstile/verify", (route) => route.fulfill({ status: 403 }));
-  await page.goto("/chat");
-  await solveChallenge(page, "spent-token");
-  await expect(page.getByText(ja.turnstile.failed)).toBeVisible();
-  await expect(page.getByRole("button", { name: ja.turnstile.retry })).toBeVisible();
-  await expect(page.getByRole("textbox")).toHaveCount(0);
-});
-
-/**
- * Issue #282 (S1.10) browser AC: exhausting *this* identity's daily message
- * quota withholds sending behind a login CTA without eating the draft, and
- * names the instant the allowance returns rather than guessing at "today".
- * Same inert-gate assumption as the D11 breaker test above.
- */
-test("an exhausted daily quota locks sending but keeps the visitor's typed text", async ({ page, anonymousVisitor }) => {
-  await page.clock.setFixedTime(new Date("2026-09-13T00:00:00Z"));
-  const resetsAt = "2026-09-13T01:00:00Z";
-  await page.route("**/v1/chat", (route) =>
-    route.fulfill({
-      status: 403,
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        error: {
-          code: "anon_quota_exhausted",
-          message: "今日はここまで・ログインすると続けられるよ。",
-          action: "login",
-          data: { quota_resets_at: resetsAt },
-        },
-      }),
-    }),
-  );
-  await anonymousVisitor.enterChat();
-  await expect(page.getByRole("textbox")).toBeVisible();
-  await send(page, "ユーフォ");
-
-  const notice = page.getByRole("status").filter({ hasText: states.d12Title });
-  await expect(notice).toBeVisible();
-  await expect(page.getByRole("button", { name: states.d12Login })).toBeVisible();
-  // The reset instant is rendered in the reader's own timezone, not the server's.
-  await expect(notice).toContainText(new Intl.DateTimeFormat("ja", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }).format(Date.parse(resetsAt)));
-  // Not the shared-budget copy and not an expiry — this limit is the visitor's own.
-  await expect(page.getByText(states.d11Message)).toHaveCount(0);
-  await expect(page.getByText(states.d8Message)).toHaveCount(0);
-
-  const composer = page.getByRole("textbox");
-  await composer.fill("宇治にいきたい");
-  await expect(composer).toHaveAttribute("placeholder", states.d12InputHint);
-  // The accessible name stays the ordinary placeholder; the reason is a description.
-  await expect(composer).toHaveAttribute("aria-label", ja.inputPlaceholder);
-  await expect(page.getByRole("button", { name: ja.send })).toBeDisabled();
-  await composer.press("Enter");
-  await expect(composer).toHaveValue("宇治にいきたい");
-  // The draft is parked, so the magic-link round-trip cannot lose it.
-  const parked = await page.evaluate(() => sessionStorage.getItem("animichi:chat-draft"));
-  expect(parked).toBe("宇治にいきたい");
+test("the composer locks while the fox answers and unlocks when the reply settles", async ({ page, workbenchVisitor }) => {
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/v1/v2/sessions/*/messages", async (route) => {
+    await held;
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: "" });
+  });
+  await workbenchVisitor.enterWorkbench();
+  const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
+  await input.fill("ユーフォ");
+  await input.press("Enter");
+  await expect(input).toBeDisabled();
+  release();
+  await expect(input).toBeEnabled();
 });

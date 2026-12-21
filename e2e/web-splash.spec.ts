@@ -1,6 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { SSE_HEADERS, chatStreamRecording } from "./fixtures/chat-stream";
-import { solveTurnstileEntry, stubTurnstileEntry } from "./helpers/turnstile";
+import { UJI_DRAFT } from "./fixtures/workbench";
 
 const PROFILE = {
   downloadThroughput: 200_000,
@@ -100,22 +99,20 @@ test.describe("mobile index hand-off", () => {
    * the resulting URL, never elapsed time.
    */
   test("the splash covers / until chat replaces it", async ({ page }) => {
-    await stubTurnstileEntry(page);
     await page.goto("/", { waitUntil: "commit" });
     const splash = page.locator('[data-splash="static"]');
     await expect(splash).toBeVisible();
     await expect(splash).toHaveAttribute("data-splash-hold", "handoff");
     await page.waitForURL("**/chat");
-    await solveTurnstileEntry(page);
-    await expect(page.locator("main.chat-page")).toBeVisible();
+    /* The v4 workbench server-renders its shell: the hand-off lands on real
+     * workbench HTML, never a blank suspended hole. */
+    await expect(page.locator("[data-workbench]")).toBeVisible();
   });
 
   test("chat releases the splash once it has painted", async ({ page }) => {
-    await stubTurnstileEntry(page);
     await page.goto("/", { waitUntil: "commit" });
     await page.waitForURL("**/chat");
-    await solveTurnstileEntry(page);
-    await expect(page.locator("main.chat-page")).toBeVisible();
+    await expect(page.locator("[data-workbench]")).toBeVisible();
     await expect(page.locator("html")).toHaveAttribute("data-splash-release", "");
     const splash = page.locator('[data-splash="static"]');
     await expect(splash).toBeAttached();
@@ -149,11 +146,10 @@ test.describe("desktop index entry", () => {
   test.use({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 1 });
 
   test("stays on / until the visitor activates the chat CTA", async ({ page }) => {
-    await stubTurnstileEntry(page);
     // The doorway CTA opens a NEW conversation with the typed query (`?q=`
     // auto-sends, web-hero-query.spec.ts), so the turn must land hermetically.
-    await page.route("**/v1/chat", (route) =>
-      route.fulfill({ status: 200, headers: SSE_HEADERS, body: chatStreamRecording("search") }),
+    await page.route("**/v1/v2/sessions/*/messages", (route) =>
+      route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: `data: ${JSON.stringify(UJI_DRAFT)}\n\n` }),
     );
     await page.goto("/", { waitUntil: "commit" });
     const splash = page.locator('[data-splash="static"]');
@@ -171,8 +167,7 @@ test.describe("desktop index entry", () => {
     await page.locator('form[action="/chat"] button[type="submit"]').click();
     // Decoded comparison: the address bar percent-encodes the query.
     await page.waitForURL((url) => url.pathname === "/chat" && url.searchParams.get("q") === "ハルヒ");
-    await solveTurnstileEntry(page);
-    await expect(page.locator("main.chat-page")).toBeVisible();
+    await expect(page.locator("[data-workbench]")).toBeVisible();
   });
 
   /** Asserted on the shipped stylesheet, not only the source contract. */

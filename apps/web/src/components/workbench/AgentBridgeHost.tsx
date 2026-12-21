@@ -16,18 +16,30 @@
  *   for the magic-link claim; a signed-in save dispatches directly.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { createAgent } from "@ui-sdk/react/agent";
-import { usePart, usePrimitive } from "@ui-sdk/react/primitive";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import type { CommandOrigin, ItineraryCommand, ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { useItinerarySession } from "../../features/itinerary-session/use-itinerary-session";
-import { DeferredAuthDrawer } from "../../features/deferred-auth/DeferredAuthDrawer";
 import type { AuthStatusView, V4RuntimePorts } from "../../platform/ports";
 import { ChatWorkbench, type WorkbenchPane } from "./ChatWorkbench";
 import type { GuidanceKey, WorkbenchCopy } from "./workbench-copy";
 import { deferredAuthLabelsFor } from "./workbench-copy";
 import type { WorkbenchMessage } from "./ChatTranscript";
-import { workbenchSessionHandle } from "./agent-surface";
+import type { WorkbenchAgentBridge } from "./bridge-module";
+
+/* Two subsystems load strictly on demand — neither is needed for the
+ * interactive first paint of `/chat`:
+ * - the agent bridge (`@ui-sdk` agent kernel + primitive renderer) is
+ *   agent-facing chrome: a visually-hidden handle the fox agent reaches;
+ *   the visitor's workbench runs entirely on direct Session verbs.
+ * - the deferred-auth drawer opens only when a guest taps Save.
+ * Both arrive within milliseconds in practice (prefetch heuristics aside),
+ * and the ui-sdk act tests await the bridge handle through `waitFor`. */
+const LazyBridgeModule = lazy(async () => import("./bridge-module"));
+
+const LazyDeferredAuthDrawer = lazy(async () => {
+  const module = await import("../../features/deferred-auth/DeferredAuthDrawer");
+  return { default: module.DeferredAuthDrawer };
+});
 
 export type AgentBridgeHostProps = Readonly<{
   copy: WorkbenchCopy;
@@ -38,17 +50,26 @@ export type AgentBridgeHostProps = Readonly<{
   className?: string;
 }>;
 
-export type WorkbenchAgentBridge = ReturnType<typeof createAgent>;
+export type { WorkbenchAgentBridge } from "./bridge-module";
+export type { BridgeModuleProps } from "./bridge-module";
 
 interface HostUiState {
   readonly activePane: WorkbenchPane;
-  readonly selectedPointId: string | undefined;
+  /* Null is the pristine "nothing selected" state; the boundary converts it
+   * to the optional prop the workbench surface expects. */
+  readonly selectedPointId: string | null;
   readonly drawerOpen: boolean;
 }
 
+/* Working guidance is honest only while a turn is actually in flight: a
+ * settled turn that happened to end on `planning`/`recognizing` stage (the
+ * production fox_stage-only reply) must not leave the strip pulsing
+ * "Planning the order of stops…" forever — the posture falls back to the
+ * settled draft or the idle invitation. `turnActive` absent means not busy. */
 export function guidanceOf(view: ItinerarySessionView, drawerOpen: boolean): GuidanceKey {
   if (view.error !== undefined) return "guidanceError";
   if (drawerOpen) return "guidanceSaving";
+  if (view.turnActive !== true) return view.clusters.length > 0 ? "guidanceDraftReady" : "guidanceIdle";
   if (view.stage === "recognizing") return "guidanceRecognizing";
   if (view.stage === "planning") return "guidancePlanning";
   if (view.stage === "curating") return "guidanceCurating";
@@ -59,12 +80,6 @@ function userOrigin(): CommandOrigin {
   return { details: { source: "user" } };
 }
 
-/* Every command crossing the bridge channel is agent-origin by construction:
- * visitor commands never pass through `onCommandChange` — they enter through
- * the workbench callbacks with an explicit user origin instead. */
-function agentOrigin(): CommandOrigin {
-  return { details: { source: "agent" } };
-}
 
 function useMessages() {
   const [messages, setMessages] = useState<readonly WorkbenchMessage[]>([]);
@@ -74,28 +89,6 @@ function useMessages() {
     setMessages((current) => [...current, { id: `turn-${String(counter.current)}`, role: "user", text }]);
   };
   return { messages, append };
-}
-
-function agentPointsOf(view: ItinerarySessionView) {
-  return view.clusters.map((cluster) => ({ id: cluster.anchorPoint.id, name: cluster.anchorPoint.name }));
-}
-
-type BridgeHandleProps = Readonly<{ session: ItinerarySession; copy: WorkbenchCopy; onSelectPoint: (pointId: string | null) => void; view: ItinerarySessionView }>;
-
-function bridgeOptions(session: ItinerarySession, view: ItinerarySessionView, onSelectPoint: (pointId: string | null) => void) {
-  return {
-    dispatchCommand: (command: ItineraryCommand) => session.act(command, agentOrigin()),
-    sendMessage: (text: string) => session.sendMessage(text, agentOrigin()),
-    runQuery: session.query.bind(session),
-    onValueChange: (pointId: string | null) => { onSelectPoint(pointId); },
-    points: agentPointsOf(view),
-    stage: view.stage,
-  };
-}
-
-function BridgeHandle({ session, copy, onSelectPoint, view }: BridgeHandleProps) {
-  const handle = usePrimitive(workbenchSessionHandle, bridgeOptions(session, view, onSelectPoint));
-  return usePart(handle, "root", {}, { "aria-label": copy.bridgeLabel, className: "sr-only" }, "div") as ReactNode;
 }
 
 function useSessionView(session: ItinerarySession): ItinerarySessionView {
@@ -115,7 +108,7 @@ function useAuthStatus(ports: V4RuntimePorts, drawerOpen: boolean): [AuthStatusV
 }
 
 function useHostState() {
-  const [state, setState] = useState<HostUiState>({ activePane: "conversation", selectedPointId: undefined, drawerOpen: false });
+  const [state, setState] = useState<HostUiState>({ activePane: "conversation", selectedPointId: null, drawerOpen: false });
   const patch = (next: Partial<HostUiState>): void => { setState((current) => ({ ...current, ...next })); };
   return { state, patch };
 }
@@ -204,7 +197,7 @@ function errorDetailOf(view: ItinerarySessionView, copy: WorkbenchCopy): string 
 function workbenchProps(props: AgentBridgeHostProps, view: ItinerarySessionView, messages: readonly WorkbenchMessage[], ui: HostUiState, callbacks: ReturnType<typeof workbenchCallbacks>) {
   return {
     copy: props.copy, view, messages,
-    guidance: guidanceOf(view, ui.drawerOpen), activePane: ui.activePane, selectedPointId: ui.selectedPointId,
+    guidance: guidanceOf(view, ui.drawerOpen), activePane: ui.activePane, selectedPointId: ui.selectedPointId ?? undefined,
     errorDetail: errorDetailOf(view, props.copy),
     busy: hostBusy(view), mapSurface: props.ports.mapSurface, className: props.className, ...callbacks,
   };
@@ -222,25 +215,38 @@ function claimAndRefresh(props: AgentBridgeHostProps, refreshAuth: () => void): 
 function drawerProps(props: AgentBridgeHostProps, authStatus: AuthStatusView, drawerOpen: boolean, patch: PatchHost, refreshAuth: () => void) {
   return {
     open: drawerOpen, routeTitle: props.copy.saveTitleDefault, authStatus, onSendMagicLink: props.magicLink,
-    labels: deferredAuthLabelsFor(props.copy.locale),
+    labels: drawerLabelsOf(props.copy),
     onOpenChange: (open: boolean) => { patch({ drawerOpen: open }); },
     onClaimGuestDraft: claimAndRefresh(props, refreshAuth),
   };
 }
 
-function HostDrawer({ props, authStatus, drawerOpen, patch, refreshAuth }: Readonly<{ props: AgentBridgeHostProps; authStatus: AuthStatusView; drawerOpen: boolean; patch: PatchHost; refreshAuth: () => void }>) {
-  return <DeferredAuthDrawer {...drawerProps(props, authStatus, drawerOpen, patch, refreshAuth)} />;
+function drawerLabelsOf(copy: WorkbenchCopy) {
+  return deferredAuthLabelsFor(copy.locale);
 }
 
-function useBridgeInstance(onBridgeReady: AgentBridgeHostProps["onBridgeReady"]): WorkbenchAgentBridge {
-  const bridge = useMemo(() => createAgent(), []);
-  useEffect(() => { onBridgeReady?.(bridge); }, [bridge, onBridgeReady]);
-  return bridge;
+/* The drawer stays mounted once it has opened (its close animation and
+ * internal field state belong to one continuous save flow), but it never
+ * loads for a visitor who never taps Save. */
+function useEverOpened(drawerOpen: boolean): boolean {
+  const [everOpened, setEverOpened] = useState(drawerOpen);
+  useEffect(() => { if (drawerOpen) setEverOpened(true); }, [drawerOpen]);
+  return everOpened;
+}
+
+function HostDrawer({ props, authStatus, drawerOpen, patch, refreshAuth }: Readonly<{ props: AgentBridgeHostProps; authStatus: AuthStatusView; drawerOpen: boolean; patch: PatchHost; refreshAuth: () => void }>) {
+  const everOpened = useEverOpened(drawerOpen);
+  if (!everOpened) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyDeferredAuthDrawer {...drawerProps(props, authStatus, drawerOpen, patch, refreshAuth)} />
+    </Suspense>
+  );
 }
 
 /* The bridge's null value is an honest deselection: no point is selected. */
 function selectPoint(patch: PatchHost): (pointId: string | null) => void {
-  return (pointId) => { patch({ selectedPointId: pointId ?? undefined }); };
+  return (pointId) => { patch({ selectedPointId: pointId }); };
 }
 
 function useHostComposition(props: AgentBridgeHostProps) {
@@ -249,15 +255,21 @@ function useHostComposition(props: AgentBridgeHostProps) {
   const view = useSessionView(props.session);
   const [authStatus, refreshAuth] = useAuthStatus(props.ports, state.drawerOpen);
   const { onCommand } = useHostCommands(props.session, authStatus, patch);
-  useBridgeInstance(props.onBridgeReady);
   const callbacks = workbenchCallbacks(props, patch, onCommand, append);
   return { state, patch, view, messages, authStatus, refreshAuth, callbacks };
+}
+
+function bridgePropsOf(props: AgentBridgeHostProps, host: ReturnType<typeof useHostComposition>) {
+  return {
+    session: props.session, copy: props.copy, view: host.view,
+    onSelectPoint: selectPoint(host.patch), onBridgeReady: props.onBridgeReady,
+  };
 }
 
 function hostBody(props: AgentBridgeHostProps, host: ReturnType<typeof useHostComposition>) {
   return (
     <>
-      <BridgeHandle session={props.session} copy={props.copy} view={host.view} onSelectPoint={selectPoint(host.patch)} />
+      <Suspense fallback={null}><LazyBridgeModule {...bridgePropsOf(props, host)} /></Suspense>
       <ChatWorkbench {...workbenchProps(props, host.view, host.messages, host.state, host.callbacks)} />
     </>
   );

@@ -2,11 +2,12 @@
  * @vitest-environment jsdom
  *
  * SUT: `ChatWorkbenchRouteView` — the `/chat` composition root. Behavioral
- * contracts: render is pure (no Session construction, no ports, no stream
- * opening); the Session is created inside the mount effect and disposed on
- * unmount; StrictMode's double-mount exercises create → dispose → create
- * and the SURVIVING Session stays live; the `?q` handoff replays into the
- * Session's own stream; the FE-T3D `pointIds` handoff visibly lands the
+ * contracts: before the mount effect the SSR shell renders the inert
+ * `[data-workbench]` frame; the Session is created inside the mount effect
+ * and disposed on unmount; StrictMode's double-mount exercises create →
+ * dispose → create and the SURVIVING Session stays live; the `?q` handoff
+ * replays into the Session's own stream exactly once per mount (the stream
+ * opens exactly once); the FE-T3D `pointIds` handoff visibly lands the
  * planned stops in the Draft pane; and a bare `/chat` visit renders an
  * immediately enabled composer (B3 deadlock differential).
  */

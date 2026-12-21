@@ -54,7 +54,7 @@ describe("pane landmarks and progressive surfaces", () => {
     const draft = document.getElementById("workbench-pane-draft");
     expect(draft?.textContent ?? "").toContain("宇治橋");
     const map = document.getElementById("workbench-pane-map");
-    expect(map?.querySelector("[role='img']")).not.toBeNull();
+    expect(map?.querySelector("[role='application']")).not.toBeNull();
     const conversation = document.getElementById("workbench-pane-conversation");
     expect(conversation?.textContent ?? "").toContain("Start planning your pilgrimage");
   });

@@ -9,7 +9,7 @@
  * and the guidance tone follows the guidance key.
  */
 
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatTranscript, type WorkbenchMessage } from "../../../src/components/workbench/ChatTranscript";
@@ -52,21 +52,23 @@ describe("ChatTranscript turns", () => {
   it("renders inline clarify chips and forwards the choice id to onSelectChoice", async () => {
     const onSelectChoice = vi.fn();
     render(<ChatTranscript copy={COPY} messages={[]} microBlocks={[clarifyBlock()]} onSelectChoice={onSelectChoice} />);
-    expect(screen.getByText("Half day or full day?")).toBeTruthy();
+    /* The renderer subsystem loads on demand: the chips appear once the
+     * lazy catalog module resolves, exactly as they do on a first answer. */
+    await waitFor(() => { expect(screen.queryByText("Half day or full day?")).not.toBeNull(); });
     await userEvent.click(screen.getByRole("button", { name: "Half day" }));
     expect(onSelectChoice).toHaveBeenCalledExactlyOnceWith("half");
   });
 
-  it("renders other catalog blocks inline (transit strip)", () => {
+  it("renders other catalog blocks inline (transit strip)", async () => {
     const strip = { kind: "TransitWalkStrip" as const, transitMinutes: 12, walkMinutes: 9 };
     render(<ChatTranscript copy={COPY} messages={[]} microBlocks={[strip]} />);
-    expect(document.querySelector("[data-micro-block='TransitWalkStrip']")).not.toBeNull();
+    await waitFor(() => { expect(document.querySelector("[data-micro-block='TransitWalkStrip']")).not.toBeNull(); });
   });
 
-  it("fails closed to plain text for a payload outside the catalog", () => {
+  it("fails closed to plain text for a payload outside the catalog", async () => {
     const hostile = { kind: "TransitWalkStrip", transitMinutes: -1, walkMinutes: 0 };
     render(<ChatTranscript copy={COPY} messages={[]} microBlocks={[hostile as never]} />);
-    expect(document.querySelector("[data-micro-block-fallback]")).not.toBeNull();
+    await waitFor(() => { expect(document.querySelector("[data-micro-block-fallback]")).not.toBeNull(); });
   });
 });
 

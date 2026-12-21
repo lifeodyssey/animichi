@@ -25,10 +25,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { V4RuntimePorts } from "../../platform/ports";
-import type { ItinerarySession } from "../../features/itinerary-session/contract";
+import type { ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
 import { AgentBridgeHost, type WorkbenchAgentBridge } from "./AgentBridgeHost";
-import { workbenchCopyFor } from "./workbench-copy";
+import { ChatWorkbench } from "./ChatWorkbench";
+import { workbenchCopyFor, type WorkbenchCopy } from "./workbench-copy";
 import { createBrowserWorkbenchPorts, createWorkbenchSession, nextWorkbenchSessionId, sendWorkbenchMagicLink } from "./workbench-runtime";
 
 export interface ChatRouteSearch {
@@ -40,7 +41,7 @@ export interface ChatRouteSearch {
 export type ChatWorkbenchRouteViewProps = Readonly<{
   search: ChatRouteSearch;
   rawSearch?: Record<string, unknown>;
-  buildPorts?: () => V4RuntimePorts;
+  buildPorts?: () => V4RuntimePorts | Promise<V4RuntimePorts>;
   buildSession?: (sessionId: string, ports: V4RuntimePorts) => ItinerarySession;
   magicLink?: (email: string) => Promise<void>;
   onBridgeReady?: (bridge: WorkbenchAgentBridge) => void;
@@ -81,18 +82,28 @@ function useInitialProps(props: ChatWorkbenchRouteViewProps): ChatWorkbenchRoute
   return captured.current;
 }
 
-function buildRuntime(initial: ChatWorkbenchRouteViewProps): MountedRuntime {
-  const ports = (initial.buildPorts ?? createBrowserWorkbenchPorts)();
+async function buildRuntime(initial: ChatWorkbenchRouteViewProps): Promise<MountedRuntime> {
+  const ports = await (initial.buildPorts ?? createBrowserWorkbenchPorts)();
   const sessionId = initial.search.session ?? nextWorkbenchSessionId();
   return { ports, session: (initial.buildSession ?? createWorkbenchSession)(sessionId, ports) };
 }
 
-function mountEffectBody(initial: ChatWorkbenchRouteViewProps, setRuntime: (next: MountedRuntime | undefined) => void): () => void {
-  const runtime = buildRuntime(initial);
+/* Ports construction is async (the map surface loads on demand), so the
+ * build may resolve after an unmount: a stale build is disposed on arrival
+ * and never rendered — a Session must never outlive its mount. */
+function settleRuntime(state: { live: boolean; mounted: MountedRuntime | undefined }, runtime: MountedRuntime, initial: ChatWorkbenchRouteViewProps, setRuntime: (next: MountedRuntime | undefined) => void): void {
+  if (!state.live) { runtime.session.dispose(); return; }
+  state.mounted = runtime;
   setRuntime(runtime);
   void replayHandoff(runtime.session, handoffOf(initial.search, initial.rawSearch));
+}
+
+function mountEffectBody(initial: ChatWorkbenchRouteViewProps, setRuntime: (next: MountedRuntime | undefined) => void): () => void {
+  const state = { live: true, mounted: undefined as MountedRuntime | undefined };
+  void buildRuntime(initial).then((runtime) => { settleRuntime(state, runtime, initial, setRuntime); }).catch(() => undefined);
   return () => {
-    runtime.session.dispose();
+    state.live = false;
+    state.mounted?.session.dispose();
     setRuntime(undefined);
   };
 }
@@ -111,10 +122,36 @@ function hostPropsOf(props: ChatWorkbenchRouteViewProps, runtime: MountedRuntime
   };
 }
 
+/* The SSR/prerender posture: the FULL Washi shell — panes, guidance, empty
+ * transcript, composer — with every verb inert, because no Session may be
+ * constructed during render (its constructor opens the stream). The first
+ * client render re-renders this identical shell, so hydration matches
+ * byte-for-byte; milliseconds later the mount effect swaps in the live
+ * host. Nothing here is a placeholder rectangle: the visitor reads the
+ * real workbench while the runtime attaches. */
+const INERT_VIEW: ItinerarySessionView = {
+  sessionId: "prelude", stage: "idle", seed: undefined, clusters: [], microBlocks: [],
+  error: undefined, undoAvailableUntil: undefined, turnActive: false, revision: 0,
+};
+
+/* One shared no-op: a read-only prelude has no commands to run, no panes to
+ * switch and no messages to send, and spelling it once keeps it that way. */
+function inertNoop(): void {
+  return undefined;
+}
+const INERT = Object.freeze({ command: inertNoop, nothing: inertNoop, pane: inertNoop });
+
+function shellPropsOf(copy: WorkbenchCopy, className: string | undefined) {
+  return {
+    copy, view: INERT_VIEW, messages: [], guidance: "guidanceIdle" as const, activePane: "conversation" as const,
+    onPaneChange: INERT.pane, onCommand: INERT.command, onSendMessage: INERT.nothing, onAttachScreenshots: INERT.nothing, className,
+  };
+}
+
 function RouteViewInner(props: ChatWorkbenchRouteViewProps) {
   const locale = useLocale();
   const runtime = useMountedRuntime(props);
-  if (runtime === undefined) return null;
+  if (runtime === undefined) return <ChatWorkbench {...shellPropsOf(workbenchCopyFor(locale), "h-dvh")} />;
   return <AgentBridgeHost {...hostPropsOf(props, runtime, locale)} />;
 }
 
