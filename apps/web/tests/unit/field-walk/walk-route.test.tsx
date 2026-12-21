@@ -15,6 +15,8 @@ import { Route as WalkRouteFile } from "../../../src/routes/walk/$id";
 import { browserConnectivity, browserObjectUrls } from "../../../src/components/field-walk/lib/walk-deps";
 import { flushAsync } from "./walk-fixtures";
 import { act } from "@testing-library/react";
+import { server } from "../../msw/node";
+import { usersSavedRoutesEmptyHandler } from "../../msw/users";
 
 afterEach(cleanup);
 
@@ -34,6 +36,9 @@ async function mountWalkRoute(): Promise<void> {
 
 describe("/walk/$id route composition", () => {
   it("mounts the field walk surface through the real route component", async () => {
+    /* The composition wires the live saved-route read: it must never leave
+     * the lane unstubbed — an empty owned list is this walker's answer. */
+    server.use(usersSavedRoutesEmptyHandler);
     vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:jsdom-photo");
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     await mountWalkRoute();

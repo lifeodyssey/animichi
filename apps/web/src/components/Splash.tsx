@@ -11,10 +11,10 @@ import { WelcomeFrame } from "./field-walk/lib/welcome-frame";
  * Senbon Torii (千本鳥居) welcome — the inline-vector vermilion gate tunnel
  * and the crisp あにみち wordmark. Because the `.app-splash` dismissal in
  * globals.css lifts the layer far earlier than the welcome's own 900ms
- * clock, the welcome mounts with `pinnedPhase="converged"`: the settled
- * composition is legible from frame zero and no truncated timer ever runs
- * behind the splash's back. The full timed convergence still belongs to
- * `SenbonToriiWelcome` mounted without a pin. */
+ * clock, the splash renders `WelcomeFrame` directly at the settled
+ * converged composition — legible from frame zero, and no truncated timer
+ * ever runs behind the splash's back. The full timed convergence still
+ * belongs to `SenbonToriiWelcome` (stories and future mounting points). */
 function SplashWelcomeBody(): ReactElement {
   return (
     <div className="absolute inset-0">

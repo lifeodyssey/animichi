@@ -102,10 +102,13 @@
 }
 
 /* The wordmark lockup's typography, expressed once here instead of repeated
- * utility strings in the markup — identical computed values, zero visual
- * change, and the classes stop costing landing-entry JS bytes. */
+ * utility strings in the markup — the exact computed values the utilities
+ * produced (the caption lines consume the design-system caption token,
+ * 0.8125rem at leading 1.5), and the classes stop costing landing-entry JS
+ * bytes. The display stack reads `--app-font-display` first so the zh glyph
+ * flip mirrors the rest of the app, falling back to the v4 token. */
 .walk-wordmark {
-  font-family: var(--v4-font-display);
+  font-family: var(--app-font-display, var(--v4-font-display));
   font-size: 2.25rem;
   line-height: 2.5rem;
   font-weight: 700;
@@ -114,8 +117,8 @@
 }
 
 .walk-wordmark-latin {
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font-size: var(--v4-text-caption);
+  line-height: 1.5;
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.3em;
@@ -128,8 +131,8 @@
   border-radius: 4px;
   background-color: var(--v4-hanko);
   padding: 0.25rem 0.625rem;
-  font-size: 0.75rem;
-  line-height: 1rem;
+  font-size: var(--v4-text-caption);
+  line-height: 1.5;
   font-weight: 600;
   color: var(--v4-on-accent);
 }
