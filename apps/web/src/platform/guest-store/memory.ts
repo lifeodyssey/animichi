@@ -79,5 +79,8 @@ function cloneDraft(record: GuestDraftRecord): GuestDraftRecord {
 }
 
 function cloneEntry(entry: OfflineCheckInEntry): OfflineCheckInEntry {
-  return { entryId: entry.entryId, pointId: entry.pointId, checkedInAt: entry.checkedInAt, photoKey: entry.photoKey, note: entry.note };
+  return {
+    entryId: entry.entryId, pointId: entry.pointId, checkedInAt: entry.checkedInAt, photoKey: entry.photoKey, note: entry.note,
+    ...(entry.routeId === undefined ? {} : { routeId: entry.routeId }),
+  };
 }

@@ -6,7 +6,9 @@ import { browserConnectivity, browserObjectUrls } from "../../components/field-w
 import type { WalkRouteDeps } from "../../components/field-walk/lib/walk-deps";
 import { browserWalkSnapshotStore, createWalkRouteLoader } from "../../components/field-walk/lib/walk-route-loader";
 import { liveRouteDetailPort } from "../../lib/walk/walk-route-clients";
+import { walkAuthHeaders } from "../../lib/walk/walk-auth-headers";
 import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
+import { useRegisterDirectorySw } from "../../features/bangumi-directory/register-sw";
 
 export const Route = createFileRoute("/walk/$id")({ component: WalkRoute });
 
@@ -15,7 +17,7 @@ export const Route = createFileRoute("/walk/$id")({ component: WalkRoute });
 const LOAD_ROUTE = createWalkRouteLoader(liveRouteDetailPort, browserWalkSnapshotStore());
 
 function walkStorageDeps(): Pick<WalkRouteDeps, "workbench" | "guestStore" | "shareExport"> {
-  return { workbench: createEdgeHttpWorkbenchGateway(), guestStore: createIndexedDbGuestStore(), shareExport: createBrowserShareExportAdapter() };
+  return { workbench: createEdgeHttpWorkbenchGateway({ headers: walkAuthHeaders }), guestStore: createIndexedDbGuestStore(), shareExport: createBrowserShareExportAdapter() };
 }
 
 function assembleWalkDeps(): WalkRouteDeps {
@@ -36,5 +38,8 @@ function WalkRouteContent() {
  * does — the field copy follows the walker's chosen language instead of a
  * hardcoded "ja". */
 function WalkRoute() {
+  /* The same network-first worker the directory registers — one registration
+   * per origin, and `/walk/*` navigations need its offline shell. */
+  useRegisterDirectorySw();
   return <LocaleProvider><WalkRouteContent /></LocaleProvider>;
 }

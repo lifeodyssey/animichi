@@ -2,6 +2,7 @@
  * Offline mountain 巡礼済 check-in outbox: enqueue locally while disconnected
  * and replay idempotently on reconnect. Only entries the server accepted (or
  * already applied) are dropped; failed entries stay in the outbox for replay.
+ * Replay order is insertion order within each device group.
  */
 
 import {
@@ -28,9 +29,24 @@ export async function enqueueOfflineCheckIn(store: GuestStorePort, entry: Offlin
   await store.appendCheckIn(cloneEntry(entry));
 }
 
-/** Replay the outbox in order, chunked to the contract batch cap; returns the synced count. */
-export async function replayCheckInOutbox(ports: OutboxPorts, deviceId: string, signal?: AbortSignal): Promise<number> {
-  const entries = dedupeEntries(await ports.guestStore.readCheckInOutbox());
+/* The outbox is browser-wide while every entry is minted under ONE walk:
+ * replaying walk A's stamp under the currently open walk B's device key
+ * would upload it as B's and wipe it from the queue. Callers therefore pass
+ * `belongs` — the entry predicate of the walk asking — and only entries it
+ * owns leave the device this round; other walks' stamps stay queued,
+ * untouched, until their own walk replays them. Without a predicate the
+ * whole outbox replays, exactly as before scoping existed. */
+export async function replayCheckInOutbox(
+  ports: OutboxPorts,
+  deviceId: string,
+  signal?: AbortSignal,
+  belongs?: (entry: OfflineCheckInEntry) => boolean,
+): Promise<number> {
+  const entries = dedupeEntries(await ports.guestStore.readCheckInOutbox()).filter((entry) => belongs?.(entry) ?? true);
+  return flushEntries(ports, deviceId, entries, signal);
+}
+
+async function flushEntries(ports: OutboxPorts, deviceId: string, entries: readonly OfflineCheckInEntry[], signal?: AbortSignal): Promise<number> {
   let synced = 0;
   for (const chunk of chunksOf(entries, MAX_ITINERARY_POINTS)) {
     if (isAborted(signal)) return synced;
@@ -45,7 +61,10 @@ function validateEntry(entry: OfflineCheckInEntry): void {
 }
 
 function cloneEntry(entry: OfflineCheckInEntry): OfflineCheckInEntry {
-  return { entryId: entry.entryId, pointId: entry.pointId, checkedInAt: entry.checkedInAt, photoKey: entry.photoKey, note: entry.note };
+  return {
+    entryId: entry.entryId, pointId: entry.pointId, checkedInAt: entry.checkedInAt, photoKey: entry.photoKey, note: entry.note,
+    ...(entry.routeId === undefined ? {} : { routeId: entry.routeId }),
+  };
 }
 
 function dedupeEntries(entries: readonly OfflineCheckInEntry[]): OfflineCheckInEntry[] {

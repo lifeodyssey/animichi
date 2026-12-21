@@ -6,11 +6,15 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { readWalkSnapshot, writeWalkSnapshot } from "../../../src/lib/walk/walk-snapshot-storage";
+import { readWalkSnapshot, removeWalkSnapshot, writeWalkSnapshot } from "../../../src/lib/walk/walk-snapshot-storage";
 
 describe("walk snapshot storage without localStorage", () => {
   it("reads undefined and writes nothing when no storage exists", () => {
     writeWalkSnapshot("route-node", "[]");
     expect(readWalkSnapshot("route-node")).toBeUndefined();
+  });
+
+  it("evicts nothing and never throws when no storage exists", () => {
+    expect(() => { removeWalkSnapshot("route-node"); }).not.toThrow();
   });
 });

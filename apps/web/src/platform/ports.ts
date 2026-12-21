@@ -101,6 +101,11 @@ export interface OfflineCheckInEntry {
   readonly checkedInAt: string;
   readonly photoKey: string | undefined;
   readonly note: string | undefined;
+  /** The walk the stamp was minted under (the `/walk/<id>` URL id). The
+   * outbox is browser-wide, so replay and display are scoped by it — a stamp
+   * of walk A must never upload under walk B's device key. Entries from
+   * before scoping carry no routeId and replay under the caller's key. */
+  readonly routeId?: string;
 }
 
 export interface GuestStoreWriteOptions {

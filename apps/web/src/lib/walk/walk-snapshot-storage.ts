@@ -36,6 +36,20 @@ export function readWalkSnapshot(routeId: string): string | undefined {
   }
 }
 
+/** Evict one route's persisted snapshot — the access check owns this: once
+ * the server authoritatively says this account does not own the route, the
+ * cached stops must never answer another visitor of this browser again. */
+export function removeWalkSnapshot(routeId: string): void {
+  const storage = browserLocalStorage();
+  if (storage === undefined) return;
+  try {
+    storage.removeItem(SNAPSHOT_PREFIX + routeId);
+  } catch {
+    /* security-mode denial: the same denial that makes reads answer
+     * `undefined` already prevents any leak through this storage. */
+  }
+}
+
 /** Persist one route's cluster snapshot for the mountain offline reload. */
 export function writeWalkSnapshot(routeId: string, clustersJson: string): void {
   const storage = browserLocalStorage();

@@ -66,6 +66,14 @@ export function deviceIdOf(routeId: string): string {
   return `walk-device:${routeId}`;
 }
 
+/* The outbox is browser-wide while the walk's stamps display is per-walk:
+ * only entries minted under THIS walk's route id count as its pending or
+ * synced hanko. Unscoped entries (minted before scoping existed) belong to
+ * no walk's display — they replay under the caller's key as before. */
+export function entriesOfRoute(entries: readonly OfflineCheckInEntry[], routeId: string): readonly OfflineCheckInEntry[] {
+  return entries.filter((entry) => entry.routeId === routeId);
+}
+
 let fallbackEntryCounter = 0;
 
 export function mintEntryId(deps: WalkRouteDeps): string {

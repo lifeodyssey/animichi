@@ -241,7 +241,7 @@ function parseOutbox(value: unknown): OfflineCheckInEntry[] {
 function isEntry(value: unknown): value is OfflineCheckInEntry {
   if (!isRecord(value)) return false;
   return typeof value.entryId === "string" && typeof value.pointId === "string" && typeof value.checkedInAt === "string"
-    && optionalString(value.photoKey) && optionalString(value.note);
+    && optionalString(value.photoKey) && optionalString(value.note) && optionalString(value.routeId);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -257,5 +257,8 @@ function cloneDraft(record: GuestDraftRecord): GuestDraftRecord {
 }
 
 function cloneEntry(entry: OfflineCheckInEntry): OfflineCheckInEntry {
-  return { entryId: entry.entryId, pointId: entry.pointId, checkedInAt: entry.checkedInAt, photoKey: entry.photoKey, note: entry.note };
+  return {
+    entryId: entry.entryId, pointId: entry.pointId, checkedInAt: entry.checkedInAt, photoKey: entry.photoKey, note: entry.note,
+    ...(entry.routeId === undefined ? {} : { routeId: entry.routeId }),
+  };
 }

@@ -79,7 +79,7 @@ describe("walk controller mountain offline scenario", () => {
 });
 
 function persistedEntry() {
-  return { entryId: "entry-persisted", pointId: UJI_BRIDGE.id, checkedInAt: "2026-12-21T00:00:00.000Z", photoKey: undefined, note: undefined };
+  return { entryId: "entry-persisted", pointId: UJI_BRIDGE.id, checkedInAt: "2026-12-21T00:00:00.000Z", photoKey: undefined, note: undefined, routeId: WALK_ROUTE_ID };
 }
 
 describe("walk controller reload and connectivity contracts", () => {

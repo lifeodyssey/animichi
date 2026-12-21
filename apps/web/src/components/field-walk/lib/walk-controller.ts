@@ -13,7 +13,7 @@ import type { PointClusterView } from "../../../features/itinerary-session/contr
 import { enqueueOfflineCheckIn, replayCheckInOutbox } from "../../../features/itinerary-session/outbox";
 import { readWalkStore } from "./walk-hydration";
 import type { StoreRead } from "./walk-hydration";
-import { deviceIdOf, hydrationPatch, mintEntryId, outboxPatch, parseSeedClusters, withoutPoint } from "./walk-ledger";
+import { deviceIdOf, entriesOfRoute, hydrationPatch, mintEntryId, outboxPatch, parseSeedClusters, withoutPoint } from "./walk-ledger";
 export { sessionViewOf } from "./walk-ledger";
 import { stripExif } from "../../../platform/share/exif-strip";
 import type { OfflineCheckInEntry } from "../../../platform/ports";
@@ -216,7 +216,7 @@ class WalkControllerImpl implements WalkController {
 
   private mintEntry(pointId: string): OfflineCheckInEntry {
     const now = this.options.deps.now ?? (() => Date.now());
-    return { entryId: mintEntryId(this.options.deps), pointId, checkedInAt: new Date(now()).toISOString(), photoKey: undefined, note: undefined };
+    return { entryId: mintEntryId(this.options.deps), pointId, checkedInAt: new Date(now()).toISOString(), photoKey: undefined, note: undefined, routeId: this.options.routeId };
   }
 
   private enqueueSync(): void {
@@ -227,7 +227,7 @@ class WalkControllerImpl implements WalkController {
     if (this.disposed || !this.state.online || this.state.syncing) return;
     this.commitQuiet({ syncing: true });
     try {
-      await replayCheckInOutbox(this.outboxPorts(), deviceIdOf(this.options.routeId));
+      await replayCheckInOutbox(this.outboxPorts(), deviceIdOf(this.options.routeId), undefined, this.ownsEntry);
     } catch {
       /* offline or upstream failure: entries stay queued for the next replay */
     }
@@ -239,6 +239,11 @@ class WalkControllerImpl implements WalkController {
     return { workbench: this.options.deps.workbench, guestStore: this.options.deps.guestStore };
   }
 
+  /* Strict ownership: only entries minted under THIS walk replay under its
+   * device key — another walk's stamps stay queued for its own replay, and
+   * unscoped legacy entries upload nowhere rather than under a wrong key. */
+  private readonly ownsEntry = (entry: OfflineCheckInEntry): boolean => entry.routeId === this.options.routeId;
+
   /* No pre-await guard here: the only correctness boundary is AFTER the
    * read resolves — a disposal landing mid-read must silence the commit,
    * and the pre-check would only shave one harmless read while inviting
@@ -246,7 +251,7 @@ class WalkControllerImpl implements WalkController {
   private async refreshOutbox(): Promise<void> {
     const remaining = await this.options.deps.guestStore.readCheckInOutbox().catch(() => "failed" as const);
     if (this.disposed || remaining === "failed") return;
-    this.commit(outboxPatch(this.state, remaining));
+    this.commit(outboxPatch(this.state, entriesOfRoute(remaining, this.options.routeId)));
   }
 
   /* `isDisposed` reads through an accessor on purpose: every post-await
