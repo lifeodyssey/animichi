@@ -64,3 +64,23 @@
   outline: none;
   box-shadow: var(--v4-shadow-focus-ring);
 }
+
+/* Storybook gallery helpers: hover and pressed are interaction states a
+ * static canvas cannot show, so the gallery pins them with these classes.
+ * They mirror exactly what the real interaction applies — interactive rows
+ * and chips take the subtle wash on press; primary buttons take the pressed
+ * accent — and never appear in product UI. */
+/* The wash applies to neutral interactive elements only — accent-filled
+ * primary buttons would flip to white-on-wash below the contrast floor, so
+ * the pressed accent step (`--v4-accent-pressed`) is their forced state. */
+.ui-force-hover .ui-tap:not(.bg-inari):not(.bg-inari-pressed),
+.ui-force-pressed .ui-tap:not(.bg-inari):not(.bg-inari-pressed) {
+  background-color: var(--v4-surface-subtle);
+}
+.ui-force-hover .ui-tap:is(.bg-inari),
+.ui-force-pressed .ui-tap:is(.bg-inari) {
+  background-color: var(--v4-accent-pressed);
+}
+.ui-force-pressed .ui-tap {
+  transform: translateY(0.5px);
+}
