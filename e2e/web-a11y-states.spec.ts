@@ -52,20 +52,20 @@ test.describe("AC4 loading/streaming state", () => {
 });
 
 test.describe("AC4 empty states (no animation dependence)", () => {
-  test("anime empty overview shows understandable prose", async ({ page, anonymousVisitor }) => {
+  test("bangumi directory empty overview shows understandable prose", async ({ page, anonymousVisitor }) => {
     await page.route("**/catalog/public/anime-overview/*", (route) =>
       route.fulfill({ json: emptyAnimeOverview }),
     );
     await anonymousVisitor.stubSignedOutSession();
     await anonymousVisitor.enterChat();
     await expect(page.getByRole("textbox")).toBeVisible();
-    await enterRoute(page, "/anime/999", ".anime-empty");
+    await enterRoute(page, "/anime/999", "main");
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const body = await page.locator("main").innerText();
     expect(body.trim().length).toBeGreaterThan(0);
   });
 
-  test("route-detail empty route shows understandable prose", async ({ page, anonymousVisitor }) => {
+  test("saved-route timetable empty route shows understandable prose", async ({ page, anonymousVisitor }) => {
     await page.route("**/v1/users/saved-routes", (route) =>
       route.fulfill({
         json: {
@@ -92,14 +92,14 @@ test.describe("AC4 empty states (no animation dependence)", () => {
     await anonymousVisitor.stubSignedOutSession();
     await anonymousVisitor.enterChat();
     await expect(page.getByRole("textbox")).toBeVisible();
-    await enterRoute(page, "/routes/22222222-2222-4222-8222-222222222222", ".route-panel");
+    await enterRoute(page, "/routes/22222222-2222-4222-8222-222222222222", "main");
     const body = await page.locator("main").innerText();
     expect(body.trim().length).toBeGreaterThan(0);
   });
 });
 
 test.describe("AC4 error states", () => {
-  test("anime outage error is announced and reachable by keyboard", async ({ page, anonymousVisitor }) => {
+  test("bangumi directory outage error is announced and reachable by keyboard", async ({ page, anonymousVisitor }) => {
     await page.route("**/catalog/public/anime-overview/*", (route) =>
       route.fulfill({
         status: 500,
@@ -110,7 +110,7 @@ test.describe("AC4 error states", () => {
     await anonymousVisitor.stubSignedOutSession();
     await anonymousVisitor.enterChat();
     await expect(page.getByRole("textbox")).toBeVisible();
-    await enterRoute(page, "/anime/999", ".anime-error");
+    await enterRoute(page, "/anime/999", "main");
     await expect(page.getByRole("heading")).toBeVisible();
     await expect(page.getByRole("button").or(page.getByRole("link")).first()).toBeVisible();
   });

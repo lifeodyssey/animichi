@@ -121,7 +121,7 @@ async function assertOverviewEmpty(): Promise<void> {
 }
 
 function emptyOverviewBody() {
-  return { bangumi_id: "999998", points_length: 0, circles: [], scenes: [], sample_itineraries: [] };
+  return { bangumi_id: "999998", points_length: 0, circles: [], scenes: [], sample_itineraries: [], points: [] };
 }
 
 async function assertOverview404(): Promise<void> {

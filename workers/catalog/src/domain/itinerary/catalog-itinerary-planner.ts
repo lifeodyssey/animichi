@@ -186,7 +186,11 @@ function byDistanceTo(anchor: Point): (left: Point, right: Point) => number {
   };
 }
 
-function legSplit(from: LocationCluster<Point>, to: LocationCluster<Point>, pacing: Pacing): Omit<CatalogDurationSplit, "dwellMinutes"> {
+/** One leg's time split: everything within walking range is a walk, anything
+ * beyond it is a transit ride — one mode per hop, exactly as the v2 contract
+ * promises. Exported for the timed-itinerary leg builder in `plan.ts`, which
+ * renders the same hop reality on the wire's leg mode. */
+export function legSplit(from: LocationCluster, to: LocationCluster, pacing: Pacing): Omit<CatalogDurationSplit, "dwellMinutes"> {
   const distance = haversine(from.centerLat, from.centerLng, to.centerLat, to.centerLng);
   const buffer = LEG_BUFFERS[pacing];
   if (distance <= WALKABLE_LEG_MAX_METERS) {

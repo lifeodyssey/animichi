@@ -21,10 +21,12 @@ interface FixtureRow {
   city: string | null;
   origin?: string | null;
   origin_url?: string | null;
+  episode: number | null;
+  time_seconds: number | null;
 }
 
 function row(id: string, lat: number, lng: number, city: string | null, image: string | null = null): FixtureRow {
-  return { id, name: id.toUpperCase(), image, latitude: lat, longitude: lng, city };
+  return { id, name: id.toUpperCase(), image, latitude: lat, longitude: lng, city, episode: null, time_seconds: null };
 }
 
 /** A known work with no points: the points read answers empty, the probe finds it. */
@@ -100,6 +102,7 @@ describe("getBangumiOverview empty and missing work behavior", () => {
       circles: [],
       scenes: [],
       sample_itineraries: [],
+      points: [],
     });
   });
 

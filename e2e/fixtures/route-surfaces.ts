@@ -2,9 +2,10 @@ import type { Page } from "@playwright/test";
 import { chatDictFor } from "../../apps/web/src/features/chat/i18n";
 import type { AnonymousVisitor } from "./anonymous-visitor";
 import { SSE_HEADERS, chatStreamRecording, patchFinalFrame } from "./chat-stream";
-import { openSavedRoute, plannedItinerary, stubPictures, type PlannedPlace } from "./saved-route";
+import { plannedItinerary, stubPictures, type PlannedPlace } from "./saved-route";
 
-/** The two places a visitor meets a route's map: the chat's route card and the saved route's page. */
+/** Where a visitor meets a route's map: the chat's route card. The v4 SavedRoute
+ * timetable (FE-T3D) is a legible text surface and carries no map. */
 const ja = chatDictFor("ja");
 
 export type ShownRoute = Readonly<{
@@ -30,5 +31,4 @@ export async function askForRoute(page: Page, visitor: AnonymousVisitor, route: 
 
 export const ROUTE_SURFACES = [
   { name: "the chat's route card", card: "article[data-intent=plan_route]", show: askForRoute },
-  { name: "a saved route's page", card: "main", show: (page: Page, _visitor: AnonymousVisitor, route: ShownRoute) => openSavedRoute(page, route) },
 ] as const;
