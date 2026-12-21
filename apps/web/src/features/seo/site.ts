@@ -1,4 +1,4 @@
-import type { HreflangLink } from "../anime/head";
+import type { HreflangLink } from "../../lib/hreflang";
 import { LOCALES } from "../../i18n/locales";
 
 /**

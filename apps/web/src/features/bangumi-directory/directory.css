@@ -1,0 +1,27 @@
+/**
+ * Component-scoped styles of the Bangumi directory surfaces. Only what
+ * utilities cannot express lives here: the hue-re-derived accent tokens of
+ * the detail surface. The hue itself is data (`--bangumi-hue` inline, the
+ * documented Badge precedent); these rules only re-point the shared accent
+ * family at whatever hue the element carries, in both appearances, so a
+ * themed surface keeps its full contrast ladder — pressed, soft and border —
+ * instead of a lone solid strip.
+ *
+ * Lightness and chroma mirror the owner-locked `.bg-bangumi` pair in
+ * `v4-tokens.css` exactly; the derivation is per-element so two Bangumi
+ * surfaces on one page never contaminate each other.
+ */
+
+.bangumi-hue-surface {
+  --v4-accent: oklch(0.52 0.11 var(--bangumi-hue));
+  --v4-accent-pressed: oklch(0.468 0.105 var(--bangumi-hue));
+  --v4-accent-soft: color-mix(in oklch, oklch(0.52 0.11 var(--bangumi-hue)) 7%, var(--v4-bg));
+  --v4-accent-border: color-mix(in oklch, oklch(0.52 0.11 var(--bangumi-hue)) 22%, var(--v4-bg));
+}
+
+[data-appearance="dark"] .bangumi-hue-surface {
+  --v4-accent: oklch(0.735 0.11 var(--bangumi-hue));
+  --v4-accent-pressed: oklch(0.775 0.105 var(--bangumi-hue));
+  --v4-accent-soft: color-mix(in oklch, oklch(0.735 0.11 var(--bangumi-hue)) 16%, var(--v4-bg));
+  --v4-accent-border: color-mix(in oklch, oklch(0.735 0.11 var(--bangumi-hue)) 34%, var(--v4-bg));
+}

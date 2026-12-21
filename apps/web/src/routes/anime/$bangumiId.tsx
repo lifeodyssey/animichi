@@ -1,37 +1,32 @@
 import { ORPCError } from "@orpc/client";
 import type { QueryClient } from "@tanstack/react-query";
-import { createFileRoute, notFound } from "@tanstack/react-router";
-import type { AnimeOverview } from "@animichi/contract";
+import { useQueryErrorResetBoundary } from "@tanstack/react-query";
+import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { bangumiDirectoryOptions } from "../../api/hooks/use-bangumi-directory";
 import { resolveOrigin } from "../../api/config";
 import { currentRuntimeConfig } from "../../lib/runtime-config/provider";
-import { animeOverviewOptions, useAnimeOverview } from "../../api/hooks/use-anime-overview";
-import { AnimePage } from "../../features/anime/AnimePage";
-import { animeHead } from "../../features/anime/head";
-import { buildAnimeJsonLd } from "../../features/anime/structured-data";
-import { useRegisterAnimeSw } from "../../features/anime/register-sw";
-import { AnimeErrorState, AnimePendingState } from "../../features/anime/AnimeRouteStates";
+import { StateNotice } from "../../components/ui";
+import { BangumiDetailPage } from "../../features/bangumi-directory/BangumiDetailPage";
+import { StateShell } from "../../features/bangumi-directory/StateShell";
+import { directoryCopyFor } from "../../features/bangumi-directory/copy";
+import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
+import { useRegisterDirectorySw } from "../../features/bangumi-directory/register-sw";
+import { bangumiHead, buildBangumiJsonLd } from "../../features/bangumi-directory/lib/seo";
+import { bangumiHueFor } from "../../features/itinerary-session/bangumi-hue";
 import { DEFAULT_LOCALE, LOCALES, type Locale } from "../../i18n/locales";
 
 const BANGUMI_ID_PATTERN = /^\d+$/;
 
-/** A real `Error` carrying TanStack's not-found marker (`isNotFound: true`). */
 function notFoundError(): Error {
-  return Object.assign(new Error("unknown anime id"), notFound());
+  return Object.assign(new Error("unknown bangumi id"), notFound());
 }
 
-interface AnimeSearch {
-  readonly hl?: Locale;
-}
-
-function parseSearch(search: Record<string, unknown>): AnimeSearch {
+function parseSearch(search: Record<string, unknown>): { readonly hl?: Locale } {
   const hl = search.hl;
-  if (typeof hl === "string" && (LOCALES as readonly string[]).includes(hl)) {
-    return { hl: hl as Locale };
-  }
-  return {};
+  return typeof hl === "string" && (LOCALES as readonly string[]).includes(hl) ? { hl: hl as Locale } : {};
 }
 
-/** Absolute origin for hreflang hrefs; relative fallback beats an SSR crash. */
 function siteOrigin(): string {
   const location = typeof window === "undefined" ? undefined : window.location;
   try {
@@ -41,18 +36,13 @@ function siteOrigin(): string {
   }
 }
 
-/**
- * Only the catalog's typed WORK_NOT_FOUND becomes a router 404. Any other
- * 404 (a gateway HTML page when the backend is down, a routing mishap) is an
- * outage and must reach the errorComponent, never a soft-404.
- */
 function isWorkNotFound(error: unknown): boolean {
   return error instanceof ORPCError && error.defined && error.code === "WORK_NOT_FOUND";
 }
 
-async function loadOverview(queryClient: QueryClient, bangumiId: string): Promise<AnimeOverview> {
+async function loadOverview(queryClient: QueryClient, bangumiId: string) {
   try {
-    return await queryClient.query({ ...animeOverviewOptions(bangumiId), staleTime: "static" });
+    return await queryClient.query({ ...bangumiDirectoryOptions(bangumiId), staleTime: "static" });
   } catch (error) {
     if (isWorkNotFound(error)) throw notFoundError();
     throw error;
@@ -60,6 +50,7 @@ async function loadOverview(queryClient: QueryClient, bangumiId: string): Promis
 }
 
 export const Route = createFileRoute("/anime/$bangumiId")({
+  codeSplitGroupings: [["component", "loader", "pendingComponent", "errorComponent"]],
   validateSearch: parseSearch,
   loaderDeps: ({ search }) => ({ hl: search.hl }),
   loader: async ({ params, deps, context }) => {
@@ -69,23 +60,65 @@ export const Route = createFileRoute("/anime/$bangumiId")({
     return {
       locale,
       indexable: overview.points_length > 0,
-      jsonLd: buildAnimeJsonLd(overview, locale, siteOrigin()),
+      jsonLd: buildBangumiJsonLd(overview, locale, siteOrigin()),
     };
   },
   head: ({ loaderData, params }) =>
-    animeHead(loaderData?.locale ?? DEFAULT_LOCALE, params.bangumiId, siteOrigin(), {
+    bangumiHead(loaderData?.locale ?? DEFAULT_LOCALE, params.bangumiId, siteOrigin(), {
       indexable: loaderData?.indexable ?? true,
       jsonLd: loaderData?.jsonLd ?? [],
     }),
-  errorComponent: AnimeErrorState,
-  pendingComponent: AnimePendingState,
-  component: AnimeRoute,
+  errorComponent: DetailErrorState,
+  pendingComponent: DetailPendingState,
+  component: BangumiDetailRoute,
 });
 
-function AnimeRoute() {
-  useRegisterAnimeSw();
+function PinnedDetail({ bangumiId, hl }: Readonly<{ bangumiId: string; hl: Locale | undefined }>) {
+  return (
+    <LocaleProvider pinned={hl}>
+      <main>
+        <BangumiDetailPage bangumiId={bangumiId} hueFor={bangumiHueFor} />
+      </main>
+    </LocaleProvider>
+  );
+}
+
+/* The page follows the language in force: `?hl=` when the URL pins one, the
+ * visitor's own language otherwise — the loader's locale only ever feeds the
+ * head, never the copy. */
+function BangumiDetailRoute() {
+  useRegisterDirectorySw();
   const { bangumiId } = Route.useParams();
-  const { locale } = Route.useLoaderData();
-  const { data } = useAnimeOverview(bangumiId);
-  return <AnimePage overview={data} locale={locale} />;
+  return <PinnedDetail bangumiId={bangumiId} hl={Route.useSearch().hl} />;
+}
+
+/* Error and pending surfaces read the visitor's language the same way the
+ * page does: `?hl=` when the URL pins one, the adopted locale otherwise. */
+function useRetry(): () => void {
+  const router = useRouter();
+  const boundary = useQueryErrorResetBoundary();
+  useEffect(() => {
+    boundary.reset();
+  }, [boundary]);
+  return () => void router.invalidate();
+}
+
+function DetailLoadFailed() {
+  const copy = directoryCopyFor(useLocale());
+  return <StateShell><StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={useRetry()} /></StateShell>;
+}
+
+function DetailErrorState() {
+  const { hl } = Route.useSearch();
+  return <LocaleProvider pinned={hl}><DetailLoadFailed /></LocaleProvider>;
+}
+
+function DetailLoading() {
+  const copy = directoryCopyFor(useLocale());
+  return <StateShell><StateNotice state="loading" label={copy.loadingLabel} rows={6} /></StateShell>;
+}
+
+function DetailPendingState() {
+  const { hl } = Route.useSearch();
+  return <LocaleProvider pinned={hl}><DetailLoading /></LocaleProvider>;
 }

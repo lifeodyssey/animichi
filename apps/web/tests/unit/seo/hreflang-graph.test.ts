@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { animeAlternates } from "../../../src/features/anime/head";
+import { bangumiAlternates } from "../../../src/features/bangumi-directory";
 import { findHreflangDefects, isHreflangClosed } from "../../../src/features/seo/hreflang-graph";
 
 const ORIGIN = "https://animichi.example";
 
 function animePage(id: string) {
-  return { url: `${ORIGIN}/anime/${id}`, links: animeAlternates(ORIGIN, id) };
+  return { url: `${ORIGIN}/anime/${id}`, links: bangumiAlternates(ORIGIN, id) };
 }
 
 describe("isHreflangClosed", () => {
