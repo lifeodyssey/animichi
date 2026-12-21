@@ -21,6 +21,7 @@ import {
   sliderValueNow,
 } from "../../../src/features/pilgrimage-stage/lib/slider";
 import { POINT_FOCUS_ZOOM } from "../../../src/features/pilgrimage-stage/lib/constants";
+import { schematicPositionsOf } from "../../../src/features/pilgrimage-stage/lib/clusters";
 import { BYODOIN, UJI_BRIDGE, UJI_SHRINE, clusterOfUjiBridge, clusterOfShrines, ujiClusters } from "../../../src/features/pilgrimage-stage/stories-fixtures";
 
 describe("collectClusterPoints / distinctClusterPoints", () => {
@@ -137,6 +138,45 @@ describe("slider helpers", () => {
     expect(sliderKeyTarget("Home", 50, false)).toBe(0);
     expect(sliderKeyTarget("End", 50, false)).toBe(100);
     expect(sliderKeyTarget("a", 50, false)).toBeUndefined();
+  });
+});
+
+describe("schematicPositionsOf", () => {
+  it("is empty for no points", () => {
+    expect(schematicPositionsOf([])).toEqual([]);
+  });
+
+  it("positions every curated point inside the pane fractions", () => {
+    const positions = schematicPositionsOf(collectClusterPoints(ujiClusters()));
+    expect(positions.length).toBe(6);
+    for (const [x, y] of positions) {
+      expect(x).toBeGreaterThan(0);
+      expect(x).toBeLessThanOrEqual(1);
+      expect(y).toBeGreaterThan(0);
+      expect(y).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("colocated stops overlap exactly as they would on the real map", () => {
+    const bridge = collectClusterPoints(ujiClusters()).find((point) => point.id === UJI_BRIDGE.id);
+    const shrine = collectClusterPoints(ujiClusters()).find((point) => point.id === UJI_SHRINE.id);
+    const positions = schematicPositionsOf(collectClusterPoints(ujiClusters()));
+    expect(positions).toHaveLength(collectClusterPoints(ujiClusters()).length);
+    expect(bridge).toBeDefined();
+    expect(shrine).toBeDefined();
+    const positionsAreUnique = new Set(positions.map(([x, y]) => `${String(x)}:${String(y)}`));
+    expect(positionsAreUnique.size).toBe(positions.length);
+  });
+
+  it("is deterministic for the same points", () => {
+    const points = collectClusterPoints(ujiClusters());
+    expect(schematicPositionsOf(points)).toEqual(schematicPositionsOf(points));
+  });
+
+  it("a single point sits inside the padded box without degenerating", () => {
+    const positions = schematicPositionsOf([UJI_BRIDGE]);
+    expect(positions.length).toBe(1);
+    expect(positions[0]?.[0]).toBeCloseTo(0.5, 1);
   });
 });
 

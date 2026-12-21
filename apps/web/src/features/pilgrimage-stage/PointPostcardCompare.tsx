@@ -21,6 +21,8 @@ export type PointPostcardCompareLabels = Readonly<{
   /** Optional prefix naming the surface — "Compare postcard" — so the section landmark reads as a compare, not bare content. */
   postcardLabel?: string;
   sliderLabel: string;
+  animeTag: string;
+  fieldTag: string;
   animeFrameAlt: string;
   fieldPhotoAlt: string;
   animePlaceholder: string;
@@ -64,10 +66,16 @@ export function postcardAriaLabel(props: PointPostcardCompareProps): string {
   return `${props.labels.postcardLabel}: ${props.point.name}`;
 }
 
+/** Trimmed non-empty media URL, or undefined — an empty or whitespace-only string is never a valid frame. */
+export function nonEmptyUrl(url: string | undefined): string | undefined {
+  if (url === undefined) return undefined;
+  const trimmed = url.trim();
+  return trimmed === "" ? undefined : trimmed;
+}
+
 /** The anime frame URL: the explicit prop wins, the Point's own screenshot is the standing fallback. */
 export function animeFrameUrlOf(point: Point, animeFrameUrl: string | undefined): string | undefined {
-  const url = animeFrameUrl ?? point.screenshot_url;
-  return url === "" ? undefined : url;
+  return nonEmptyUrl(animeFrameUrl ?? point.screenshot_url);
 }
 
 /** Empty means: neither an anime frame nor a field photo exists — nothing to slide at all. */
@@ -130,9 +138,25 @@ function FrameLayer({ url, alt, placeholder, clipped }: Readonly<{ url: string |
   const clip = frameClipStyle(clipped);
   if (url !== undefined) return <img src={url} alt={alt} className="absolute inset-0 h-full w-full object-cover" style={clip} draggable={false} />;
   return (
-    <div className="absolute inset-0 flex items-center justify-center bg-surface-subtle" style={clip}>
+    <div className="absolute inset-0 flex items-start justify-center bg-surface-subtle pt-24" style={clip}>
       <span className="px-6 text-center text-caption text-ink-secondary">{placeholder}</span>
     </div>
+  );
+}
+
+/* Corner frame tags sit in the top corners as semi-opaque washi pills —
+ * never centered, so the 44px ⇔ handle at the split can never cover them. */
+function frameTagClass(side: "left" | "right"): string {
+  const corner = side === "left" ? "left-3" : "right-3";
+  return cn("absolute top-3 rounded-full border border-hairline bg-surface/85 px-2.5 py-1 text-caption font-medium text-ink", corner);
+}
+
+function FrameTags({ labels }: Readonly<{ labels: PointPostcardCompareLabels }>) {
+  return (
+    <>
+      <span aria-hidden="true" className={frameTagClass("left")}>{labels.animeTag}</span>
+      <span aria-hidden="true" className={frameTagClass("right")}>{labels.fieldTag}</span>
+    </>
   );
 }
 
@@ -163,7 +187,7 @@ function sliderKeyboardHandler(position: number, setPosition: (position: number)
 function CompareSlider({ position, setPosition, sliderLabel, disabled, trackRef, drag }: Readonly<{ position: number; setPosition: (position: number) => void; sliderLabel: string; disabled: boolean; trackRef: Readonly<{ current: HTMLDivElement | null }>; drag: DragHandlers }>) {
   return (
     <div ref={trackRef} role="slider" tabIndex={disabled ? -1 : 0} aria-valuemin={0} aria-valuemax={100} aria-valuenow={sliderValueNow(position)}
-      aria-label={sliderLabel} aria-disabled={disabled || undefined} onKeyDown={sliderKeyboardHandler(position, setPosition)}
+      aria-label={sliderLabel} aria-disabled={disabled || undefined} onKeyDown={disabled ? undefined : sliderKeyboardHandler(position, setPosition)}
       onPointerDown={disabled ? undefined : drag.onPointerDown} onPointerMove={drag.onPointerMove} onPointerUp={drag.onPointerUp}
       onPointerCancel={drag.onPointerCancel} className="v4-focus-ring absolute inset-0 cursor-ew-resize touch-none">
       <SliderVisuals position={position} />
@@ -171,9 +195,12 @@ function CompareSlider({ position, setPosition, sliderLabel, disabled, trackRef,
   );
 }
 
+const HANKO_STAMP_TEXT = "巡礼済";
+
 function CheckInStamped({ labels, offlineQueued }: Readonly<{ labels: PointPostcardCompareLabels; offlineQueued: boolean }>) {
   const queued = offlineQueued ? <Badge tone="warning">{labels.offlineQueuedLabel}</Badge> : null;
-  return <span className="inline-flex items-center gap-2"><Badge tone="hanko"><span lang="ja">{labels.checkedInLabel}</span></Badge>{queued}</span>;
+  const stamp = <Badge tone="hanko"><span lang="ja">{HANKO_STAMP_TEXT}</span></Badge>;
+  return <span className="inline-flex items-center gap-2"><span role="img" aria-label={labels.checkedInLabel}>{stamp}</span>{queued}</span>;
 }
 
 function CheckInSection({ props }: Readonly<{ props: PointPostcardCompareProps }>) {
@@ -195,13 +222,22 @@ function ShareSection({ props }: Readonly<{ props: PointPostcardCompareProps }>)
   return <Button variant="primary" loading={sharing} disabled={disabled} onClick={share}>{sharing ? labels.sharingLabel : labels.shareLabel}</Button>;
 }
 
+function frameLayersOf(props: PointPostcardCompareProps, position: number) {
+  const { point, animeFrameUrl, animeFrameAlt, fieldPhotoUrl, fieldPhotoAlt, labels } = props;
+  return (
+    <>
+      <FrameLayer url={animeFrameUrlOf(point, animeFrameUrl)} alt={animeFrameAlt ?? labels.animeFrameAlt} placeholder={labels.animePlaceholder} clipped={undefined} />
+      <FrameLayer url={nonEmptyUrl(fieldPhotoUrl)} alt={fieldPhotoAlt ?? labels.fieldPhotoAlt} placeholder={labels.fieldPlaceholder} clipped={sliderValueNow(position)} />
+    </>
+  );
+}
+
 function CompareFrame({ props, position, setPosition, trackRef, drag }: Readonly<{ props: PointPostcardCompareProps; position: number; setPosition: (position: number) => void; trackRef: Readonly<{ current: HTMLDivElement | null }>; drag: DragHandlers }>) {
-  const { point, animeFrameUrl, animeFrameAlt, fieldPhotoUrl, fieldPhotoAlt, disabled = false, labels } = props;
   return (
     <div className="relative aspect-[4/5] w-full overflow-hidden rounded-t-2xl bg-surface-subtle">
-      <FrameLayer url={animeFrameUrlOf(point, animeFrameUrl)} alt={animeFrameAlt ?? labels.animeFrameAlt} placeholder={labels.animePlaceholder} clipped={undefined} />
-      <FrameLayer url={fieldPhotoUrl} alt={fieldPhotoAlt ?? labels.fieldPhotoAlt} placeholder={labels.fieldPlaceholder} clipped={sliderValueNow(position)} />
-      <CompareSlider position={position} setPosition={setPosition} sliderLabel={labels.sliderLabel} disabled={disabled} trackRef={trackRef} drag={drag} />
+      {frameLayersOf(props, position)}
+      <FrameTags labels={props.labels} />
+      <CompareSlider position={position} setPosition={setPosition} sliderLabel={props.labels.sliderLabel} disabled={props.disabled === true} trackRef={trackRef} drag={drag} />
     </div>
   );
 }
@@ -216,20 +252,36 @@ function bodyNotice(props: PointPostcardCompareProps) {
 function CompareBody({ props, position, setPosition, trackRef, drag }: Readonly<{ props: PointPostcardCompareProps; position: number; setPosition: (position: number) => void; trackRef: Readonly<{ current: HTMLDivElement | null }>; drag: DragHandlers }>) {
   const notice = bodyNotice(props);
   if (notice !== null) return notice;
-  const empty = compareIsEmpty(animeFrameUrlOf(props.point, props.animeFrameUrl), props.fieldPhotoUrl);
+  const empty = compareIsEmpty(animeFrameUrlOf(props.point, props.animeFrameUrl), nonEmptyUrl(props.fieldPhotoUrl));
   if (empty) return <StateNotice state="empty" title={props.labels.emptyTitle} hint={props.labels.emptyHint} className="m-3" />;
   return <CompareFrame props={props} position={position} setPosition={setPosition} trackRef={trackRef} drag={drag} />;
 }
 
-function PostcardFooter({ props, position }: Readonly<{ props: PointPostcardCompareProps; position: number }>) {
+function readoutOf(position: number, showSlider: boolean) {
+  if (!showSlider) return null;
+  return <span className="shrink-0 text-caption tabular-nums text-ink-secondary">{`${String(sliderValueNow(position))}%`}</span>;
+}
+
+/* Two calm rows: the Point name gets the whole first row with the readout
+ * flush right, the actions wrap freely on the second — the 375px footer no
+ * longer crushes 宇治橋 into an ellipsis. */
+function footerTitleRowOf(props: PointPostcardCompareProps, position: number, showSlider: boolean) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-separator px-4 py-3">
-      <span className="text-caption tabular-nums text-ink-secondary">{`${String(sliderValueNow(position))}%`}</span>
+    <div className="flex items-center gap-2">
       <span className="min-w-0 flex-1 truncate text-body font-medium text-ink" lang="ja">{props.point.name}</span>
-      <CheckInSection props={props} />
-      <ShareSection props={props} />
+      {readoutOf(position, showSlider)}
     </div>
   );
+}
+
+/* Loading and disabled read through the controls' own native state — never
+ * an opacity wash, which dilutes contrast below the WCAG floor. */
+function footerActionRowOf(props: PointPostcardCompareProps) {
+  return <div className="flex flex-wrap items-center gap-2"><CheckInSection props={props} /><ShareSection props={props} /></div>;
+}
+
+function PostcardFooter({ props, position, showSlider }: Readonly<{ props: PointPostcardCompareProps; position: number; showSlider: boolean }>) {
+  return <div className="flex flex-col gap-1 border-t border-separator px-4 py-3">{footerTitleRowOf(props, position, showSlider)}{footerActionRowOf(props)}</div>;
 }
 
 function useCompareSlider(initialPosition: number | undefined) {
@@ -241,12 +293,18 @@ function useCompareSlider(initialPosition: number | undefined) {
   return { position, setPosition, trackRef, drag: useSliderDrag(trackRef, setPosition) };
 }
 
+/** True when the interactive compare slider is actually on screen — the percent readout exists only with it. */
+export function compareShowsSlider(props: PointPostcardCompareProps): boolean {
+  if (props.loading === true || props.error !== undefined) return false;
+  return !compareIsEmpty(animeFrameUrlOf(props.point, props.animeFrameUrl), nonEmptyUrl(props.fieldPhotoUrl));
+}
+
 export function PointPostcardCompare(props: PointPostcardCompareProps) {
   const { position, setPosition, trackRef, drag } = useCompareSlider(props.initialPosition);
   return (
     <section aria-label={postcardAriaLabel(props)} className={cn("min-w-0 overflow-hidden rounded-2xl border border-hairline bg-surface", props.className)}>
       <CompareBody props={props} position={position} setPosition={setPosition} trackRef={trackRef} drag={drag} />
-      <PostcardFooter props={props} position={position} />
+      <PostcardFooter props={props} position={position} showSlider={compareShowsSlider(props)} />
     </section>
   );
 }

@@ -26,7 +26,6 @@ export const STAGE_COPY = {
   emptyHint: { ja: "作品をえらぶと聖地がここに並びます", zh: "选择作品后圣地会列在这里", en: "Pick a work and its points appear here" },
   draftListLabel: { ja: "旅程の下書き", zh: "行程草稿", en: "Itinerary draft" },
   loadingList: { ja: "旅程を組み立て中", zh: "正在编排行程", en: "Building the itinerary" },
-  loadingListHint: { ja: "キツネが道順を考えています", zh: "狐狸正在思考路线", en: "The fox is thinking the route through" },
   errorTitle: { ja: "旅程を組み立てられませんでした", zh: "无法编排行程", en: "The itinerary could not be built" },
   errorHint: { ja: "時間をおいてもう一度試してください", zh: "请稍后再试一次", en: "Please try again in a little while" },
   dismissLabel: { ja: "閉じる", zh: "关闭", en: "Dismiss" },
@@ -54,8 +53,11 @@ export const STAGE_COPY = {
   shareLabel: { ja: "9:16でシェア", zh: "以9:16分享", en: "Share as 9:16" },
   sharingLabel: { ja: "シェア準備中", zh: "分享准备中", en: "Preparing the share" },
   compareEmptyTitle: { ja: "くらべる写真がありません", zh: "没有可对比的照片", en: "Nothing to compare yet" },
+  loadingPostcard: { ja: "写真を読み込み中", zh: "照片加载中", en: "Loading the photos" },
+  loadPhotosFailed: { ja: "写真を読み込めませんでした", zh: "无法加载照片", en: "The photos could not load" },
+  animeTag: { ja: "アニメ", zh: "动画", en: "Anime" },
+  fieldTag: { ja: "現地", zh: "实景", en: "Field" },
   compareEmptyHint: { ja: "聖地に着いたら写真を撮りましょう", zh: "到了圣地就拍张照片吧", en: "Take a photo when you reach the point" },
-  percentUnit: { ja: "%", zh: "%", en: "%" },
 } as const satisfies Record<string, Record<StageLocale, string>>;
 
 export type StageCopyKey = keyof typeof STAGE_COPY;
@@ -80,7 +82,7 @@ export function mapCanvasLabels(locale: StageLocale): PointMapCanvasLabels {
 }
 
 export function draftListLabels(locale: StageLocale): ItineraryDraftListLabels {
-  const state = { draftListLabel: stageCopy("draftListLabel", locale), loadingTitle: stageCopy("loadingList", locale), loadingHint: stageCopy("loadingListHint", locale), errorTitle: stageCopy("errorTitle", locale),
+  const state = { draftListLabel: stageCopy("draftListLabel", locale), loadingTitle: stageCopy("loadingList", locale), errorTitle: stageCopy("errorTitle", locale),
     errorHint: stageCopy("errorHint", locale), dismissLabel: stageCopy("dismissLabel", locale), emptyTitle: stageCopy("emptyTitle", locale), emptyHint: stageCopy("emptyHint", locale) };
   const units = { transitLabel: stageCopy("transitLabel", locale), walkLabel: stageCopy("walkLabel", locale), minutesUnit: stageCopy("minutesUnit", locale),
     stopLabel: stageCopy("stopLabel", locale), colocatedLabel: stageCopy("colocatedLabel", locale), pointsUnit: stageCopy("pointsUnit", locale) };
@@ -90,11 +92,11 @@ export function draftListLabels(locale: StageLocale): ItineraryDraftListLabels {
 }
 
 export function compareLabels(locale: StageLocale): PointPostcardCompareLabels {
-  const frame = { postcardLabel: stageCopy("postcardLabel", locale), sliderLabel: stageCopy("compareSliderLabel", locale), animeFrameAlt: stageCopy("animeFrameAlt", locale), fieldPhotoAlt: stageCopy("fieldPhotoAlt", locale),
+  const frame = { postcardLabel: stageCopy("postcardLabel", locale), sliderLabel: stageCopy("compareSliderLabel", locale), animeTag: stageCopy("animeTag", locale), fieldTag: stageCopy("fieldTag", locale), animeFrameAlt: stageCopy("animeFrameAlt", locale), fieldPhotoAlt: stageCopy("fieldPhotoAlt", locale),
     animePlaceholder: stageCopy("animePlaceholder", locale), fieldPlaceholder: stageCopy("fieldPlaceholder", locale) };
   const actions = { checkInLabel: stageCopy("checkInLabel", locale), checkedInLabel: stageCopy("checkedInLabel", locale), offlineQueuedLabel: stageCopy("offlineQueuedLabel", locale),
     shareLabel: stageCopy("shareLabel", locale), sharingLabel: stageCopy("sharingLabel", locale) };
-  const states = { loadingLabel: stageCopy("loadingMap", locale), errorTitle: stageCopy("loadFailed", locale), errorHint: stageCopy("loadFailedHint", locale),
+  const states = { loadingLabel: stageCopy("loadingPostcard", locale), errorTitle: stageCopy("loadPhotosFailed", locale), errorHint: stageCopy("loadFailedHint", locale),
     retryLabel: stageCopy("retryLabel", locale), emptyTitle: stageCopy("compareEmptyTitle", locale), emptyHint: stageCopy("compareEmptyHint", locale) };
   return { ...frame, ...actions, ...states };
 }

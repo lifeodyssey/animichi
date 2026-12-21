@@ -25,16 +25,6 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-/** The gallery's in-memory map double: a real port implementation painting the accent-soft ground. */
-function galleryMapSurface() {
-  const noop = () => undefined;
-  const mount = (container: HTMLElement) => {
-    container.style.backgroundColor = "var(--v4-accent-soft)";
-    return Promise.resolve();
-  };
-  return { mount, unmount: noop, status: () => "ready" as const, syncPoints: noop, focus: noop, fitBounds: noop };
-}
-
 const ANIME_FRAME = flatPhotoDataUri("#c8553d", "アニメ");
 const FIELD_PHOTO = flatPhotoDataUri("#3d6b57", "現地");
 
@@ -144,7 +134,7 @@ export const EightStateShowcase: Story = {
 export const WideToriiBaseline: Story = {
   render: (_args, context) => (
     <div className="grid gap-4 bg-washi p-4 lg:grid-cols-2 [&>*]:min-w-0">
-      {mapOf(stageLocaleOf(context.globals), undefined, { className: "min-h-96", mapSurface: galleryMapSurface() })}
+      {mapOf(stageLocaleOf(context.globals), undefined, { className: "min-h-96" })}
       {listOf(stageLocaleOf(context.globals), "baseline")}
       {compareOf(stageLocaleOf(context.globals), "baseline", { className: "lg:col-span-2 mx-auto w-full max-w-md" })}
     </div>

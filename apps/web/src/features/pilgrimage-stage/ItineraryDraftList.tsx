@@ -21,7 +21,6 @@ import { durationHasTravel } from "./lib/duration";
 export type ItineraryDraftListLabels = Readonly<{
   draftListLabel: string;
   loadingTitle: string;
-  loadingHint: string;
   errorTitle: string;
   errorHint: string;
   dismissLabel: string;
@@ -74,7 +73,7 @@ export function undoWindowMsOf(undoAvailableUntil: number | undefined, nowMs: nu
 }
 
 function minutesText(minutes: number, unit: string): string {
-  return `${String(minutes)}${unit}`;
+  return `${String(minutes)} ${unit}`;
 }
 
 function durationParts(duration: DurationSplit, labels: ItineraryDraftListLabels): readonly string[] {
@@ -119,7 +118,7 @@ function SwapRow({ cluster, labels, disabled, onCommand }: Readonly<{ cluster: P
 
 function AnchorText({ cluster, selected, coLocated }: Readonly<{ cluster: PointClusterView; selected: boolean; coLocated: string | undefined }>) {
   const color = selected ? "text-inari" : "text-ink";
-  const coLocatedText = coLocated === undefined ? null : <span className="block text-caption tabular-nums text-ink-secondary">{coLocated}</span>;
+  const coLocatedText = coLocated === undefined ? null : <span className="block whitespace-nowrap text-caption tabular-nums text-ink-secondary">{coLocated}</span>;
   return (
     <span className="min-w-0 flex-1">
       <span lang="ja" className={cn("block truncate text-body font-medium", color)}>{cluster.anchorPoint.name}</span>
@@ -130,7 +129,7 @@ function AnchorText({ cluster, selected, coLocated }: Readonly<{ cluster: PointC
 
 function coLocatedTextOf(cluster: PointClusterView, labels: ItineraryDraftListLabels): string | undefined {
   if (cluster.memberPoints.length <= 1) return undefined;
-  return `${labels.colocatedLabel} ${String(cluster.memberPoints.length)}${labels.pointsUnit}`;
+  return `${labels.colocatedLabel} · ${String(cluster.memberPoints.length)} ${labels.pointsUnit}`;
 }
 
 function pressAnchor(onSelectPoint: ((pointId: string) => void) | undefined, pointId: string): () => void {
@@ -142,9 +141,9 @@ function pressAnchor(onSelectPoint: ((pointId: string) => void) | undefined, poi
 function StopHeadline({ cluster, labels, selected, onSelectPoint }: Readonly<{ cluster: PointClusterView; labels: ItineraryDraftListLabels; selected: boolean; onSelectPoint: ((pointId: string) => void) | undefined }>) {
   const anchor = cluster.anchorPoint;
   return (
-    <button type="button" aria-pressed={selected} disabled={onSelectPoint === undefined} onClick={pressAnchor(onSelectPoint, anchor.id)} className="ui-tap v4-focus-ring flex min-w-0 flex-1 items-center gap-2 rounded-xl px-1 text-left active:bg-surface-subtle disabled:cursor-default">
+    <button type="button" aria-pressed={selected} disabled={onSelectPoint === undefined} onClick={pressAnchor(onSelectPoint, anchor.id)} className="ui-tap v4-focus-ring flex min-w-0 flex-1 flex-wrap items-center gap-x-2 rounded-xl px-1 text-left active:bg-surface-subtle disabled:cursor-default">
       <AnchorText cluster={cluster} selected={selected} coLocated={coLocatedTextOf(cluster, labels)} />
-      <Badge bangumiHue={bangumiHueOf(anchor.bangumi_id)}><span lang="ja" className="max-w-36 truncate">{bangumiLabelOf(anchor)}</span></Badge>
+      <Badge bangumiHue={bangumiHueOf(anchor.bangumi_id)}><span lang="ja">{bangumiLabelOf(anchor)}</span></Badge>
     </button>
   );
 }
@@ -183,7 +182,7 @@ function UndoStrip({ view, nowMs, labels, onCommand }: Readonly<{ view: Itinerar
   if (!undoIsActive(view.undoAvailableUntil, nowMs)) return null;
   return (
     <div className="border-b border-separator px-3 py-2">
-      <UndoBanner message={labels.undoMessage} undoLabel={labels.undoLabel} windowMs={undoWindowMsOf(view.undoAvailableUntil, nowMs)} onUndo={emitUndo(onCommand)} onExpire={() => undefined} />
+      <UndoBanner key={String(view.undoAvailableUntil)} message={labels.undoMessage} undoLabel={labels.undoLabel} windowMs={undoWindowMsOf(view.undoAvailableUntil, nowMs)} onUndo={emitUndo(onCommand)} onExpire={() => undefined} />
     </div>
   );
 }
@@ -249,7 +248,7 @@ function draftSectionBody(props: ItineraryDraftListProps, stops: readonly PointC
 
 export function ItineraryDraftList(props: ItineraryDraftListProps) {
   const stops = curatedStopsOf(props.view);
-  const nowMs = props.nowMs ?? 0;
+  const nowMs = props.nowMs ?? Date.now();
   const shellClass = cn("min-w-0 flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface", props.className);
   return <section aria-label={props.labels.draftListLabel} className={shellClass}>{draftSectionBody(props, stops, nowMs)}</section>;
 }

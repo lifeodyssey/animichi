@@ -23,6 +23,7 @@ import {
   boundsOfPoints,
   distinctClusterPoints,
   focusTargetFor,
+  schematicPositionsOf,
 } from "./lib/clusters";
 
 export type PointMapCanvasLabels = Readonly<{
@@ -50,13 +51,6 @@ export type PointMapCanvasProps = Readonly<{
   className?: string;
 }>;
 
-/** True while the surface is busy — spinner or adapter boot — with nothing to show. */
-export function mapCanvasIsLoading(loading: boolean, mapSurface: unknown, mapStatus: MapSurfaceStatus, pointCount: number): boolean {
-  if (pointCount > 0) return false;
-  if (loading) return true;
-  return mapSurface !== undefined && mapStatus === "loading";
-}
-
 /** One mount's bookkeeping: the surface resolved its mount, the bounds fit ran. */
 interface MountBookkeeping {
   mounted: boolean;
@@ -69,69 +63,86 @@ function useLatestRef<T>(value: T): Readonly<{ current: T }> {
   return ref;
 }
 
-/* The mount effect keys ONLY on the port identity: prop updates (points,
- * selection) never remount the long-lived surface — they flow through the
- * sync/focus effects below. mount() is async; unmount() is dropped when the
- * cleanup runs before the mount resolved. */
-function useMapMount(canvasRef: Readonly<{ current: HTMLDivElement | null }>, mapSurface: MapSurfacePort | undefined, bookkeeping: { current: MountBookkeeping }, firstSymbolId: string | undefined, pointsRef: Readonly<{ current: readonly Point[] }>): void {
+/* The mount effect keys ONLY on the port identity and the container: prop
+ * updates (points, selection, firstSymbolId) NEVER remount the long-lived
+ * surface — they flow through the sync/focus effects and the refs below.
+ * Every arm carries a monotonic generation plus its own disposed/resolved
+ * flags, so a stale or rejected mount can never tear down a newer live one
+ * and never produces an unhandled rejection. */
+function useMapMount(canvasRef: Readonly<{ current: HTMLDivElement | null }>, mapSurface: MapSurfacePort | undefined, bookkeeping: { current: MountBookkeeping }, genRef: { current: number }, pointsRef: Readonly<{ current: readonly Point[] }>, firstSymbolIdRef: Readonly<{ current: string | undefined }>, selectedPointIdRef: Readonly<{ current: string | undefined }>): void {
   useEffect(() => {
     if (mapSurface === undefined || canvasRef.current === null) return undefined;
-    return armMapMount(mapSurface, canvasRef.current, bookkeeping, firstSymbolId, pointsRef.current);
-  }, [mapSurface, canvasRef, bookkeeping, firstSymbolId, pointsRef]);
+    return armMapMount(mapSurface, canvasRef.current, bookkeeping, genRef, pointsRef, firstSymbolIdRef, selectedPointIdRef);
+  }, [mapSurface, canvasRef, bookkeeping, genRef, pointsRef, firstSymbolIdRef, selectedPointIdRef]);
 }
 
-function resolveMapMount(mapSurface: MapSurfacePort, bookkeeping: { current: MountBookkeeping }, isDisposed: () => boolean, firstSymbolId: string | undefined, points: readonly Point[]): void {
-  if (isDisposed()) {
-    mapSurface.unmount();
+/** Resolve one mount arm: sync the LATEST points, then replay the selection or fit the bounds — exactly one initial positioning. */
+function settleMountedArm(mapSurface: MapSurfacePort, bookkeeping: { current: MountBookkeeping }, pointsRef: Readonly<{ current: readonly Point[] }>, firstSymbolIdRef: Readonly<{ current: string | undefined }>, selectedPointIdRef: Readonly<{ current: string | undefined }>): void {
+  bookkeeping.current = { ...bookkeeping.current, mounted: true };
+  syncMapPoints(mapSurface, firstSymbolIdRef.current, pointsRef.current, bookkeeping, selectedPointIdRef.current);
+  focusSelectedPoint(mapSurface, selectedPointIdRef.current, pointsRef.current, bookkeeping);
+}
+
+function resolveMapArm(mapSurface: MapSurfacePort, arm: { disposed: boolean; resolved: boolean; gen: number }, bookkeeping: { current: MountBookkeeping }, genRef: { current: number }, pointsRef: Readonly<{ current: readonly Point[] }>, firstSymbolIdRef: Readonly<{ current: string | undefined }>, selectedPointIdRef: Readonly<{ current: string | undefined }>): void {
+  arm.resolved = true;
+  if (!arm.disposed) {
+    settleMountedArm(mapSurface, bookkeeping, pointsRef, firstSymbolIdRef, selectedPointIdRef);
     return;
   }
-  bookkeeping.current = { ...bookkeeping.current, mounted: true };
-  syncMapPoints(mapSurface, firstSymbolId, points, bookkeeping);
+  if (genRef.current === arm.gen) mapSurface.unmount();
 }
 
-function armMapMount(mapSurface: MapSurfacePort, container: HTMLDivElement, bookkeeping: { current: MountBookkeeping }, firstSymbolId: string | undefined, points: readonly Point[]): () => void {
-  let disposed = false;
-  void mapSurface.mount(container).then(() => { resolveMapMount(mapSurface, bookkeeping, () => disposed, firstSymbolId, points); });
+function armMapMount(mapSurface: MapSurfacePort, container: HTMLDivElement, bookkeeping: { current: MountBookkeeping }, genRef: { current: number }, pointsRef: Readonly<{ current: readonly Point[] }>, firstSymbolIdRef: Readonly<{ current: string | undefined }>, selectedPointIdRef: Readonly<{ current: string | undefined }>): () => void {
+  const arm = { disposed: false, resolved: false, gen: genRef.current + 1 };
+  genRef.current = arm.gen;
+  void mapSurface.mount(container).then(() => { resolveMapArm(mapSurface, arm, bookkeeping, genRef, pointsRef, firstSymbolIdRef, selectedPointIdRef); }).catch(() => undefined);
+  return cleanupMapArm(mapSurface, arm, bookkeeping, genRef);
+}
+
+/* Cleanup only tears down a mount THIS arm actually resolved — an in-flight
+ * arm is left to its resolution path, which unmounts only when no newer arm
+ * superseded it (never a StrictMode second mount). */
+function cleanupMapArm(mapSurface: MapSurfacePort, arm: { disposed: boolean; resolved: boolean; gen: number }, bookkeeping: { current: MountBookkeeping }, genRef: { current: number }): () => void {
   return () => {
-    disposed = true;
+    arm.disposed = true;
     bookkeeping.current = { mounted: false, fitted: false };
-    mapSurface.unmount();
+    if (arm.resolved && genRef.current === arm.gen) mapSurface.unmount();
   };
 }
 
 /* Points sync + the one initial bounds fit: the fit happens exactly once
  * per mount, on the first sync that carries points; an explicit selection
  * focus after that is the visitor's own command and always wins. */
-function useMapSync(mapSurface: MapSurfacePort | undefined, pointsSignature: string, firstSymbolId: string | undefined, pointsRef: Readonly<{ current: readonly Point[] }>, bookkeeping: { current: MountBookkeeping }): void {
+function useMapSync(mapSurface: MapSurfacePort | undefined, pointsSignature: string, firstSymbolId: string | undefined, pointsRef: Readonly<{ current: readonly Point[] }>, bookkeeping: { current: MountBookkeeping }, selectedPointIdRef: Readonly<{ current: string | undefined }>): void {
   useEffect(() => {
-    syncMapPoints(mapSurface, firstSymbolId, pointsRef.current, bookkeeping);
-  }, [mapSurface, pointsSignature, firstSymbolId, pointsRef, bookkeeping]);
+    syncMapPoints(mapSurface, firstSymbolId, pointsRef.current, bookkeeping, selectedPointIdRef.current);
+  }, [mapSurface, pointsSignature, firstSymbolId, pointsRef, bookkeeping, selectedPointIdRef]);
 }
 
-function syncMapPoints(mapSurface: MapSurfacePort | undefined, firstSymbolId: string | undefined, points: readonly Point[], bookkeeping: { current: MountBookkeeping }): void {
+function syncMapPoints(mapSurface: MapSurfacePort | undefined, firstSymbolId: string | undefined, points: readonly Point[], bookkeeping: { current: MountBookkeeping }, selectedPointId: string | undefined): void {
   if (mapSurface === undefined || !bookkeeping.current.mounted) return;
   mapSurface.syncPoints(points, firstSymbolId);
-  if (bookkeeping.current.fitted || points.length === 0) return;
+  if (bookkeeping.current.fitted || points.length === 0 || selectedPointId !== undefined) return;
   const bounds = boundsOfPoints(points);
   if (bounds !== undefined) mapSurface.fitBounds(bounds);
   bookkeeping.current = { ...bookkeeping.current, fitted: true };
 }
 
-function useSelectionFocus(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, pointsRef: Readonly<{ current: readonly Point[] }>): void {
+function useSelectionFocus(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, pointsRef: Readonly<{ current: readonly Point[] }>, bookkeeping: { current: MountBookkeeping }): void {
   useEffect(() => {
-    focusSelectedPoint(mapSurface, selectedPointId, pointsRef.current);
-  }, [mapSurface, selectedPointId, pointsRef]);
+    focusSelectedPoint(mapSurface, selectedPointId, pointsRef.current, bookkeeping);
+  }, [mapSurface, selectedPointId, pointsRef, bookkeeping]);
 }
 
-function focusSelectedPoint(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, points: readonly Point[]): void {
-  if (mapSurface === undefined || selectedPointId === undefined) return;
+function focusSelectedPoint(mapSurface: MapSurfacePort | undefined, selectedPointId: string | undefined, points: readonly Point[], bookkeeping: { current: MountBookkeeping }): void {
+  if (mapSurface === undefined || selectedPointId === undefined || !bookkeeping.current.mounted) return;
   const point = points.find((candidate) => candidate.id === selectedPointId);
   if (point !== undefined) mapSurface.focus(focusTargetFor(point));
 }
 
 function pointRowClass(selected: boolean): string {
   const state = selected ? "bg-inari-soft" : "bg-transparent";
-  return cn("ui-tap v4-focus-ring flex w-full items-center gap-3 px-3 text-left active:bg-surface-subtle disabled:cursor-default", state);
+  return cn("ui-tap v4-focus-ring flex w-full flex-wrap items-center gap-3 px-3 text-left active:bg-surface-subtle disabled:cursor-default", state);
 }
 
 function cityLineOf(point: Point) {
@@ -160,7 +171,7 @@ function PointRowButton({ point, index, selected, onSelect }: Readonly<{ point: 
     <button type="button" aria-current={selected ? "location" : undefined} aria-pressed={selected} disabled={onSelect === undefined} onClick={pressPoint(onSelect, point.id)} className={pointRowClass(selected)}>
       <span className="w-6 shrink-0 text-center text-caption font-semibold tabular-nums text-ink-secondary">{index + 1}</span>
       <PointRowText point={point} />
-      <Badge bangumiHue={bangumiHueOf(point.bangumi_id)}><span lang="ja" className="max-w-32 truncate">{bangumiLabelOf(point)}</span></Badge>
+      <Badge bangumiHue={bangumiHueOf(point.bangumi_id)}><span lang="ja">{bangumiLabelOf(point)}</span></Badge>
     </button>
   );
 }
@@ -212,20 +223,47 @@ function canvasRegionClass(hasPoints: boolean): string {
 }
 
 function signatureOf(points: readonly Point[]): string {
-  return points.map((point) => `${point.id}@${String(point.longitude)},${String(point.latitude)}`).join("|");
+  return points.map((point) => `${point.id}@${String(point.longitude)},${String(point.latitude)}#${point.name}/${point.title ?? ""}/${point.bangumi_id}`).join("|");
 }
 
+/* The three useLatestRef results are stable ref objects — the wiring record
+ * is rebuilt per render but the effect deps below read only the stable refs,
+ * so nothing here can ever remount the surface. */
 function useMapWiring(props: PointMapCanvasProps, points: readonly Point[], canvasRef: Readonly<{ current: HTMLDivElement | null }>, bookkeeping: { current: MountBookkeeping }): void {
+  const genRef = useRef(0);
   const pointsRef = useLatestRef(points);
-  useMapMount(canvasRef, props.mapSurface, bookkeeping, props.firstSymbolId, pointsRef);
-  useMapSync(props.mapSurface, signatureOf(points), props.firstSymbolId, pointsRef, bookkeeping);
-  useSelectionFocus(props.mapSurface, props.selectedPointId, pointsRef);
+  const firstSymbolIdRef = useLatestRef(props.firstSymbolId);
+  const selectedPointIdRef = useLatestRef(props.selectedPointId);
+  useMapMount(canvasRef, props.mapSurface, bookkeeping, genRef, pointsRef, firstSymbolIdRef, selectedPointIdRef);
+  useMapSync(props.mapSurface, signatureOf(points), props.firstSymbolId, pointsRef, bookkeeping, selectedPointIdRef);
+  useSelectionFocus(props.mapSurface, props.selectedPointId, pointsRef, bookkeeping);
+}
+
+function SchematicPreview({ points }: Readonly<{ points: readonly Point[] }>) {
+  const positions = schematicPositionsOf(points);
+  return (
+    <div aria-hidden="true" className="absolute inset-2 grid grid-cols-4 grid-rows-4 rounded-xl border border-hairline bg-washi/60">
+      {positions.map((position, index) => <SchematicMarker key={points[index]?.id ?? index} position={position} index={index} />)}
+      {Array.from({ length: 16 }, (_, cell) => <span key={`cell-${String(cell)}`} className="border-[0.5px] border-hairline/50" />)}
+    </div>
+  );
+}
+
+function SchematicMarker({ position, index }: Readonly<{ position: readonly [number, number]; index: number }>) {
+  const style = { left: `${String(position[0] * 100)}%`, top: `${String(position[1] * 100)}%` };
+  return <span className="absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-inari text-caption font-semibold tabular-nums text-on-inari" style={style}>{index + 1}</span>;
+}
+
+function schematicOf(props: PointMapCanvasProps, points: readonly Point[]) {
+  if (props.mapSurface !== undefined || points.length === 0) return null;
+  return <SchematicPreview points={points} />;
 }
 
 function CanvasRegion({ props, points, canvasRef }: Readonly<{ props: PointMapCanvasProps; points: readonly Point[]; canvasRef: Readonly<{ current: HTMLDivElement | null }> }>) {
   return (
     <div className={canvasRegionClass(points.length > 0)}>
       <div ref={canvasRef} role="img" aria-label={props.labels.mapLabel} className="absolute inset-0" />
+      {schematicOf(props, points)}
       <CanvasNotice props={props} pointCount={points.length} />
       <MapFailedHint props={props} pointCount={points.length} />
     </div>

@@ -32,11 +32,11 @@ function slowMapSurface(): MapSurfacePort & { calls: { unmount: number } } {
 }
 
 describe("PointMapCanvas edge behavior", () => {
-  it("a mount resolving after disposal unmounts the late surface instead of leaking it", async () => {
+  it("a mount resolving after disposal unmounts itself exactly once, never double (B2 differential)", async () => {
     const surface = slowMapSurface();
     const { unmount } = render(<PointMapCanvas clusters={ujiClusters()} labels={mapCanvasLabels("en")} mapSurface={surface} />);
     unmount();
-    await waitFor(() => { expect(surface.calls.unmount).toBe(2); });
+    await waitFor(() => { expect(surface.calls.unmount).toBe(1); });
   });
 
   it("empty clusters never emit list navigation even with a selection", () => {
@@ -80,7 +80,7 @@ describe("map badge and row edges", () => {
     };
     render(<PointMapCanvas clusters={[]} labels={mapCanvasLabels("en")} mapSurface={surface} />);
     await waitFor(() => { expect(screen.getByText("No pilgrimage points yet")).toBeTruthy(); });
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await act(async () => { await Promise.resolve(); });
     expect(fitted).toBe(0);
   });
 });
@@ -146,8 +146,8 @@ describe("PointPostcardCompare drag-end branches", () => {
 describe("ItineraryDraftList edge behavior", () => {
   it("a zero-travel duration renders no leg minutes", () => {
     render(<ItineraryDraftList view={sessionViewOf()} onCommand={vi.fn()} labels={draftListLabels("en")} />);
-    expect(screen.queryByText(/transit 0min/u)).toBeNull();
-    expect(screen.getByText(/walk 4min/u)).toBeTruthy();
+    expect(screen.queryByText(/transit 0 min/u)).toBeNull();
+    expect(screen.getByText(/walk 4 min/u)).toBeTruthy();
   });
 
   it("swap chips disable with the surface", () => {
@@ -184,7 +184,7 @@ describe("ItineraryDraftList edge behavior", () => {
     const clusters = [{ groupId: "g-bare", anchorPoint: bare, memberPoints: [bare], swapCandidates: [], duration: { transitMinutes: 6, walkMinutes: 0, dwellMinutes: 10 } }];
     render(<ItineraryDraftList view={sessionViewOf({ clusters })} onCommand={vi.fn()} labels={draftListLabels("en")} />);
     expect(screen.getByText(UJI_BRIDGE.bangumi_id.slice(0, 8))).toBeTruthy();
-    expect(screen.getByText(/transit 6min/u)).toBeTruthy();
+    expect(screen.getByText(/transit 6 min/u)).toBeTruthy();
     expect(screen.queryByText(/walk/u)).toBeNull();
     expect(screen.getByRole("button", { pressed: false }).getAttribute("disabled")).not.toBeNull();
   });

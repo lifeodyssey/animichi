@@ -61,3 +61,26 @@ export function bangumiHueOf(bangumiId: string): number {
   for (const char of bangumiId) hash = (hash * HUE_HASH_MULTIPLIER + char.charCodeAt(0)) % HUE_CIRCLE_DEGREES;
   return hash;
 }
+
+/** Fraction of the pane the schematic keeps as margin so markers never clip the rounded frame. */
+const SCHEMATIC_MARGIN_RATIO = 0.1;
+
+function schematicCellOf(point: Point, bounds: NonNullable<ReturnType<typeof boundsOfPoints>>): readonly [x: number, y: number] {
+  const width = Math.max(bounds.east - bounds.west, MIN_BOUNDS_HALF_SPAN_DEGREES);
+  const height = Math.max(bounds.north - bounds.south, MIN_BOUNDS_HALF_SPAN_DEGREES);
+  const x = (point.longitude - bounds.west) / width;
+  const y = 1 - (point.latitude - bounds.south) / height;
+  const usable = 1 - SCHEMATIC_MARGIN_RATIO * 2;
+  return [SCHEMATIC_MARGIN_RATIO + usable * x, SCHEMATIC_MARGIN_RATIO + usable * y];
+}
+
+/** Normalized schematic positions (0–1 fractions of the pane) of the first
+ * curated points, for the zero-mock map preview. The padding matches the map
+ * bounds, so a position can never escape the pane; tightly colocated stops
+ * overlap exactly as they would on the real map — the schematic is an honest
+ * density preview, not a layout engine. */
+export function schematicPositionsOf(points: readonly Point[]): readonly (readonly [x: number, y: number])[] {
+  const bounds = boundsOfPoints(points);
+  if (bounds === undefined) return [];
+  return points.slice(0, 6).map((point) => schematicCellOf(point, bounds));
+}

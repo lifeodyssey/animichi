@@ -8,7 +8,8 @@
  * `save_route` with the title; errors dismiss through `dismiss_error`.
  */
 
-import { cleanup, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ItineraryDraftList, curatedStopsOf, draftListIsBusy, undoIsActive, undoWindowMsOf } from "../../../src/features/pilgrimage-stage/ItineraryDraftList";
@@ -32,14 +33,14 @@ describe("ItineraryDraftList rows", () => {
   it("renders transit and walk minutes as separate numbers", () => {
     render(<ItineraryDraftList {...propsOf()} />);
     const text: string = document.body.textContent;
-    expect(text).toContain("transit 12min");
-    expect(text).toContain("walk 9min");
+    expect(text).toContain("transit 12 min");
+    expect(text).toContain("walk 9 min");
   });
 
   it("shows the co-located member count only for multi-member clusters", () => {
     render(<ItineraryDraftList {...propsOf()} />);
-    expect(screen.getAllByText(/same place 2points/u).length).toBe(2);
-    expect(screen.queryByText(/same place 1points/u)).toBeNull();
+    expect(screen.getAllByText(/same place · 2 points/u).length).toBe(2);
+    expect(screen.queryByText(/same place · 1 points/u)).toBeNull();
   });
 
   it("caps swap chips at MAX_SWAP_CANDIDATES per stop", () => {
@@ -75,6 +76,31 @@ describe("ItineraryDraftList commands", () => {
   it("no undo banner outside the window or without a deadline", () => {
     render(<ItineraryDraftList {...propsOf({ view: sessionViewOf({ undoAvailableUntil: 100 }), nowMs: 5000 })} />);
     expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    cleanup();
+    render(<ItineraryDraftList {...propsOf()} />);
+    expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+  });
+
+});
+
+describe("ItineraryDraftList undo window", () => {
+  it("a second undo window after expiry mounts a fresh operable banner (B5 differential)", () => {
+    vi.useFakeTimers();
+    try {
+      const onCommand = vi.fn();
+      const first = sessionViewOf({ undoAvailableUntil: 1000 });
+      const { rerender } = render(<ItineraryDraftList {...propsOf({ view: first, nowMs: 0, onCommand })} />);
+      act(() => { vi.advanceTimersByTime(1500); });
+      expect(screen.queryByRole("button", { name: "Undo" })?.getAttribute("disabled")).not.toBeNull();
+      const second = sessionViewOf({ undoAvailableUntil: 7000 });
+      rerender(<ItineraryDraftList {...propsOf({ view: second, nowMs: 3000, onCommand })} />);
+      const undo = screen.getByRole("button", { name: "Undo" });
+      expect(undo.getAttribute("disabled")).toBeNull();
+      fireEvent.click(undo);
+      expect(onCommand).toHaveBeenCalledWith({ type: "undo" });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("the save CTA emits save_route with the localized title", async () => {

@@ -12,7 +12,7 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PointPostcardCompare, animeFrameUrlOf, compareIsEmpty } from "../../../src/features/pilgrimage-stage/PointPostcardCompare";
+import { PointPostcardCompare, animeFrameUrlOf, compareIsEmpty, nonEmptyUrl } from "../../../src/features/pilgrimage-stage/PointPostcardCompare";
 import type { PointPostcardCompareProps } from "../../../src/features/pilgrimage-stage/PointPostcardCompare";
 import { compareLabels } from "../../../src/features/pilgrimage-stage/stories-copy";
 import { UJI_BRIDGE } from "../../../src/features/pilgrimage-stage/stories-fixtures";
@@ -113,6 +113,27 @@ describe("PointPostcardCompare slider disabled", () => {
     expect(slider().tabIndex).toBe(-1);
     expect(slider().getAttribute("aria-disabled")).toBe("true");
   });
+
+  it("keyboard stepping is blocked while disabled (B6 differential)", async () => {
+    render(<PointPostcardCompare {...propsOf({ disabled: true })} />);
+    slider().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(slider().getAttribute("aria-valuenow")).toBe("50");
+    await userEvent.keyboard("{End}");
+    expect(slider().getAttribute("aria-valuenow")).toBe("50");
+    await userEvent.keyboard("{ArrowLeft}");
+    expect(slider().getAttribute("aria-valuenow")).toBe("50");
+  });
+
+  it("keyboard stepping resumes once enabled again", async () => {
+    const { rerender } = render(<PointPostcardCompare {...propsOf({ disabled: true })} />);
+    slider().focus();
+    await userEvent.keyboard("{ArrowRight}");
+    expect(slider().getAttribute("aria-valuenow")).toBe("50");
+    rerender(<PointPostcardCompare {...propsOf({ disabled: false })} />);
+    await userEvent.keyboard("{ArrowRight}");
+    expect(slider().getAttribute("aria-valuenow")).toBe("55");
+  });
 });
 
 describe("PointPostcardCompare actions", () => {
@@ -123,10 +144,11 @@ describe("PointPostcardCompare actions", () => {
     expect(onCheckIn).toHaveBeenCalledWith(UJI_BRIDGE.id);
   });
 
-  it("checked-in renders the vermilion hanko stamp in Japanese", () => {
+  it("checked-in renders the authentic Japanese hanko stamp with a localized accessible label", () => {
     render(<PointPostcardCompare {...propsOf({ checkedIn: true })} />);
-    const stamp = screen.getByText("Visited");
+    const stamp = screen.getByText("巡礼済");
     expect(stamp.getAttribute("lang")).toBe("ja");
+    expect(screen.getByRole("img", { name: "Visited" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Mark as visited" })).toBeNull();
   });
 
@@ -175,6 +197,45 @@ describe("PointPostcardCompare states", () => {
     expect(screen.getByText("Nothing to compare yet")).toBeTruthy();
   });
 
+  it("an empty-string field photo renders the placeholder, never a broken img (B7 differential)", () => {
+    render(<PointPostcardCompare {...propsOf({ fieldPhotoUrl: "" })} />);
+    expect(screen.getByText("No field photo yet")).toBeTruthy();
+    for (const img of Array.from(document.querySelectorAll("img"))) expect(img.getAttribute("src")).not.toBe("");
+  });
+
+  it("empty-string field photo with empty anime frame is the empty state (B7 differential)", () => {
+    render(<PointPostcardCompare {...propsOf({ animeFrameUrl: "", fieldPhotoUrl: "" })} />);
+    expect(screen.getByText("Nothing to compare yet")).toBeTruthy();
+  });
+
+  it("a whitespace-only url normalizes away the same as empty", () => {
+    render(<PointPostcardCompare {...propsOf({ fieldPhotoUrl: "   " })} />);
+    expect(screen.getByText("No field photo yet")).toBeTruthy();
+  });
+
+});
+
+describe("PointPostcardCompare footer readout", () => {
+  it("the percent readout is absent in loading/empty/error states", () => {
+    render(<PointPostcardCompare {...propsOf({ loading: true })} />);
+    expect(screen.queryByText("50%")).toBeNull();
+    cleanup();
+    render(<PointPostcardCompare {...propsOf({ animeFrameUrl: "", fieldPhotoUrl: "" })} />);
+    expect(screen.queryByText("50%")).toBeNull();
+    cleanup();
+    render(<PointPostcardCompare {...propsOf({ error: "x" })} />);
+    expect(screen.queryByText("50%")).toBeNull();
+    cleanup();
+    render(<PointPostcardCompare {...propsOf()} />);
+    expect(screen.getByText("50%")).toBeTruthy();
+  });
+
+  it("the frame tags read in the top corners, never centered behind the handle", () => {
+    render(<PointPostcardCompare {...propsOf()} />);
+    expect(screen.getByText("Anime").className).toContain("left-3");
+    expect(screen.getByText("Field").className).toContain("right-3");
+  });
+
   it("the alt text overrides land on the frame images", () => {
     render(<PointPostcardCompare {...propsOf({ animeFrameAlt: "scene frame", fieldPhotoAlt: "my photo" })} />);
     expect(screen.getByAltText("scene frame")).toBeTruthy();
@@ -187,6 +248,13 @@ describe("postcard pure helpers", () => {
     expect(animeFrameUrlOf(UJI_BRIDGE, "https://example.com/x.png")).toBe("https://example.com/x.png");
     expect(animeFrameUrlOf(UJI_BRIDGE, undefined)).toBe(UJI_BRIDGE.screenshot_url);
     expect(animeFrameUrlOf({ ...UJI_BRIDGE, screenshot_url: "" }, undefined)).toBeUndefined();
+  });
+
+  it("nonEmptyUrl trims and drops empty/whitespace urls", () => {
+    expect(nonEmptyUrl(undefined)).toBeUndefined();
+    expect(nonEmptyUrl("")).toBeUndefined();
+    expect(nonEmptyUrl("  ")).toBeUndefined();
+    expect(nonEmptyUrl(" https://x/y.png ")).toBe("https://x/y.png");
   });
 
   it("compareIsEmpty is true only when both frames are absent", () => {
