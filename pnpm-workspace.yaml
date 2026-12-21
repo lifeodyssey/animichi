@@ -61,22 +61,22 @@ catalogMode: strict
 # outside the entry, so the drift this consolidates cannot come back through the CLI.
 catalog:
   "@cloudflare/vitest-pool-workers": "^0.23.0"
-  "@cloudflare/workers-types": "^5.20261120.1"
+  "@cloudflare/workers-types": "^5.20261211.1"
   "@earendil-works/chord": "0.87.1"
   "@earendil-works/pi-agent-core": "0.87.1"
   "@earendil-works/pi-ai": "0.87.1"
   "@modelcontextprotocol/sdk": "^1.32.2"
-  "@neondatabase/serverless": "^1.2.0"
-  "@orpc/client": "^1.16.2"
-  "@orpc/contract": "^1.16.2"
-  "@orpc/json-schema": "^1.16.2"
+  "@neondatabase/serverless": "^1.2.2"
+  "@orpc/client": "^1.17.3"
+  "@orpc/contract": "^1.17.3"
+  "@orpc/json-schema": "^1.17.3"
   "@orpc/openapi": "^1.16.2"
-  "@orpc/openapi-client": "^1.16.2"
+  "@orpc/openapi-client": "^1.17.3"
   "@orpc/server": "^1.16.2"
-  "@orpc/tanstack-query": "^1.16.2"
-  "@orpc/zod": "^1.16.2"
-  "@playwright/test": "^1.65.0"
-  "@prisma/cli-engine": "0.10.0"
+  "@orpc/tanstack-query": "^1.17.3"
+  "@orpc/zod": "^1.17.3"
+  "@playwright/test": "^1.66.0"
+  "@prisma/cli-engine": "0.10.4"
   "@prisma/orm-postgres": "8.0.0-rc.24"
   "@prisma/orm-toolchain": "8.0.0-rc.24"
   # TanStack ships the router/start family from one monorepo and pins the
@@ -97,31 +97,31 @@ catalog:
   "@tanstack/react-router-ssr-query": "^1.167.3"
   "@tanstack/react-start": "^1.170.1"
   "@tanstack/router-generator": "^1.169.1"
-  "@types/node": ^26.6.6
+  "@types/node": ^26.6.12
   "@types/pg": "^8.23.1"
   # hold-back: @vitest/coverage-istanbul@^4.1.12 -> 5.0.1 fails workers/users test:worker (the provider throws "coverageFilesDirectory is required" under vitest 4, so coverage stays 0%) — #1742, expires 2027-02-26
   "@vitest/coverage-istanbul": "^4.1.12"
   "ai": ^7.1.15
   "esbuild": "^0.28.2"
   "hono": "^4.13.7"
-  "jose": "^6.2.17"
+  "jose": "^6.3.1"
   # Not a hold-back: npm's `latest` for miniflare is 4.20260730.0, which the caret admits; 5 now
   # ships on the `beta` tag. When 5 reaches `latest` this caret will hold it back, because
   # miniflare 5 has no `createFetchMock` and takes `workers` instead of `modules`, which
   # workers/migrator's typecheck and test:integration need (#1742).
   "miniflare": "^4.20260730.0"
-  "neonctl": "^9.5.2"
+  "neonctl": "^9.15.5"
   "pg": "^8.23.1"
   "prisma": "8.0.0-rc.34"
   "smol-toml": "^1.9.1"
   "testcontainers": "^12.2.1"
-  "tsx": "^4.23.15"
-  "typebox": "^1.4.7"
+  "tsx": "^4.23.16"
+  "typebox": "^1.4.9"
   "typescript": "^7.1.2"
-  "vite": "^8.3.8"
+  "vite": "^8.4.3"
   # hold-back: vitest@^4.1.11 -> 5.0.1 fails workers/users test:worker (@cloudflare/vitest-pool-workers supports only vitest ^4.1.0, so the pool loads 0 tests) — #1742, expires 2027-02-26
   "vitest": "^4.1.11"
-  "wrangler": "^4.165.0"
+  "wrangler": "^4.173.1"
   "yaml": "^2.9.1"
   "zod": "^4.6.7"
 

@@ -10,10 +10,10 @@
     "test:program-load": "bash ../scripts/local-gates/infra-check.sh"
   },
   "dependencies": {
-    "@pulumi/cloudflare": "^6.24.0",
-    "@pulumi/pulumi": "^3.277.0",
+    "@pulumi/cloudflare": "^6.25.0",
+    "@pulumi/pulumi": "^3.280.0",
     "@pulumi/random": "^4.21.6",
-    "js-yaml": "^5.5.0"
+    "js-yaml": "^5.6.0"
   },
   "devDependencies": {
     "@types/js-yaml": "^4.0.9",
