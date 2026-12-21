@@ -107,8 +107,8 @@ describe("cross-pane selection sync", () => {
     render(<ChatWorkbench {...propsOf({ onSelectPoint, activePane: "map" })} />);
     const map = document.getElementById("workbench-pane-map");
     const candidate = map?.querySelector(`[data-point-id='${BYODOIN.id}'] button`) ?? map?.querySelectorAll("button")[0];
-    expect(candidate).not.toBeNull();
-    if (candidate instanceof HTMLElement) await userEvent.click(candidate);
+    if (!(candidate instanceof HTMLElement)) throw new Error("no clickable point in the map pane");
+    await userEvent.click(candidate);
     expect(onSelectPoint).toHaveBeenCalled();
   });
 

@@ -2,8 +2,9 @@
  * SUT: the pure decision functions of `AgentBridgeHost` — how session
  * stage, error posture and the open drawer map onto the fox guidance strip
  * and the busy gate. Behavioral contracts: error wins over everything; the
- * drawer opening means a save is in flight; busy blocks interaction only
- * while the fox is upstream of ANY draft (no clusters yet).
+ * drawer opening means a save is in flight; busy follows the Session's
+ * honest `turnActive` signal exactly — the composer is never locked by the
+ * replay posture of a fresh stream (B3).
  */
 
 import { describe, expect, it } from "vitest";
@@ -33,19 +34,22 @@ describe("guidanceOf", () => {
 });
 
 describe("hostBusy", () => {
-  it("an error never blocks interaction", () => {
+  it("an active turn blocks interaction, whatever the stage", () => {
+    expect(hostBusy(sessionViewOf({ turnActive: true }))).toBe(true);
+    expect(hostBusy(sessionViewOf({ turnActive: true, stage: "curating", clusters: [] }))).toBe(true);
+  });
+
+  it("a settled turn never blocks — not even with an error or empty clusters", () => {
     expect(hostBusy(sessionViewOf({ error: "upstream_unavailable", clusters: [] }))).toBe(false);
-  });
-
-  it("the fox working upstream of any draft blocks interaction", () => {
-    expect(hostBusy(sessionViewOf({ stage: "curating", clusters: [] }))).toBe(true);
-  });
-
-  it("clusters unlock editing and saving while refinement continues", () => {
     expect(hostBusy(sessionViewOf({ stage: "curating" }))).toBe(false);
+    expect(hostBusy(sessionViewOf({ stage: "settled", clusters: [] }))).toBe(false);
   });
 
-  it("settled without clusters is not busy", () => {
-    expect(hostBusy(sessionViewOf({ stage: "settled", clusters: [] }))).toBe(false);
+  it("a fresh idle session never blocks the composer (B3)", () => {
+    expect(hostBusy(sessionViewOf({ stage: "idle", clusters: [] }))).toBe(false);
+  });
+
+  it("an absent turnActive never means busy", () => {
+    expect(hostBusy(sessionViewOf({ turnActive: undefined }))).toBe(false);
   });
 });

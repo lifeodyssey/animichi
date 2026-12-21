@@ -9,6 +9,8 @@
 
 export type WorkbenchLocale = "ja" | "zh" | "en";
 
+import type { DeferredAuthLabels } from "../../features/deferred-auth/lib/labels";
+
 const WORKBENCH_COPY = {
   conversationPaneLabel: { ja: "コンシェルジュとの会話", zh: "与向导的对话", en: "Conversation with the fox" },
   draftPaneLabel: { ja: "下書きパネル", zh: "草稿面板", en: "Draft pane" },
@@ -44,6 +46,40 @@ const WORKBENCH_COPY = {
   microBlocksLabel: { ja: "キツネからの提案", zh: "狐狸的建议", en: "Suggestions from the fox" },
   openPaneHint: { ja: "左右キーで画面を切り替えられます", zh: "用左右方向键切换面板", en: "Use the arrow keys to switch panes" },
 } as const satisfies Record<string, Record<WorkbenchLocale, string>>;
+
+/** Trilingual `DeferredAuthDrawer` copy — the drawer's labels prop is
+ * intentionally flat so this table maps 1:1 onto `DeferredAuthLabels`. */
+const DRAWER_COPY = {
+  drawerTitle: { ja: "旅程を保存する", zh: "保存行程", en: "Save the itinerary" },
+  saveHint: { ja: "ログインすると、この旅程をどの端末からでも開けます。", zh: "登录后可以在任何设备上打开这段行程。", en: "Sign in and this itinerary opens on any device." },
+  emailLabel: { ja: "メールアドレス", zh: "邮箱地址", en: "Email address" },
+  emailPlaceholder: { ja: "you@example.com", zh: "you@example.com", en: "you@example.com" },
+  emailRequiredError: { ja: "メールアドレスを入力してください", zh: "请输入邮箱地址", en: "Enter your email address" },
+  emailInvalidError: { ja: "メールアドレスの形式が正しくありません", zh: "邮箱格式不正确", en: "That does not look like an email address" },
+  submitLabel: { ja: "マジックリンクを送る", zh: "发送魔法链接", en: "Send the magic link" },
+  sendingLabel: { ja: "送信中…", zh: "发送中…", en: "Sending…" },
+  sentHeading: { ja: "メールを送りました", zh: "邮件已发送", en: "Email sent" },
+  sentBody: { ja: "届いたリンクを開くとログインが完了します。", zh: "打开邮件中的链接即可完成登录。", en: "Open the link in the email to finish signing in." },
+  resendLabel: { ja: "もう一度送る", zh: "重新发送", en: "Send again" },
+  changeEmailLabel: { ja: "メールアドレスを変更", zh: "更换邮箱", en: "Change email" },
+  closeLabel: { ja: "閉じる", zh: "关闭", en: "Close" },
+  checkingAuthLabel: { ja: "ログイン状態を確認しています", zh: "正在确认登录状态", en: "Checking your sign-in" },
+  claimBody: { ja: "ゲストの下書きをアカウントに引き継ぎます。", zh: "将把游客草稿接管到账户。", en: "Your guest draft moves into your account." },
+  claimingLabel: { ja: "下書きを引き継いでいます", zh: "正在接管草稿", en: "Claiming the draft" },
+  claimedHeading: { ja: "引き継ぎが完了しました", zh: "接管完成", en: "All claimed" },
+  claimedBody: { ja: "この端末の下書きはアカウントに保存されました。", zh: "此设备上的草稿已保存到账户。", en: "The draft on this device now lives in your account." },
+  claimErrorTitle: { ja: "引き継げませんでした", zh: "无法接管", en: "The claim failed" },
+  claimErrorHint: { ja: "電波の届く場所でもう一度お試しください。", zh: "请在网络良好的地方重试。", en: "Try again where the signal is better." },
+  sendErrorTitle: { ja: "メールを送れませんでした", zh: "邮件发送失败", en: "The email could not be sent" },
+  sendErrorHint: { ja: "時間をおいてもう一度お試しください。", zh: "请稍后再试。", en: "Wait a moment and try again." },
+  retryLabel: { ja: "もう一度試す", zh: "重试", en: "Try again" },
+} as const satisfies Record<string, Record<WorkbenchLocale, string>>;
+
+/** The full `DeferredAuthLabels` surface in one workbench locale. */
+export function deferredAuthLabelsFor(locale: WorkbenchLocale): DeferredAuthLabels {
+  const entries = Object.keys(DRAWER_COPY).map((key) => [key, DRAWER_COPY[key as keyof typeof DRAWER_COPY][locale]]);
+  return Object.fromEntries(entries) as DeferredAuthLabels;
+}
 
 export type WorkbenchCopyKey = keyof typeof WORKBENCH_COPY;
 

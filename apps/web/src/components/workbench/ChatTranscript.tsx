@@ -88,7 +88,7 @@ function transcriptContent(props: ChatTranscriptProps) {
 
 export function ChatTranscript(props: ChatTranscriptProps) {
   return (
-    <div aria-label={props.copy.transcriptLabel} className={cn("min-h-0 divide-y divide-separator overflow-y-auto", props.className)}>
+    <div role="log" aria-live="polite" aria-label={props.copy.transcriptLabel} className={cn("min-h-0 divide-y divide-separator overflow-y-auto", props.className)}>
       {transcriptContent(props)}
     </div>
   );

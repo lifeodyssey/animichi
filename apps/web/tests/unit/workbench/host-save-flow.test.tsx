@@ -1,80 +1,54 @@
 /**
  * @vitest-environment jsdom
  *
- * SUT: `AgentBridgeHost` user flows. Behavioral contracts: a guest's save
- * opens `DeferredAuthDrawer` instead of mutating; a signed-in save
- * dispatches straight into the Session; Escape closes the drawer without
- * saving; the composer path appends the user turn to the transcript and
- * forwards the text to the send port.
+ * SUT: `AgentBridgeHost` deferred-save flow. Behavioral contracts: a
+ * guest's save opens `DeferredAuthDrawer` instead of mutating; a signed-in
+ * save dispatches straight into the Session; the drawer's labels are
+ * localized from `WorkbenchCopy` (en here); and the claim completion uses
+ * the Session's DEVICE id, never the session id — observable in the
+ * gateway's `claimedDevices` record.
  */
 
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentBridgeHost, type WorkbenchSendPorts } from "../../../src/components/workbench/AgentBridgeHost";
+import { afterEach, describe, expect, it } from "vitest";
+import { AgentBridgeHost } from "../../../src/components/workbench/AgentBridgeHost";
 import { workbenchCopyFor } from "../../../src/components/workbench/workbench-copy";
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
-import type { AuthStatusView } from "../../../src/platform/ports";
 import { createMemoryWorkbenchGateway } from "../../../src/platform/workbench/memory";
 import { DRAFT, SEED, makeRuntime } from "../itinerary-session/fixtures";
+import { firstOf, flush, renderHost } from "./host-harness";
 
 afterEach(cleanup);
 
-function firstElement(nodes: HTMLElement[]): HTMLElement {
-  const first = nodes[0];
-  if (first === undefined) throw new Error("expected at least one element");
-  return first;
+async function clickSave(): Promise<void> {
+  await userEvent.click(firstOf(screen.getAllByRole("button", { name: "Save the itinerary" })));
 }
 
-
-const SEND: WorkbenchSendPorts = {
-  sendMessage: () => Promise.resolve(),
-  attachScreenshots: () => Promise.resolve(),
-};
-
-function runtimeWith(auth: AuthStatusView) {
-  const workbench = createMemoryWorkbenchGateway({ draft: DRAFT, authStatus: auth });
-  const runtime = makeRuntime();
-  return { workbench, ports: { ...runtime.ports, workbench } };
-}
-
-function renderHost(auth: AuthStatusView, overrides?: { send?: WorkbenchSendPorts }) {
-  const { workbench, ports } = runtimeWith(auth);
-  const session = createItinerarySession({ sessionId: "s-1", ports, seed: SEED, deviceId: "dev-1" });
-  const host = render(
-    <AgentBridgeHost
-      copy={workbenchCopyFor("en")}
-      session={session}
-      ports={ports}
-      send={overrides?.send ?? SEND}
-      magicLink={() => Promise.resolve()}
-    />,
-  );
-  return { host, session, workbench };
-}
-
-async function clickSave() {
-  const buttons = screen.getAllByRole("button", { name: "Save the itinerary" });
-  await userEvent.click(firstElement(buttons));
-}
-
-async function waitAuth(): Promise<void> {
-  await act(async () => { await Promise.resolve(); });
-}
-
-describe("deferred save flow", () => {
-  it("a guest save opens the drawer and persists nothing yet", async () => {
-    const { session, workbench } = renderHost({ status: "signed_out" });
-    await waitAuth();
+describe("deferred save posture", () => {
+  it("a guest save opens the localized drawer and persists nothing yet", async () => {
+    const { session, workbench } = renderHost({ authStatus: { status: "signed_out" } });
+    await flush();
     await clickSave();
     expect(await screen.findByRole("dialog")).toBeTruthy();
+    expect(screen.getByText("Save the itinerary", { selector: "[data-slot='dialog-title'], h2" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Send the magic link" })).toBeTruthy();
     expect(workbench.savedRoutes).toEqual([]);
     session.dispose();
   });
 
-  it("Escape closes the drawer without saving", async () => {
-    const { session, workbench } = renderHost({ status: "signed_out" });
-    await waitAuth();
+  it("a signed-in save dispatches directly — no drawer, the route persists", async () => {
+    const { session, workbench } = renderHost();
+    await flush();
+    await clickSave();
+    await waitFor(() => { expect(workbench.savedRoutes.length).toBe(1); });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    session.dispose();
+  });
+
+  it("Escape closes the drawer without persisting anything", async () => {
+    const { session, workbench } = renderHost({ authStatus: { status: "signed_out" } });
+    await flush();
     await clickSave();
     expect(await screen.findByRole("dialog")).toBeTruthy();
     await userEvent.keyboard("{Escape}");
@@ -82,55 +56,53 @@ describe("deferred save flow", () => {
     expect(workbench.savedRoutes).toEqual([]);
     session.dispose();
   });
-
-  it("a signed-in save dispatches directly without the drawer", async () => {
-    const { session, workbench } = renderHost({ status: "signed_in", accountId: "u1" });
-    await waitAuth();
-    await clickSave();
-    await vi.waitFor(() => { expect(workbench.savedRoutes.length).toBe(1); });
-    expect(screen.queryByRole("dialog")).toBeNull();
-    session.dispose();
-  });
-
-  it("the guest status shows the saving guidance while the drawer is open", async () => {
-    const { session } = renderHost({ status: "signed_out" });
-    await waitAuth();
-    await clickSave();
-    expect(await screen.findByRole("dialog")).toBeTruthy();
-    expect(screen.getAllByText("Saving the itinerary…").length).toBeGreaterThan(0);
-    session.dispose();
-  });
 });
 
-describe("composer wiring through the host", () => {
-  it("sending appends the user turn and forwards the text to the send port", async () => {
-    const sent: string[] = [];
-    const send: WorkbenchSendPorts = {
-      sendMessage: (text) => { sent.push(text); return Promise.resolve(); },
-      attachScreenshots: () => Promise.resolve(),
-    };
-    const { session } = renderHost({ status: "signed_out" }, { send });
-    await waitAuth();
-    const input = firstElement(screen.getAllByRole("textbox", { name: "Ask the fox" }));
-    await userEvent.type(input, "Uji half day{Enter}");
-    expect(sent).toEqual(["Uji half day"]);
-    expect(screen.getAllByText("Uji half day").length).toBeGreaterThan(0);
+describe("device-id claim discipline", () => {
+  it("the drawer's claim uses the Session device id, never the session id", async () => {
+    const sentEmails: string[] = [];
+    const magicLink = (email: string): Promise<void> => { sentEmails.push(email); return Promise.resolve(); };
+    const { session, workbench } = renderHost({ authStatus: { status: "signed_in", accountId: "acc-9" }, magicLink });
+    await flush();
+    expect(session.deviceId).toBe("dev-1");
+    expect(session.snapshot().sessionId).toBe("s-1");
+    await clickSave();
+    await waitFor(() => { expect(workbench.claimedDevices).toContain("dev-1"); });
+    expect(workbench.claimedDevices).not.toContain("s-1");
     session.dispose();
   });
 
-  it("attach forwards files to the recognition seam", async () => {
-    const attached: number[] = [];
-    const send: WorkbenchSendPorts = {
-      sendMessage: () => Promise.resolve(),
-      attachScreenshots: (files) => { attached.push(files.length); return Promise.resolve(); },
-    };
-    const { session, host } = renderHost({ status: "signed_out" }, { send });
-    await waitAuth();
-    const picker = host.container.querySelector("input[type='file']");
-    if (!(picker instanceof HTMLInputElement)) throw new Error("file picker missing");
-    const file = new File(["x"], "scene.png", { type: "image/png" });
-    await userEvent.upload(picker, file);
-    expect(attached).toEqual([1]);
+  it("auth resolving signed-in while the drawer is open auto-claims the guest draft by device id", async () => {
+    let resolveAuth: ((status: { status: "signed_in"; accountId: string }) => void) | undefined;
+    const authPromise = new Promise<{ status: "signed_in"; accountId: string }>((resolve) => { resolveAuth = resolve; });
+    const base = createMemoryWorkbenchGateway({ draft: DRAFT, authStatus: { status: "signed_in", accountId: "acc-9" } });
+    const deferred = Object.create(base, { readAuthStatus: { value: () => authPromise } }) as typeof base;
+    const runtime = makeRuntime();
+    const ports = { ...runtime.ports, workbench: deferred };
+    const session = createItinerarySession({ sessionId: "s-pend", ports, seed: SEED, deviceId: "dev-p" });
+    render(<AgentBridgeHost copy={workbenchCopyFor("en")} session={session} ports={ports} magicLink={() => Promise.resolve()} />);
+    await flush();
+    await clickSave();
+    expect(await screen.findByRole("dialog")).toBeTruthy();
+    if (resolveAuth === undefined) throw new Error("auth resolver missing");
+    const resolve = resolveAuth;
+    act(() => { resolve({ status: "signed_in", accountId: "acc-9" }); });
+    await waitFor(() => { expect(base.claimedDevices).toContain("dev-p"); });
+    expect(base.claimedDevices).not.toContain("s-pend");
+    session.dispose();
+  });
+
+  it("the magic-link email flow forwards the address through the seam", async () => {
+    const sentEmails: string[] = [];
+    const magicLink = (email: string): Promise<void> => { sentEmails.push(email); return Promise.resolve(); };
+    const { session } = renderHost({ authStatus: { status: "signed_out" }, magicLink });
+    await flush();
+    await clickSave();
+    const input = await screen.findByRole("textbox");
+    await userEvent.type(input, "fox@example.com");
+    await userEvent.click(screen.getByRole("button", { name: "Send the magic link" }));
+    await act(async () => { await Promise.resolve(); });
+    expect(sentEmails).toEqual(["fox@example.com"]);
     session.dispose();
   });
 });

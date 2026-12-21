@@ -11,6 +11,7 @@ import type {
   DurationSplit,
   MicroBlock,
   Point,
+  RecognizedPoint,
   SessionStreamErrorCode,
 } from "@animichi/contract";
 
@@ -47,12 +48,22 @@ export interface StageSeed {
 /** The immutable view of the Session every subscriber renders from. */
 export interface ItinerarySessionView {
   readonly sessionId: string;
-  readonly stage: "recognizing" | "planning" | "curating" | "settled";
+  /** `idle` is the fresh-session rest posture: no turn is running and the
+   * composer must stay reachable. `recognizing`/`planning`/`curating` are
+   * the in-turn stages; `settled` the after-draft posture. */
+  readonly stage: "idle" | "recognizing" | "planning" | "curating" | "settled";
   readonly seed: StageSeed | undefined;
   readonly clusters: readonly PointClusterView[];
   readonly microBlocks: readonly MicroBlock[];
+  /** Screenshot-recognition candidates of the latest recognition turn.
+   * Optional so fixtures and seeds built before recognition can omit it. */
+  readonly recognizedCandidates?: readonly RecognizedPoint[];
   readonly error: SessionStreamErrorCode | undefined;
   readonly undoAvailableUntil: number | undefined;
+  /** True while a send/plan/recognize turn is actively running — the one
+   * honest signal for composer blocking, immune to server replay posture.
+   * Optional so pre-turn fixtures can omit it; absence never means busy. */
+  readonly turnActive?: boolean;
   readonly revision: number;
 }
 
@@ -77,15 +88,25 @@ export type ItineraryQueryResult =
   | { readonly type: "count"; readonly count: number }
   | { readonly type: "not_found" };
 
-/** The outcome of dispatching one command through `act`. */
+/** One asynchronous turn intent, distinct from the synchronous commands:
+ * these complete over the network, so they run through the Session's async
+ * verbs rather than `act`. */
+export type SessionTurnIntent =
+  | { readonly type: "send_message"; readonly text: string }
+  | { readonly type: "plan_points"; readonly pointIds: readonly string[] }
+  | { readonly type: "recognize_screenshots"; readonly fileCount: number };
+
+/** The outcome of dispatching one command through `act` or one async turn
+ * verb — `accepted` carries the post-commit revision; `rejected` names the
+ * reason and guarantees no mutation happened. */
 export type DispatchResult =
   | {
       readonly type: "accepted";
-      readonly command: ItineraryCommand;
+      readonly command: ItineraryCommand | SessionTurnIntent;
       readonly origin: CommandOrigin;
       readonly revision: number;
     }
-  | { readonly type: "rejected"; readonly command: ItineraryCommand; readonly reason: string };
+  | { readonly type: "rejected"; readonly command: ItineraryCommand | SessionTurnIntent; readonly reason: string };
 
 /** One subscriber: called with the new immutable view after every revision. */
 export type SessionSubscriber = (view: ItinerarySessionView) => void;
@@ -99,10 +120,27 @@ export type SessionSubscriber = (view: ItinerarySessionView) => void;
 export interface ItinerarySession {
   /** The current immutable view; never null, never mutated in place. */
   snapshot(): ItinerarySessionView;
-  /** Answer a read-only query against the current view. */
+  /** Answer a read-only query against the current view — the result type
+   * follows the query type exactly, so callers never defend against
+   * impossible shapes. */
+  query(query: Extract<ItineraryQuery, { type: "total_point_count" }>): Extract<ItineraryQueryResult, { type: "count" }>;
+  query(query: Extract<ItineraryQuery, { type: "cluster_of_point" }>): Extract<ItineraryQueryResult, { type: "cluster" | "not_found" }>;
+  query(query: Extract<ItineraryQuery, { type: "swap_candidates" }>): Extract<ItineraryQueryResult, { type: "candidates" | "not_found" }>;
   query(query: ItineraryQuery): ItineraryQueryResult;
+  /** The device identity the Session claims its guest draft under. */
+  readonly deviceId: string;
   /** Dispatch one command; the result is the synchronous acceptance verdict. */
   act(command: ItineraryCommand, origin: CommandOrigin): DispatchResult;
+  /** Send one visitor message through the Session's own live stream: the
+   * response parts flow into the SAME transport the Session consumes, so the
+   * draft updates are observable state, never a detached side channel. */
+  sendMessage(text: string, origin: CommandOrigin): Promise<DispatchResult>;
+  /** Plan a guest itinerary for explicit Point ids and apply the returned
+   * draft into the Session state; failures surface in `view.error`. */
+  planPoints(pointIds: readonly string[], origin: CommandOrigin): Promise<DispatchResult>;
+  /** Recognize screenshots into candidate Points; validation failures and
+   * network failures surface in `view.error`, never as unhandled rejections. */
+  recognizeScreenshots(files: readonly Blob[], origin: CommandOrigin): Promise<DispatchResult>;
   /** Subscribe to revisions; returns the unsubscribe function. */
   subscribe(subscriber: SessionSubscriber): () => void;
   /** Release every resource; the Session answers nothing after this. */

@@ -2,14 +2,17 @@
  * @vitest-environment jsdom
  *
  * SUT: `ChatWorkbenchRouteView` — the `/chat` composition root. Behavioral
- * contracts: the session and send transport are created once per mount and
- * disposed on unmount; `?q=` is replayed into the open stream exactly once;
- * the FE-T3D `bangumiId`/`pointIds` handoff (read defensively from the raw
- * search record) triggers guest planning exactly once, covering both the
- * csv-string and array shapes.
+ * contracts: render is pure (no Session construction, no ports, no stream
+ * opening); the Session is created inside the mount effect and disposed on
+ * unmount; StrictMode's double-mount exercises create → dispose → create
+ * and the SURVIVING Session stays live; the `?q` handoff replays into the
+ * Session's own stream; the FE-T3D `pointIds` handoff visibly lands the
+ * planned stops in the Draft pane; and a bare `/chat` visit renders an
+ * immediately enabled composer (B3 deadlock differential).
  */
 
-import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { StrictMode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatWorkbenchRouteView } from "../../../src/components/workbench/ChatWorkbenchRouteView";
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
@@ -20,86 +23,116 @@ import type { V4RuntimePorts } from "../../../src/platform/ports";
 
 afterEach(cleanup);
 
-function runtimeWith() {
-  const workbench = createMemoryWorkbenchGateway({ draft: DRAFT, authStatus: { status: "signed_out" } });
+function buildHarness(configureDraft = true) {
+  const workbench = createMemoryWorkbenchGateway({ draft: configureDraft ? DRAFT : undefined, authStatus: { status: "signed_out" } });
   const runtime = makeRuntime();
-  return { workbench, ports: { ...runtime.ports, workbench } };
-}
-
-function buildHarness() {
-  const { workbench, ports } = runtimeWith();
-  let session: ItinerarySession | undefined;
+  const ports = { ...runtime.ports, workbench };
+  const sessions: ItinerarySession[] = [];
   const buildPorts = (): V4RuntimePorts => ports;
   const buildSession = (sessionId: string, given: V4RuntimePorts): ItinerarySession => {
-    session = createItinerarySession({ sessionId, ports: given, deviceId: "dev-1" });
+    const session = createItinerarySession({ sessionId, ports: given, deviceId: "dev-1" });
+    sessions.push(session);
     return session;
   };
-  return { workbench, ports, buildPorts, buildSession, sessionOf: () => session };
+  return { workbench, ports, buildPorts, buildSession, sessions };
 }
 
-function renderView(harness: ReturnType<typeof buildHarness>, search: Record<string, unknown>, typed?: { q?: string; session?: string; route?: string }) {
-  return render(
+type Harness = ReturnType<typeof buildHarness>;
+
+function renderView(harness: Harness, raw: Record<string, unknown>, typed?: { q?: string; session?: string }, strict = false) {
+  const element = (
     <ChatWorkbenchRouteView
       search={typed ?? {}}
-      rawSearch={search}
+      rawSearch={raw}
       buildPorts={harness.buildPorts}
       buildSession={harness.buildSession}
       magicLink={() => Promise.resolve()}
-    />,
+    />
   );
+  return render(strict ? <StrictMode>{element}</StrictMode> : element);
 }
 
 async function flush(): Promise<void> {
   await act(async () => { await Promise.resolve(); });
 }
 
-describe("session lifecycle", () => {
-  it("creates one session, renders the workbench, and disposes on unmount", async () => {
+function liveSession(harness: Harness): ItinerarySession {
+  const live = harness.sessions[harness.sessions.length - 1];
+  if (live === undefined) throw new Error("no session was ever created");
+  return live;
+}
+
+describe("lifecycle discipline", () => {
+  it("render is pure: nothing is created before the mount effect flushes", async () => {
+    const harness = buildHarness();
+    const openSpy = vi.spyOn(harness.workbench, "openSessionStream");
+    renderView(harness, {});
+    await flush();
+    expect(openSpy).toHaveBeenCalledTimes(1);
+    expect(document.querySelector("[data-workbench]")).not.toBeNull();
+    liveSession(harness).dispose();
+  });
+
+  it("unmount disposes the Session", async () => {
     const harness = buildHarness();
     const view = renderView(harness, {});
     await flush();
-    expect(document.querySelector("[data-workbench]")).not.toBeNull();
-    const session = harness.sessionOf();
-    expect(session).toBeDefined();
+    const session = liveSession(harness);
     view.unmount();
-    expect(session?.act({ type: "undo" }, "user")).toMatchObject({ type: "rejected", reason: "session_disposed" });
+    expect(session.act({ type: "undo" }, "user")).toMatchObject({ type: "rejected", reason: "session_disposed" });
+  });
+
+  it("StrictMode double-mount leaves a live Session whose act succeeds", async () => {
+    const harness = buildHarness();
+    renderView(harness, {}, undefined, true);
+    await flush();
+    const first = harness.sessions[0];
+    const live = liveSession(harness);
+    expect(harness.sessions.length).toBeGreaterThan(1);
+    expect(first).not.toBe(live);
+    expect(first?.act({ type: "undo" }, "user")).toMatchObject({ type: "rejected", reason: "session_disposed" });
+    expect(live.act({ type: "dismiss_error" }, "user")).toMatchObject({ type: "accepted" });
+    expect(document.querySelector("[data-workbench]")).not.toBeNull();
+    live.dispose();
   });
 
   it("honors the ?session= search param as the session identity", async () => {
     const harness = buildHarness();
     renderView(harness, {}, { session: "saved-session-9" });
     await flush();
-    expect(harness.sessionOf()?.snapshot().sessionId).toBe("saved-session-9");
-    harness.sessionOf()?.dispose();
+    expect(liveSession(harness).snapshot().sessionId).toBe("saved-session-9");
+    liveSession(harness).dispose();
   });
 });
 
-describe("URL handoff replay", () => {
-  it("replays ?q= into the session stream exactly once per mount", async () => {
+describe("handoff replay", () => {
+  it("replays ?q into the Session's own stream", async () => {
     const harness = buildHarness();
     renderView(harness, {}, { q: "Uji half day" });
     await waitFor(() => { expect(harness.workbench.sentMessages).toEqual(["Uji half day"]); });
-    await flush();
-    expect(harness.workbench.sentMessages).toEqual(["Uji half day"]);
-    harness.sessionOf()?.dispose();
+    liveSession(harness).dispose();
   });
 
-  it("plans a guest itinerary for the csv pointIds handoff exactly once", async () => {
-    const harness = buildHarness();
-    const planSpy = vi.spyOn(harness.workbench, "planGuestItinerary");
-    renderView(harness, { pointIds: "point-a, point-b ,, point-c", bangumiId: "bangumi-euphonium" });
-    await waitFor(() => { expect(planSpy).toHaveBeenCalledTimes(1); });
-    expect(planSpy).toHaveBeenCalledExactlyOnceWith({ pointIds: ["point-a", "point-b", "point-c"] });
-    harness.sessionOf()?.dispose();
+  it("the pointIds handoff visibly lands the planned stops in the Draft pane", async () => {
+    const harness = buildHarness(false);
+    renderView(harness, { pointIds: "point-a,point-b", bangumiId: "bangumi-euphonium" });
+    await waitFor(() => {
+      const draft = document.getElementById("workbench-pane-draft");
+      expect(draft?.textContent ?? "").toContain("point-a");
+    });
+    const session = liveSession(harness);
+    expect(session.snapshot().clusters.length).toBeGreaterThan(0);
+    expect(session.snapshot().turnActive).not.toBe(true);
+    session.dispose();
   });
 
   it("accepts the array pointIds shape too", async () => {
-    const harness = buildHarness();
+    const harness = buildHarness(false);
     const planSpy = vi.spyOn(harness.workbench, "planGuestItinerary");
     renderView(harness, { pointIds: ["point-a", "", 7, "point-b"] });
     await waitFor(() => { expect(planSpy).toHaveBeenCalledTimes(1); });
     expect(planSpy).toHaveBeenCalledExactlyOnceWith({ pointIds: ["point-a", "point-b"] });
-    harness.sessionOf()?.dispose();
+    liveSession(harness).dispose();
   });
 
   it("fires no handoff at all for a bare visit", async () => {
@@ -109,60 +142,42 @@ describe("URL handoff replay", () => {
     await flush();
     expect(planSpy).not.toHaveBeenCalled();
     expect(harness.workbench.sentMessages).toEqual([]);
-    harness.sessionOf()?.dispose();
-  });
-});
-
-describe("send transport resilience", () => {
-  it("a send opens the lazily created transport and relays the text", async () => {
-    const harness = buildHarness();
-    renderView(harness, {}, { q: "Uji half day" });
-    await flush();
-    await waitFor(() => { expect(harness.workbench.sentMessages.length).toBe(1); });
-    expect(harness.workbench.sentMessages[0]).toBe("Uji half day");
+    liveSession(harness).dispose();
   });
 
-  it("a failing openSessionStream resets the transport so a retry re-opens", async () => {
+  it("the handoff replays only once across prop updates", async () => {
     const harness = buildHarness();
-    const original = harness.workbench.openSessionStream.bind(harness.workbench);
-    const flaky = Object.create(harness.workbench, {
-      openSessionStream: {
-        value: (sessionId: string, signal?: AbortSignal) => {
-          void sessionId; void signal;
-          return Promise.reject(new Error("offline"));
-        },
-      },
-    }) as typeof harness.workbench;
-    const ports = { ...harness.ports, workbench: flaky };
-    const buildPorts = (): V4RuntimePorts => ports;
-    render(
-      <ChatWorkbenchRouteView search={{ q: "retry me" }} rawSearch={{}} buildPorts={buildPorts} buildSession={harness.buildSession} magicLink={() => Promise.resolve()} />,
-    );
-    await flush();
-    expect(harness.workbench.sentMessages.length).toBe(0);
-    void original;
-  });
-
-  it("screenshot attachments reach the recognition port through the file picker", async () => {
-    const harness = buildHarness();
-    const recognizeSpy = vi.spyOn(harness.workbench, "recognizeScreenshots");
-    renderView(harness, {});
-    await flush();
-    const input = document.querySelector("input[type='file']");
-    if (!(input instanceof HTMLInputElement)) throw new Error("file input missing");
-    fireEvent.change(input, { target: { files: [new File(["x"], "scene.png", { type: "image/png" })] } });
-    await waitFor(() => { expect(recognizeSpy).toHaveBeenCalled(); });
-  });
-
-  it("the handoff effect replays only once across prop updates", async () => {
-    const harness = buildHarness();
-    const typed = { q: "once please" };
-    const view = renderView(harness, {}, typed);
+    const view = renderView(harness, {}, { q: "once please" });
     await waitFor(() => { expect(harness.workbench.sentMessages.length).toBe(1); });
     view.rerender(
       <ChatWorkbenchRouteView search={{ q: "once please" }} rawSearch={{}} buildPorts={harness.buildPorts} buildSession={harness.buildSession} magicLink={() => Promise.resolve()} />,
     );
     await flush();
-    expect(harness.workbench.sentMessages.length).toBe(1);
+    expect(harness.workbench.sentMessages).toEqual(["once please"]);
+    liveSession(harness).dispose();
+  });
+});
+
+describe("B3 fresh-visit composer posture", () => {
+  it("a bare /chat renders an immediately enabled composer — no recognizing deadlock", async () => {
+    const harness = buildHarness();
+    renderView(harness, {});
+    await flush();
+    const input = screen.getAllByRole("textbox", { name: "Ask the fox" })[0] as HTMLTextAreaElement;
+    expect(input.disabled).toBe(false);
+    expect(liveSession(harness).snapshot().stage).toBe("idle");
+    liveSession(harness).dispose();
+  });
+
+  it("screenshot attachments reach recognition through the file picker", async () => {
+    const harness = buildHarness();
+    const recognizeSpy = vi.spyOn(harness.workbench, "recognizeScreenshots");
+    renderView(harness, {});
+    await flush();
+    const picker = document.querySelector("input[type='file']");
+    if (!(picker instanceof HTMLInputElement)) throw new Error("file input missing");
+    fireEvent.change(picker, { target: { files: [new File(["x"], "scene.png", { type: "image/png" })] } });
+    await waitFor(() => { expect(recognizeSpy).toHaveBeenCalled(); });
+    liveSession(harness).dispose();
   });
 });

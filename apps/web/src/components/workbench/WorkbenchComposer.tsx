@@ -55,7 +55,7 @@ function inputProps(copy: WorkbenchCopy, draft: string, disabled: boolean, setDr
 }
 
 function ComposerInput({ copy, draft, disabled, setDraft, submit }: Readonly<{ copy: WorkbenchCopy; draft: string; disabled: boolean; setDraft: (next: string) => void; submit: () => void }>) {
-  const classes = "v4-focus-ring max-h-32 w-full resize-y rounded-xl border border-hairline bg-surface px-4 py-3 text-body text-ink placeholder:text-ink-secondary disabled:cursor-not-allowed disabled:opacity-50";
+  const classes = "v4-focus-ring max-h-32 w-full resize-none rounded-xl border border-hairline bg-surface px-4 py-3 text-body text-ink placeholder:text-ink-secondary disabled:cursor-not-allowed disabled:opacity-50";
   return <textarea {...inputProps(copy, draft, disabled, setDraft, submit)} className={classes} />;
 }
 
@@ -64,7 +64,7 @@ function PickerInput({ pickerRef, onAttachScreenshots }: Readonly<{ pickerRef: R
 }
 
 function AttachButton({ copy, disabled, onPress }: Readonly<{ copy: WorkbenchCopy; disabled: boolean; onPress: () => void }>) {
-  return <Button variant="icon" disabled={disabled} aria-label={copy.attachLabel} onClick={onPress} className="min-h-11 min-w-11"><span aria-hidden="true">⊕</span></Button>;
+  return <Button variant="icon" disabled={disabled} aria-label={copy.attachLabel} onClick={onPress} className="min-h-11 min-w-11 border-separator"><span aria-hidden="true">⊕</span></Button>;
 }
 
 function AttachControl({ copy, disabled, onAttachScreenshots }: Readonly<{ copy: WorkbenchCopy; disabled: boolean; onAttachScreenshots: (files: readonly File[]) => void }>) {

@@ -28,12 +28,24 @@ import type {
   ItinerarySessionView,
   PointClusterView,
   SessionSubscriber,
+  SessionTurnIntent,
   StageSeed,
 } from "./contract";
 import { curateClusters } from "./curation";
 import { AGENT_GUARD_REASON, isAgentBlocked } from "./guardrail";
 
 const MAX_VISIBLE_MICRO_BLOCKS = 50;
+/** The edge worker's per-screenshot byte budget (workers/api session-stream);
+ * validated client-side so an oversized pick fails fast instead of round-tripping. */
+const SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
+const SCREENSHOT_IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
+
+function screenshotRefusal(files: readonly Blob[]): string | undefined {
+  if (files.length === 0) return "files_required";
+  const invalid = files.find((file) => !SCREENSHOT_IMAGE_TYPES.includes(file.type) || file.size === 0 || file.size > SCREENSHOT_MAX_BYTES);
+  if (invalid === undefined) return undefined;
+  return invalid.size > SCREENSHOT_MAX_BYTES ? "file_too_large" : "unsupported_file";
+}
 
 /** Inputs the host supplies when creating one Session runtime. */
 export interface ItinerarySessionDeps {
@@ -63,7 +75,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private readonly deps: ItinerarySessionDeps;
   private readonly ports: V4RuntimePorts;
   private readonly now: () => number;
-  private readonly deviceId: string;
+  readonly deviceId: string;
   private readonly createdAt: string;
   private readonly subscribers = new Set<SessionSubscriber>();
   private readonly abort = new AbortController();
@@ -71,6 +83,10 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private view: ItinerarySessionView;
   private disposed = false;
   private transport: SessionStreamTransport | undefined;
+  /* Resolves once the stream attach settles — `undefined` when the open
+   * failed. Never rejects: the failure already surfaced through `setError`,
+   * and the send verbs read it as `stream_unavailable` instead. */
+  private transportReady: Promise<SessionStreamTransport | undefined> = Promise.resolve(undefined);
   private undoTimer: ReturnType<typeof setTimeout> | undefined;
   private undoState: UndoState | undefined;
   private savePromise: Promise<void> | undefined;
@@ -105,6 +121,9 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return this.view;
   }
 
+  query(query: Extract<ItineraryQuery, { type: "total_point_count" }>): Extract<ItineraryQueryResult, { type: "count" }>;
+  query(query: Extract<ItineraryQuery, { type: "cluster_of_point" }>): Extract<ItineraryQueryResult, { type: "cluster" | "not_found" }>;
+  query(query: Extract<ItineraryQuery, { type: "swap_candidates" }>): Extract<ItineraryQueryResult, { type: "candidates" | "not_found" }>;
   query(query: ItineraryQuery): ItineraryQueryResult {
     if (query.type === "cluster_of_point") return this.clusterContaining(query.pointId);
     if (query.type === "swap_candidates") return this.candidatesFor(query.groupId);
@@ -118,7 +137,75 @@ class ItinerarySessionRuntime implements ItinerarySession {
     if (command.type === "undo") return this.undo(command, origin);
     if (command.type === "answer_clarification") return this.answerClarification(command, origin);
     if (command.type === "save_route") return this.saveRoute(command, origin);
-    return this.dismissError(command, origin);
+    /* Forged payloads bypass the static union, so the runtime comparison
+     * must not narrow away: an unknown command type is rejected fail-closed
+     * rather than falling through to a silent dismiss. */
+    if ((command.type as string) === "dismiss_error") return this.dismissError(command, origin);
+    return rejected(command, "unknown_command");
+  }
+
+  async sendMessage(text: string, origin: CommandOrigin): Promise<DispatchResult> {
+    const intent: SessionTurnIntent = { type: "send_message", text };
+    const gate = this.turnGate(intent, text.trim() === "" ? "message_required" : undefined);
+    if (gate !== undefined) return gate;
+    this.beginTurn("recognizing");
+    return this.deliverMessage(intent, text, origin);
+  }
+
+  async planPoints(pointIds: readonly string[], origin: CommandOrigin): Promise<DispatchResult> {
+    const intent: SessionTurnIntent = { type: "plan_points", pointIds };
+    const gate = this.turnGate(intent, pointIds.length === 0 ? "points_required" : undefined);
+    if (gate !== undefined) return gate;
+    this.beginTurn("planning");
+    return this.deliverPlan(intent, pointIds, origin);
+  }
+
+  async recognizeScreenshots(files: readonly Blob[], origin: CommandOrigin): Promise<DispatchResult> {
+    const intent: SessionTurnIntent = { type: "recognize_screenshots", fileCount: files.length };
+    const gate = this.turnGate(intent, screenshotRefusal(files));
+    if (gate !== undefined) return gate;
+    this.beginTurn("recognizing");
+    return this.deliverRecognition(intent, files, origin);
+  }
+
+  /* The synchronous entry conditions of every turn verb, shared: disposal,
+   * one-turn-at-a-time, and the verb's own validation refusal. */
+  private turnGate(intent: SessionTurnIntent, validation: string | undefined): DispatchResult | undefined {
+    if (this.disposed) return rejected(intent, "session_disposed");
+    if (this.view.turnActive === true) return rejected(intent, "turn_in_flight");
+    if (validation !== undefined) return rejected(intent, validation);
+    return undefined;
+  }
+
+  private async deliverMessage(intent: SessionTurnIntent, text: string, origin: CommandOrigin): Promise<DispatchResult> {
+    const transport = await this.transportReady;
+    if (this.disposed || transport === undefined) return this.failTurn(intent, "upstream_unavailable");
+    try {
+      await transport.send(text);
+    } catch {
+      return this.failTurn(intent, "upstream_unavailable");
+    }
+    return this.accepted(intent, origin);
+  }
+
+  private async deliverPlan(intent: SessionTurnIntent, pointIds: readonly string[], origin: CommandOrigin): Promise<DispatchResult> {
+    try {
+      this.applyDraft(await this.ports.workbench.planGuestItinerary({ pointIds: [...pointIds] }));
+    } catch {
+      return this.failTurn(intent, "upstream_unavailable");
+    }
+    return this.accepted(intent, origin);
+  }
+
+  private async deliverRecognition(intent: SessionTurnIntent, files: readonly Blob[], origin: CommandOrigin): Promise<DispatchResult> {
+    try {
+      const result = await this.ports.workbench.recognizeScreenshots(files);
+      this.commit({ recognizedCandidates: result.candidates });
+      this.endTurn();
+    } catch {
+      return this.failTurn(intent, "upstream_unavailable");
+    }
+    return this.accepted(intent, origin);
   }
 
   subscribe(subscriber: SessionSubscriber): () => void {
@@ -373,7 +460,20 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const opening = provided === undefined
       ? this.ports.workbench.openSessionStream(this.deps.sessionId, this.abort.signal)
       : Promise.resolve(provided);
-    void opening.then((transport) => { this.attach(transport); }, () => { if (!this.disposed) this.setError("upstream_unavailable"); });
+    this.transportReady = opening.then((transport) => this.attachAndResolve(transport), () => {
+      this.failStreamOpen();
+      return undefined;
+    });
+  }
+
+  private attachAndResolve(transport: SessionStreamTransport): SessionStreamTransport {
+    this.attach(transport);
+    return transport;
+  }
+
+  private failStreamOpen(): undefined {
+    if (!this.disposed) this.setError("upstream_unavailable");
+    return undefined;
   }
 
   private attach(transport: SessionStreamTransport): void {
@@ -416,7 +516,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const seed: StageSeed = { sessionId: this.view.sessionId, draftId: draft.draftId, clusters, totalPointCount };
     this.draftId = draft.draftId;
     this.syncConfirmedAnchors(clusters);
-    this.commit({ stage: "settled", seed, clusters });
+    this.commit({ stage: "settled", seed, clusters, turnActive: false });
     void this.persistDraft(clusters);
   }
 
@@ -426,12 +526,12 @@ class ItinerarySessionRuntime implements ItinerarySession {
   }
 
   private applyError(code: Extract<ItinerarySessionView["error"], string>): void {
-    this.commit({ error: code });
+    this.commit({ error: code, turnActive: false });
     this.transport?.close();
   }
 
   private setError(code: "upstream_unavailable"): void {
-    this.commit({ error: code });
+    this.commit({ error: code, turnActive: false });
   }
 
   private clusterContaining(pointId: string): ItineraryQueryResult {
@@ -500,18 +600,31 @@ class ItinerarySessionRuntime implements ItinerarySession {
     if (this.activeWrite?.generation === generation) this.activeWrite = undefined;
   }
 
+  private beginTurn(stage: "recognizing" | "planning"): void {
+    this.commit({ stage, turnActive: true, error: undefined });
+  }
+
+  private endTurn(): void {
+    if (this.view.turnActive) this.commit({ turnActive: false });
+  }
+
+  private failTurn(intent: SessionTurnIntent, errorCode: "upstream_unavailable"): DispatchResult {
+    this.commit({ turnActive: false, error: errorCode });
+    return rejected(intent, errorCode);
+  }
+
   private commit(patch: Partial<Omit<ItinerarySessionView, "revision">>): void {
     if (this.disposed) return;
     this.view = { ...this.view, ...patch, revision: this.view.revision + 1 };
     for (const subscriber of [...this.subscribers]) subscriber(this.view);
   }
 
-  private accepted(command: ItineraryCommand, origin: CommandOrigin): DispatchResult {
+  private accepted(command: ItineraryCommand | SessionTurnIntent, origin: CommandOrigin): DispatchResult {
     return { type: "accepted", command, origin, revision: this.view.revision };
   }
 }
 
-function rejected(command: ItineraryCommand, reason: string): DispatchResult {
+function rejected(command: ItineraryCommand | SessionTurnIntent, reason: string): DispatchResult {
   return { type: "rejected", command, reason };
 }
 
@@ -529,8 +642,8 @@ function initialSeed(seed: StageSeed | undefined): StageSeed | undefined {
 }
 
 function initialView(sessionId: string, seed: StageSeed | undefined): ItinerarySessionView {
-  const stage: ItinerarySessionView["stage"] = seed === undefined ? "recognizing" : "curating";
-  const base = { sessionId, stage, seed, clusters: seed?.clusters ?? [], microBlocks: [], error: undefined, undoAvailableUntil: undefined };
+  const stage: ItinerarySessionView["stage"] = seed === undefined ? "idle" : "curating";
+  const base = { sessionId, stage, seed, clusters: seed?.clusters ?? [], microBlocks: [], recognizedCandidates: [], error: undefined, undoAvailableUntil: undefined, turnActive: false };
   return { ...base, revision: 0 };
 }
 

@@ -1,21 +1,23 @@
 /**
  * `ChatWorkbench` stories — zero-mock: the immutable session view is a
  * fixture and every verb is a `fn()` spy, while a tiny state harness plays
- * the host for the interactive selection/pane sync. The gallery covers all
+ * the host for the interactive selection/pane sync. The gallery covers the
  * 8 states (rest / hover / active / focus / disabled / loading / error /
- * empty), inline Tier-2 micro-blocks, the open `DeferredAuthDrawer`, and
- * the multi-pane selection sync, on the fixed-height canvas the pixel
- * baselines are taken from.
+ * empty) plus the drawer and the guidance strip, on the fixed-height
+ * canvas the pixel baselines are taken from. Every play assertion is
+ * viewport-independent: jsdom never applies CSS visibility, so anything
+ * gated on the real viewport would be a false test.
  */
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, fn, userEvent, within } from "storybook/test";
+import { expect, fn, within } from "storybook/test";
 import { useState } from "react";
 import { ChatWorkbench, type ChatWorkbenchProps, type WorkbenchPane } from "./ChatWorkbench";
 import { FoxGuidance } from "./FoxGuidance";
 import { DeferredAuthDrawer } from "../../features/deferred-auth/DeferredAuthDrawer";
-import { workbenchCopyFor, workbenchLocaleOf } from "./workbench-copy";
-import { KEIHAN_UJI_STATION, UJI_BRIDGE, sessionViewOf } from "../../features/pilgrimage-stage/stories-fixtures";
+import { workbenchCopyFor, workbenchLocaleOf, deferredAuthLabelsFor } from "./workbench-copy";
+import { sessionViewOf } from "../../features/pilgrimage-stage/stories-fixtures";
+import { showcaseMessages, showcaseView } from "./stories-fixtures";
 
 const meta = {
   title: "Washi/Workbench/ChatWorkbench",
@@ -26,24 +28,24 @@ const meta = {
 export default meta;
 type Story = StoryObj<typeof meta>;
 
-function spyVerbs(): Pick<ChatWorkbenchProps, "onPaneChange" | "onCommand" | "onSendMessage" | "onAttachScreenshots" | "onSelectPoint" | "onSelectChoice"> {
+export function spyVerbs(): Pick<ChatWorkbenchProps, "onPaneChange" | "onCommand" | "onSendMessage" | "onAttachScreenshots" | "onSelectPoint" | "onSelectChoice"> {
   return { onPaneChange: fn(), onCommand: fn(), onSendMessage: fn(), onAttachScreenshots: fn(), onSelectPoint: fn(), onSelectChoice: fn() };
 }
 
-function baseArgs(overrides?: Partial<ChatWorkbenchProps>): ChatWorkbenchProps {
+export function baseArgs(overrides?: Partial<ChatWorkbenchProps>): ChatWorkbenchProps {
   const fixture = {
-    copy: workbenchCopyFor("en"), view: sessionViewOf(), guidance: "guidanceDraftReady" as const, activePane: "conversation" as const,
-    messages: [{ id: "t-1", role: "user" as const, text: "Uji half day, please" }],
+    copy: workbenchCopyFor("en"), view: showcaseView(), guidance: "guidanceDraftReady" as const, activePane: "conversation" as const,
+    messages: showcaseMessages(),
   };
   return { ...fixture, ...spyVerbs(), ...overrides };
 }
 
-function renderWorkbench(args: ChatWorkbenchProps, context: { globals: unknown }) {
+export function renderWorkbench(args: ChatWorkbenchProps, context: { globals: unknown }) {
   const copy = workbenchCopyFor(workbenchLocaleOf(context.globals));
   return <div className="h-[720px]"><ChatWorkbench {...args} copy={copy} /></div>;
 }
 
-function StatefulHarness({ args, globals }: Readonly<{ args: ChatWorkbenchProps; globals: unknown }>) {
+export function StatefulHarness({ args, globals }: Readonly<{ args: ChatWorkbenchProps; globals: unknown }>) {
   const [pane, setPane] = useState<WorkbenchPane>(args.activePane);
   const [selected, setSelected] = useState<string | undefined>(args.selectedPointId);
   const copy = workbenchCopyFor(workbenchLocaleOf(globals));
@@ -58,15 +60,11 @@ function harnessVerbs(args: ChatWorkbenchProps, setPane: (pane: WorkbenchPane) =
   };
 }
 
-function renderWithState(args: ChatWorkbenchProps, context: { globals: unknown }) {
+export function renderWithState(args: ChatWorkbenchProps, context: { globals: unknown }) {
   return <StatefulHarness args={args} globals={context.globals} />;
 }
 
-function clarifyMicroBlock() {
-  return { kind: "ClarifyChoiceChips" as const, question: "Half day or full day?", choices: [{ id: "half", label: "Half day" }, { id: "full", label: "Full day" }] };
-}
-
-function firstOf(nodes: HTMLElement[]): HTMLElement {
+export function firstOf(nodes: HTMLElement[]): HTMLElement {
   const first = nodes[0];
   if (first === undefined) throw new Error("expected at least one element");
   return first;
@@ -76,12 +74,8 @@ export const Rest: Story = {
   args: baseArgs(),
   render: renderWorkbench,
   play: async ({ canvasElement }) => {
-    await expect((await within(canvasElement).findAllByRole("region")).length).toBeGreaterThanOrEqual(3);
-    /* The tab switcher is mobile-only chrome: below lg it replaces the pane
-     * row, so the assertion follows the real viewport instead of a guess. */
-    if (window.matchMedia("(width < 64rem)").matches) {
-      await within(canvasElement).findByRole("tablist");
-    }
+    await expect((await within(canvasElement).findAllByRole("tabpanel")).length).toBe(3);
+    await within(canvasElement).findAllByRole("log");
   },
 };
 
@@ -105,12 +99,14 @@ export const Disabled: Story = {
   render: renderWorkbench,
   play: async ({ canvasElement, globals }) => {
     const copy = workbenchCopyFor(workbenchLocaleOf(globals));
-    await expect(within(canvasElement).getAllByRole("button", { name: copy.sendLabel }).length).toBeGreaterThan(0);
+    for (const button of within(canvasElement).getAllByRole("button", { name: copy.sendLabel })) {
+      await expect(button).toBeDisabled();
+    }
   },
 };
 
 export const Loading: Story = {
-  args: baseArgs({ view: sessionViewOf({ stage: "recognizing", clusters: [] }), messages: [], guidance: "guidanceRecognizing", busy: true }),
+  args: baseArgs({ view: sessionViewOf({ stage: "recognizing", clusters: [], turnActive: true }), messages: [], guidance: "guidanceRecognizing", busy: true }),
   render: renderWorkbench,
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getAllByRole("status").length).toBeGreaterThan(0);
@@ -120,45 +116,29 @@ export const Loading: Story = {
 export const ErrorState: Story = {
   args: baseArgs({ view: sessionViewOf({ error: "upstream_unavailable" }), guidance: "guidanceError" }),
   render: renderWorkbench,
-  play: async ({ canvasElement }) => {
-    await expect((await within(canvasElement).findAllByRole("alert")).length).toBeGreaterThan(0);
+  play: async ({ canvasElement, globals }) => {
+    const copy = workbenchCopyFor(workbenchLocaleOf(globals));
+    await expect((await within(canvasElement).findAllByText(copy.guidanceError)).length).toBeGreaterThan(0);
   },
 };
 
 export const Empty: Story = {
-  args: baseArgs({ view: sessionViewOf({ clusters: [], stage: "settled" }), messages: [], guidance: "guidanceIdle" }),
+  args: baseArgs({ view: sessionViewOf({ clusters: [], stage: "idle" }), messages: [], guidance: "guidanceIdle" }),
   render: renderWorkbench,
   play: async ({ canvasElement, globals }) => {
     const copy = workbenchCopyFor(workbenchLocaleOf(globals));
     await expect(within(canvasElement).getAllByText(copy.emptyConversationTitle).length).toBeGreaterThan(0);
-  },
-};
-
-export const InlineMicroBlocks: Story = {
-  args: baseArgs({ view: sessionViewOf({ microBlocks: [clarifyMicroBlock()] }) }),
-  render: renderWithState,
-  play: async ({ canvasElement, args }) => {
-    await userEvent.click(firstOf(within(canvasElement).getAllByRole("button", { name: "Half day" })));
-    await expect(args.onSelectChoice).toHaveBeenCalledWith("half");
-  },
-};
-
-export const SelectionSync: Story = {
-  args: baseArgs({ selectedPointId: UJI_BRIDGE.id }),
-  render: renderWithState,
-  play: async ({ canvasElement, args }) => {
-    await expect((await within(canvasElement).findAllByRole("button", { pressed: true })).length).toBeGreaterThan(0);
-    const station = await within(canvasElement).findAllByRole("button", { name: new RegExp(KEIHAN_UJI_STATION.name, "u") });
-    await userEvent.click(firstOf(station));
-    await expect(args.onSelectPoint).toHaveBeenCalledWith(KEIHAN_UJI_STATION.id);
+    const input = firstOf(within(canvasElement).getAllByRole("textbox", { name: copy.promptLabel }));
+    await expect(input).toBeEnabled();
   },
 };
 
 function drawerOverlay(args: ChatWorkbenchProps, context: { globals: unknown }) {
+  const locale = workbenchLocaleOf(context.globals);
   return (
     <div className="h-[720px]">
       {renderWorkbench(args, context)}
-      <DeferredAuthDrawer open onOpenChange={fn()} routeTitle="宇治の巡礼" authStatus={{ status: "signed_out" }} onSendMagicLink={() => Promise.resolve()} onClaimGuestDraft={() => Promise.resolve()} />
+      <DeferredAuthDrawer open onOpenChange={fn()} routeTitle="宇治の巡礼" authStatus={{ status: "signed_out" }} labels={deferredAuthLabelsFor(locale)} onSendMagicLink={() => Promise.resolve()} onClaimGuestDraft={() => Promise.resolve()} />
     </div>
   );
 }
@@ -184,18 +164,5 @@ export const GuidanceStrip: Story = {
   },
   play: async ({ canvasElement }) => {
     await expect(within(canvasElement).getAllByRole("status").length).toBe(4);
-  },
-};
-
-export const Mobile375: Story = {
-  args: baseArgs(),
-  parameters: { viewport: { value: "375iphone", isRotated: false } },
-  render: renderWithState,
-  play: async ({ canvasElement, args, globals }) => {
-    const copy = workbenchCopyFor(workbenchLocaleOf(globals));
-    const narrow = window.matchMedia("(width < 64rem)").matches;
-    if (!narrow) return;
-    await userEvent.click(await within(canvasElement).findByRole("tab", { name: copy.draftTab }));
-    await expect(args.onPaneChange).toHaveBeenCalledWith("draft", expect.anything());
   },
 };

@@ -35,7 +35,6 @@ export type ChatWorkbenchProps = Readonly<{
   activePane: WorkbenchPane;
   onPaneChange: (pane: WorkbenchPane, source: unknown) => void;
   selectedPointId?: string;
-  saving?: boolean;
   busy?: boolean;
   onCommand: (command: ItineraryCommand) => void;
   onSendMessage: (text: string) => void;
@@ -73,8 +72,8 @@ function ConversationBody({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   return (
     <>
       <FoxGuidance guidance={props.guidance} copy={copy} className="border-b border-separator" />
-      <ChatTranscript copy={copy} messages={messages} microBlocks={view.microBlocks} disabled={busy} onSelectChoice={props.onSelectChoice} className="grow" />
-      <WorkbenchComposer copy={copy} busy={busy} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="border-t border-separator px-4 py-3" />
+      <ChatTranscript copy={copy} messages={messages} microBlocks={view.microBlocks} disabled={busy} onSelectChoice={props.onSelectChoice} className="min-h-0 flex-1" />
+      <WorkbenchComposer copy={copy} busy={busy} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 border-t border-separator px-4 py-3" />
     </>
   );
 }
@@ -97,9 +96,17 @@ function mapCanvasProps(props: ChatWorkbenchProps) {
   };
 }
 
+/* The map pane breathes: `p-4` keeps the canvas off the viewport edge, and
+ * the canvas fills the remaining column. The canvas itself is a vertical
+ * stack in the workbench — the map above the accessible list — which the
+ * arbitrary variants assert without touching the closed Tier-1 surface; a
+ * collapsed map strip would crush the schematic preview, so the region
+ * keeps its 192px floor in the stacked posture. */
+const MAP_STACK_CLASSES = "min-h-0 flex-1 sm:flex-col [&>nav]:sm:border-l-0 [&>nav]:sm:border-t [&>nav]:max-h-56";
+
 function MapBody({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  if (props.mapSlot !== undefined && props.mapSlot !== null) return <div className="relative min-h-0 grow">{props.mapSlot}</div>;
-  return <PointMapCanvas {...mapCanvasProps(props)} className="min-h-0 grow rounded-none border-0" />;
+  if (props.mapSlot !== undefined && props.mapSlot !== null) return <div className="relative min-h-0 flex-1 p-4">{props.mapSlot}</div>;
+  return <div className="flex min-h-0 flex-1 flex-col p-4"><PointMapCanvas {...mapCanvasProps(props)} className={MAP_STACK_CLASSES} /></div>;
 }
 
 function paneBody(props: ChatWorkbenchProps, pane: WorkbenchPane) {
@@ -110,7 +117,7 @@ function paneBody(props: ChatWorkbenchProps, pane: WorkbenchPane) {
 
 function paneSwitcherTab(copy: WorkbenchCopy, pane: WorkbenchPane) {
   return (
-    <TabsTab key={pane} value={pane} className="ui-tap v4-focus-ring flex-1 px-4 py-2 text-body text-ink data-selected:border-b-2 data-selected:border-inari data-selected:font-medium">
+    <TabsTab key={pane} value={pane} id={`workbench-tab-${pane}`} aria-controls={PANE_IDS[pane]} className="ui-tap v4-focus-ring flex-1 px-4 py-2 text-body text-ink data-selected:border-b-2 data-selected:border-inari data-selected:font-medium">
       {paneTabLabel(copy, pane)}
     </TabsTab>
   );
@@ -135,6 +142,15 @@ function PaneSwitcher({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   return <SwitcherTabs copy={props.copy} value={props.activePane} onValueChange={onValueChange} />;
 }
 
+/* Pane grounds follow the v4 surface hierarchy: the conversation is the
+ * card surface, the draft and map float on the recessed subtle — in dark
+ * appearance the floor alone reads pitch-black, which the warm sumi
+ * surfaces correct. */
+function paneGroundClass(pane: WorkbenchPane): string {
+  if (pane === "conversation") return "bg-surface";
+  return "bg-surface-subtle";
+}
+
 function paneDesktopClass(pane: WorkbenchPane): string {
   if (pane === "conversation") return "";
   return "lg:border-l lg:border-separator";
@@ -147,14 +163,21 @@ function paneDesktopClass(pane: WorkbenchPane): string {
  * one pane and the others drop out of the render tree through the hidden
  * arm. There is exactly one composer, one transcript and one map canvas in
  * the document, so ids, landmarks and keyboard focus never duplicate. */
+/* The mobile container is a flex column, so the visible pane must claim the
+ * free column space (`flex-1`): without it the pane heights collapse to
+ * their content and the composer floats mid-viewport above a dead void.
+ * In the desktop grid `flex` is inert — grid items are not flex items. */
 function paneVisibility(props: ChatWorkbenchProps, pane: WorkbenchPane): string {
   const mobile = props.activePane === pane ? "max-lg:flex max-lg:flex-col" : "max-lg:hidden";
-  return cn(mobile, "lg:flex lg:flex-col", paneDesktopClass(pane));
+  return cn(mobile, "flex-1 lg:flex lg:flex-col", paneDesktopClass(pane), paneGroundClass(pane));
 }
 
+/* Each pane is the tabpanel of its switcher tab: `aria-labelledby` names it
+ * after the tab and `aria-label` keeps the distinct landmark label the
+ * mobile-collapsed panes need even when the tab is hidden on desktop. */
 function PaneRegion({ pane, props }: Readonly<{ pane: WorkbenchPane; props: ChatWorkbenchProps }>) {
   return (
-    <section id={PANE_IDS[pane]} aria-label={paneAriaLabel(props.copy, pane)} className={cn("min-h-0 min-w-0 overflow-hidden", paneVisibility(props, pane))}>
+    <section id={PANE_IDS[pane]} role="tabpanel" aria-labelledby={`workbench-tab-${pane}`} aria-label={paneAriaLabel(props.copy, pane)} className={cn("min-h-0 min-w-0 overflow-hidden", paneVisibility(props, pane))}>
       {paneBody(props, pane)}
     </section>
   );
@@ -167,7 +190,7 @@ function WorkbenchPanes({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
 
 export function ChatWorkbench(props: ChatWorkbenchProps) {
   return (
-    <div data-workbench="" className={cn("flex h-full min-h-0 flex-col overflow-hidden bg-washi", props.className)}>
+    <div data-workbench="" className={cn("flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden bg-washi text-ink", props.className)}>
       <PaneSwitcher props={props} />
       <WorkbenchPanes props={props} />
     </div>

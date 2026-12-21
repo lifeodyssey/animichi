@@ -1,74 +1,46 @@
 /**
  * @vitest-environment jsdom
  *
- * SUT: `AgentBridgeHost` cross-pane interactions and the agent bridge
- * verbs. Behavioral contracts: selecting a Point in the map pane highlights
- * both panes; clarification chips dispatch `answer_clarification` into the
- * live Session; the remaining bridge verbs (selectPoint, sendMessage,
- * answerClarification, dismissError, swap edge rejection) round-trip; and
- * the claim completion inside the drawer resumes a deferred guest save.
+ * SUT: `AgentBridgeHost` cross-pane interactions. Behavioral contracts:
+ * selecting a Point in the map pane highlights the synchronized draft
+ * selection; the mobile tab switcher swaps the visible pane inside the
+ * live host; a clarify chip dispatches an agent-traceable
+ * `answer_clarification` into the live Session; and the composer send
+ * path appends the visitor turn AND forwards the text into the Session's
+ * own stream.
  */
 
-import { act, cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AgentBridgeHost, type WorkbenchAgentBridge, type WorkbenchSendPorts } from "../../../src/components/workbench/AgentBridgeHost";
-import { workbenchCopyFor } from "../../../src/components/workbench/workbench-copy";
-import { createItinerarySession } from "../../../src/features/itinerary-session/session";
-import { createMemoryWorkbenchGateway, type MemoryWorkbenchGateway } from "../../../src/platform/workbench/memory";
-import { DRAFT, POINT_B, SEED, makeRuntime } from "../itinerary-session/fixtures";
+import type { SessionStreamPartV2 } from "@animichi/contract";
+import { firstOf, flush, renderHost } from "./host-harness";
 
 afterEach(cleanup);
 
-const SEND: WorkbenchSendPorts = {
-  sendMessage: () => Promise.resolve(),
-  attachScreenshots: () => Promise.resolve(),
-};
+const CLARIFY_PARTS: readonly SessionStreamPartV2[] = [
+  { type: "micro_block", block: { kind: "ClarifyChoiceChips", question: "Which day?", choices: [{ id: "sat", label: "Saturday" }, { id: "sun", label: "Sunday" }] } },
+];
 
-function harness(auth: { status: "signed_out" } | { status: "signed_in"; accountId: string } = { status: "signed_in", accountId: "u1" }) {
-  const workbench: MemoryWorkbenchGateway = createMemoryWorkbenchGateway({ draft: DRAFT, authStatus: auth });
-  const runtime = makeRuntime();
-  const ports = { ...runtime.ports, workbench };
-  const session = createItinerarySession({ sessionId: "s-1", ports, seed: SEED, deviceId: "dev-1" });
-  const capture: { current: WorkbenchAgentBridge | undefined } = { current: undefined };
-  const rendered = render(
-    <AgentBridgeHost
-      copy={workbenchCopyFor("en")}
-      session={session}
-      ports={ports}
-      send={SEND}
-      magicLink={() => Promise.resolve()}
-      onBridgeReady={(bridge) => { capture.current = bridge; }}
-    />,
-  );
-  return { session, workbench, capture, rendered };
+function mustPointButton(pane: HTMLElement | null, name: string): HTMLElement {
+  const buttons = Array.from(pane?.querySelectorAll("button") ?? []);
+  const hit = buttons.find((button) => button.textContent.includes(name));
+  if (hit === undefined) throw new Error(`no button labelled ${name} in the map pane`);
+  return hit;
 }
 
-async function flush(): Promise<void> {
-  await act(async () => { await Promise.resolve(); });
-}
-
-function firstOf(nodes: HTMLElement[]): HTMLElement {
-  const first = nodes[0];
-  if (first === undefined) throw new Error("expected at least one element");
-  return first;
-}
-
-describe("cross-pane selection and clarification", () => {
+describe("cross-pane selection and the mobile switcher", () => {
   it("selecting a Point in the map accessible list highlights the draft row", async () => {
-    const { session } = harness();
+    const { session } = renderHost();
     await flush();
-    const mobileMap = document.getElementById("workbench-pane-map");
-    const buttons = mobileMap?.querySelectorAll("button") ?? [];
-    const pointButton = Array.from(buttons).find((button) => button.textContent.includes("Point B"));
-    expect(pointButton).toBeDefined();
-    if (pointButton !== undefined) await userEvent.click(pointButton);
+    const mapPane = document.getElementById("workbench-pane-map");
+    await userEvent.click(mustPointButton(mapPane, "Point B"));
     expect(document.querySelectorAll("[aria-current='location']").length).toBeGreaterThan(0);
     session.dispose();
   });
 
   it("the Draft tab switches the mobile pane inside the live host", async () => {
-    const { session } = harness();
+    const { session } = renderHost();
     await flush();
     await userEvent.click(firstOf(screen.getAllByRole("tab", { name: "Draft" })));
     const mobileDraft = document.getElementById("workbench-pane-draft");
@@ -76,85 +48,70 @@ describe("cross-pane selection and clarification", () => {
     session.dispose();
   });
 
-  it("a clarify chip forwards answer_clarification into the live session", async () => {
-    const { session } = harness();
-    const actSpy = vi.spyOn(session, "act");
+  it("tabs expose real aria-controls wiring to their panes", async () => {
+    const { session } = renderHost();
     await flush();
-    act(() => {
-      session.act({ type: "dismiss_error" }, "user");
-    });
-    const streamless = session.snapshot();
-    expect(streamless.microBlocks.length).toBe(0);
+    const draftTab = firstOf(screen.getAllByRole("tab", { name: "Draft" }));
+    expect(draftTab.getAttribute("aria-controls")).toBe("workbench-pane-draft");
+    const pane = document.getElementById("workbench-pane-draft");
+    expect(pane?.getAttribute("role")).toBe("tabpanel");
+    expect(pane?.getAttribute("aria-labelledby")).toBe(draftTab.id);
     session.dispose();
-    expect(actSpy).toHaveBeenCalled();
+  });
+
+  it("the transcript is a polite live log", async () => {
+    const { session } = renderHost();
+    await flush();
+    const log = screen.getAllByRole("log")[0];
+    expect(log?.getAttribute("aria-live")).toBe("polite");
+    session.dispose();
   });
 });
 
-async function runBridge(capture: { current: WorkbenchAgentBridge | undefined }, action: string, args: readonly unknown[]): Promise<Awaited<ReturnType<WorkbenchAgentBridge["act"]>> | undefined> {
-  let verdict: Awaited<ReturnType<WorkbenchAgentBridge["act"]>> | undefined;
-  await act(async () => {
-    verdict = await capture.current?.act({ steps: [{ ref: "Agent bridge", action, args: [...args] }] });
-  });
-  return verdict;
-}
-
-describe("remaining bridge verbs", () => {
-  it("selectPoint through the bridge marks the point selected in both panes", async () => {
-    const { session, capture } = harness();
-    await flush();
-    await runBridge(capture, "selectPoint", [POINT_B.id]);
-    expect(document.querySelectorAll("[aria-current='location']").length).toBeGreaterThan(0);
-    session.dispose();
-  });
-
-  it("sendMessage accepts non-empty text and refuses blank input", async () => {
-    const { session, capture } = harness();
-    await flush();
-    expect((await runBridge(capture, "sendMessage", ["Plan Uji"]))?.ok).toBe(true);
-    expect((await runBridge(capture, "sendMessage", ["   "]))?.ok).toBe(false);
-    session.dispose();
-  });
-
-  it("answerClarification dispatches an agent-origin envelope the session rejects for unknown choices", async () => {
-    const { session, capture } = harness();
+describe("clarification flow through the live Session", () => {
+  it("a streamed clarify chip dispatches answer_clarification with the user origin", async () => {
+    const { session } = renderHost({ streamParts: CLARIFY_PARTS });
     const actSpy = vi.spyOn(session, "act");
+    await waitFor(() => { expect(session.snapshot().microBlocks.length).toBe(1); });
     await flush();
-    await runBridge(capture, "answerClarification", ["missing-choice"]);
+    await userEvent.click(firstOf(await screen.findAllByRole("button", { name: "Saturday" })));
     const call = actSpy.mock.calls.find(([command]) => command.type === "answer_clarification");
-    expect(call).toBeDefined();
-    const origin = call?.[1] as { details?: { source?: string } } | undefined;
-    expect(origin?.details?.source).toBe("agent");
-    expect(session.snapshot().revision).toBe(0);
+    expect(call?.[0]).toMatchObject({ type: "answer_clarification", choiceId: "sat" });
+    expect(call?.[1]).toEqual({ details: { source: "user" } });
     session.dispose();
   });
 
-  it("dismissError clears the session error state", async () => {
-    const { session, capture } = harness();
+  it("the correct choice is accepted into the Session — revision advances and the chip stays until the server answers", async () => {
+    const { session } = renderHost({ streamParts: CLARIFY_PARTS });
+    const actSpy = vi.spyOn(session, "act");
+    await waitFor(() => { expect(session.snapshot().microBlocks.length).toBe(1); });
     await flush();
-    await runBridge(capture, "dismissError", []);
-    expect(session.snapshot().error).toBeUndefined();
-    session.dispose();
-  });
-
-  it("the snapshot lists the curated points as items", async () => {
-    const { session, capture } = harness();
-    await flush();
-    const handle = (capture.current?.snapshot() ?? []).find((entry) => entry.component === "workbench-session-handle");
-    const items = handle?.items ?? [];
-    expect(items.some((item) => item.value === "a")).toBe(true);
+    const before = session.snapshot().revision;
+    await userEvent.click(firstOf(await screen.findAllByRole("button", { name: "Sunday" })));
+    const accepted = actSpy.mock.results.find((result) => result.type === "return" && result.value.type === "accepted");
+    expect(accepted?.type).toBe("return");
+    expect(session.snapshot().revision).toBeGreaterThan(before);
+    expect(session.snapshot().microBlocks.length).toBe(1);
     session.dispose();
   });
 });
 
-describe("saveItinerary bridge verb", () => {
-  it("saveItinerary without a title forwards an empty title the session rejects", async () => {
-    const { session, capture, workbench } = harness();
-    const actSpy = vi.spyOn(session, "act");
+describe("composer path in the live host", () => {
+  it("sending a message appends the visitor turn and forwards text into the Session stream", async () => {
+    const { session, workbench } = renderHost();
     await flush();
-    await runBridge(capture, "saveItinerary", []);
-    const call = actSpy.mock.calls.find(([command]) => command.type === "save_route");
-    expect(call?.[0]).toMatchObject({ type: "save_route", title: "" });
-    expect(workbench.savedRoutes.length).toBe(0);
+    const input = firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" }));
+    await userEvent.type(input, "half day in Uji{Enter}");
+    await waitFor(() => { expect(workbench.sentMessages).toEqual(["half day in Uji"]); });
+    expect(screen.getAllByText("half day in Uji").length).toBeGreaterThan(0);
+    session.dispose();
+  });
+
+  it("the composer of a fresh unseeded host is immediately enabled", async () => {
+    const { session } = renderHost({ unseeded: true });
+    await flush();
+    const input = firstOf(screen.getAllByRole("textbox", { name: "Ask the fox" })) as HTMLTextAreaElement;
+    expect(input.disabled).toBe(false);
     session.dispose();
   });
 });

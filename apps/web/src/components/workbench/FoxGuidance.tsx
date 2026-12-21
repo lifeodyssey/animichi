@@ -23,10 +23,13 @@ export function foxGuidanceToneOf(guidance: GuidanceKey): FoxGuidanceTone {
   return "working";
 }
 
+/* The quiet dot reads on every ground: ink at reduced opacity keeps its
+ * contrast against both washi and sumi surfaces where a subtle-surface dot
+ * would vanish into the ground it sits on. */
 function toneClasses(tone: FoxGuidanceTone): string {
   if (tone === "working") return "bg-inari/90 text-on-inari";
   if (tone === "alert") return "bg-negative/85 text-on-inari";
-  return "bg-surface-subtle text-ink-secondary";
+  return "bg-ink-secondary/70 text-ink-secondary";
 }
 
 function guidanceLabel(copy: WorkbenchCopy, guidance: GuidanceKey): string {
