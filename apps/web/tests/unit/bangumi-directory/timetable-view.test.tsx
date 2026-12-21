@@ -1,8 +1,8 @@
 /**
  * @vitest-environment jsdom
  */
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it } from "vitest";
 import { SavedRouteTimetableView } from "../../../src/features/bangumi-directory/SavedRouteTimetableView";
 import { directoryCopyFor, type SavedRouteTimetableData } from "../../../src/features/bangumi-directory";
 
@@ -14,8 +14,7 @@ function data(overrides: Partial<SavedRouteTimetableData> = {}): SavedRouteTimet
   return {
     routeId: "11111111-1111-4111-8111-111111111111",
     title: "Suga loop",
-    status: "saved",
-    bangumiTitles: ["Kimi no Na wa"],
+      bangumiTitles: ["Kimi no Na wa"],
     stops: [
       { stopIndex: 0, clusterId: "p1", name: "Suga Shrine", bangumiTitles: ["Kimi no Na wa"], dwellMinutes: 30, inboundLeg: undefined },
       {
@@ -66,11 +65,11 @@ describe("SavedRouteTimetableView — per-leg segments", () => {
     expect(screen.getAllByText("20").length).toBeLessThanOrEqual(2);
   });
 
-  it("the walk handoff button reports the route id", () => {
-    const onOpenWalk = vi.fn();
-    render(<SavedRouteTimetableView {...baseProps()} onOpenWalk={onOpenWalk} />);
-    fireEvent.click(screen.getByText(copy.openWalkLabel));
-    expect(onOpenWalk).toHaveBeenCalledOnce();
+  it("the walk handoff is a real link to the walk surface", () => {
+    render(<SavedRouteTimetableView {...baseProps()} walkHref="/walk/abc-123" />);
+    const link = screen.getByText(copy.openWalkLabel).closest("a");
+    if (link === null) throw new Error("walk CTA is not a link");
+    expect(link.getAttribute("href")).toBe("/walk/abc-123");
   });
 
   it("loading and error render their own states", () => {

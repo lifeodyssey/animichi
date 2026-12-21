@@ -27,7 +27,7 @@ function fixtureStops(): SavedRouteTimetableData["stops"] {
 }
 
 function fixtureData(): SavedRouteTimetableData {
-  const identity = { routeId: "11111111-1111-4111-8111-111111111111", title: "須賀神社めぐり", status: "saved", bangumiTitles: ["君の名は。"] };
+  const identity = { routeId: "11111111-1111-4111-8111-111111111111", title: "須賀神社めぐり", bangumiTitles: ["君の名は。"] };
   const totals = { totalTransitMinutes: 52, totalWalkMinutes: 9, totalDwellMinutes: 65 };
   return { ...identity, stops: fixtureStops(), ...totals };
 }
@@ -36,7 +36,7 @@ function timetableProps(globals: unknown, data = fixtureData()) {
   return {
     data,
     copy: directoryCopyFor(storyLocaleOf(globals)),
-    onOpenWalk: () => undefined,
+    walkHref: "/walk/11111111-1111-4111-8111-111111111111",
     dataState: "ready" as const,
   };
 }
@@ -66,7 +66,7 @@ export const NoWalkModeHost: Story = {
   name: "Host without walk mode",
   render: (_args, context) => {
     const props = timetableProps(context.globals);
-    const { onOpenWalk: _omitted, ...rest } = props;
+    const { walkHref: _omitted, ...rest } = props;
     return <SavedRouteTimetableView {...rest} />;
   },
   play: async ({ canvasElement, globals }) => {

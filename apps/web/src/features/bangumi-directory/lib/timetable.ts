@@ -103,6 +103,6 @@ export function projectTimetable(
   itinerary: Itinerary,
 ): SavedRouteTimetableData {
   const stops = projectStops(itinerary);
-  const identity = { routeId: route.id, title: route.title, status: route.status };
+  const identity = { routeId: route.id, title: route.title };
   return { ...identity, bangumiTitles: routeBangumiTitles(itinerary.ordered_points), stops, ...timetableTotals(stops) };
 }

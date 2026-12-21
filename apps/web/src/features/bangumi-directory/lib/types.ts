@@ -76,7 +76,6 @@ export interface TimetableStop {
 export interface SavedRouteTimetableData {
   readonly routeId: string;
   readonly title: string;
-  readonly status: string;
   readonly bangumiTitles: readonly string[];
   readonly stops: readonly TimetableStop[];
   readonly totalTransitMinutes: number;

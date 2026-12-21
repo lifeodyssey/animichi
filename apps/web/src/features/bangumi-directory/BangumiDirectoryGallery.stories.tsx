@@ -58,7 +58,7 @@ function galleryStops(): SavedRouteTimetableData["stops"] {
 }
 
 function galleryTimetable(): SavedRouteTimetableData {
-  const identity = { routeId: "11111111-1111-4111-8111-111111111111", title: "須賀神社めぐり", status: "saved", bangumiTitles: ["君の名は。"] };
+  const identity = { routeId: "11111111-1111-4111-8111-111111111111", title: "須賀神社めぐり", bangumiTitles: ["君の名は。"] };
   const totals = { totalTransitMinutes: 18, totalWalkMinutes: 9, totalDwellMinutes: 50 };
   return { ...identity, stops: galleryStops(), ...totals };
 }
@@ -74,7 +74,7 @@ function GalleryDetail({ copy }: Readonly<{ copy: ReturnType<typeof directoryCop
 }
 
 function GalleryTimetable({ copy }: Readonly<{ copy: ReturnType<typeof directoryCopyFor> }>) {
-  return <SavedRouteTimetableView data={galleryTimetable()} copy={copy} onOpenWalk={() => undefined} dataState="ready" />;
+  return <SavedRouteTimetableView data={galleryTimetable()} copy={copy} walkHref="/walk/11111111-1111-4111-8111-111111111111" dataState="ready" />;
 }
 
 function GallerySurfaces({ copy }: Readonly<{ copy: ReturnType<typeof directoryCopyFor> }>) {

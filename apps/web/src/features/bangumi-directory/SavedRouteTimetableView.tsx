@@ -9,7 +9,7 @@
  * blurred duration anywhere in the view.
  */
 
-import { Badge, Button, StateNotice } from "../../components/ui/index";
+import { Badge, StateNotice } from "../../components/ui/index";
 import { cn } from "../../lib/utils";
 import { minutesText } from "./copy";
 import type { DirectoryCopy, SavedRouteTimetableData, TimetableLeg, TimetableStop } from "./lib/types";
@@ -17,8 +17,9 @@ import type { DirectoryCopy, SavedRouteTimetableData, TimetableLeg, TimetableSto
 export type SavedRouteTimetableViewProps = Readonly<{
   data: SavedRouteTimetableData;
   copy: DirectoryCopy;
-  /** Opens the walk mode for this route, when the host offers it. */
-  onOpenWalk?: () => void;
+  /** The walk mode for this route — a real href, so the handoff is an
+   * ordinary navigation the browser can open, copy and restore. */
+  walkHref?: string;
   dataState?: "ready" | "loading" | "error";
   onRetry?: () => void;
   className?: string;
@@ -118,11 +119,18 @@ function TimetableTotals({ data, copy }: Readonly<{ data: SavedRouteTimetableDat
   );
 }
 
-function TimetableActions({ copy, onOpenWalk }: Readonly<{ copy: DirectoryCopy; onOpenWalk?: (() => void) | undefined }>) {
-  if (onOpenWalk === undefined) return null;
+/* The walk CTA is a link, not a button: it navigates to another surface, and
+ * a link is what navigation is. It wears the primary control's own classes so
+ * the washi frame stays identical to the sibling buttons. */
+const WALK_LINK_CLASS =
+  "ui-tap v4-focus-ring inline-flex items-center justify-center gap-2 rounded-full bg-inari px-5 py-2 text-body font-medium text-on-inari no-underline"
+  + " transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-inari-pressed active:bg-inari-pressed select-none";
+
+function TimetableActions({ copy, walkHref }: Readonly<{ copy: DirectoryCopy; walkHref?: string | undefined }>) {
+  if (walkHref === undefined) return null;
   return (
     <div className="flex flex-wrap gap-3">
-      <Button variant="primary" onClick={onOpenWalk}>{copy.openWalkLabel}</Button>
+      <a href={walkHref} className={WALK_LINK_CLASS}>{copy.openWalkLabel}</a>
     </div>
   );
 }
@@ -171,7 +179,7 @@ function TimetableColumn(props: SavedRouteTimetableViewProps) {
     <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
       <TimetableHeader data={props.data} copy={props.copy} />
       <TimetableBody {...props} />
-      <TimetableActions copy={props.copy} onOpenWalk={props.onOpenWalk} />
+      <TimetableActions copy={props.copy} walkHref={props.walkHref} />
     </div>
   );
 }
