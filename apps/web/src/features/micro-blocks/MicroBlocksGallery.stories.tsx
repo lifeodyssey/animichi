@@ -7,8 +7,8 @@
  */
 
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { expect, within } from "storybook/test";
-import type { ReactNode } from "react";
+import { expect, userEvent, within } from "storybook/test";
+import { useState, type ReactNode } from "react";
 import { storyLocaleOf } from "../../../.storybook/storybook-copy";
 import type { StoryLocale } from "../../../.storybook/storybook-copy";
 import { MicroBlockRenderer } from "./MicroBlockRenderer";
@@ -67,29 +67,36 @@ function allBlocksOf(l: StoryLocale) {
   ] as const;
 }
 
+/* The gallery wires real interactive state into the clarify chips — the
+ * same host seam the session runtime uses — so every block renders its
+ * operable controls and the play test can press a real chip. */
+function GallerySections({ l, labels, selected, setSelected }: Readonly<{ l: StoryLocale; labels: ReturnType<typeof microBlockStoryLabels>; selected: string | undefined; setSelected: (id: string) => void }>) {
+  return allBlocksOf(l).map(([title, block]) => (
+    <GallerySection key={title} title={title}><MicroBlockRenderer block={block} labels={labels} selectedChoiceId={selected} onSelectChoice={setSelected} /></GallerySection>
+  ));
+}
+
 function AllBlocksCanvas({ l }: Readonly<{ l: StoryLocale }>) {
-  const labels = microBlockStoryLabels(l);
-  return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      {allBlocksOf(l).map(([title, block]) => (
-        <GallerySection key={title} title={title}><MicroBlockRenderer block={block} labels={labels} /></GallerySection>
-      ))}
-    </div>
-  );
+  const [selected, setSelected] = useState<string | undefined>(undefined);
+  return <div className="flex max-w-2xl flex-col gap-6 p-4"><GallerySections l={l} labels={microBlockStoryLabels(l)} selected={selected} setSelected={setSelected} /></div>;
 }
 
 export const AllBlocks: Story = {
   render: (_args, context) => <AllBlocksCanvas l={storyLocaleOf(context.globals)} />,
-  play: async ({ canvasElement }) => {
+  play: async ({ canvasElement, globals }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("WeatherRouteCompare")).toBeVisible();
     await expect(canvas.getAllByRole("button").length).toBeGreaterThanOrEqual(4);
     await expect(canvasElement.scrollWidth).toBeLessThanOrEqual(canvasElement.clientWidth + 1);
+    const river = canvas.getByRole("button", { name: microCopy("choiceRiver", storyLocaleOf(globals)) });
+    await expect(river).toHaveAttribute("aria-pressed", "false");
+    await userEvent.click(river);
+    await expect(river).toHaveAttribute("aria-pressed", "true");
   },
 };
 
 function rejectionOf(block: unknown, l: StoryLocale) {
-  return <MicroBlockRenderer block={block} fallbackText={microCopy("invalidNotice", l)} labels={microBlockStoryLabels(l)} />;
+  return <div className="p-4"><MicroBlockRenderer block={block} fallbackText={microCopy("invalidNotice", l)} labels={microBlockStoryLabels(l)} /></div>;
 }
 
 export const SchemaRejectionUnknownKind: Story = {
@@ -119,10 +126,16 @@ export const SchemaRejectionNegativeMinutes: Story = {
   },
 };
 
+/* The hostile string IS the fallback copy here, so the story visually
+ * proves what it names: the inert text sits on the page as readable glyphs
+ * while no `script` element ever enters the document. */
 export const SchemaRejectionScriptString: Story = {
   name: "SchemaRejection · script string stays inert text",
-  render: (_args, context) => rejectionOf("<script>alert(1)</script>", storyLocaleOf(context.globals)),
+  render: (_args, context) => (
+    <div className="p-4"><MicroBlockRenderer block={{ kind: "ArbitraryHtml", html: "<b>owned</b>" }} fallbackText="<script>alert(1)</script>" labels={microBlockStoryLabels(storyLocaleOf(context.globals))} /></div>
+  ),
   play: async ({ canvasElement }) => {
+    await expect(within(canvasElement).getByText("<script>alert(1)</script>")).toBeVisible();
     await expect(canvasElement.querySelector("script")).toBeNull();
     await expect(within(canvasElement).queryByRole("button")).toBeNull();
   },

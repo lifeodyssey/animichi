@@ -86,7 +86,7 @@ function chipFrame(selected: boolean, tone: BadgeTone): string {
 }
 
 function chipSurface(interactive: boolean, selected: boolean, disabled: boolean | undefined, onSelect: (() => void) | undefined, children: ReactNode) {
-  const surfaceClass = "ui-tap v4-focus-ring rounded-full px-4 text-caption font-medium disabled:cursor-not-allowed disabled:opacity-50";
+  const surfaceClass = "ui-tap v4-focus-ring inline-flex items-center rounded-full px-4 text-caption font-medium disabled:cursor-not-allowed disabled:opacity-50";
   if (!interactive) return <span className={surfaceClass}>{children}</span>;
   return <button type="button" aria-pressed={selected} disabled={disabled} onClick={onSelect} className={surfaceClass}>{children}</button>;
 }

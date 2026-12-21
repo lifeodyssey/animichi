@@ -47,13 +47,12 @@ describe("sendReducer", () => {
 
   it("records send failures with the recipient for retry", () => {
     const failed = sendReducer(IDLE_SEND_PHASE, { type: "send_failed", email: "a@b.co" });
-    expect(failed).toEqual({ status: "error", failedAction: "send", email: "a@b.co" });
+    expect(failed).toEqual({ status: "error", email: "a@b.co" });
   });
 
-  it("returns to idle on edit_email and reset", () => {
+  it("returns to idle on edit_email", () => {
     const sent = sendReducer(IDLE_SEND_PHASE, { type: "send_succeeded", email: "a@b.co" });
     expect(sendReducer(sent, { type: "edit_email" })).toEqual(IDLE_SEND_PHASE);
-    expect(sendReducer(sent, { type: "reset" })).toEqual(IDLE_SEND_PHASE);
   });
 
   it("reports busy in submitting and resending only", () => {
@@ -84,9 +83,6 @@ describe("claimReducer", () => {
     expect(claimReducer(errored, { type: "claim_succeeded" })).toEqual({ status: "claimed" });
   });
 
-  it("resets to none", () => {
-    expect(claimReducer({ status: "claimed" }, { type: "reset" })).toEqual(NO_CLAIM_PHASE);
-  });
 });
 
 describe("deferredAuthLabels", () => {

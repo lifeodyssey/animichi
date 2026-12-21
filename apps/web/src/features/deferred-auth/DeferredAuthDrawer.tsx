@@ -9,8 +9,9 @@
  *
  * State machine: `SendPhase`/`ClaimPhase` reducers make the illegal states
  * unrepresentable — the double-submit guard is the in-flight lock plus the
- * `submitting` phase itself, and the idempotent claim cannot fire twice
- * because the signed-in flow starts it exactly once per mount.
+ * `submitting` phase itself, and the idempotent claim cannot fire twice:
+ * the signed-in flow starts it once per mount, and a host-level claimed
+ * account record survives close/reopen so a completed claim never re-fires.
  */
 
 import { useEffect, useReducer, useRef, useState } from "react";
@@ -103,7 +104,7 @@ function useSendFlow(initialEmail: string | undefined, onSendMagicLink: (email: 
   const [phase, dispatch] = useReducer(sendReducer, IDLE_SEND_PHASE);
   const inFlight = useRef(false);
   const send = (rawEmail: string) => startSend({ inFlight, dispatch, setInvalid, onSendMagicLink }, rawEmail);
-  return { email, setEmail, invalid, setInvalid, phase, inFlight, send, dispatch };
+  return { email, setEmail, invalid, setInvalid, phase, send, dispatch };
 }
 
 type SendFlow = ReturnType<typeof useSendFlow>;
@@ -142,28 +143,37 @@ function SignedOutFlow({ labels, initialEmail, onSendMagicLink }: Readonly<{ lab
 
 type ClaimDispatch = (event: Parameters<typeof claimReducer>[1]) => void;
 
-async function settleClaim(inFlight: BusyRef, dispatch: ClaimDispatch, onClaimGuestDraft: () => Promise<void>) {
+async function attemptClaim(dispatch: ClaimDispatch, onClaimGuestDraft: () => Promise<void>, onClaimed: () => void) {
   try {
     await onClaimGuestDraft();
+    onClaimed();
     dispatch({ type: "claim_succeeded" });
   } catch {
     dispatch({ type: "claim_failed" });
+  }
+}
+
+async function settleClaim(inFlight: BusyRef, dispatch: ClaimDispatch, onClaimGuestDraft: () => Promise<void>, onClaimed: () => void) {
+  try {
+    await attemptClaim(dispatch, onClaimGuestDraft, onClaimed);
   } finally {
     inFlight.current = false;
   }
 }
 
-async function startClaim(inFlight: BusyRef, dispatch: ClaimDispatch, onClaimGuestDraft: () => Promise<void>) {
+async function startClaim(inFlight: BusyRef, dispatch: ClaimDispatch, onClaimGuestDraft: () => Promise<void>, onClaimed: () => void) {
   if (inFlight.current) return;
   inFlight.current = true;
   dispatch({ type: "claim_started" });
-  await settleClaim(inFlight, dispatch, onClaimGuestDraft);
+  await settleClaim(inFlight, dispatch, onClaimGuestDraft, onClaimed);
 }
 
-function useClaimFlow(onClaimGuestDraft: () => Promise<void>) {
-  const [phase, dispatch] = useReducer(claimReducer, NO_CLAIM_PHASE);
+const CLAIMED_PHASE = { status: "claimed" } as const;
+
+function useClaimFlow(onClaimGuestDraft: () => Promise<void>, onClaimed: () => void, alreadyClaimed: boolean) {
+  const [phase, dispatch] = useReducer(claimReducer, alreadyClaimed ? CLAIMED_PHASE : NO_CLAIM_PHASE);
   const inFlight = useRef(false);
-  const claim = () => startClaim(inFlight, dispatch, onClaimGuestDraft);
+  const claim = () => startClaim(inFlight, dispatch, onClaimGuestDraft, onClaimed);
   return { phase, claim };
 }
 
@@ -190,29 +200,53 @@ function SignedInBody({ phase, labels, claim }: Readonly<{ phase: ReturnType<typ
   return <ClaimingView labels={labels} />;
 }
 
-function SignedInFlow({ labels, onClaimGuestDraft }: Readonly<{ labels: DeferredAuthLabels; onClaimGuestDraft: () => Promise<void> }>) {
-  const { phase, claim } = useClaimFlow(onClaimGuestDraft);
+interface ClaimedAccountRef { current: string | null }
+
+function useClaimOnce(claim: () => Promise<void>, alreadyClaimed: boolean) {
   const started = useRef(false);
   useEffect(() => {
-    if (started.current) return;
+    if (started.current || alreadyClaimed) return;
     started.current = true;
     void claim();
-  }, [claim]);
+  }, [claim, alreadyClaimed]);
+}
+
+function SignedInFlow({ labels, accountId, onClaimGuestDraft, claimedAccountRef }: Readonly<{ labels: DeferredAuthLabels; accountId: string; onClaimGuestDraft: () => Promise<void>; claimedAccountRef: ClaimedAccountRef }>) {
+  const alreadyClaimed = claimedAccountRef.current === accountId;
+  const onClaimed = () => { claimedAccountRef.current = accountId; };
+  const { phase, claim } = useClaimFlow(onClaimGuestDraft, onClaimed, alreadyClaimed);
+  useClaimOnce(claim, alreadyClaimed);
   return <SignedInBody phase={phase} labels={labels} claim={claim} />;
 }
 
-function DrawerBody({ authStatus, labels, initialEmail, onSendMagicLink, onClaimGuestDraft }: Readonly<{ authStatus: AuthStatusView; labels: DeferredAuthLabels; initialEmail: string | undefined; onSendMagicLink: (email: string) => Promise<void>; onClaimGuestDraft: () => Promise<void> }>) {
+function DrawerBody({ authStatus, labels, initialEmail, onSendMagicLink, onClaimGuestDraft, claimedAccountRef }: Readonly<{ authStatus: AuthStatusView; labels: DeferredAuthLabels; initialEmail: string | undefined; onSendMagicLink: (email: string) => Promise<void>; onClaimGuestDraft: () => Promise<void>; claimedAccountRef: ClaimedAccountRef }>) {
   if (authStatus.status === "pending") return <StateNotice state="loading" label={labels.checkingAuthLabel} rows={2} />;
-  if (authStatus.status === "signed_in") return <SignedInFlow labels={labels} onClaimGuestDraft={onClaimGuestDraft} />;
+  if (authStatus.status === "signed_in") return <SignedInFlow labels={labels} accountId={authStatus.accountId} onClaimGuestDraft={onClaimGuestDraft} claimedAccountRef={claimedAccountRef} />;
   return <SignedOutFlow labels={labels} initialEmail={initialEmail} onSendMagicLink={onSendMagicLink} />;
 }
 
+/* The saved route's title is quiet metadata under the save hint — framed
+ * in corner brackets on its own line instead of being concatenated inline,
+ * so the 375px bottom sheet reads with Kyoto editorial calm. */
+function drawerDescription(saveHint: string, routeTitle: string | undefined) {
+  if (routeTitle === undefined) return saveHint;
+  return (
+    <>
+      {saveHint}
+      <span className="mt-1 block">{'\u300C'}{routeTitle}{'\u300D'}</span>
+    </>
+  );
+}
+
+/* The claimed-account record lives in the drawer host, outside the Dialog
+ * portal: closing unmounts the body, so reopening after a successful claim
+ * must show the confirmation again instead of firing a redundant claim. */
 export function DeferredAuthDrawer({ open, onOpenChange, routeTitle, authStatus, onSendMagicLink, onClaimGuestDraft, labels, initialEmail }: DeferredAuthDrawerProps) {
   const copy = deferredAuthLabels(labels);
-  const description = routeTitle === undefined ? copy.saveHint : `${copy.saveHint} ${routeTitle}`;
+  const claimedAccountRef = useRef<string | null>(null);
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={copy.drawerTitle} description={description} closeLabel={copy.closeLabel}>
-      <DrawerBody authStatus={authStatus} labels={copy} initialEmail={initialEmail} onSendMagicLink={onSendMagicLink} onClaimGuestDraft={onClaimGuestDraft} />
+    <Dialog open={open} onOpenChange={onOpenChange} title={copy.drawerTitle} description={drawerDescription(copy.saveHint, routeTitle)} closeLabel={copy.closeLabel}>
+      <DrawerBody authStatus={authStatus} labels={copy} initialEmail={initialEmail} onSendMagicLink={onSendMagicLink} onClaimGuestDraft={onClaimGuestDraft} claimedAccountRef={claimedAccountRef} />
     </Dialog>
   );
 }

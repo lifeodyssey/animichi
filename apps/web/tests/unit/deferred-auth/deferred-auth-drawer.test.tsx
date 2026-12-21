@@ -168,6 +168,19 @@ describe("signed-in claim flow", () => {
     await screen.findByText("引き継ぎが完了しました");
     expect(onClaimGuestDraft).toHaveBeenCalledTimes(1);
   });
+
+  it("shows the claim confirmation on close and reopen without re-firing the claim", async () => {
+    const onClaimGuestDraft = vi.fn(() => Promise.resolve(undefined));
+    const signedIn = { status: "signed_in", accountId: "acc1" } as const;
+    const { rerender } = renderDrawer({ authStatus: signedIn, onClaimGuestDraft });
+    await screen.findByText("引き継ぎが完了しました");
+    expect(onClaimGuestDraft).toHaveBeenCalledTimes(1);
+    rerender(<DeferredAuthDrawer open={false} onOpenChange={vi.fn()} authStatus={signedIn} onSendMagicLink={vi.fn(() => Promise.resolve(undefined))} onClaimGuestDraft={onClaimGuestDraft} />);
+    await waitFor(() => { expect(screen.queryByText("引き継ぎが完了しました")).toBeNull(); });
+    rerender(<DeferredAuthDrawer open onOpenChange={vi.fn()} authStatus={signedIn} onSendMagicLink={vi.fn(() => Promise.resolve(undefined))} onClaimGuestDraft={onClaimGuestDraft} />);
+    await screen.findByText("引き継ぎが完了しました");
+    expect(onClaimGuestDraft).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("drawer chrome", () => {

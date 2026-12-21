@@ -1,12 +1,15 @@
 /**
  * `ClarifyChoiceChips` — the agent's one clarification question as a row of
- * Washi `Chip` controls. Selection is single-choice radio semantics carried
- * by the chips' own `aria-pressed`; every chip keeps the 44px tap floor the
- * primitive guarantees. `onSelectChoice` is host interaction wiring, never
+ * Washi `Chip` controls. Selection is single-choice carried by the chips'
+ * own `aria-pressed` toggle-button semantics (one host selection at a time),
+ * and the question text labels the chip row through `role="group"` +
+ * `aria-labelledby`; every chip keeps the 44px tap floor the primitive
+ * guarantees. `onSelectChoice` is host interaction wiring, never
  * agent payload: the contract validates only `question` + `choices`, and the
  * callback arrives through the renderer's runtime props.
  */
 
+import { useId } from "react";
 import type { ClarifyChoice } from "@animichi/contract";
 import { Chip } from "../../components/ui/Badge";
 import { cn } from "../../lib/utils";
@@ -38,11 +41,20 @@ function ChoiceChipRow({ choices, selectedChoiceId, disabled, onSelectChoice }: 
   );
 }
 
+function QuestionChipGroup({ questionId, choices, selectedChoiceId, disabled, onSelectChoice }: Readonly<{ questionId: string; choices: readonly ClarifyChoice[]; selectedChoiceId: string | undefined; disabled: boolean; onSelectChoice: ((choiceId: string) => void) | undefined }>) {
+  return (
+    <div role="group" aria-labelledby={questionId}>
+      <ChoiceChipRow choices={choices} selectedChoiceId={selectedChoiceId} disabled={disabled} onSelectChoice={onSelectChoice} />
+    </div>
+  );
+}
+
 export function ClarifyChoiceChipsBlock({ question, choices, selectedChoiceId, disabled = false, onSelectChoice, className }: ClarifyChoiceChipsBlockProps) {
+  const questionId = useId();
   return (
     <div className={cn("flex flex-col gap-2", className)}>
-      <p className="text-body font-medium text-ink">{question}</p>
-      <ChoiceChipRow choices={choices} selectedChoiceId={selectedChoiceId} disabled={disabled} onSelectChoice={onSelectChoice} />
+      <p id={questionId} className="text-body font-medium text-ink">{question}</p>
+      <QuestionChipGroup questionId={questionId} choices={choices} selectedChoiceId={selectedChoiceId} disabled={disabled} onSelectChoice={onSelectChoice} />
     </div>
   );
 }
