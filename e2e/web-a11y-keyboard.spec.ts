@@ -62,7 +62,7 @@ test.describe("AC2 keyboard navigation", () => {
 
   test("the composer sends with Enter alone", async ({ page, workbenchVisitor }) => {
     const bodies: unknown[] = [];
-    await page.route("**/v1/v2/sessions/*/messages", (route) => {
+    await page.route("**/v1/chat", (route) => {
       bodies.push(route.request().postDataJSON());
       return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: "" });
     });

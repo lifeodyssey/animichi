@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { UJI_DRAFT } from "./fixtures/workbench";
+import { agentQaChunks, uiMessageStream } from "./fixtures/workbench";
 
 const PROFILE = {
   downloadThroughput: 200_000,
@@ -148,8 +148,8 @@ test.describe("desktop index entry", () => {
   test("stays on / until the visitor activates the chat CTA", async ({ page }) => {
     // The doorway CTA opens a NEW conversation with the typed query (`?q=`
     // auto-sends, web-hero-query.spec.ts), so the turn must land hermetically.
-    await page.route("**/v1/v2/sessions/*/messages", (route) =>
-      route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: `data: ${JSON.stringify(UJI_DRAFT)}\n\n` }),
+    await page.route("**/v1/chat", (route) =>
+      route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: uiMessageStream(agentQaChunks()) }),
     );
     await page.goto("/", { waitUntil: "commit" });
     const splash = page.locator('[data-splash="static"]');

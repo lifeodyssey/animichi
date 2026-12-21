@@ -74,7 +74,11 @@ export type AuthStatusView =
  * Worker, and the in-memory test double.
  */
 export interface WorkbenchGatewayPort {
-  planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart>;
+  /** Plan a guest itinerary. With `sessionId`, the plan rides the
+   * session-scoped stream so the edge records the draft against the session
+   * — an immediate swap then has a stored draft to swap against; without it
+   * the plan is the standalone catalog-shaped door (backwards compatible). */
+  planGuestItinerary(request: GuestItineraryRequest, sessionId?: string): Promise<ItineraryDraftPart>;
   swapStop(request: SwapStopRequest): Promise<SwapStopResponse>;
   openSessionStream(sessionId: string, signal?: AbortSignal): Promise<SessionStreamTransport>;
   recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult>;

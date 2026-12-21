@@ -295,6 +295,14 @@ describe("SessionStreamPartV2Schema", () => {
     expect(SessionStreamPartV2Schema.safeParse(bad).success).toBe(false);
   });
 
+  it("accepts an assistant_message part and rejects its malformed twins", () => {
+    const good = { type: "assistant_message", messageId: "m-1", text: "宇治橋から歩きましょう" };
+    expect(SessionStreamPartV2Schema.safeParse(good).success).toBe(true);
+    expect(SessionStreamPartV2Schema.safeParse({ type: "assistant_message", messageId: "", text: "x" }).success).toBe(false);
+    expect(SessionStreamPartV2Schema.safeParse({ type: "assistant_message", messageId: "m-1", text: "" }).success).toBe(false);
+    expect(SessionStreamPartV2Schema.safeParse({ ...good, foreign: 1 }).success).toBe(false);
+  });
+
   it("rejects a part carrying a foreign key", () => {
     const part = { type: "fox_stage", stage: "planning", foreign: 1 };
     expect(SessionStreamPartV2Schema.safeParse(part).success).toBe(false);

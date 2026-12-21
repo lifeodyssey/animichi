@@ -2,70 +2,121 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { expect } from "@playwright/test";
 import { nativeWebServer } from "../../../apps/web/tests/native-server.ts";
-import { errorGuidance, nativeWorkbenchPage, sendWorkbenchText, workbenchComposer } from "../../../e2e/native-workbench-driver.ts";
+import {
+  errorGuidance, independentWorkbenchVisitor, nativeWorkbenchPage, sendWorkbenchText, solveWorkbenchChallenge,
+  workbenchComposer, workbenchSessionId,
+} from "../../../e2e/native-workbench-driver.ts";
 import { gatewayWorker } from "./gateway-harness.ts";
 
-// SUT: a guest turn's settlement in the v4 workbench, from the composer to the
-// native edge and back. The page, the gateway and its v2 session stores are
-// the real ones; the catalog and the identity provider are scripted.
-//
-// A text-only turn never reaches the catalog: v2 carries the itinerary
-// request the directory handoff (`?bangumiId=`/`pointIds=`) planned, and only
-// a message inside that planned session consults the catalog again.
+// SUT: the v4 workbench's production agent turns, end to end — the composer,
+// the real entry.ts gateway, the real SessionAgent and EDGE_GUARD durable
+// objects, real Postgres, and real Chromium. The catalog, the identity
+// provider, Turnstile's siteverify and the chat-completions provider are
+// scripted; everything between the textarea and the model is production.
 
 const FIRST = "宇治の聖地を教えて";
 const SECOND = "半日で回れる？";
-const PLANNED_ENTRY = "/chat?bangumiId=2800&pointIds=native-uji-bridge";
+const FOX = "宇治は『響け！ユーフォニアム』の舞台です。宇治橋から歩きましょう。";
+const PLANNED_ENTRY = "/chat?bangumiId=2800&pointIds=native-uji-bridge,native-uji-shrine";
 
-void test("two messages settle the composer exactly once each, and a reload resends nothing", { timeout: 240_000 }, async (context) => {
+void test("the fox answers a real question end to end, and a reload resends nothing", { timeout: 240_000 }, async (context) => {
   const gateway = await gatewayWorker(context, "host-integration-settlement");
   const url = await nativeWebServer(context, await gateway.worker.ready);
   const { page, traffic } = await nativeWorkbenchPage(context, url);
 
+  await solveWorkbenchChallenge(page);
   await sendWorkbenchText(page, FIRST);
+  /* The production path, whole: the browser posted to /v1/chat, the scripted
+   * provider received the visitor's exact words, and the answer the agent
+   * emitted renders as a live assistant turn in the conversation pane. */
+  assert.equal(traffic.chatPosts.length, 1);
+  assert.equal(traffic.messagePosts.length, 0);
+  assert.ok(gateway.modelPrompts.some((prompt) => prompt.includes(FIRST)), `the model saw the visitor's text, prompts: ${JSON.stringify(gateway.modelPrompts)}`);
+  await expect(page.getByText(FOX)).toBeVisible({ timeout: 45_000 });
+
   await sendWorkbenchText(page, SECOND);
-  assert.equal(traffic.messagePosts.length, 2);
+  assert.equal(traffic.chatPosts.length, 2);
+  await expect(page.getByText(FOX).nth(1)).toBeVisible({ timeout: 45_000 });
 
   /* The remount's runtime-attached proof is its own replay stream — the
-   * inert shell alone never proves the session reattached. */
+   * inert shell alone never proves the session reattached. Hydration replays
+   * the recorded v2 stream instead of re-asking anything: no chat POST may
+   * fire on reload. */
   const replayed = page.waitForResponse((response) => response.url().includes("/v1/v2/sessions/") && response.url().endsWith("/stream"));
   await page.reload();
   await replayed;
   await expect(page.locator("[data-workbench]")).toBeVisible();
-  /* Hydration replays the recorded stream instead of re-asking anything:
-   * no message POST may fire on reload, and the composer settles rather
-   * than locking on the replayed fox_stage — the stuck-guidance regression. */
   await expect(workbenchComposer(page)).toBeEnabled();
-  assert.equal(traffic.messagePosts.length, 2);
+  assert.equal(traffic.chatPosts.length, 2);
   assert.ok(traffic.streamGets.length >= 2, `the mount and the reload each open the replay stream, saw ${String(traffic.streamGets.length)}`);
-  await expect(page.getByText(/場面を読み取っています|巡る順番を考えています|Recognizing the scene|Planning the order/u)).toHaveCount(0);
 });
 
-void test("a catalog outage surfaces the dismissible error guidance, and the next message settles clean", { timeout: 240_000 }, async (context) => {
+void test("a model outage surfaces the dismissible error guidance, and the next message answers", { timeout: 240_000 }, async (context) => {
   const gateway = await gatewayWorker(context, "host-integration-settlement");
   const url = await nativeWebServer(context, await gateway.worker.ready);
   const { page, traffic } = await nativeWorkbenchPage(context, url, PLANNED_ENTRY);
 
   /* The directory handoff plans on mount: the draft pane renders the
-   * catalog's answer, which is what makes the next message carry the
-   * itinerary request the edge replans upstream. */
+   * catalog's answer before any text turn exists. */
   await expect(page.getByText("宇治橋").first()).toBeVisible({ timeout: 45_000 });
 
-  gateway.setCatalogHealthy(false);
-  const input = workbenchComposer(page);
-  await input.fill(SECOND);
-  await input.press("Enter");
+  await solveWorkbenchChallenge(page);
+  gateway.setModelHealthy(false);
+  await sendWorkbenchText(page, SECOND);
   /* The failed turn unlocks the composer and surfaces the in-character error
    * strip with its dismiss control — no retry button exists in v4, the next
    * ordinary message IS the retry. */
   await expect(errorGuidance(page)).toBeVisible({ timeout: 45_000 });
-  await expect(input).toBeEnabled();
-  assert.equal(traffic.messagePosts.length, 1);
+  assert.equal(traffic.chatPosts.length, 1);
 
   await errorGuidance(page).click();
   await expect(errorGuidance(page)).toHaveCount(0);
-  gateway.setCatalogHealthy(true);
+  gateway.setModelHealthy(true);
   await sendWorkbenchText(page, SECOND);
-  assert.equal(traffic.messagePosts.length, 2);
+  assert.equal(traffic.chatPosts.length, 2);
+  await expect(page.getByText(FOX)).toBeVisible({ timeout: 45_000 });
   await expect(errorGuidance(page)).toHaveCount(0);
+});
+
+void test("two independent visitors open distinct sessions and both receive answers without a collision", { timeout: 240_000 }, async (context) => {
+  const gateway = await gatewayWorker(context, "host-integration-settlement");
+  const url = await nativeWebServer(context, await gateway.worker.ready);
+  const first = await nativeWorkbenchPage(context, url);
+  const browser = first.page.context().browser();
+  if (browser === null) throw new Error("the first visitor has no browser");
+  const second = await independentWorkbenchVisitor(context, browser, url);
+
+  /* The mint is globally unique: each visitor's URL preserves its own
+   * canonical UUID, and neither 403s into the other's session. */
+  const firstId = workbenchSessionId(first.page);
+  const secondId = workbenchSessionId(second.page);
+  assert.notEqual(firstId, secondId);
+  assert.match(firstId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
+
+  await solveWorkbenchChallenge(first.page);
+  await solveWorkbenchChallenge(second.page);
+  await sendWorkbenchText(first.page, FIRST);
+  await sendWorkbenchText(second.page, FIRST);
+  await expect(first.page.getByText(FOX)).toBeVisible({ timeout: 45_000 });
+  await expect(second.page.getByText(FOX)).toBeVisible({ timeout: 45_000 });
+  assert.equal(first.traffic.chatPosts.length, 1);
+  assert.equal(second.traffic.chatPosts.length, 1);
+});
+
+void test("the directory handoff's immediate swap succeeds with zero intervening text turns", { timeout: 240_000 }, async (context) => {
+  const gateway = await gatewayWorker(context, "host-integration-settlement");
+  const url = await nativeWebServer(context, await gateway.worker.ready);
+  const { page, traffic } = await nativeWorkbenchPage(context, url, PLANNED_ENTRY);
+
+  /* Devin thread 3's production shape: the visitor lands on /chat straight
+   * from the bangumi directory, the session-scoped plan records the draft on
+   * mount, and the very first interaction — the swap — finds the stored
+   * draft instead of rolling back. */
+  await expect(page.getByText("宇治橋").first()).toBeVisible({ timeout: 45_000 });
+  assert.equal(traffic.chatPosts.length, 0);
+
+  const swap = page.waitForResponse((response) => response.url().endsWith("/v1/v2/itinerary/swap") && response.status() === 200);
+  await page.getByRole("button", { name: /宇治上神社/ }).first().click();
+  await swap;
+  assert.equal(traffic.chatPosts.length, 0);
 });

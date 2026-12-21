@@ -1,4 +1,4 @@
-import { expect, test, sendWorkbenchMessage, CLARIFY_BLOCK, UJI_DRAFT } from "./fixtures/workbench";
+import { CLARIFY_BLOCK, expect, sendWorkbenchMessage, test, uiMessageStream } from "./fixtures/workbench";
 
 /**
  * Browser ACs of the clarify journey on the v4 workbench: the fox's
@@ -23,13 +23,15 @@ test("the clarify chips render inline from the streamed micro-block", async ({ p
 
 test("picking a chip keeps the session in a clean posture and the follow-up reaches the edge", async ({ page, workbenchVisitor }) => {
   const texts: string[] = [];
-  await page.route("**/v1/v2/sessions/*/messages", (route) => {
-    const body = route.request().postDataJSON() as { text?: string };
-    if (typeof body.text === "string") texts.push(body.text);
+  await page.route("**/v1/chat", (route) => {
+    const body = route.request().postDataJSON() as { messages?: { parts?: { text?: string }[] }[] };
+    const text = body.messages?.at(-1)?.parts?.map((part) => part.text ?? "").join("") ?? "";
+    if (text !== "") texts.push(text);
     /* The first turn asks which day; the follow-up lands the draft. */
-    const parts = texts.length === 1 ? [CLARIFY_BLOCK] : [UJI_DRAFT];
-    const body2 = parts.map((part) => `data: ${JSON.stringify(part)}\n\n`).join("");
-    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: body2 });
+    const chunks = texts.length === 1
+      ? [{ type: "data-response", id: "response", data: { intent: "clarify", message: "どちらの日程にしましょう？", data: { candidates: [{ id: "sat", title: "土曜日" }, { id: "sun", title: "日曜日" }] } } }]
+      : [{ type: "data-response", id: "response", data: { intent: "plan_route", data: { itinerary: { ordered_points: ["p1", "p2"] } } } }];
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: uiMessageStream(chunks) });
   });
   await workbenchVisitor.enterWorkbench();
   await sendWorkbenchMessage(page, "ハルヒ");
@@ -49,10 +51,9 @@ test("picking a chip keeps the session in a clean posture and the follow-up reac
 test("a clarification-only answer leaves the composer enabled for the visitor's reply", async ({ page, workbenchVisitor }) => {
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/v1/v2/sessions/*/messages", async (route) => {
+  await page.route("**/v1/chat", async (route) => {
     await held;
-    const frame = `data: ${JSON.stringify({ type: "fox_stage", stage: "planning" })}\n\n`;
-    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: frame });
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: "data: [DONE]\n\n" });
   });
   await workbenchVisitor.enterWorkbench();
   const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();

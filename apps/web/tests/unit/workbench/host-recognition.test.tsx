@@ -120,7 +120,7 @@ describe("visible recognition results", () => {
     pickFile(new File(["x"], "scene.png", { type: "image/png" }));
     await waitFor(() => { expect(screen.getAllByText("宇治橋").length).toBeGreaterThan(0); });
     await userEvent.click(firstOf(screen.getAllByRole("button", { name: /Plan around this Point/u })));
-    await waitFor(() => { expect(planSpy).toHaveBeenCalledWith({ pointIds: ["cand-1"] }); });
+    await waitFor(() => { expect(planSpy).toHaveBeenCalledWith({ pointIds: ["cand-1"] }, expect.any(String)); });
     session.dispose();
   });
 });

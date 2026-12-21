@@ -19,7 +19,7 @@ const emptyAnimeOverview = {
 
 test.describe("AC4 loading/streaming state on the v4 workbench", () => {
   test("an in-flight turn is announced through the polite transcript region and locks the composer", async ({ page, workbenchVisitor }) => {
-    await page.route("**/v1/v2/sessions/*/messages", () => {
+    await page.route("**/v1/chat", () => {
       /* never respond: the turn stays in flight for the duration of the test */
     });
     await workbenchVisitor.enterWorkbench();

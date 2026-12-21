@@ -26,7 +26,7 @@ describe("planPoints", () => {
     const planSpy = vi.spyOn(workbench, "planGuestItinerary");
     const result = await session.planPoints(["point-a", "point-b"], USER);
     expect(result).toMatchObject({ type: "accepted" });
-    expect(planSpy).toHaveBeenCalledExactlyOnceWith({ pointIds: ["point-a", "point-b"] });
+    expect(planSpy).toHaveBeenCalledExactlyOnceWith({ pointIds: ["point-a", "point-b"] }, session.snapshot().sessionId);
     expect(session.snapshot().stage).toBe("settled");
     expect(session.snapshot().clusters.length).toBeGreaterThan(0);
     expect(session.snapshot().turnActive).toBe(false);

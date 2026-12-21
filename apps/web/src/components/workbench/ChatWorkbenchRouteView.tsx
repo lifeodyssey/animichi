@@ -50,6 +50,7 @@ export type ChatWorkbenchRouteViewProps = Readonly<{
 interface MountedRuntime {
   readonly ports: V4RuntimePorts;
   readonly session: ItinerarySession;
+  readonly sessionId: string;
 }
 
 function csvPointIds(rawSearch: Record<string, unknown> | undefined): string[] {
@@ -60,6 +61,28 @@ function csvPointIds(rawSearch: Record<string, unknown> | undefined): string[] {
 
 function handoffOf(search: ChatRouteSearch, rawSearch: Record<string, unknown> | undefined): { q: string; pointIds: readonly string[] } {
   return { q: search.q?.trim() ?? "", pointIds: csvPointIds(rawSearch) };
+}
+
+/* The minted session id belongs in the address bar the moment the runtime
+ * lands: an intentional reload or the settings round trip reads `?session=`
+ * and resumes the SAME session instead of colliding into a fresh mint, and
+ * the one-shot handoff parameters (`?q=`, `?pointIds=`) come off the URL
+ * once dispatched so the reload does not replay them into the replayed
+ * session. Pure for testability; the effect performs the replaceState. */
+export function sessionPreservedHref(href: string, sessionId: string, sessionCameFromUrl: boolean): string {
+  const url = new URL(href, "https://animichi.app");
+  if (!sessionCameFromUrl) url.searchParams.set("session", sessionId);
+  url.searchParams.delete("q");
+  url.searchParams.delete("pointIds");
+  return url.pathname + url.search + url.hash;
+}
+
+function preserveSessionUrl(sessionId: string, sessionCameFromUrl: boolean): void {
+  if (typeof window === "undefined") return;
+  const next = sessionPreservedHref(window.location.href, sessionId, sessionCameFromUrl);
+  if (next !== window.location.pathname + window.location.search + window.location.hash) {
+    window.history.replaceState(null, "", next);
+  }
 }
 
 /* The handoff fires into the freshly mounted Session exactly once: it lives
@@ -85,7 +108,7 @@ function useInitialProps(props: ChatWorkbenchRouteViewProps): ChatWorkbenchRoute
 async function buildRuntime(initial: ChatWorkbenchRouteViewProps): Promise<MountedRuntime> {
   const ports = await (initial.buildPorts ?? createBrowserWorkbenchPorts)();
   const sessionId = initial.search.session ?? nextWorkbenchSessionId();
-  return { ports, session: (initial.buildSession ?? createWorkbenchSession)(sessionId, ports) };
+  return { ports, session: (initial.buildSession ?? createWorkbenchSession)(sessionId, ports), sessionId };
 }
 
 /* Ports construction is injectable and may be async in tests, so the build
@@ -97,7 +120,8 @@ function settleRuntime(state: { live: boolean; mounted: MountedRuntime | undefin
   if (!state.live) { runtime.session.dispose(); return; }
   state.mounted = runtime;
   setRuntime(runtime);
-  void replayHandoff(runtime.session, handoffOf(initial.search, initial.rawSearch));
+  void replayHandoff(runtime.session, handoffOf(initial.search, initial.rawSearch))
+    .finally(() => { if (state.live) preserveSessionUrl(runtime.sessionId, initial.search.session !== undefined); });
 }
 
 function mountEffectBody(initial: ChatWorkbenchRouteViewProps, setRuntime: (next: MountedRuntime | undefined) => void): () => void {

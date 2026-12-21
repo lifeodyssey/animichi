@@ -17,12 +17,17 @@ vi.mock("../../../src/lib/auth/neon-auth", () => ({
 import { sendMagicLink } from "../../../src/lib/auth/neon-auth";
 
 describe("nextWorkbenchSessionId", () => {
-  it("never repeats within the page lifetime", () => {
+  it("mints distinct canonical UUIDs — the id both session stores key on verbatim", () => {
+    /* A counter or a page-scoped salt hands every visitor in every browser
+     * the same id and the second one is refused entry to the first's
+     * session; canonical UUIDs are what `POST /v1/chat`'s id door and the
+     * v2 stores both accept, and they never collide. */
     const first = nextWorkbenchSessionId();
     const second = nextWorkbenchSessionId();
     expect(first).not.toBe(second);
-    expect(first.startsWith("workbench-")).toBe(true);
-    expect(second.startsWith("workbench-")).toBe(true);
+    const canonical = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+    expect(first).toMatch(canonical);
+    expect(second).toMatch(canonical);
   });
 });
 

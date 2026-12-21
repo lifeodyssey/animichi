@@ -112,6 +112,17 @@ export const MicroBlockPartSchema = z
   })
   .strict();
 
+/** One assistant reply on the stream: a whole message identified by its id,
+ * so streaming updates re-emit the same id with the accumulated text and the
+ * host replaces the bubble in place rather than appending fragments. */
+export const AssistantMessagePartSchema = z
+  .object({
+    type: z.literal("assistant_message"),
+    messageId: z.string().min(1),
+    text: z.string().min(1),
+  })
+  .strict();
+
 /** A terminal Session error, with its registered v2 code. */
 export const SessionErrorPartSchema = z
   .object({
@@ -127,6 +138,7 @@ export const SessionStreamPartV2Schema = z.discriminatedUnion("type", [
   ScreenshotRecognitionPartSchema,
   ItineraryDraftPartSchema,
   MicroBlockPartSchema,
+  AssistantMessagePartSchema,
   SessionErrorPartSchema,
 ]);
 
@@ -136,5 +148,6 @@ export type ScreenshotRecognitionPart = z.infer<typeof ScreenshotRecognitionPart
 export type CuratedStop = z.infer<typeof CuratedStopSchema>;
 export type ItineraryDraftPart = z.infer<typeof ItineraryDraftPartSchema>;
 export type MicroBlockPart = z.infer<typeof MicroBlockPartSchema>;
+export type AssistantMessagePart = z.infer<typeof AssistantMessagePartSchema>;
 export type SessionErrorPart = z.infer<typeof SessionErrorPartSchema>;
 export type SessionStreamPartV2 = z.infer<typeof SessionStreamPartV2Schema>;

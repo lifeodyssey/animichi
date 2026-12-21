@@ -53,9 +53,10 @@ export function hostProps(harness: { session: ItinerarySession; ports: V4Runtime
   };
 }
 
-export function renderHost(options?: MemoryWorkbenchOptions & { magicLink?: (email: string) => Promise<void>; onBridgeReady?: (bridge: WorkbenchAgentBridge) => void; unseeded?: boolean }): HostHarness {
-  const { magicLink, onBridgeReady, unseeded, ...gatewayOptions } = options ?? {};
-  const workbench = createMemoryWorkbenchGateway({ draft: DRAFT, authStatus: { status: "signed_in", accountId: "u1" }, ...gatewayOptions });
+export function renderHost(options?: MemoryWorkbenchOptions & { magicLink?: (email: string) => Promise<void>; onBridgeReady?: (bridge: WorkbenchAgentBridge) => void; unseeded?: boolean; gatewayWrap?: (base: MemoryWorkbenchGateway, answers: readonly (readonly import("@animichi/contract").SessionStreamPartV2[])[]) => MemoryWorkbenchGateway; answers?: readonly (readonly import("@animichi/contract").SessionStreamPartV2[])[] }): HostHarness {
+  const { magicLink, onBridgeReady, unseeded, gatewayWrap, answers, ...gatewayOptions } = options ?? {};
+  let workbench = createMemoryWorkbenchGateway({ draft: DRAFT, authStatus: { status: "signed_in", accountId: "u1" }, ...gatewayOptions });
+  if (gatewayWrap !== undefined) workbench = gatewayWrap(workbench, answers ?? []);
   const runtime = makeRuntime();
   const ports = { ...runtime.ports, workbench };
   const seed = unseeded === true ? undefined : SEED;

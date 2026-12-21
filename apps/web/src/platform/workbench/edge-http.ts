@@ -36,6 +36,9 @@ import type {
   SessionStreamTransport,
   WorkbenchGatewayPort,
 } from "../ports";
+import {
+  agentChatBody, agentErrorCode, agentFailurePart, agentStreamState, framePayload, nextTurnId, translateChunk,
+} from "./chat-stream-adapter";
 
 const PLAN_PATH = "/v1/v2/itinerary/plan";
 const SWAP_PATH = "/v1/v2/itinerary/swap";
@@ -108,10 +111,21 @@ type HeaderSource = () => Promise<Readonly<Record<string, string>>> | Readonly<R
 
 export type { GuestTokenStorage };
 
+export type ChatHeaderSource = (offer: { readonly sessionId: string; readonly turnId: string }) => Promise<Readonly<Record<string, string>>> | Readonly<Record<string, string>>;
+
 export interface EdgeHttpWorkbenchOptions {
   readonly baseUrl?: string;
   readonly fetchImpl?: FetchLike;
   readonly headers?: HeaderSource;
+  /* How visitor text turns reach the edge: "v2" posts to the session
+   * message door (the shape the handleV2Request doubles pin); "agent" posts
+   * to the real production agent tier `POST /v1/chat` — the fox that
+   * answers — and translates its UIMessage stream into v2 stream parts.
+   * Production wires "agent"; unit doubles keep the default. */
+  readonly chatMode?: "agent" | "v2";
+  /** The extra headers a `POST /v1/chat` turn rides: bearer, BYOK, Turnstile,
+   * locale and the Session offer — the same ladder the v1 chat page sent. */
+  readonly chatHeaders?: ChatHeaderSource;
   /** Injectable capability token; a cryptographically random one is minted otherwise. */
   readonly guestToken?: string;
   /** Injectable guest-token storage; null keeps the token in memory only. */
@@ -123,6 +137,8 @@ interface GatewayContext {
   readonly fetch: FetchLike;
   readonly headers: HeaderSource | undefined;
   readonly guestToken: string;
+  readonly chatMode: "agent" | "v2";
+  readonly chatHeaders: ChatHeaderSource | undefined;
 }
 
 interface ScreenshotPayload {
@@ -138,6 +154,8 @@ export function createEdgeHttpWorkbenchGateway(options: EdgeHttpWorkbenchOptions
     fetch: options.fetchImpl ?? defaultFetch,
     headers: options.headers,
     guestToken: resolveGuestToken(options),
+    chatMode: options.chatMode ?? "v2",
+    chatHeaders: options.chatHeaders,
   });
 }
 
@@ -152,12 +170,42 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     this.ctx = ctx;
   }
 
-  async planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart> {
-    const draft = await jsonRequest(this.ctx, PLAN_PATH, "POST", request, ItineraryDraftPartSchema);
+  async planGuestItinerary(request: GuestItineraryRequest, sessionId?: string): Promise<ItineraryDraftPart> {
+    const draft = sessionId === undefined ? await this.planStandalone(request) : await this.planSessionScoped(request, sessionId);
     this.draftPoints.set(draft.draftId, uniqueIds(request.pointIds));
     this.lastRequest = request;
     this.lastDraftId = draft.draftId;
     return draft;
+  }
+
+  /* The standalone door plans without a session — the shape every existing
+   * caller and the conformance tests pin — while the session-scoped stream
+   * plans AND records the draft against the session in one atomic write, so
+   * a swap that lands before any other turn still finds a stored draft. */
+  private async planStandalone(request: GuestItineraryRequest): Promise<ItineraryDraftPart> {
+    return jsonRequest(this.ctx, PLAN_PATH, "POST", request, ItineraryDraftPartSchema);
+  }
+
+  private async planSessionScoped(request: GuestItineraryRequest, sessionId: string): Promise<ItineraryDraftPart> {
+    const path = sessionPath(sessionId, "/stream");
+    const response = await gatewayFetch(this.ctx, path, jsonInit("POST", { request }, {}));
+    if (!response.ok) throw await errorForResponse(response, `POST ${path}`);
+    const draft = await this.readPlanDraft(response, sessionId);
+    this.lastSessionId = sessionId;
+    return draft;
+  }
+
+  /* The stream plans first and errors in-band: a session_error part is the
+   * edge's typed refusal of the same turn the status code would have been,
+   * surfaced through the same EdgeHttpError the rest of the adapter throws. */
+  private async readPlanDraft(response: Response, sessionId: string): Promise<ItineraryDraftPart> {
+    const body = responseBody(response);
+    if (body === null) throw new Error(`POST ${sessionPath(sessionId, "/stream")} answered without a stream`);
+    for await (const part of sseParts(body, new AbortController().signal)) {
+      if (part.type === "session_error") throw new EdgeHttpError(part.message, 200, part.code);
+      if (part.type === "itinerary_draft") return part;
+    }
+    throw new Error(`POST ${sessionPath(sessionId, "/stream")} answered without a draft part`);
   }
 
   swapStop(request: SwapStopRequest): Promise<SwapStopResponse> {
@@ -266,9 +314,73 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   }
 
   private async sendMessage(sessionId: string, text: string, signal: AbortSignal, queue: PartQueue): Promise<void> {
+    if (this.ctx.chatMode === "agent") return this.sendAgentMessage(sessionId, text, signal, queue);
     const response = await this.postMessage(sessionId, text, signal);
     const body = responseBody(response);
     if (body !== null) await this.pushAll(body, signal, queue);
+  }
+
+  /* The production turn: one POST to the native agent tier, whose SSE answer
+   * IS the fox's reply — tool stages, streaming text and the final answer
+   * envelope — translated part by part into the same queue the replay lane
+   * feeds, so the Session cannot tell which transport carried them. */
+  private async sendAgentMessage(sessionId: string, text: string, signal: AbortSignal, queue: PartQueue): Promise<void> {
+    const turnId = nextTurnId();
+    const response = await this.postAgentChat(sessionId, text, turnId, signal);
+    if (!response.ok) return this.failAgentTurn(response, queue);
+    const body = responseBody(response);
+    if (body !== null) await this.pumpAgentStream(sessionId, turnId, body, signal, queue);
+  }
+
+  private async postAgentChat(sessionId: string, text: string, turnId: string, signal: AbortSignal): Promise<Response> {
+    const extra = this.ctx.chatHeaders === undefined ? {} : { ...await this.ctx.chatHeaders({ sessionId, turnId }) };
+    const body = agentChatBody(sessionId, `user-${turnId}`, text);
+    return gatewayFetch(this.ctx, "/v1/chat", withSignal(jsonInit("POST", body, extra), signal));
+  }
+
+  /* A refused turn is not an exception up the send chain — it is the same
+   * typed in-band failure the stream itself would have carried, so the
+   * Session's guidance copy and retry posture treat every failure alike. */
+  private async failAgentTurn(response: Response, queue: PartQueue): Promise<void> {
+    const envelope = await readErrorEnvelope(response);
+    queue.push({ type: "session_error", code: agentErrorCode(response.status, envelope.code), message: envelope.message ?? String(response.status), retryable: true });
+  }
+
+  private async pumpAgentStream(sessionId: string, turnId: string, body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue): Promise<void> {
+    const state = agentStreamState();
+    for await (const frame of sseFrames(body, signal)) {
+      if (signal.aborted) return;
+      await this.applyAgentFrame(sessionId, turnId, state, frame, queue);
+    }
+  }
+
+  private async applyAgentFrame(sessionId: string, turnId: string, state: ReturnType<typeof agentStreamState>, frame: string, queue: PartQueue): Promise<void> {
+    const payload = framePayload(frame);
+    if (payload === undefined) return;
+    for (const event of translateChunk(state, payload)) await this.applyAgentEvent(sessionId, turnId, event, queue);
+  }
+
+  /* The wire's answer id is the fixed literal "response" — within one turn
+   * that merges streaming updates into one bubble, but across turns it
+   * would REPLACE the previous answer instead of appending the new one.
+   * Prefixing with this send's turn id namespaces the bubble per turn:
+   * in-turn updates merge, cross-turn answers append. */
+  private async applyAgentEvent(sessionId: string, turnId: string, event: ReturnType<typeof translateChunk>[number], queue: PartQueue): Promise<void> {
+    if (event.type === "assistant") queue.push({ type: "assistant_message", messageId: `${turnId}/${event.messageId}`, text: event.text });
+    else if (event.type === "stage") queue.push({ type: "fox_stage", stage: event.stage });
+    else if (event.type === "clarify") queue.push({ type: "micro_block", block: { kind: "ClarifyChoiceChips", question: event.question, choices: [...event.choices] } });
+    else if (event.type === "itinerary") await this.planInto(sessionId, event.pointIds, queue);
+    else queue.push(agentFailurePart(event.message));
+  }
+
+  /* The agent names the Points, the session-scoped door plans them: the draft
+   * AND its recording land atomically, so Swap and Save light up on the same
+   * session the fox just planned. */
+  private async planInto(sessionId: string, pointIds: readonly string[], queue: PartQueue): Promise<void> {
+    const response = await gatewayFetch(this.ctx, sessionPath(sessionId, "/stream"), jsonInit("POST", { request: { pointIds: [...pointIds] } }, {}));
+    if (!response.ok) { queue.push(agentFailurePart(`planning answered ${String(response.status)}`)); return; }
+    const body = responseBody(response);
+    if (body !== null) await this.pushAll(body, new AbortController().signal, queue);
   }
 
   private async postMessage(sessionId: string, text: string, signal: AbortSignal): Promise<Response> {

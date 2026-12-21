@@ -218,7 +218,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
 
   private async fetchPlan(pointIds: readonly string[]): Promise<ItineraryDraftPart | undefined> {
     try {
-      return await this.ports.workbench.planGuestItinerary({ pointIds: [...pointIds] });
+      return await this.ports.workbench.planGuestItinerary({ pointIds: [...pointIds] }, this.deps.sessionId);
     } catch {
       return undefined;
     }
@@ -553,6 +553,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
     if (part.type === "fox_stage") this.applyFoxStage(part.stage);
     else if (part.type === "itinerary_draft") this.applyDraft(part);
     else if (part.type === "micro_block") this.applyMicroBlock(part.block);
+    else if (part.type === "assistant_message") this.applyAssistantMessage(part.messageId, part.text);
     else if (part.type === "session_error") this.applyError(part.code);
   }
 
@@ -569,6 +570,16 @@ class ItinerarySessionRuntime implements ItinerarySession {
     this.syncConfirmedAnchors(clusters);
     this.commit({ stage: "settled", seed, clusters });
     void this.persistDraft(clusters);
+  }
+
+  /* Streaming re-emits the same id with the accumulated text, so an existing
+   * entry is replaced in place and only a genuinely new message appends. */
+  private applyAssistantMessage(messageId: string, text: string): void {
+    const current = this.view.assistantMessages ?? [];
+    const existing = current.findIndex((message) => message.id === messageId);
+    const entry = { id: messageId, text };
+    const assistantMessages = existing === -1 ? [...current, entry] : current.map((message) => message.id === messageId ? entry : message);
+    this.commit({ assistantMessages });
   }
 
   private applyMicroBlock(block: MicroBlock): void {

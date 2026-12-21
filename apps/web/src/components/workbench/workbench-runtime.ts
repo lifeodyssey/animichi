@@ -12,6 +12,7 @@ import { BrowserGeoAdapter } from "../../platform/geo";
 import { createIndexedDbGuestStore } from "../../platform/guest-store/indexeddb";
 import { createBrowserShareExportAdapter } from "../../platform/share/browser";
 import { createEdgeHttpWorkbenchGateway } from "../../platform/workbench/edge-http";
+import { sessionHeaders } from "../../features/chat/session-headers";
 import type { MapFocusTarget, MapBoundsTarget, MapSurfacePort, V4RuntimePorts } from "../../platform/ports";
 
 /* The map surface is a client-only post-mount subsystem: its adapter and
@@ -141,6 +142,26 @@ function lazyMapSurface(): MapSurfacePort {
   };
 }
 
+/* The bearer rides every v2 request the moment the visitor is signed in:
+ * auth status, deferred claim and saved-route writes all fail closed at
+ * the edge without it — the gateway cannot invent the credential. Text
+ * turns ride the production agent tier (`POST /v1/chat`): the fox that
+ * actually answers, with the Session offer, bearer, BYOK credential,
+ * Turnstile token and locale headers the v1 chat page already carried. */
+function workbenchChatHeaders(offer: { readonly sessionId: string; readonly turnId: string }): Promise<Record<string, string>> {
+  const locale = typeof document === "undefined" ? "ja" : document.documentElement.lang || "ja";
+  return sessionHeaders({ sessionId: offer.sessionId, turnId: offer.turnId })
+    .then((headers) => ({ ...headers, "x-locale": locale }));
+}
+
+function productionGateway(): V4RuntimePorts["workbench"] {
+  return createEdgeHttpWorkbenchGateway({
+    headers: () => authHeaders(),
+    chatMode: "agent",
+    chatHeaders: workbenchChatHeaders,
+  });
+}
+
 /** The runtime port bundle for the browser: edge gateway, IndexedDB guest
  * store, the persistent MapLibre surface, the 9:16 share exporter and the
  * production geolocation adapter. Synchronous by contract: the session and
@@ -149,10 +170,7 @@ function lazyMapSurface(): MapSurfacePort {
  * demand boundary instead of stalling the bundle. */
 export function createBrowserWorkbenchPorts(): V4RuntimePorts {
   return {
-    /* The bearer rides every v2 request the moment the visitor is signed in:
-     * auth status, deferred claim and saved-route writes all fail closed at
-     * the edge without it — the gateway cannot invent the credential. */
-    workbench: createEdgeHttpWorkbenchGateway({ headers: () => authHeaders() }),
+    workbench: productionGateway(),
     guestStore: createIndexedDbGuestStore(),
     mapSurface: lazyMapSurface(),
     shareExport: createBrowserShareExportAdapter(),
@@ -160,13 +178,14 @@ export function createBrowserWorkbenchPorts(): V4RuntimePorts {
   };
 }
 
-let sessionCounter = 0;
-
-/** One fresh workbench session identity: stable for the mount, never a
- * guessable server id — the server owns the canonical session id. */
+/** One fresh workbench session identity: a canonical RFC 4122 UUID, because
+ * the edge's session stores key on it verbatim — an in-memory counter hands
+ * every visitor in every browser the same `workbench-1` and the second one
+ * is refused entry to the first visitor's session. The UUID shape is also
+ * what `POST /v1/chat`'s canonical-conversation-id door enforces, so the
+ * same id rides both transports. */
 export function nextWorkbenchSessionId(): string {
-  sessionCounter += 1;
-  return `workbench-${String(sessionCounter)}`;
+  return crypto.randomUUID();
 }
 
 /** Create the live headless Session over the browser ports. */

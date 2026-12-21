@@ -1,4 +1,4 @@
-import { expect, test, sendWorkbenchMessage, UJI_DRAFT } from "./fixtures/workbench";
+import { agentErrorChunks, expect, sendWorkbenchMessage, test, uiMessageStream } from "./fixtures/workbench";
 
 /**
  * Browser ACs of the anonymous `/chat` round-trip on the v4 workbench:
@@ -13,12 +13,20 @@ test.use({
 });
 
 test("an anonymous visitor completes a full chat round-trip with no login prompt", async ({ page, workbenchVisitor }) => {
-  const guestTokens: (string | null)[] = [];
-  await page.route("**/v1/v2/sessions/*/messages", (route) => {
-    guestTokens.push(route.request().headers()["x-animichi-guest-token"] ?? null);
-    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: `data: ${JSON.stringify(UJI_DRAFT)}\n\n` });
-  });
+  await page.route("**/v1/chat", (route) =>
+    route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: uiMessageStream([
+      { type: "data-response", id: "response", data: { intent: "plan_route", data: { itinerary: { ordered_points: ["p1", "p2"] } } } },
+    ]) }),
+  );
   await workbenchVisitor.enterWorkbench();
+  /* The capture route is registered LAST so Playwright tries it first: it
+   * falls through to the fixture's stream-door stub after recording, which
+   * is what keeps the draft landing while the header is observed. */
+  const guestTokens: (string | null)[] = [];
+  await page.route("**/v1/v2/sessions/*/stream", (route) => {
+    if (route.request().method() === "POST") guestTokens.push(route.request().headers()["x-animichi-guest-token"] ?? null);
+    return route.fallback();
+  });
   await sendWorkbenchMessage(page, "ユーフォ");
   await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
   expect(guestTokens.length).toBe(1);
@@ -27,14 +35,13 @@ test("an anonymous visitor completes a full chat round-trip with no login prompt
 });
 
 test("the visitor turn echoes into the transcript immediately", async ({ page, workbenchVisitor }) => {
-  await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
   await workbenchVisitor.enterWorkbench();
   await sendWorkbenchMessage(page, "宇治で半日");
   await expect(page.getByRole("tabpanel", { name: "会話" }).getByText("宇治で半日")).toBeVisible();
 });
 
 test("a failed turn surfaces the error guidance and the dismiss button clears it", async ({ page, workbenchVisitor }) => {
-  await page.route("**/v1/v2/sessions/*/messages", (route) => route.abort("connectionreset"));
+  await page.route("**/v1/chat", (route) => route.abort("connectionreset"));
   await workbenchVisitor.enterWorkbench();
   await expect(page.getByRole("button", { name: "エラーを閉じる" })).toHaveCount(0);
   await sendWorkbenchMessage(page, "ユーフォ");
@@ -46,7 +53,7 @@ test("a failed turn surfaces the error guidance and the dismiss button clears it
 });
 
 test("a session_error part renders the error guidance in place", async ({ page, workbenchVisitor }) => {
-  await workbenchVisitor.stubTurnAnswers([{ type: "session_error", code: "rate_limited", message: "少し待ってね", retryable: true }]);
+  await workbenchVisitor.stubAgentChat(agentErrorChunks());
   await workbenchVisitor.enterWorkbench();
   await sendWorkbenchMessage(page, "ユーフォ");
   await expect(page.getByText("うまく進みませんでした。もう一度試してください")).toBeVisible();
@@ -55,7 +62,7 @@ test("a session_error part renders the error guidance in place", async ({ page, 
 test("the composer locks while the fox answers and unlocks when the reply settles", async ({ page, workbenchVisitor }) => {
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/v1/v2/sessions/*/messages", async (route) => {
+  await page.route("**/v1/chat", async (route) => {
     await held;
     return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: "" });
   });

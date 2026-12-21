@@ -17,7 +17,7 @@ const GENERIC_ERROR = "うまく進みませんでした。もう一度試して
 const UNSUPPORTED_FILE = "画像ファイルを選んでください（PNG・JPEG・WebP）";
 
 test("a dead transport surfaces the error guidance with dismiss, and the echo survives", async ({ page, workbenchVisitor }) => {
-  await page.route("**/v1/v2/sessions/*/messages", (route) => route.abort("connectionreset"));
+  await page.route("**/v1/chat", (route) => route.abort("connectionreset"));
   await workbenchVisitor.enterWorkbench();
   await sendWorkbenchMessage(page, "ユーフォ");
   await expect(page.getByText(GENERIC_ERROR)).toBeVisible();
@@ -51,9 +51,9 @@ test("a non-image attachment refuses locally with its own cause, before any netw
 test("no dismiss control exists in the idle, working or settled posture", async ({ page, workbenchVisitor }) => {
   let release: () => void = () => undefined;
   const held = new Promise<void>((resolve) => { release = resolve; });
-  await page.route("**/v1/v2/sessions/*/messages", async (route) => {
+  await page.route("**/v1/chat", async (route) => {
     await held;
-    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: "" });
+    return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: "data: {\"type\":\"tool-input-start\",\"toolCallId\":\"t\",\"toolName\":\"resolve_anime\"}\n\ndata: [DONE]\n\n" });
   });
   await workbenchVisitor.enterWorkbench();
   await expect(page.getByRole("button", { name: "エラーを閉じる" })).toHaveCount(0);

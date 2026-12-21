@@ -16,12 +16,13 @@
  *   for the magic-link claim; a signed-in save dispatches directly.
  */
 
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import BridgeModule from "./bridge-module";
 import type { CommandOrigin, ItineraryCommand, ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { useItinerarySession } from "../../features/itinerary-session/use-itinerary-session";
 import type { AuthStatusView, V4RuntimePorts } from "../../platform/ports";
 import { ChatWorkbench, type WorkbenchPane } from "./ChatWorkbench";
+import { WorkbenchChallenge } from "./WorkbenchChallenge";
 import type { GuidanceKey, WorkbenchCopy } from "./workbench-copy";
 import { deferredAuthLabelsFor } from "./workbench-copy";
 import type { WorkbenchMessage } from "./ChatTranscript";
@@ -85,6 +86,42 @@ function useMessages() {
     setMessages((current) => [...current, { id: `turn-${String(counter.current)}`, role: "user", text }]);
   };
   return { messages, append };
+}
+
+/* The conversation in turn order: each assistant message is anchored after
+ * the count of user turns already in flight when its id first arrived, so a
+ * multi-turn dialogue reads [user1, assistant1, user2, assistant2], and a
+ * streaming re-emission of the same id updates its one bubble in place
+ * rather than appending a fragment. The anchors memo mutates only on a new
+ * id's first sighting — the derived timeline itself is pure. */
+function anchorOf(anchors: Map<string, number>, id: string, userCount: number): number {
+  const existing = anchors.get(id);
+  if (existing !== undefined) return existing;
+  anchors.set(id, userCount);
+  return userCount;
+}
+
+function assistantEntry(anchors: Map<string, number>, message: { readonly id: string; readonly text: string }, userCount: number): { readonly anchor: number; readonly entry: WorkbenchMessage } {
+  return { anchor: anchorOf(anchors, message.id, userCount), entry: { id: `assistant-${message.id}`, role: "assistant", text: message.text } };
+}
+
+function conversationTimeline(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[], anchors: Map<string, number>): readonly WorkbenchMessage[] {
+  const placed = assistantMessages.map((message) => assistantEntry(anchors, message, userMessages.length));
+  const timeline: WorkbenchMessage[] = [];
+  userMessages.forEach((message, index) => {
+    timeline.push(message);
+    for (const item of placed) if (item.anchor === index + 1) timeline.push(item.entry);
+  });
+  for (const item of placed) if (item.anchor === 0 || item.anchor > userMessages.length) timeline.push(item.entry);
+  return timeline;
+}
+
+function useConversation(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[] | undefined): readonly WorkbenchMessage[] {
+  const anchors = useRef(new Map<string, number>());
+  return useMemo(
+    () => conversationTimeline(userMessages, assistantMessages ?? [], anchors.current),
+    [userMessages, assistantMessages],
+  );
 }
 
 function useSessionView(session: ItinerarySession): ItinerarySessionView {
@@ -249,10 +286,11 @@ function useHostComposition(props: AgentBridgeHostProps) {
   const { state, patch } = useHostState();
   const { messages, append } = useMessages();
   const view = useSessionView(props.session);
+  const timeline = useConversation(messages, view.assistantMessages);
   const [authStatus, refreshAuth] = useAuthStatus(props.ports, state.drawerOpen);
   const { onCommand } = useHostCommands(props.session, authStatus, patch);
   const callbacks = workbenchCallbacks(props, patch, onCommand, append);
-  return { state, patch, view, messages, authStatus, refreshAuth, callbacks };
+  return { state, patch, view, messages: timeline, authStatus, refreshAuth, callbacks };
 }
 
 function bridgePropsOf(props: AgentBridgeHostProps, host: ReturnType<typeof useHostComposition>) {
@@ -266,6 +304,7 @@ function hostBody(props: AgentBridgeHostProps, host: ReturnType<typeof useHostCo
   return (
     <>
       <BridgeModule {...bridgePropsOf(props, host)} />
+      <WorkbenchChallenge />
       <ChatWorkbench {...workbenchProps(props, host.view, host.messages, host.state, host.callbacks)} />
     </>
   );

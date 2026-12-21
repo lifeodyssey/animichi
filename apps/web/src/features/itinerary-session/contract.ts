@@ -55,6 +55,11 @@ export interface ItinerarySessionView {
   readonly seed: StageSeed | undefined;
   readonly clusters: readonly PointClusterView[];
   readonly microBlocks: readonly MicroBlock[];
+  /** The fox's replies so far, one entry per message id: streaming updates
+   * re-emit the same id with the accumulated text, so the host replaces the
+   * bubble in place instead of appending fragments. Optional so seeds and
+   * fixtures written before the agent-chat wave can omit it. */
+  readonly assistantMessages?: readonly { readonly id: string; readonly text: string }[];
   /** Screenshot-recognition candidates of the latest recognition turn.
    * Optional so fixtures and seeds built before recognition can omit it. */
   readonly recognizedCandidates?: readonly RecognizedPoint[];

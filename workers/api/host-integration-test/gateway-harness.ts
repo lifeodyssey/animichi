@@ -52,8 +52,13 @@ export interface GatewayHarness {
   readonly catalogRequests: Request[];
   /** Every request the scripted USERS binding received, in order. */
   readonly usersRequests: Request[];
+  /** The exact prompt text of every model call, in order — what the visitor's
+   * question looked like when it reached the scripted provider. */
+  readonly modelPrompts: string[];
   /** Switch the scripted catalog's v2 planning between the valid draft and an outage. */
   readonly setCatalogHealthy: (healthy: boolean) => void;
+  /** Switch the scripted provider between answering and a 503 outage. */
+  readonly setModelHealthy: (healthy: boolean) => void;
 }
 
 export interface GatewayNetwork {
@@ -111,14 +116,60 @@ async function neonAuthProvider(accountId: string, token: string) {
   return { origin: `http://127.0.0.1:${String(address.port)}`, close: () => new Promise<void>((closed) => { server.close(() => { closed(); }); }) };
 }
 
-/** The external boundaries the production gateway reaches: the auth JWKS and
- *  Cloudflare's Turnstile siteverify. Anything else is an unscripted egress
- *  and answers 500 so the case names it instead of hanging. */
-function externalBoundary(request: Request, jwk: JWK, egress: Request[]): Promise<Response> {
+/* One scripted provider answer: the respond tool call the agent closes the
+ * turn with — a greeting answer, which the agent tier's presentation layer
+ * emits as `data-response` chunks on the UIMessage stream. The arguments'
+ * JSON is the exact shape `packages/agent`'s respond tool wraps. */
+export function respondCompletion(message: string, kind: "greeting" | "qa" = "greeting"): Response {
+  const delta = { tool_calls: [{ index: 0, id: "answer", type: "function", function: { name: "respond", arguments: JSON.stringify({ kind, message }) } }] };
+  const chunk = { id: "native", object: "chat.completion.chunk", created: 0, model: "mimo-v2.5", choices: [{ index: 0, delta, finish_reason: "tool_calls" }], usage: { prompt_tokens: 30, completion_tokens: 20, total_tokens: 50 } };
+  return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+}
+
+const FOX_ANSWER = "宇治は『響け！ユーフォニアム』の舞台です。宇治橋から歩きましょう。";
+
+function contentText(content: unknown): string {
+  if (typeof content === "string") return content;
+  if (!Array.isArray(content)) return "";
+  return content.map((part) =>
+    typeof part === "object" && part !== null && typeof (part as { text?: unknown }).text === "string" ? (part as { text: string }).text : "",
+  ).join("");
+}
+
+/* Every user message's text in the provider envelope, joined — what the
+ * visitor typed, verbatim, which is the prompt-text proof the case asserts.
+ * Structured content arrays and plain strings both flatten. */
+function lastUserText(body: unknown): string {
+  if (typeof body !== "object" || body === null || !("messages" in body)) return "";
+  const messages = (body as { messages?: unknown }).messages;
+  if (!Array.isArray(messages)) return "";
+  return messages.flatMap((message) => {
+    if (typeof message !== "object" || message === null) return [];
+    const typed = message as { role?: unknown; content?: unknown };
+    return typed.role === "user" ? [contentText(typed.content)] : [];
+  }).join("\n");
+}
+
+/** The scripted model boundary: captures the prompt text of every call and
+ *  answers the closing respond tool call — or a 503 when the case toggles
+ *  the provider unhealthy. */
+async function modelAnswer(request: Request, prompts: string[], healthy: { current: boolean }): Promise<Response> {
+  const body = await request.clone().json().catch(() => undefined);
+  prompts.push(lastUserText(body));
+  if (!healthy.current) return new Response("model offline", { status: 503 });
+  return respondCompletion(FOX_ANSWER);
+}
+
+/** The external boundaries the production gateway reaches: the auth JWKS,
+ *  Cloudflare's Turnstile siteverify, and the chat-completions provider.
+ *  Anything else is an unscripted egress and answers 500 so the case names
+ *  it instead of hanging. */
+async function externalBoundary(request: Request, jwk: JWK, egress: Request[], prompts: string[], healthy: { current: boolean }): Promise<Response> {
   egress.push(request.clone());
-  if (request.url === JWKS_URL) return Promise.resolve(Response.json({ keys: [jwk] }));
-  if (request.url.startsWith("https://challenges.cloudflare.com/")) return Promise.resolve(Response.json({ success: true }));
-  return Promise.resolve(new Response("unscripted egress", { status: 500 }));
+  if (request.url === JWKS_URL) return Response.json({ keys: [jwk] });
+  if (request.url.startsWith("https://challenges.cloudflare.com/")) return Response.json({ success: true });
+  if (request.method === "POST") return modelAnswer(request, prompts, healthy);
+  return new Response("unscripted egress", { status: 500 });
 }
 
 function bindings(): Record<string, string> {
@@ -177,6 +228,8 @@ export async function gatewayWorker(context: TestContext, accountId: string, net
   const catalogRequests: Request[] = [];
   const usersRequests: Request[] = [];
   const healthy = { current: true };
+  const modelHealthy = { current: true };
+  const modelPrompts: string[] = [];
   const catalog = network.catalog ?? defaultCatalogAnswer(healthy);
   const users = network.users ?? defaultUsersAnswer(usersRequests);
   const worker = new Miniflare({
@@ -187,7 +240,7 @@ export async function gatewayWorker(context: TestContext, accountId: string, net
       CATALOG: (request: Request) => { catalogRequests.push(request.clone()); return catalog(request); },
       USERS: users,
     },
-    outboundService: (request: Request) => externalBoundary(request, jwk, egress),
+    outboundService: (request: Request) => externalBoundary(request, jwk, egress, modelPrompts, modelHealthy),
   });
   context.after(async () => {
     await worker.dispose();
@@ -195,5 +248,5 @@ export async function gatewayWorker(context: TestContext, accountId: string, net
     await rm(directory, { recursive: true, force: true });
   });
   await worker.ready;
-  return { worker, neonAuthOrigin: provider.origin, accountId, egress, catalogRequests, usersRequests, setCatalogHealthy: (next: boolean) => { healthy.current = next; } };
+  return { worker, neonAuthOrigin: provider.origin, accountId, egress, catalogRequests, usersRequests, modelPrompts, setCatalogHealthy: (next: boolean) => { healthy.current = next; }, setModelHealthy: (next: boolean) => { modelHealthy.current = next; } };
 }

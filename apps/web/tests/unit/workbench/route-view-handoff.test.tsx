@@ -132,7 +132,7 @@ describe("handoff replay", () => {
     const planSpy = vi.spyOn(harness.workbench, "planGuestItinerary");
     renderView(harness, { pointIds: ["point-a", "", 7, "point-b"] });
     await waitFor(() => { expect(planSpy).toHaveBeenCalledTimes(1); });
-    expect(planSpy).toHaveBeenCalledExactlyOnceWith({ pointIds: ["point-a", "point-b"] });
+    expect(planSpy).toHaveBeenCalledExactlyOnceWith({ pointIds: ["point-a", "point-b"] }, expect.any(String));
     liveSession(harness).dispose();
   });
 
