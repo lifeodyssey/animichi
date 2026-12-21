@@ -1,0 +1,156 @@
+/**
+ * `SavedRouteTimetableView` — the calm, legible `/routes/$savedRouteId`
+ * pilgrimage timetable. Pure props: the immutable view model, localized copy
+ * and optional action callbacks; the route wrapper owns every read.
+ *
+ * The one law that shapes this surface: a leg's transit minutes and walk
+ * minutes are separate facts. They render as two distinct, captioned figures
+ * in every leg strip and in the totals — they are never summed into one
+ * blurred duration anywhere in the view.
+ */
+
+import { Badge, Button, StateNotice } from "../../components/ui/index";
+import { cn } from "../../lib/utils";
+import { minutesText } from "./copy";
+import type { DirectoryCopy, SavedRouteTimetableData, TimetableLeg, TimetableStop } from "./lib/types";
+
+export type SavedRouteTimetableViewProps = Readonly<{
+  data: SavedRouteTimetableData;
+  copy: DirectoryCopy;
+  /** Opens the walk mode for this route, when the host offers it. */
+  onOpenWalk?: () => void;
+  /** Shares or copies the route, when the host offers it. */
+  onShare?: () => void;
+  dataState?: "ready" | "loading" | "error";
+  onRetry?: () => void;
+  className?: string;
+}>;
+
+function MinuteFigure({ minutes, unit, minutesUnit }: Readonly<{ minutes: number; unit: string; minutesUnit: string }>) {
+  return (
+    <span className="inline-flex items-baseline gap-1">
+      <span className="text-caption text-ink-secondary">{unit}</span>
+      <span className="tabular-nums text-body font-semibold text-ink">{minutes}</span>
+      <span className="text-caption text-ink-secondary">{minutesUnit}</span>
+    </span>
+  );
+}
+
+/** One leg strip: transit and walk minutes side by side, each captioned.
+ * A mode that contributes zero minutes is omitted from the strip rather than
+ * zero-padded — the absence itself is the honest readout. */
+export function LegStrip({ leg, copy, className }: Readonly<{ leg: TimetableLeg; copy: DirectoryCopy; className?: string }>) {
+  return (
+    <span className={cn("inline-flex flex-wrap items-center gap-x-3 gap-y-1", className)}>
+      {leg.transitMinutes > 0 ? <MinuteFigure minutes={leg.transitMinutes} unit={copy.transitUnit} minutesUnit={copy.minutesUnit} /> : null}
+      {leg.transitMinutes > 0 && leg.walkMinutes > 0 ? <span aria-hidden="true" className="h-3 w-px bg-separator" /> : null}
+      {leg.walkMinutes > 0 ? <MinuteFigure minutes={leg.walkMinutes} unit={copy.walkUnit} minutesUnit={copy.minutesUnit} /> : null}
+    </span>
+  );
+}
+
+function StopBangumiBadges({ titles }: Readonly<{ titles: readonly string[] }>) {
+  return (
+    <span className="flex flex-wrap gap-1.5">
+      {titles.map((title) => <Badge key={title} tone="inari" className="whitespace-normal text-left"><span lang="ja">{title}</span></Badge>)}
+    </span>
+  );
+}
+
+function StopDwell({ minutes, copy }: Readonly<{ minutes: number; copy: DirectoryCopy }>) {
+  return (
+    <span className="text-caption text-ink-secondary">
+      {copy.dwellLabel} {minutesText(minutes, copy.minutesUnit)}
+    </span>
+  );
+}
+
+function StopHeading({ stop, copy }: Readonly<{ stop: TimetableStop; copy: DirectoryCopy }>) {
+  return (
+    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <span className="tabular-nums text-caption font-semibold text-inari">{String(stop.stopIndex + 1)}</span>
+      <span lang="ja" className="min-w-0 text-body font-semibold text-ink">{stop.name}</span>
+      <StopDwell minutes={stop.dwellMinutes} copy={copy} />
+    </div>
+  );
+}
+
+function TimetableStopRow({ stop, copy }: Readonly<{ stop: TimetableStop; copy: DirectoryCopy }>) {
+  return (
+    <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
+      {stop.inboundLeg === undefined ? null : <LegStrip leg={stop.inboundLeg} copy={copy} />}
+      <StopHeading stop={stop} copy={copy} />
+      {stop.bangumiTitles.length === 0 ? null : <StopBangumiBadges titles={stop.bangumiTitles} />}
+    </li>
+  );
+}
+
+function TimetableTotals({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  const leg: TimetableLeg = { legIndex: -1, transitMinutes: data.totalTransitMinutes, walkMinutes: data.totalWalkMinutes };
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline pt-3">
+      <span className="text-caption font-semibold text-ink">{copy.totalLabel}</span>
+      <LegStrip leg={leg} copy={copy} />
+      <span className="text-caption text-ink-secondary">{copy.dwellLabel} {minutesText(data.totalDwellMinutes, copy.minutesUnit)}</span>
+    </div>
+  );
+}
+
+function TimetableActions({ copy, onOpenWalk, onShare }: Readonly<{ copy: DirectoryCopy; onOpenWalk?: (() => void) | undefined; onShare?: (() => void) | undefined }>) {
+  if (onOpenWalk === undefined && onShare === undefined) return null;
+  return (
+    <div className="flex flex-wrap gap-3">
+      {onOpenWalk === undefined ? null : <Button variant="primary" onClick={onOpenWalk}>{copy.openWalkLabel}</Button>}
+      {onShare === undefined ? null : <Button variant="secondary" onClick={onShare}>{copy.shareLabel}</Button>}
+    </div>
+  );
+}
+
+function TimetableHeader({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  return (
+    <header className="flex flex-col gap-2">
+      <h1 className="text-prose font-bold text-ink">{data.title}</h1>
+      {data.bangumiTitles.length === 0 ? null : <StopBangumiBadges titles={data.bangumiTitles} />}
+      <span className="tabular-nums text-caption text-ink-secondary">{copy.stopsCountLabel(data.stops.length)}</span>
+    </header>
+  );
+}
+
+function TimetableStates({ state, copy, onRetry }: Readonly<{ state: "loading" | "error"; copy: DirectoryCopy; onRetry?: (() => void) | undefined }>) {
+  if (state === "loading") return <StateNotice state="loading" label={copy.loadingLabel} rows={6} />;
+  return <StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={onRetry} />;
+}
+
+function TimetableStopList({ stops, copy }: Readonly<{ stops: SavedRouteTimetableData["stops"]; copy: DirectoryCopy }>) {
+  return (
+    <ol aria-label={copy.timetableHeading} className="flex flex-col divide-y divide-hairline">
+      {stops.map((stop) => <TimetableStopRow key={stop.clusterId} stop={stop} copy={copy} />)}
+    </ol>
+  );
+}
+
+function TimetableContent({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  return (
+    <>
+      <TimetableStopList stops={data.stops} copy={copy} />
+      <TimetableTotals data={data} copy={copy} />
+    </>
+  );
+}
+
+function TimetableBody(props: SavedRouteTimetableViewProps) {
+  const state = props.dataState ?? "ready";
+  if (state !== "ready") return <TimetableStates state={state} copy={props.copy} onRetry={props.onRetry} />;
+  if (props.data.stops.length === 0) return <StateNotice state="empty" title={props.copy.noPointsTitle} hint={props.copy.noPointsHint} />;
+  return <TimetableContent data={props.data} copy={props.copy} />;
+}
+
+export function SavedRouteTimetableView(props: SavedRouteTimetableViewProps) {
+  return (
+    <div className={cn("flex w-full flex-col gap-4", props.className)}>
+      <TimetableHeader data={props.data} copy={props.copy} />
+      <TimetableBody {...props} />
+      <TimetableActions copy={props.copy} onOpenWalk={props.onOpenWalk} onShare={props.onShare} />
+    </div>
+  );
+}

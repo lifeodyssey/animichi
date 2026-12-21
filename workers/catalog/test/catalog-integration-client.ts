@@ -17,6 +17,7 @@ export interface OverviewBody {
   circles: { region: string; count: number; lat: number; lng: number }[];
   scenes: { id: string; shot_count: number; screenshot_url: string | null; city?: string }[];
   sample_itineraries: { region: string; point_ids: string[] }[];
+  points: { id: string; name: string; episode: number | null; time_seconds: number | null; city?: string }[];
 }
 
 export interface RouteBody {

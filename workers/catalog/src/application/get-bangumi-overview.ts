@@ -9,7 +9,7 @@
 import { parseHttpUrl } from "@animichi/contract/anitabi-display";
 import { clusterByLocation, type LocationCluster } from "../domain/clustering/cluster";
 import { optional } from "./optional";
-import type { AnimeOverview, AnimeOverviewCircle, AnimeSampleItinerary, AnimeScene } from "../types";
+import type { AnimeOverview, AnimeOverviewCircle, AnimeSampleItinerary, AnimeScene, BangumiDirectoryPoint } from "../types";
 
 /** A published point row, as read and validated by the outbound adapter. */
 export interface OverviewPointRow {
@@ -21,6 +21,8 @@ export interface OverviewPointRow {
   city: string | null;
   origin: string | null;
   origin_url: string | null;
+  episode: number | null;
+  time_seconds: number | null;
 }
 
 /** The two outbound reads the use case depends on. */
@@ -33,6 +35,10 @@ const SCENE_LIMIT = 20;
 const SAMPLE_ITINERARY_REGION_LIMIT = 3;
 const SAMPLE_ITINERARY_POINT_CAP = 12;
 const CLUSTER_RADIUS_M = 50;
+/** The public Point directory ships at most this many rows in scene order:
+ * beyond it the directory paginates in a later wire revision, so the cap is
+ * a named contract-sized constant, never an anonymous literal. */
+export const MAX_DIRECTORY_POINTS = 500;
 
 /** Thrown only when the requested anime itself is absent from the catalog. */
 export class AnimeOverviewNotFoundError extends Error {
@@ -42,11 +48,17 @@ export class AnimeOverviewNotFoundError extends Error {
   }
 }
 
+/** The overview this use case emits: the wire shape narrows `points` from
+ * optional to always present, because this projection never omits it — the
+ * wire-level optionality exists only for readers pinned to the pre-directory
+ * document, not for what the catalog serves. */
+export type ProjectedAnimeOverview = AnimeOverview & { points: BangumiDirectoryPoint[] };
+
 /** Assemble the public overview for one work; empty-but-valid when it has none. */
 export async function getBangumiOverview(
   reader: OverviewPointsReader,
   input: { bangumi_id: string },
-): Promise<AnimeOverview> {
+): Promise<ProjectedAnimeOverview> {
   const rows = await loadRows(reader, input.bangumi_id);
   return toOverview(input.bangumi_id, rows);
 }
@@ -57,14 +69,47 @@ async function loadRows(reader: OverviewPointsReader, bangumiId: string): Promis
   throw new AnimeOverviewNotFoundError(bangumiId);
 }
 
-function toOverview(bangumiId: string, rows: OverviewPointRow[]): AnimeOverview {
+function toOverview(bangumiId: string, rows: OverviewPointRow[]): ProjectedAnimeOverview {
   return {
     bangumi_id: bangumiId,
     points_length: rows.length,
     circles: buildCircles(rows),
     scenes: buildScenes(rows),
     sample_itineraries: buildSampleItineraries(rows),
+    points: buildDirectoryPoints(rows),
   };
+}
+
+/* Scene order for the directory rows: episode ascending, then the in-episode
+ * timestamp, then id — the same reading order `pointsByBangumi` documents —
+ * with rows that carry no episode or timestamp sorted after those that do. */
+function sceneOrderKey(value: number | null): number {
+  return value ?? Number.MAX_SAFE_INTEGER;
+}
+
+function compareSceneOrder(a: OverviewPointRow, b: OverviewPointRow): number {
+  if (sceneOrderKey(a.episode) !== sceneOrderKey(b.episode)) return sceneOrderKey(a.episode) - sceneOrderKey(b.episode);
+  if (sceneOrderKey(a.time_seconds) !== sceneOrderKey(b.time_seconds)) return sceneOrderKey(a.time_seconds) - sceneOrderKey(b.time_seconds);
+  return a.id.localeCompare(b.id);
+}
+
+function toDirectoryPoint(row: OverviewPointRow): BangumiDirectoryPoint {
+  const base = {
+    id: row.id,
+    name: row.name,
+    screenshot_url: row.image,
+    episode: row.episode,
+    time_seconds: row.time_seconds,
+    lat: row.latitude,
+    lng: row.longitude,
+  };
+  const meta = { city: namedCity(row.city), origin: row.origin, origin_url: parseHttpUrl(row.origin_url) };
+  return { ...base, ...optional(meta) };
+}
+
+/** The full browsable Point directory in deterministic scene order, bounded. */
+function buildDirectoryPoints(rows: OverviewPointRow[]): BangumiDirectoryPoint[] {
+  return [...rows].sort(compareSceneOrder).slice(0, MAX_DIRECTORY_POINTS).map(toDirectoryPoint);
 }
 
 /** Group rows by non-empty region (city), preserving id order within a region. */

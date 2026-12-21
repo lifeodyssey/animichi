@@ -35,7 +35,7 @@ async function loadPoints(query: CatalogPrisma, bangumiId: string): Promise<Over
 /** The work's points in stable id order. */
 function pointsForWorkPlan(query: CatalogPrisma, bangumiId: string): SqlOrmPlan<OverviewPointRow> {
   return query.builder.public.points
-    .select("id", "name", "image", "latitude", "longitude", "city", "origin", "origin_url")
+    .select("id", "name", "image", "latitude", "longitude", "city", "origin", "origin_url", "episode", "time_seconds")
     .where((fields, match) => match.eq(fields.bangumi_id, bangumiId))
     .orderBy((fields) => fields.id, { direction: "asc" })
     .build();

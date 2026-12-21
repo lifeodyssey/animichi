@@ -1,9 +1,7 @@
 import { describe, expect, it } from "vitest";
-import animeCss from "../../src/styles/anime.css?raw";
 import css from "../../src/styles/card-plane.css?raw";
 import chatCss from "../../src/styles/chat.css?raw";
 import globalsCss from "../../src/styles/globals.css?raw";
-import routeCss from "../../src/styles/route-detail.css?raw";
 import shioriCss from "../../src/styles/shiori.css?raw";
 import { sharedRuleDeclaration } from "./stylesheet-probe";
 
@@ -13,7 +11,7 @@ import { sharedRuleDeclaration } from "./stylesheet-probe";
  * drifted onto a `--shadow-3d` mix (a cream by day, near-black at night) while
  * the other three kept the spec's deep brown.
  */
-const FAMILY = [".anime-card", ".chat-card", ".route-card", ".shiori-card"];
+const FAMILY = [".chat-card", ".shiori-card"];
 
 describe("§4.1 the card plane is declared once", () => {
   it.each(FAMILY)("%s reads its plane off the shared rule", (member) => {
@@ -31,7 +29,7 @@ describe("§4.1 the card plane is declared once", () => {
   });
 
   it("lands every card on the one shared cardPop", () => {
-    expect(sharedRuleDeclaration(css, ".anime-card", "animation"))
+    expect(sharedRuleDeclaration(css, ".chat-card", "animation"))
       .toBe("card-pop 0.4s cubic-bezier(0.2, 0.8, 0.3, 1) both");
     expect(globalsCss).toContain("@keyframes card-pop");
   });
@@ -57,9 +55,7 @@ describe("the layer is what keeps each family's own modifiers winning", () => {
 
 describe("no family keeps a second copy of the plane", () => {
   it.each([
-    ["anime", animeCss],
     ["chat", chatCss],
-    ["route-detail", routeCss],
     ["shiori", shioriCss],
   ])("%s no longer restates the drop shadow", (_name, sheet) => {
     expect(sheet).not.toContain("30px -20px");

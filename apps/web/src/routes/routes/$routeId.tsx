@@ -1,16 +1,17 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { SavedRoutePlan } from "../../features/chat/components/SavedRoutePlan";
-import { RouteDetailView } from "../../features/route-detail/components/RouteDetailView";
-import { RouteDetailErrorState, RouteDetailPendingState, RouteSignInRequired } from "../../features/route-detail/components/RouteDetailStates";
-import { signedInAndOwns } from "../../features/route-detail/route-access";
-import { useDayClock, useRouteDetail } from "../../features/route-detail/hooks";
-import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
-import { LOCALES, type Locale } from "../../i18n/locales";
+import { useQueryErrorResetBoundary } from "@tanstack/react-query";
+import { createFileRoute, useParams, useRouter } from "@tanstack/react-router";
+import { useEffect } from "react";
+import { isUnauthorized } from "../../api/hooks/use-saved-route";
+import { isRouteSignedInAndOwned } from "../../features/bangumi-directory/route-access";
+import { SavedRouteSignInRequired } from "../../features/bangumi-directory/SavedRouteSignInRequired";
+import { SavedRouteTimetablePage } from "../../features/bangumi-directory/SavedRouteTimetablePage";
+import { directoryCopyFor } from "../../features/bangumi-directory/copy";
+import { DEFAULT_LOCALE, LOCALES, type Locale } from "../../i18n/locales";
+import { StateNotice } from "../../components/ui";
 
 function parseSearch(search: Record<string, unknown>): { readonly hl?: Locale } {
   const hl = search.hl;
-  if (typeof hl === "string" && (LOCALES as readonly string[]).includes(hl)) return { hl: hl as Locale };
-  return {};
+  return typeof hl === "string" && (LOCALES as readonly string[]).includes(hl) ? { hl: hl as Locale } : {};
 }
 
 export const Route = createFileRoute("/routes/$routeId")({
@@ -20,32 +21,61 @@ export const Route = createFileRoute("/routes/$routeId")({
   validateSearch: parseSearch,
   loaderDeps: ({ search }) => ({ hl: search.hl }),
   loader: async ({ params, deps, context }) => {
-    const signedIn = await signedInAndOwns(context.queryClient, params.routeId);
-    // `now` is sampled in the loader, not at render, so "today" holds still
-    // across re-renders; `useDayClock` advances it at local midnight.
-    return { locale: deps.hl, now: new Date().toISOString(), signedIn };
+    const signedIn = await isRouteSignedInAndOwned(context.queryClient, params.routeId, __ANIMICHI_DEV_MOCK__);
+    return { locale: deps.hl ?? DEFAULT_LOCALE, hl: deps.hl, signedIn };
   },
-  errorComponent: RouteDetailErrorState,
-  pendingComponent: RouteDetailPendingState,
-  component: RouteDetailRoute,
+  errorComponent: TimetableErrorState,
+  pendingComponent: TimetablePendingState,
+  component: TimetableRoute,
 });
 
-function RouteDetailRoute() {
-  const { signedIn } = Route.useLoaderData();
+function TimetableRoute() {
+  const { signedIn, locale, hl } = Route.useLoaderData();
   const { routeId } = Route.useParams();
-  const { hl } = Route.useSearch();
-  if (!signedIn) return <RouteSignInRequired routeId={routeId} hl={hl} />;
-  return <LocaleProvider pinned={hl}><SignedInRouteDetail routeId={routeId} /></LocaleProvider>;
+  if (!signedIn) return <SavedRouteSignInRequired routeId={routeId} locale={locale} hl={hl} />;
+  return (
+    <main className="mx-auto flex w-full max-w-3xl flex-col px-4 py-8">
+      <SavedRouteTimetablePage routeId={routeId} locale={locale} />
+    </main>
+  );
 }
 
-/** The page and the plan on it, two features' work, read one language. */
-function SignedInRouteDetail({ routeId }: { readonly routeId: string }) {
-  const detail = useRouteDetail(routeId);
-  const now = useDayClock(Route.useLoaderData().now);
-  const locale = useLocale();
+/** What the timetable shows when a read fails. A refusal for want of a
+ * signed-in account (401/403 — the session expired after the first read) is
+ * the sign-in wall, never the error page; every other failure offers retry. */
+function TimetableErrorState({ error }: { readonly error?: unknown }) {
+  const { routeId } = useParams({ strict: false });
+  const { hl } = Route.useSearch();
+  if (isUnauthorized(error) && routeId !== undefined) {
+    return <SavedRouteSignInRequired routeId={routeId} locale={hl ?? DEFAULT_LOCALE} hl={hl} />;
+  }
+  return <TimetableLoadFailed />;
+}
+
+function useRetry(): () => void {
+  const router = useRouter();
+  const boundary = useQueryErrorResetBoundary();
+  useEffect(() => {
+    boundary.reset();
+  }, [boundary]);
+  return () => void router.invalidate();
+}
+
+function TimetableLoadFailed() {
+  const onRetry = useRetry();
+  const copy = directoryCopyFor(DEFAULT_LOCALE);
   return (
-    <RouteDetailView detail={detail} locale={locale} now={now}>
-      <SavedRoutePlan itinerary={detail.itinerary} locale={locale} />
-    </RouteDetailView>
+    <main className="mx-auto flex w-full max-w-3xl flex-col px-4 py-8">
+      <StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={onRetry} />
+    </main>
+  );
+}
+
+function TimetablePendingState() {
+  const copy = directoryCopyFor(DEFAULT_LOCALE);
+  return (
+    <main className="mx-auto flex w-full max-w-3xl flex-col px-4 py-8">
+      <StateNotice state="loading" label={copy.loadingLabel} rows={6} />
+    </main>
   );
 }

@@ -5,6 +5,10 @@ import { IDEMPOTENCY_KEY_HEADER, type SaveSavedRouteInput, type SavedRoute } fro
 import { users } from "../orpc";
 import { isUnauthorized, statusOf } from "../unauthorized";
 
+/* Re-exported so UI error surfaces can branch on a refusal without reaching
+ * past `api/hooks` into the transport-side helpers. */
+export { isUnauthorized };
+
 /** The one transport call behind both the in-chat save and CompleteDeferredSave. */
 export type SaveSavedRouteRequest = (input: SaveSavedRouteInput) => Promise<SavedRoute>;
 

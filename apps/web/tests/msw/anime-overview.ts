@@ -31,6 +31,17 @@ export const hidaFurukawaStation = {
   origin_url: "https://www.b-ch.com/ttl/index.php?ttl_c=1",
 };
 
+/** The fixture's directory rows, one per published point of the work, in the
+ * scene order the catalog projects them (`episode`, `time_seconds`, `id`). */
+export const fullDirectoryPointsFixture = [
+  { id: "p4", name: "Suga Shrine Stairs", screenshot_url: "https://cdn.test/scene-1.jpg", episode: 1, time_seconds: 62, lat: 35.6852, lng: 139.7195, city: "Tokyo", origin: "Anitabi", origin_url: "https://anitabi.cn/map#google=1" },
+  { id: "p5", name: "Yotsuya Station", screenshot_url: null, episode: 1, time_seconds: 240, lat: 35.6860, lng: 139.7298, city: "Tokyo" },
+  { id: "p1", name: "Hida Furukawa Station", screenshot_url: "https://cdn.test/scene-2.jpg", episode: 2, time_seconds: 12, lat: 36.2381, lng: 137.1863, city: "Hida", origin: "バンダイチャンネル", origin_url: "https://www.b-ch.com/ttl/index.php?ttl_c=1" },
+  { id: "p2", name: "Keta Wakamiya Shrine", screenshot_url: null, episode: 2, time_seconds: 90, lat: 36.2389, lng: 137.1901, city: "Hida" },
+  { id: "p3", name: "Miyagawa Morning Market", screenshot_url: null, episode: 3, time_seconds: 40, lat: 36.1408, lng: 137.2521, city: "Takayama" },
+  { id: "p6", name: "Takayama Old Town", screenshot_url: null, episode: 3, time_seconds: 55, lat: 36.1412, lng: 137.2525, city: "Takayama" },
+] as const;
+
 export const fullOverviewFixture = {
   bangumi_id: "123",
   points_length: 6,
@@ -57,6 +68,7 @@ export const fullOverviewFixture = {
     { region: "Takayama", point_ids: ["p1", "p2", "p3"] },
     { region: "Tokyo", point_ids: ["p4", "p5"] },
   ],
+  points: [...fullDirectoryPointsFixture],
 } satisfies AnimeOverview;
 
 /** A cataloged id with zero pilgrimage spots: empty-but-valid, per contract. */
@@ -67,6 +79,7 @@ export function emptyOverviewFixture(bangumiId: string): AnimeOverview {
     circles: [],
     scenes: [],
     sample_itineraries: [],
+    points: [],
   };
 }
 
