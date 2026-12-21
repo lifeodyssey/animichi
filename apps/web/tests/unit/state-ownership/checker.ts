@@ -126,10 +126,18 @@ function transportImportForms(source: string, specifier: string, lang: SourceLan
   return forms;
 }
 
+/** The transport/API gates cover the `ui` layer AND the leaf primitives in
+ * `components/ui/` — although `components/ui/` classifies as `base` for the
+ * direction gate (so features may consume it), it must still never touch a
+ * transport package or a non-hook `api/` module. */
+function transportGated(file: string): boolean {
+  return layerOf(file) === "ui" || file.startsWith("components/ui/");
+}
+
 /** AC2: a UI file may touch an oRPC transport package only through a type-only
  * import or a runtime named import whose sole member is `ORPCError`. */
 export function transportViolations(file: string, source: string): readonly string[] {
-  if (layerOf(file) !== "ui") return [];
+  if (!transportGated(file)) return []
   const lang = sourceLangOf(file);
   const violations: string[] = [];
   for (const specifier of RUNTIME_PACKAGE_IMPORTS) {
@@ -146,8 +154,8 @@ function reverseViolation(file: string, from: Layer, to: Layer, specifier: strin
   return undefined;
 }
 
-function apiTargetViolation(file: string, from: Layer, target: string, specifier: string): string | undefined {
-  if (from !== "ui") return undefined;
+function apiTargetViolation(file: string, target: string, specifier: string): string | undefined {
+  if (!transportGated(file)) return undefined;
   if (!target.startsWith("api/")) return undefined;
   if (target.startsWith("api/hooks/") || target.startsWith("api/config")) return undefined;
   return `${file}: ui may import api/hooks or api/config only (${specifier})`;
@@ -163,7 +171,7 @@ function crossFeatureViolation(file: string, from: Layer, to: Layer, target: str
 function directionViolation(file: string, from: Layer, to: Layer, target: string, specifier: string): string | undefined {
   const reverse = reverseViolation(file, from, to, specifier);
   if (reverse !== undefined) return reverse;
-  const api = apiTargetViolation(file, from, target, specifier);
+  const api = apiTargetViolation(file, target, specifier);
   if (api !== undefined) return api;
   return crossFeatureViolation(file, from, to, target, specifier);
 }
