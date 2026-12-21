@@ -1,0 +1,74 @@
+/**
+ * @vitest-environment jsdom
+ *
+ * SUT: `src/routes/walk/$id.tsx` — the composition root's own glue: the
+ * browser dependency seams are real factories that wire the edge workbench,
+ * the IndexedDB guest store, the canvas share adapter and the browser
+ * connectivity/object-URL seams; the route component mounts the field walk
+ * under a real router context with the `$id` param.
+ */
+
+import { cleanup, render, screen } from "@testing-library/react";
+import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { Route as WalkRouteFile } from "../../../src/routes/walk/$id";
+import { browserConnectivity, browserObjectUrls } from "../../../src/components/field-walk/lib/walk-deps";
+import { flushAsync } from "./walk-fixtures";
+import { act } from "@testing-library/react";
+
+afterEach(cleanup);
+
+async function mountWalkRoute(): Promise<void> {
+  const rootRoute = createRootRoute();
+  const walkRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/walk/$id",
+    component: WalkRouteFile.options.component as () => React.JSX.Element,
+  });
+  const router = createRouter({ routeTree: rootRoute.addChildren([walkRoute]), history: createMemoryHistory({ initialEntries: ["/walk/test-route"] }) });
+  await act(async () => {
+    render(<RouterProvider router={router} />);
+    await flushAsync();
+  });
+}
+
+describe("/walk/$id route composition", () => {
+  it("mounts the field walk surface through the real route component", async () => {
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:jsdom-photo");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    await mountWalkRoute();
+    expect(screen.getByText("巡礼の道")).toBeTruthy();
+    expect(screen.getByText(/巡礼済$/u)).toBeTruthy();
+  });
+});
+
+describe("browser dependency seams", () => {
+  it("connectivity subscribes and unsubscribes listeners without throwing", () => {
+    const connectivity = browserConnectivity();
+    expect(connectivity.online()).toBe(true);
+    const listener = vi.fn();
+    const unsubscribe = connectivity.subscribe(listener);
+    window.dispatchEvent(new Event("offline"));
+    expect(listener).toHaveBeenCalledTimes(1);
+    unsubscribe();
+    window.dispatchEvent(new Event("online"));
+    expect(listener).toHaveBeenCalledTimes(1);
+  });
+
+  it("connectivity reads online when the navigator seam is absent (SSR posture)", () => {
+    vi.stubGlobal("navigator", undefined);
+    expect(browserConnectivity().online()).toBe(true);
+    vi.unstubAllGlobals();
+  });
+
+  it("object URLs delegate to the platform URL implementation", () => {
+    const create = vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:seam-photo");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    const seam = browserObjectUrls();
+    const url = seam.create(new Blob(["photo"]));
+    expect(url).toBe("blob:seam-photo");
+    seam.revoke(url);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith("blob:seam-photo");
+  });
+});

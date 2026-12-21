@@ -1,0 +1,75 @@
+/**
+ * The field-walk seed and outbox ledger derivations — the pure data-shape
+ * half of the walk controller: boundary-parsing the persisted draft clusters,
+ * hydration and outbox-snapshot patches over the canonical snapshot shape,
+ * and the check-in entry identity helpers. Zero async, zero IO: everything
+ * here is a pure function of its inputs (the counter fallback excepted,
+ * which only mints collision-free ids when the host injects none).
+ */
+
+import type { PointClusterView } from "../../../features/itinerary-session/contract";
+import type { OfflineCheckInEntry } from "../../../platform/ports";
+import type { WalkRouteDeps } from "./walk-deps";
+import type { WalkSelection } from "./walk-state";
+import type { WalkControllerSnapshot } from "./walk-controller";
+
+/** Boundary validation of the draft's persisted cluster snapshot: untrusted
+ * storage input parsed ONCE here; entries failing the shape are dropped. */
+export function parseSeedClusters(clustersJson: string): readonly PointClusterView[] {
+  try {
+    const parsed: unknown = JSON.parse(clustersJson);
+    const entries = Array.isArray(parsed) ? parsed : [];
+    return entries.filter(isClusterLike);
+  } catch {
+    return [];
+  }
+}
+
+function isClusterLike(value: unknown): value is PointClusterView {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return typeof candidate["groupId"] === "string" && typeof candidate["anchorPoint"] === "object" && candidate["anchorPoint"] !== null;
+}
+
+export function hydrationPatch(
+  state: WalkControllerSnapshot, clusters: readonly PointClusterView[], draftId: string | undefined, outbox: readonly OfflineCheckInEntry[],
+): Partial<WalkControllerSnapshot> {
+  const selection = state.selection ?? firstSelectionOf(clusters);
+  /* A reload finds the outbox the previous session persisted: those entries
+   * ARE queued stamps — restored, never dropped — so the walker sees exactly
+   * the hanko they stamped before the mountain swallowed the signal. */
+  const restored = new Set(outbox.map((entry) => entry.pointId));
+  const seeded = { ...state, queuedPointIds: new Set([...state.queuedPointIds, ...restored]) };
+  return { clusters, draftId, selection, ...outboxPatch(seeded, outbox) };
+}
+
+function firstSelectionOf(clusters: readonly PointClusterView[]): WalkSelection | undefined {
+  const first = clusters[0];
+  return first === undefined ? undefined : { pointId: first.anchorPoint.id };
+}
+
+export function outboxPatch(state: WalkControllerSnapshot, remaining: readonly OfflineCheckInEntry[]): Partial<WalkControllerSnapshot> {
+  const stillQueued = new Set(remaining.map((entry) => entry.pointId));
+  const drained = [...state.queuedPointIds].filter((pointId) => !stillQueued.has(pointId));
+  return {
+    pendingOutboxCount: remaining.length,
+    queuedPointIds: new Set([...state.queuedPointIds].filter((pointId) => stillQueued.has(pointId))),
+    syncedPointIds: new Set([...state.syncedPointIds, ...drained]),
+  };
+}
+
+export function withoutPoint(pointIds: ReadonlySet<string>, pointId: string): ReadonlySet<string> {
+  return new Set([...pointIds].filter((id) => id !== pointId));
+}
+
+export function deviceIdOf(routeId: string): string {
+  return `walk-device:${routeId}`;
+}
+
+let fallbackEntryCounter = 0;
+
+export function mintEntryId(deps: WalkRouteDeps): string {
+  if (deps.mintEntryId !== undefined) return deps.mintEntryId();
+  fallbackEntryCounter += 1;
+  return `walk-entry-${String(fallbackEntryCounter)}-${String(Math.random())}`;
+}

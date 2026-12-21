@@ -1,0 +1,93 @@
+/**
+ * Field-walk frame behaviours — the Senbon Torii welcome convergence
+ * keyframes and the 44px stop-switcher floor. Token values come only from
+ * `v4-tokens.css` custom properties; this file adds no colours of its own,
+ * only the motion Tailwind cannot express. Mirrors the `ui.css` contract:
+ * unlayered class hooks so the legacy unlayered element rules can never win.
+ */
+
+/* The over-shoulder tunnel converges toward the viewer's wordmark: the gate
+ * row glides forward and dissolves across exactly the 540ms convergence
+ * window, then the settled frame keeps the gates gone — the welcome reads
+ * as having walked THROUGH the torii, not under a static one. */
+@keyframes walk-tunnel-converge {
+  from {
+    transform: scale(1) translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.85) translateY(3%);
+    opacity: 0;
+  }
+}
+
+/* The wordmark arrives with the converge and settles crisply by 540ms; the
+ * remaining 360ms tail is pure rest — the calm Kyoto pause the owner locked. */
+@keyframes walk-lockup-in {
+  from {
+    transform: translateY(10px);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.walk-tunnel {
+  transform-origin: 50% 72%;
+  animation: walk-tunnel-converge 540ms cubic-bezier(0.22, 0.61, 0.21, 1) both;
+}
+
+.walk-lockup {
+  animation: walk-lockup-in 460ms cubic-bezier(0.22, 0.61, 0.21, 1) 80ms both;
+}
+
+/* Reduced-motion readers and the pinned settled frames never animate: the
+ * tunnel is already gone and the lockup already present — a static frame,
+ * identical in both light and dark. */
+@media (prefers-reduced-motion: reduce) {
+  .walk-tunnel,
+  .walk-lockup {
+    animation: none;
+  }
+}
+
+[data-welcome-phase="converged"] .walk-tunnel,
+[data-welcome-phase="done"] .walk-tunnel {
+  opacity: 0;
+}
+
+/* Static pinned frames (stories) and the settled machine states share the
+ * same end state: gates gone, lockup crisp. During animated playback the
+ * running keyframes win the cascade regardless of these rules, so the
+ * flip at 540ms is pixel-aligned with the animations' own end state. */
+[data-welcome-phase="gates"] .walk-lockup {
+  opacity: 0;
+}
+
+[data-welcome-phase="done"] .walk-lockup,
+[data-welcome-phase="converged"] .walk-lockup {
+  animation: none;
+  opacity: 1;
+  transform: none;
+}
+
+/* The stop switcher strip: 44px minimum square targets, horizontal scroll
+ * inside the strip only — never page-level overflow. */
+.walk-stop-tap {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* The field-walk context compresses the compare hero: a phone in the hand
+ * at the torii shows the stop switcher, the photo capture and the hanko row
+ * on the first screen — the postcard keeps its aspect only as a ceiling. */
+.walk-field-compare .aspect-\[4\/5\] {
+  aspect-ratio: 4 / 4.4;
+}
+
+.walk-field-compare .border-separator {
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+}
