@@ -14,7 +14,8 @@
  * the whole tunnel in the same frame, never a variant fork.
  */
 
-import { toriiGateFrames, toriiGateShapes, toriiMistFill, tunnelRoadPoints, TUNNEL_VIEWBOX_HEIGHT, TUNNEL_VIEWBOX_WIDTH } from "./torii-gates";
+import "../walk-frame.css";
+import { toriiGateFrames, toriiGateShapes, toriiMistClass, tunnelRoadPoints, TUNNEL_VIEWBOX_HEIGHT, TUNNEL_VIEWBOX_WIDTH } from "./torii-gates";
 import type { ToriiGateFrame, ToriiShape } from "./torii-gates";
 import type { WelcomePhase } from "./welcome-phase";
 
@@ -32,13 +33,13 @@ export interface WelcomeFrameProps {
   readonly className?: string;
 }
 
-function gateShapeNode(shape: ToriiShape, index: number, fill: string) {
-  if (shape.kind === "path") return <path key={index} d={shape.d} fill={fill} />;
-  return <rect key={index} x={shape.x} y={shape.y} width={shape.width} height={shape.height} rx={1} fill={fill} />;
+function gateShapeNode(shape: ToriiShape, index: number) {
+  if (shape.kind === "path") return <path key={index} d={shape.d} />;
+  return <rect key={index} x={shape.x} y={shape.y} width={shape.width} height={shape.height} rx={1} />;
 }
 
 function TunnelGate({ frame }: Readonly<{ frame: ToriiGateFrame }>) {
-  return <g>{toriiGateShapes(frame).map((shape, index) => gateShapeNode(shape, index, toriiMistFill(frame.mistMix)))}</g>;
+  return <g className={toriiMistClass(frame.mistMix)} fill="currentColor">{toriiGateShapes(frame).map((shape, index) => gateShapeNode(shape, index))}</g>;
 }
 
 /* Farthest painted first, nearest over the shoulder painted last: the close
@@ -61,10 +62,10 @@ function ToriiTunnel({ alt }: Readonly<{ alt: string }>) {
 function WordmarkLockup({ copy }: Readonly<{ copy: WelcomeFrameCopy }>) {
   return (
     <div className="walk-lockup flex flex-col items-center gap-1.5">
-      <span lang="ja" className="font-display text-4xl font-bold tracking-wide text-ink">{copy.wordmark}</span>
-      <span className="text-caption font-medium uppercase tracking-[0.3em] text-inari">{copy.wordmarkLatin}</span>
-      <span lang="ja" className="mt-2 inline-flex rounded-[4px] bg-hanko px-2.5 py-1 text-caption font-semibold text-on-inari">{copy.pilgrimageTitle}</span>
-      <span lang="ja" className="mt-1 text-body text-ink-secondary">{copy.tagline}</span>
+      <span lang="ja" className="walk-wordmark">{copy.wordmark}</span>
+      <span className="walk-wordmark-latin">{copy.wordmarkLatin}</span>
+      <span lang="ja" className="walk-wordmark-seal">{copy.pilgrimageTitle}</span>
+      <span lang="ja" className="walk-tagline">{copy.tagline}</span>
     </div>
   );
 }
@@ -78,7 +79,7 @@ export function WelcomeFrame({ phase, copy, className }: WelcomeFrameProps) {
     <div data-welcome-phase={phase} className={className === undefined ? "relative h-full w-full overflow-hidden bg-washi" : `relative h-full w-full overflow-hidden bg-washi ${className}`}>
       <div className="absolute inset-0"><ToriiTunnel alt={copy.toriiAlt} /></div>
       <div className="walk-portal-halo" aria-hidden="true" />
-      <div className="absolute inset-x-0 bottom-16 flex items-center justify-center"><WordmarkLockup copy={copy} /></div>
+      <div className="walk-lockup-row"><WordmarkLockup copy={copy} /></div>
     </div>
   );
 }

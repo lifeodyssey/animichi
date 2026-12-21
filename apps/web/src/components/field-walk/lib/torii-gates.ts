@@ -112,14 +112,18 @@ function kasagiPath(left: number, top: number, width: number, thick: number, sor
 /* The sori curve: underside arcs up at both ends through one quadratic, the
  * top edge through a shallower one — the gentle lift that makes the lintel
  * read as a shrine kasagi rather than a straight bar. */
+function xy(x: number, y: number): string {
+  return `${String(round2(x))} ${String(round2(y))}`;
+}
+
 function kasagiPoints(left: number, top: number, width: number, thick: number, sori: number): readonly string[] {
   const right = left + width;
   const mid = left + width / 2;
-  const low = round2(top + thick + sori);
-  const high = round2(top + sori - thick * 0.2);
-  const underside = `Q ${String(round2(mid))} ${String(round2(top + thick - sori * 0.4))} ${String(round2(right))} ${String(low)}`;
-  const crown = `Q ${String(round2(mid))} ${String(round2(top - sori * 0.5))} ${String(round2(left))} ${String(high)}`;
-  return [`M ${String(round2(left))} ${String(low)}`, underside, `L ${String(round2(right))} ${String(high)}`, crown];
+  const low = top + thick + sori;
+  const high = top + sori - thick * 0.2;
+  const underside = `Q ${xy(mid, top + thick - sori * 0.4)} ${xy(right, low)}`;
+  const crown = `Q ${xy(mid, top - sori * 0.5)} ${xy(left, high)}`;
+  return [`M ${xy(left, low)}`, underside, `L ${xy(right, high)}`, crown];
 }
 
 /** One vermilion torii gate in authentic proportions: two columns standing
@@ -173,10 +177,14 @@ function nukiOf(left: number, top: number, metrics: GateMetrics): ToriiRect {
  * ground every column stands on. */
 export function tunnelRoadPoints(): string {
   const horizonHalf = Math.round(ROAD_BOTTOM_HALF_WIDTH * 0.06);
-  return `0,${String(ROAD_BOTTOM_Y)} ${String(round2(TUNNEL_CENTER_X - horizonHalf))},${String(HORIZON_Y)} ${String(round2(TUNNEL_CENTER_X + horizonHalf))},${String(HORIZON_Y)} ${String(TUNNEL_VIEWBOX_WIDTH)},${String(ROAD_BOTTOM_Y)}`;
+  const left = xy(TUNNEL_CENTER_X - horizonHalf, HORIZON_Y).replace(" ", ",");
+  const right = xy(TUNNEL_CENTER_X + horizonHalf, HORIZON_Y).replace(" ", ",");
+  return `0,${String(ROAD_BOTTOM_Y)} ${left} ${right} ${String(TUNNEL_VIEWBOX_WIDTH)},${String(ROAD_BOTTOM_Y)}`;
 }
 
-/** The depth-mixed vermilion of one gate: washi mist creeps in with depth. */
-export function toriiMistFill(mistMix: number): string {
-  return `color-mix(in oklch, var(--v4-accent) ${String(Math.round((1 - mistMix) * 100))}%, var(--v4-bg))`;
+/** The depth-mixed vermilion class of one gate: the mist steps are fixed
+ * increments of MIST_MIX_DEPTH_STEP, so each level is one stylesheet rule —
+ * zero color-mix string building in the JS graph. */
+export function toriiMistClass(mistMix: number): string {
+  return `walk-gate-mist-${String(Math.round(mistMix / MIST_MIX_DEPTH_STEP))}`;
 }

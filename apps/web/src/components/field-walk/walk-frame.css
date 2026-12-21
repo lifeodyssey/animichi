@@ -100,3 +100,66 @@
   padding-top: 0.5rem;
   padding-bottom: 0.5rem;
 }
+
+/* The wordmark lockup's typography, expressed once here instead of repeated
+ * utility strings in the markup — identical computed values, zero visual
+ * change, and the classes stop costing landing-entry JS bytes. */
+.walk-wordmark {
+  font-family: var(--v4-font-display);
+  font-size: 2.25rem;
+  line-height: 2.5rem;
+  font-weight: 700;
+  letter-spacing: 0.025em;
+  color: var(--v4-text);
+}
+
+.walk-wordmark-latin {
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.3em;
+  color: var(--v4-accent);
+}
+
+.walk-wordmark-seal {
+  margin-top: 0.5rem;
+  display: inline-flex;
+  border-radius: 4px;
+  background-color: var(--v4-hanko);
+  padding: 0.25rem 0.625rem;
+  font-size: 0.75rem;
+  line-height: 1rem;
+  font-weight: 600;
+  color: var(--v4-on-accent);
+}
+
+.walk-tagline {
+  margin-top: 0.25rem;
+  font-size: 1rem;
+  line-height: 1.5rem;
+  color: var(--v4-text-secondary);
+}
+
+.walk-lockup-row {
+  position: absolute;
+  inset-inline: 0;
+  bottom: 4rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* The gate mist ladder: depth-mixed vermilion per MIST_MIX_DEPTH_STEP step,
+ * matching `toriiMistClass` — washi mist creeps in as the colonnade recedes,
+ * resolving through the raw tokens so dark mode flips in the same frame. */
+.walk-gate-mist-0 { color: color-mix(in oklch, var(--v4-accent) 100%, var(--v4-bg)); }
+.walk-gate-mist-1 { color: color-mix(in oklch, var(--v4-accent) 92%, var(--v4-bg)); }
+.walk-gate-mist-2 { color: color-mix(in oklch, var(--v4-accent) 85%, var(--v4-bg)); }
+.walk-gate-mist-3 { color: color-mix(in oklch, var(--v4-accent) 78%, var(--v4-bg)); }
+.walk-gate-mist-4 { color: color-mix(in oklch, var(--v4-accent) 70%, var(--v4-bg)); }
+.walk-gate-mist-5 { color: color-mix(in oklch, var(--v4-accent) 62%, var(--v4-bg)); }
+.walk-gate-mist-6 { color: color-mix(in oklch, var(--v4-accent) 55%, var(--v4-bg)); }
+.walk-gate-mist-7 { color: color-mix(in oklch, var(--v4-accent) 48%, var(--v4-bg)); }
+.walk-gate-mist-8 { color: color-mix(in oklch, var(--v4-accent) 40%, var(--v4-bg)); }
+.walk-gate-mist-9 { color: color-mix(in oklch, var(--v4-accent) 32%, var(--v4-bg)); }

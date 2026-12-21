@@ -5,7 +5,7 @@ import { FieldWalkRouteView } from "../../components/field-walk/FieldWalkRouteVi
 import { browserConnectivity, browserObjectUrls } from "../../components/field-walk/lib/walk-deps";
 import type { WalkRouteDeps } from "../../components/field-walk/lib/walk-deps";
 import { browserWalkSnapshotStore, createWalkRouteLoader } from "../../components/field-walk/lib/walk-route-loader";
-import { liveRouteDetailPort } from "../../features/route-detail/hooks";
+import { liveRouteDetailPort } from "../../features/route-detail/load-route-detail";
 import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
 
 export const Route = createFileRoute("/walk/$id")({ component: WalkRoute });

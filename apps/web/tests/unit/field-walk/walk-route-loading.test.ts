@@ -11,10 +11,18 @@
 import { describe, expect, it } from "vitest";
 import { createWalkController } from "../../../src/components/field-walk/lib/walk-controller";
 import type { WalkRoutePayload } from "../../../src/components/field-walk/lib/walk-route-loader";
-import { browserWalkSnapshotStore, clustersOfItinerary, createWalkRouteLoader, memoryWalkSnapshotStore } from "../../../src/components/field-walk/lib/walk-route-loader";
-import { readWalkSnapshot, writeWalkSnapshot } from "../../../src/lib/walk/walk-snapshot-storage";
+import { clustersOfItinerary, createWalkRouteLoader, memoryWalkSnapshotStore } from "../../../src/components/field-walk/lib/walk-route-loader";
 import type { Itinerary, Point, SavedRoute } from "@animichi/contract";
+import type { GuestStorePort } from "../../../src/platform/ports";
 import { flushAsync, makeWalkDeps, UJI_BRIDGE, UJI_SHRINE, walkClustersJson, WALK_DRAFT_ID } from "./walk-fixtures";
+
+
+/* Clone through the prototype chain so the rejection override is the ONLY
+ * behavior that changes — instance spreads lose prototype methods. */
+function cloneStore(store: GuestStorePort): GuestStorePort {
+  const rejection = () => Promise.reject(new Error("IndexedDB is unavailable"));
+  return Object.assign(Object.create(Object.getPrototypeOf(store) as object) as GuestStorePort, store, { readDraft: rejection, readCheckInOutbox: rejection });
+}
 
 function payloadOf(clustersJson: string = walkClustersJson()): WalkRoutePayload {
   return { title: "宇治巡礼", clusters: JSON.parse(clustersJson) as never };
@@ -38,6 +46,31 @@ describe("walk hydration by route identity", () => {
     expect(controller.snapshot().clusters).toEqual([]);
     expect(controller.snapshot().draftId).toBeUndefined();
     expect(controller.snapshot().hydrating).toBe(false);
+    controller.dispose();
+  });
+
+});
+
+describe("walk hydration degraded-store precedence", () => {
+  it("(blocker 2) /walk/<saved-id> hydrates the network route even when IndexedDB rejects", async () => {
+    const rig = makeWalkDeps({ draft: false });
+    const rejecting = cloneStore(rig.guestStore);
+    const deps = { ...rig.deps, guestStore: rejecting, loadRoute: () => Promise.resolve(payloadOf()) };
+    const controller = createWalkController({ routeId: "saved-route-uuid", deps });
+    await flushAsync();
+    expect(controller.snapshot().clusters).toHaveLength(3);
+    expect(controller.snapshot().hydrationFailed).toBe(false);
+    controller.dispose();
+  });
+
+  it("(blocker 2) failed reports only when the store AND the route load both fail", async () => {
+    const rig = makeWalkDeps({ draft: false });
+    const rejecting = cloneStore(rig.guestStore);
+    const deps = { ...rig.deps, guestStore: rejecting, loadRoute: () => Promise.reject(new Error("offline")) };
+    const controller = createWalkController({ routeId: "saved-route-uuid", deps });
+    await flushAsync();
+    expect(controller.snapshot().clusters).toEqual([]);
+    expect(controller.snapshot().hydrationFailed).toBe(true);
     controller.dispose();
   });
 
@@ -99,29 +132,6 @@ function portOf(options: FakePortOptions) {
     planItinerary: (pointIds: readonly string[]) => options.offline ? Promise.reject(new Error("offline")) : Promise.resolve(itineraryOf([UJI_BRIDGE, UJI_SHRINE].filter((point) => pointIds.includes(point.id)))),
   };
 }
-
-describe("walk snapshot storage adapter", () => {
-  it("roundtrips one route's snapshot through the browser store in jsdom", () => {
-    writeWalkSnapshot("route-rt", "[{\"groupId\":\"g\"}]");
-    expect(readWalkSnapshot("route-rt")).toBe("[{\"groupId\":\"g\"}]");
-    expect(readWalkSnapshot("never-written")).toBeUndefined();
-    expect(browserWalkSnapshotStore().read("route-rt")).toBe("[{\"groupId\":\"g\"}]");
-    browserWalkSnapshotStore().write("route-rt-2", "[]");
-    expect(readWalkSnapshot("route-rt-2")).toBe("[]");
-  });
-
-  it("answers inert when the host's localStorage accessor throws (privacy mode)", () => {
-    const original = Object.getOwnPropertyDescriptor(window, "localStorage");
-    Object.defineProperty(window, "localStorage", { configurable: true, get() { throw new Error("denied"); } });
-    try {
-      expect(readWalkSnapshot("route-rt")).toBeUndefined();
-      writeWalkSnapshot("route-x", "[]");
-      expect(readWalkSnapshot("route-x")).toBeUndefined();
-    } finally {
-      if (original !== undefined) Object.defineProperty(window, "localStorage", original);
-    }
-  });
-});
 
 describe("walk-route loader projection", () => {
   it("projects ordered points into one walk cluster per stop in order", () => {

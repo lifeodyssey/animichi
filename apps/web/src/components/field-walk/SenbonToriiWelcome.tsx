@@ -15,10 +15,10 @@ import { useMemo } from "react";
 import type { WelcomePhase } from "./lib/welcome-phase";
 import "./walk-frame.css";
 import type { WelcomeLocale } from "./lib/welcome-copy";
-import { WELCOME_TAGLINE, WELCOME_WORDMARK, welcomeToriiAlt } from "./lib/welcome-copy";
-import type { WelcomeFrameCopy } from "./lib/welcome-frame";
+import { welcomeFrameCopy } from "./lib/welcome-copy";
 import { WelcomeFrame } from "./lib/welcome-frame";
 import { useWelcomePhase } from "./lib/welcome-phase";
+export { welcomeFrameCopy } from "./lib/welcome-copy";
 
 export interface SenbonToriiWelcomeProps {
   readonly locale?: WelcomeLocale;
@@ -30,17 +30,6 @@ export interface SenbonToriiWelcomeProps {
    * being truncated mid-animation (B5). */
   readonly pinnedPhase?: WelcomePhase;
   readonly className?: string;
-}
-
-/** The lockup copy in one locale — proper nouns fixed in Japanese, marked at render. */
-export function welcomeFrameCopy(locale: WelcomeLocale): WelcomeFrameCopy {
-  return {
-    wordmark: WELCOME_WORDMARK,
-    wordmarkLatin: "Animichi",
-    pilgrimageTitle: "聖地巡礼",
-    tagline: WELCOME_TAGLINE,
-    toriiAlt: welcomeToriiAlt(locale),
-  };
 }
 
 /** The timed welcome: owns only the phase clock, rendering the pure frame. */

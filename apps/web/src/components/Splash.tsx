@@ -1,5 +1,6 @@
 import type { ReactElement } from "react";
-import { SenbonToriiWelcome } from "./field-walk/SenbonToriiWelcome";
+import { welcomeFrameCopy } from "./field-walk/lib/welcome-copy";
+import { WelcomeFrame } from "./field-walk/lib/welcome-frame";
 
 /** Static, system-themed splash; dismissal is driven by CSS, never a JS timer.
  * `hold` marks the index route; CSS applies the extended hold only when the
@@ -17,7 +18,7 @@ import { SenbonToriiWelcome } from "./field-walk/SenbonToriiWelcome";
 function SplashWelcomeBody(): ReactElement {
   return (
     <div className="absolute inset-0">
-      <SenbonToriiWelcome pinnedPhase="converged" />
+      <WelcomeFrame phase="converged" copy={welcomeFrameCopy("ja")} />
     </div>
   );
 }

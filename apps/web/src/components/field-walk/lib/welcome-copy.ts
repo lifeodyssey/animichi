@@ -18,3 +18,13 @@ const TORII_ALT = { ja: "千本鳥居の参道", zh: "千本鸟居的参道", en
 export function welcomeToriiAlt(locale: WelcomeLocale): string {
   return TORII_ALT[locale];
 }
+
+/* The locale-invariant half is one shared frozen object: the wordmark, the
+ * latin brand, the seal and the tagline are identical across all three
+ * locales, so they are not re-keyed per call. */
+const LOCKUP_FIXED = { wordmark: WELCOME_WORDMARK, wordmarkLatin: "Animichi", pilgrimageTitle: "聖地巡礼", tagline: WELCOME_TAGLINE } as const;
+
+/** The complete lockup copy for the welcome frame in one locale. */
+export function welcomeFrameCopy(locale: WelcomeLocale): { readonly wordmark: string; readonly wordmarkLatin: string; readonly pilgrimageTitle: string; readonly tagline: string; readonly toriiAlt: string } {
+  return { ...LOCKUP_FIXED, toriiAlt: welcomeToriiAlt(locale) };
+}
