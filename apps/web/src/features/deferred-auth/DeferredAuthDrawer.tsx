@@ -200,7 +200,7 @@ function SignedInBody({ phase, labels, claim }: Readonly<{ phase: ReturnType<typ
   return <ClaimingView labels={labels} />;
 }
 
-interface ClaimedAccountRef { current: string | null }
+interface ClaimedAccountRef { current: ReadonlySet<string> }
 
 function useClaimOnce(claim: () => Promise<void>, alreadyClaimed: boolean) {
   const started = useRef(false);
@@ -212,8 +212,8 @@ function useClaimOnce(claim: () => Promise<void>, alreadyClaimed: boolean) {
 }
 
 function SignedInFlow({ labels, accountId, onClaimGuestDraft, claimedAccountRef }: Readonly<{ labels: DeferredAuthLabels; accountId: string; onClaimGuestDraft: () => Promise<void>; claimedAccountRef: ClaimedAccountRef }>) {
-  const alreadyClaimed = claimedAccountRef.current === accountId;
-  const onClaimed = () => { claimedAccountRef.current = accountId; };
+  const alreadyClaimed = claimedAccountRef.current.has(accountId);
+  const onClaimed = () => { claimedAccountRef.current = new Set([...claimedAccountRef.current, accountId]); };
   const { phase, claim } = useClaimFlow(onClaimGuestDraft, onClaimed, alreadyClaimed);
   useClaimOnce(claim, alreadyClaimed);
   return <SignedInBody phase={phase} labels={labels} claim={claim} />;
@@ -221,7 +221,12 @@ function SignedInFlow({ labels, accountId, onClaimGuestDraft, claimedAccountRef 
 
 function DrawerBody({ authStatus, labels, initialEmail, onSendMagicLink, onClaimGuestDraft, claimedAccountRef }: Readonly<{ authStatus: AuthStatusView; labels: DeferredAuthLabels; initialEmail: string | undefined; onSendMagicLink: (email: string) => Promise<void>; onClaimGuestDraft: () => Promise<void>; claimedAccountRef: ClaimedAccountRef }>) {
   if (authStatus.status === "pending") return <StateNotice state="loading" label={labels.checkingAuthLabel} rows={2} />;
-  if (authStatus.status === "signed_in") return <SignedInFlow labels={labels} accountId={authStatus.accountId} onClaimGuestDraft={onClaimGuestDraft} claimedAccountRef={claimedAccountRef} />;
+  /* The key remounts the signed-in flow when the account changes, so a new
+   * account never inherits the previous account's reducer phase or its
+   * started-once ref: it starts a fresh claim, while the per-account claimed
+   * record still dedupes close/reopen and switching back to a claimed
+   * account never re-fires. */
+  if (authStatus.status === "signed_in") return <SignedInFlow key={authStatus.accountId} labels={labels} accountId={authStatus.accountId} onClaimGuestDraft={onClaimGuestDraft} claimedAccountRef={claimedAccountRef} />;
   return <SignedOutFlow labels={labels} initialEmail={initialEmail} onSendMagicLink={onSendMagicLink} />;
 }
 
@@ -243,7 +248,7 @@ function drawerDescription(saveHint: string, routeTitle: string | undefined) {
  * must show the confirmation again instead of firing a redundant claim. */
 export function DeferredAuthDrawer({ open, onOpenChange, routeTitle, authStatus, onSendMagicLink, onClaimGuestDraft, labels, initialEmail }: DeferredAuthDrawerProps) {
   const copy = deferredAuthLabels(labels);
-  const claimedAccountRef = useRef<string | null>(null);
+  const claimedAccountRef = useRef<ReadonlySet<string>>(new Set());
   return (
     <Dialog open={open} onOpenChange={onOpenChange} title={copy.drawerTitle} description={drawerDescription(copy.saveHint, routeTitle)} closeLabel={copy.closeLabel}>
       <DrawerBody authStatus={authStatus} labels={copy} initialEmail={initialEmail} onSendMagicLink={onSendMagicLink} onClaimGuestDraft={onClaimGuestDraft} claimedAccountRef={claimedAccountRef} />

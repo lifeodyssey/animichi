@@ -181,6 +181,39 @@ describe("signed-in claim flow", () => {
     await screen.findByText("引き継ぎが完了しました");
     expect(onClaimGuestDraft).toHaveBeenCalledTimes(1);
   });
+
+});
+
+function openDrawerElement(authStatus: DeferredAuthDrawerProps["authStatus"], onClaimGuestDraft: () => Promise<void>) {
+  return <DeferredAuthDrawer open onOpenChange={vi.fn()} authStatus={authStatus} onSendMagicLink={vi.fn(() => Promise.resolve(undefined))} onClaimGuestDraft={onClaimGuestDraft} />;
+}
+
+describe("account switching while the drawer stays open", () => {
+  const accountA = { status: "signed_in", accountId: "account-a" } as const;
+  const accountB = { status: "signed_in", accountId: "account-b" } as const;
+
+  it("starts a fresh claim when the signed-in account changes while open", async () => {
+    const onClaimGuestDraft = vi.fn(() => Promise.resolve(undefined));
+    const { rerender } = renderDrawer({ authStatus: accountA, onClaimGuestDraft });
+    await screen.findByText("引き継ぎが完了しました");
+    expect(onClaimGuestDraft).toHaveBeenCalledTimes(1);
+    rerender(openDrawerElement(accountB, onClaimGuestDraft));
+    await waitFor(() => { expect(onClaimGuestDraft).toHaveBeenCalledTimes(2); });
+    await screen.findByText("引き継ぎが完了しました");
+    expect(onClaimGuestDraft).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not re-claim the first account when switching back to it after its claim completed", async () => {
+    const onClaimGuestDraft = vi.fn(() => Promise.resolve(undefined));
+    const { rerender } = renderDrawer({ authStatus: accountA, onClaimGuestDraft });
+    await screen.findByText("引き継ぎが完了しました");
+    rerender(openDrawerElement(accountB, onClaimGuestDraft));
+    await waitFor(() => { expect(onClaimGuestDraft).toHaveBeenCalledTimes(2); });
+    await screen.findByText("引き継ぎが完了しました");
+    rerender(openDrawerElement(accountA, onClaimGuestDraft));
+    await screen.findByText("引き継ぎが完了しました");
+    expect(onClaimGuestDraft).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("drawer chrome", () => {
