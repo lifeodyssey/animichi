@@ -121,7 +121,7 @@ function AnchorText({ cluster, selected, coLocated }: Readonly<{ cluster: PointC
   const coLocatedText = coLocated === undefined ? null : <span className="block whitespace-nowrap text-caption tabular-nums text-ink-secondary">{coLocated}</span>;
   return (
     <span className="min-w-0 flex-1">
-      <span lang="ja" className={cn("block truncate text-body font-medium", color)}>{cluster.anchorPoint.name}</span>
+      <span lang="ja" className={cn("block text-body font-medium", color)}>{cluster.anchorPoint.name}</span>
       {coLocatedText}
     </span>
   );

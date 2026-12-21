@@ -74,13 +74,64 @@ function schematicCellOf(point: Point, bounds: NonNullable<ReturnType<typeof bou
   return [SCHEMATIC_MARGIN_RATIO + usable * x, SCHEMATIC_MARGIN_RATIO + usable * y];
 }
 
-/** Normalized schematic positions (0–1 fractions of the pane) of the first
- * curated points, for the zero-mock map preview. The padding matches the map
- * bounds, so a position can never escape the pane; tightly colocated stops
- * overlap exactly as they would on the real map — the schematic is an honest
- * density preview, not a layout engine. */
-export function schematicPositionsOf(points: readonly Point[]): readonly (readonly [x: number, y: number])[] {
+/** Normalized center distance under which two schematic markers would visually overlap. */
+const SCHEMATIC_OVERLAP_RADIUS = 0.05;
+
+/** A schematic marker: its normalized center and the readable stop-order label it carries. */
+export type SchematicMarkerView = Readonly<{
+  x: number;
+  y: number;
+  label: string;
+}>;
+
+interface SchematicGroup {
+  firstIndex: number;
+  count: number;
+  sumX: number;
+  sumY: number;
+}
+
+function schematicDistance(ax: number, ay: number, bx: number, by: number): number {
+  return Math.hypot(ax - bx, ay - by);
+}
+
+function groupOverlapsCell(group: SchematicGroup, x: number, y: number): boolean {
+  const size = group.count;
+  return schematicDistance(group.sumX / size, group.sumY / size, x, y) < SCHEMATIC_OVERLAP_RADIUS;
+}
+
+function assignSchematicGroup(groups: SchematicGroup[], x: number, y: number, index: number): void {
+  const host = groups.find((group) => groupOverlapsCell(group, x, y));
+  if (host === undefined) {
+    groups.push({ firstIndex: index, count: 1, sumX: x, sumY: y });
+    return;
+  }
+  host.count += 1;
+  host.sumX += x;
+  host.sumY += y;
+}
+
+function schematicLabelOf(group: SchematicGroup): string {
+  if (group.count === 1) return String(group.firstIndex + 1);
+  return `${String(group.firstIndex + 1)}–${String(group.firstIndex + group.count)}`;
+}
+
+function schematicMarkerOf(group: SchematicGroup): SchematicMarkerView {
+  return { x: group.sumX / group.count, y: group.sumY / group.count, label: schematicLabelOf(group) };
+}
+
+/** Clustered schematic markers (0–1 fractions of the pane) of the first
+ * curated points, for the zero-mock map preview. Pins that would overlap in
+ * the pane merge into one badge carrying their stop-order span ("1–5"), so no
+ * pin is ever occluded; isolated pins keep their own stop number. The padding
+ * matches the map bounds, so a marker can never escape the pane. */
+export function schematicMarkersOf(points: readonly Point[]): readonly SchematicMarkerView[] {
   const bounds = boundsOfPoints(points);
   if (bounds === undefined) return [];
-  return points.slice(0, 6).map((point) => schematicCellOf(point, bounds));
+  const groups: SchematicGroup[] = [];
+  points.slice(0, 6).forEach((point, index) => {
+    const [x, y] = schematicCellOf(point, bounds);
+    assignSchematicGroup(groups, x, y, index);
+  });
+  return groups.map(schematicMarkerOf);
 }

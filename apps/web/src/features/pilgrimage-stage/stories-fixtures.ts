@@ -12,7 +12,7 @@ import type { ItinerarySessionView, PointClusterView } from "../itinerary-sessio
 /** A flat-color SVG postcard frame as a data URI — zero network, zero mocks: the
  * story renders real `<img>` content without any fixture file on disk. */
 export function flatPhotoDataUri(hexColor: string, label: string): string {
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="${hexColor}"/><text x="400" y="500" text-anchor="middle" font-size="48" fill="#ffffff">${label}</text></svg>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1000"><rect width="800" height="1000" fill="${hexColor}"/><text x="24" y="960" font-size="40" fill="#ffffff" opacity="0.75">${label}</text></svg>`;
   return `data:image/svg+xml,${encodeURIComponent(svg)}`;
 }
 

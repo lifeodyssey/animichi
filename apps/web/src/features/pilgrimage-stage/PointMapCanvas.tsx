@@ -23,8 +23,9 @@ import {
   boundsOfPoints,
   distinctClusterPoints,
   focusTargetFor,
-  schematicPositionsOf,
+  schematicMarkersOf,
 } from "./lib/clusters";
+import type { SchematicMarkerView } from "./lib/clusters";
 
 export type PointMapCanvasLabels = Readonly<{
   mapLabel: string;
@@ -240,18 +241,18 @@ function useMapWiring(props: PointMapCanvasProps, points: readonly Point[], canv
 }
 
 function SchematicPreview({ points }: Readonly<{ points: readonly Point[] }>) {
-  const positions = schematicPositionsOf(points);
+  const markers = schematicMarkersOf(points);
   return (
     <div aria-hidden="true" className="absolute inset-2 grid grid-cols-4 grid-rows-4 rounded-xl border border-hairline bg-washi/60">
-      {positions.map((position, index) => <SchematicMarker key={points[index]?.id ?? index} position={position} index={index} />)}
+      {markers.map((marker) => <SchematicMarker key={marker.label} marker={marker} />)}
       {Array.from({ length: 16 }, (_, cell) => <span key={`cell-${String(cell)}`} className="border-[0.5px] border-hairline/50" />)}
     </div>
   );
 }
 
-function SchematicMarker({ position, index }: Readonly<{ position: readonly [number, number]; index: number }>) {
-  const style = { left: `${String(position[0] * 100)}%`, top: `${String(position[1] * 100)}%` };
-  return <span className="absolute flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-inari text-caption font-semibold tabular-nums text-on-inari" style={style}>{index + 1}</span>;
+function SchematicMarker({ marker }: Readonly<{ marker: SchematicMarkerView }>) {
+  const style = { left: `${String(marker.x * 100)}%`, top: `${String(marker.y * 100)}%` };
+  return <span className="absolute flex h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-inari px-1 text-caption font-semibold tabular-nums text-on-inari" style={style}>{marker.label}</span>;
 }
 
 function schematicOf(props: PointMapCanvasProps, points: readonly Point[]) {
