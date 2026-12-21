@@ -32,6 +32,8 @@ export type UndoBannerProps = Readonly<{
   undoLabel?: string;
   /** Test and story seam: the window length in milliseconds. */
   windowMs?: number;
+  /** A disabled banner keeps its window visuals but can never undo — the host surface is itself disabled. */
+  disabled?: boolean;
   className?: string;
 }>;
 
@@ -59,18 +61,25 @@ function useLatestRef<T>(value: T): Readonly<{ current: T }> {
 
 /** Inline style carries only the fuse duration — a data value (ms), never a
  * design token; every visual property comes from the token utilities. */
-export function UndoBanner({ message, onUndo, onExpire, undoLabel = "元に戻す", windowMs = UNDO_WINDOW_MS, className }: UndoBannerProps) {
-  const [state, setState] = useState<BannerState>("open");
-  const expireRef = useLatestRef(onExpire);
-  const undoRef = useLatestRef(onUndo);
-  useUndoExpiry(windowMs, state, setState, expireRef);
-  return <BannerBody message={message} undoLabel={undoLabel} state={state} windowMs={windowMs} className={className} onPressUndo={() => { setState("undone"); undoRef.current(); }} />;
+export function usePressUndo(disabled: boolean, setState: (next: BannerState) => void, undoRef: Readonly<{ current: () => void }>): () => void {
+  return () => {
+    if (disabled) return;
+    setState("undone");
+    undoRef.current();
+  };
 }
 
-function BannerBody({ message, undoLabel, state, windowMs, className, onPressUndo }: Readonly<{ message: string; undoLabel: string; state: BannerState; windowMs: number; className?: string; onPressUndo: () => void }>) {
+export function UndoBanner({ message, onUndo, onExpire, undoLabel = "元に戻す", windowMs = UNDO_WINDOW_MS, disabled = false, className }: UndoBannerProps) {
+  const [state, setState] = useState<BannerState>("open");
+  useUndoExpiry(windowMs, state, setState, useLatestRef(onExpire));
+  const pressUndo = usePressUndo(disabled, setState, useLatestRef(onUndo));
+  return <BannerBody message={message} undoLabel={undoLabel} state={state} windowMs={windowMs} disabled={disabled} className={className} onPressUndo={pressUndo} />;
+}
+
+function BannerBody({ message, undoLabel, state, windowMs, disabled, className, onPressUndo }: Readonly<{ message: string; undoLabel: string; state: BannerState; windowMs: number; disabled: boolean; className?: string; onPressUndo: () => void }>) {
   const fuseClass = state === "open" ? "ui-undo-countdown h-0.5 w-16 shrink rounded-full bg-separator max-sm:hidden" : "h-0.5 w-16 shrink rounded-full bg-separator max-sm:hidden";
   const fuse = <span aria-hidden="true" className={fuseClass} style={fuseStyle(windowMs)} />;
-  const undoButton = <button type="button" disabled={state !== "open"} onClick={onPressUndo} className="ui-tap v4-focus-ring shrink-0 rounded-full bg-inari px-4 text-caption font-semibold text-on-inari active:bg-inari-pressed disabled:cursor-not-allowed disabled:opacity-50">{undoLabel}</button>;
+  const undoButton = <button type="button" disabled={state !== "open" || disabled} onClick={onPressUndo} className="ui-tap v4-focus-ring shrink-0 rounded-full bg-inari px-4 text-caption font-semibold text-on-inari active:bg-inari-pressed disabled:cursor-not-allowed disabled:opacity-50">{undoLabel}</button>;
   return (
     <div role="status" aria-live="polite" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1 rounded-2xl border border-hairline bg-surface py-1 pl-4 pr-1 text-caption text-ink sm:rounded-full", className)}>
       <span className="min-w-0 flex-1 break-words">{message}</span>{fuse}{undoButton}

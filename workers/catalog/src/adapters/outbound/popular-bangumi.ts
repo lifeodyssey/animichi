@@ -16,13 +16,9 @@
  *     `PopularBangumi` shape (`packages/contract`), so the read coalesces it:
  *     absent means zero, which is what the deleted `Number(null)` coercion
  *     silently produced.
- *   - `rating` stays nullable — the ranking's "nulls last" is its contract. The
- *     builder's `orderBy(…, { nulls: 'last' })` is DECLARED but not implemented
- *     (`resolveOrderBy` reads only `direction`, and no `NULLS` is emitted
- *     anywhere in `@prisma/orm-family-sql`), and Postgres defaults a `DESC`
- *     order to NULLS FIRST — so the nulls-last key is stated explicitly as a
- *     leading `rating IS NULL` ascending sort. The emitted order is the same
- *     one `ORDER BY rating DESC NULLS LAST` produced.
+ *   - `rating` stays nullable — the ranking's "nulls last" is its contract,
+ *     emitted directly as `ORDER BY "rating" DESC NULLS LAST` so PostgreSQL can
+ *     satisfy the sort from `idx_bangumi_popular_fcb0b199` without an extra sort.
  */
 
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
@@ -68,8 +64,7 @@ function popularPlan(query: CatalogPrisma, limit: number): SqlOrmPlan<PopularBan
     .select("points_count", (fields, fns) =>
       fns.raw`coalesce(${fields.points_count}, 0)`.returns("pg/int4@1"))
     .where((fields, match) => match.gt(fields.points_count, 0))
-    .orderBy((fields, fns) => fns.raw`${fields.rating} is null`.returns("pg/bool@1"))
-    .orderBy((fields) => fields.rating, { direction: "desc" })
+    .orderBy((fields) => fields.rating, { direction: "desc", nulls: "last" })
     .limit(limit)
     .build();
 }
