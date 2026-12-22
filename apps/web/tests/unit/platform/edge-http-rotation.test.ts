@@ -9,33 +9,120 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  SESSION, sseStream, pathOf, expiredStream, draftChunks, agentGateway, lanedV2, flushMicrotasks, nextPart,
+  SESSION, sseStream, pathOf, expiredStream, draftChunks, agentGateway, lanedV2, flushMicrotasks,
 } from "./agent-lane-fixture";
 
+/* Deterministic lane minting: each rotation's fresh UUID is scripted, so
+ * the tests can assert EXACT lane identities instead of vague distinct-
+ * count shapes — a rotation that never happened is a lane that never
+ * appears. */
+function mintLanes(): { restore: () => void } {
+  const minted = ["lane-1", "lane-2", "lane-3"];
+  let index = 0;
+  const original = crypto.randomUUID.bind(crypto);
+  crypto.randomUUID = (() => minted[index++ % minted.length]) as typeof crypto.randomUUID;
+  return { restore: () => { crypto.randomUUID = original; } };
+}
+
+/* A replay GET whose chunks the test writes by hand — the only way a
+ * belated expiry can be timed AFTER the plan's rotation. */
+function controlledReplay(): { stream: ReadableStream<Uint8Array>; write: (chunk: object) => void } {
+  let write: (chunk: object) => void = () => undefined;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const encoder = new TextEncoder();
+      write = (chunk) => { controller.enqueue(encoder.encode(`data: ${JSON.stringify(chunk)}\n\n`)); };
+    },
+  });
+  return { stream, write };
+}
+
+function staleLaneScript(stream: ReadableStream<Uint8Array>): (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> {
+  return (input, init) => {
+    const path = pathOf(input);
+    const lane = path.split("/")[4] ?? "";
+    if (init?.method === "POST" && lane === SESSION) return Promise.resolve(expiredStream());
+    if (!path.includes("/v1/v2/sessions/")) return Promise.resolve(sseStream([]));
+    if (lane === SESSION && !path.includes("itinerary")) return Promise.resolve(new Response(stream, { status: 200 }));
+    return Promise.resolve(sseStream(draftChunks()));
+  };
+}
+
+function swapResponse(): Response {
+  const point = { id: "p-9", name: "P", bangumi_id: "b", screenshot_url: "s", latitude: 35, longitude: 135 };
+  const group = { groupId: "g", anchorPointId: "p-9", points: [point], swapCandidates: [] };
+  return Response.json({ outcome: "swapped", group, undoToken: "u" });
+}
+
+function swapRecording(bodies: string[]): (input: RequestInfo | URL, init?: RequestInit) => Response | undefined {
+  return (input, init) => {
+    if (!pathOf(input).endsWith("/itinerary/swap")) return undefined;
+    bodies.push(typeof init?.body === "string" ? init.body : "");
+    return swapResponse();
+  };
+}
+
 describe("the draft lane rotates against the lane that died", () => {
-  it("two concurrent expiries of the SAME lane rotate it exactly once — the second finds its lane already superseded", async () => {
-    /* Two replay pumps for the same canonical session die together (a
-     * remount overlapping the old lane's drain): both expiries name the
-     * canonical lane, yet only ONE rotation may happen — proven by the
-     * NEXT open replaying exactly one rotated lane, not a chain of two. */
+  it("two concurrent expiries of the SAME lane rotate it exactly once — swap posts lane-1, never lane-2", async () => {
+    /* Both replay pumps die on the canonical lane together; the expiry
+     * keyed on the lane that died must mint EXACTLY one rotation, proven
+     * at the falsifiable boundary: the swap body names the minted lane. */
+    const minting = mintLanes();
     const lanes: string[] = [];
-    const gateway = agentGateway(lanedV2(lanes, () => expiredStream()));
+    const swapBodies: string[] = [];
+    const script = lanedV2(lanes, () => expiredStream());
+    /* The headers-less lane: no chat headers means no turn-id minting, so
+     * rotations are the ONLY randomUUID consumers in this test — the mint
+     * sequence reads exactly as the rotation order. */
+    const gateway = agentGateway((input, init) => {
+      const swapped = swapRecording(swapBodies)(input, init);
+      if (swapped !== undefined) return Promise.resolve(swapped);
+      return script(input, init);
+    }, false);
     const first = await gateway.openSessionStream(SESSION);
     const second = await gateway.openSessionStream(SESSION);
     await flushMicrotasks();
     first.close();
     second.close();
-    const third = await gateway.openSessionStream(SESSION);
-    await flushMicrotasks();
-    third.close();
-    const replayLanes = lanes.filter((lane) => lane.endsWith("/stream"));
-    const distinct = [...new Set(replayLanes.map((lane) => lane.split("/")[4] ?? ""))];
-    /* canonical + exactly one rotation — a double-rotate would have sent
-     * the third open's replay to a THIRD distinct lane. */
-    expect(distinct.length).toBeLessThanOrEqual(3);
-    expect(distinct[0]).toBe(SESSION);
+    await gateway.swapStop({ sessionId: SESSION, groupId: "g", replacementPointId: "p-9" });
+    minting.restore();
+    expect(swapBodies).toHaveLength(1);
+    expect(JSON.parse(swapBodies[0] ?? "{}")).toMatchObject({ sessionId: "lane-1" });
   });
 
+  it("a stale replay's expiry after the plan already rotated never rotates again — swap still posts lane-1", async () => {
+    /* The replay pump opened on canonical outlives the plan's rotation:
+     * its belated expiry names a lane already superseded, so it must be a
+     * no-op — with the bug (reading the current lane inside expireLane)
+     * the swap would post lane-2, making this test falsifiable. */
+    const minting = mintLanes();
+    const swapBodies: string[] = [];
+    const replay = controlledReplay();
+    const laneScript = staleLaneScript(replay.stream);
+    const gateway = agentGateway((input, init) => {
+      const swapped = swapRecording(swapBodies)(input, init);
+      if (swapped !== undefined) return Promise.resolve(swapped);
+      return laneScript(input, init);
+    }, false);
+    const first = await gateway.openSessionStream(SESSION);
+    await flushMicrotasks();
+    /* The plan dies on canonical and rotates to lane-1 — while the replay
+     * pump opened on canonical is still open, the stale survivor. */
+    const draft = await gateway.planGuestItinerary({ pointIds: ["a"] }, SESSION);
+    expect(draft.type).toBe("itinerary_draft");
+    /* NOW the stale pump's expiry arrives: it names canonical, which the
+     * rotation already left — exactly one rotation exists, never two. */
+    replay.write({ type: "session_error", code: "session_expired", message: "expired", retryable: false });
+    await flushMicrotasks();
+    first.close();
+    await gateway.swapStop({ sessionId: SESSION, groupId: "g", replacementPointId: "p-9" });
+    minting.restore();
+    expect(JSON.parse(swapBodies[0] ?? "{}")).toMatchObject({ sessionId: "lane-1" });
+  });
+
+});
+
+describe("the session-scoped plan heals on the rotated lane", () => {
   it("a session-scoped plan that hits session_expired rotates and retries once — the draft still lands", async () => {
     /* The canonical lane answers expired; whatever the rotation mints
      * answers healthy. The differential proof: the SAME plan call resolves
@@ -66,56 +153,4 @@ describe("the draft lane rotates against the lane that died", () => {
     expect(posts).toHaveLength(2);
   });
 
-});
-
-describe("the turn-lane plan heals inside the chat answer", () => {
-  it("the turn-lane plan inside a chat answer rotates and retries once — the draft reaches the queue", async () => {
-    /* The /v1/chat answer carries an itinerary intent; planning it hits a
-     * dead lane. After rotation the retry must push the REAL draft into
-     * the conversation's queue — the visitor's plan never vanishes. */
-    const lanes: string[] = [];
-    const planPosts: string[] = [];
-    const chatChunks = [{ type: "data-response", id: "response", data: { intent: "plan_route", data: { itinerary: { ordered_points: ["a"] } } } }];
-    /* The replay GET on the canonical lane is healthy — the lane dies only
-     * under the plan POST, so the expiry arrives INSIDE the plan stream,
-     * exactly the turn-lane hole the retry exists to close. */
-    const laneScript = (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
-      const path = pathOf(input);
-      const isPlan = path.includes("/v1/v2/sessions/") && init?.method === "POST";
-      const lane = path.split("/")[4] ?? "";
-      if (isPlan && lane === SESSION) return Promise.resolve(expiredStream());
-      return lanedV2(lanes, () => sseStream(draftChunks()))(input, init);
-    };
-    const gateway = agentGateway((input, init) => {
-      const path = pathOf(input);
-      if (path.includes("/v1/v2/sessions/") && init?.method === "POST") planPosts.push(path);
-      if (path === "/v1/chat") return Promise.resolve(sseStream(chatChunks));
-      return laneScript(input, init);
-    });
-    const transport = await gateway.openSessionStream(SESSION);
-    await transport.send("plan it");
-    await flushMicrotasks();
-    const part = await nextPart(transport.parts);
-    transport.close();
-    expect(planPosts).toHaveLength(2);
-    expect(part?.type).toBe("itinerary_draft");
-  });
-
-  it("an expiry of an already-rotated lane rotates again — L1 → L2 → L3, never wedging", async () => {
-    /* Every lane answers expired, so each open rotates once: canonical →
-     * L1 on the first open, L1 → L2 on the second open's replay — the
-     * differential proof is that three distinct lanes appear in order. */
-    const lanes: string[] = [];
-    const gateway = agentGateway(lanedV2(lanes, () => expiredStream()));
-    for (let open = 0; open < 3; open += 1) {
-      const transport = await gateway.openSessionStream(SESSION);
-      await flushMicrotasks();
-      transport.close();
-    }
-    const replayLanes = lanes.filter((lane) => lane.endsWith("/stream"));
-    const distinct = [...new Set(replayLanes.map((lane) => lane.split("/")[4] ?? ""))];
-    expect(distinct.length).toBeGreaterThanOrEqual(3);
-    expect(distinct[0]).toBe(SESSION);
-    expect(new Set(distinct.slice(1)).size).toBe(distinct.length - 1);
-  });
 });

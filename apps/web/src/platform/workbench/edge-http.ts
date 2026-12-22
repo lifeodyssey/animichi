@@ -288,18 +288,22 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   async openSessionStream(sessionId: string, signal?: AbortSignal): Promise<SessionStreamTransport> {
     const controller = new AbortController();
     const unlink = linkAbort(signal, controller);
-    const response = await this.openReplay(sessionId, controller.signal, unlink);
+    /* The lane is captured ONCE at open: it is the identity of the session
+     * the replay GET actually asked for, so an expiry arriving on this
+     * pump names THAT lane — never whatever the rotation has moved on to. */
+    const lane = this.draftSessionFor(sessionId);
+    const response = await this.openReplay(sessionId, lane, controller.signal, unlink);
     this.lastSessionId = sessionId;
-    const queue = this.attachReplay(response, sessionId, controller);
+    const queue = this.attachReplay(response, sessionId, lane, controller);
     return this.streamFor(sessionId, controller, unlink, queue);
   }
 
   /* The replay pump and the mid-turn reattach both write into the one
    * queue the Session consumes; the abort listener ends it with the lane. */
-  private attachReplay(response: Response, sessionId: string, controller: AbortController): PartQueue {
+  private attachReplay(response: Response, sessionId: string, lane: string, controller: AbortController): PartQueue {
     const queue = new PartQueue();
     controller.signal.addEventListener("abort", () => { queue.close(); }, { once: true });
-    this.startPump(response, controller.signal, queue, sessionId);
+    this.startPump(response, controller.signal, queue, sessionId, lane);
     this.reattachActiveRun(sessionId, controller.signal, queue);
     return queue;
   }
@@ -323,8 +327,8 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     if (body !== null) await this.pumpAgentStream(sessionId, `reconnect-${history.activeRunId}`, body, signal, queue);
   }
 
-  private async openReplay(sessionId: string, signal: AbortSignal, unlink: () => void): Promise<Response> {
-    const path = sessionPath(this.draftSessionFor(sessionId), "/stream");
+  private async openReplay(sessionId: string, lane: string, signal: AbortSignal, unlink: () => void): Promise<Response> {
+    const path = sessionPath(lane, "/stream");
     const response = await gatewayFetch(this.ctx, path, { method: "GET", signal });
     if (!response.ok) {
       unlink();
@@ -333,9 +337,9 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return response;
   }
 
-  private startPump(response: Response, signal: AbortSignal, queue: PartQueue, sessionId?: string): void {
+  private startPump(response: Response, signal: AbortSignal, queue: PartQueue, sessionId?: string, lane?: string): void {
     const body = responseBody(response);
-    if (body !== null) void this.pumpInto(body, signal, queue, sessionId);
+    if (body !== null) void this.pumpInto(body, signal, queue, sessionId, lane);
   }
 
   private streamFor(
@@ -455,9 +459,9 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return this.lastRequest === undefined ? { text } : { text, request: this.lastRequest };
   }
 
-  private async pumpInto(body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue, sessionId?: string): Promise<void> {
+  private async pumpInto(body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue, sessionId?: string, lane?: string): Promise<void> {
     try {
-      await this.pushAll(body, signal, queue, sessionId);
+      await this.pushAll(body, signal, queue, sessionId, lane);
     } catch {
       // Replay ended abnormally; the live queue stays open until close/expiry.
     }
@@ -467,7 +471,8 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     if (this.ctx.chatMode === "agent") return this.sendAgentMessage(sessionId, text, signal, queue);
     const response = await this.postMessage(sessionId, text, signal);
     const body = responseBody(response);
-    if (body !== null) await this.pushAll(body, signal, queue, sessionId);
+    /* v2 mode never rotates — the lane of a v2 send is the session itself. */
+    if (body !== null) await this.pushAll(body, signal, queue, sessionId, sessionId);
   }
 
   /* The production turn: one POST to the native agent tier, whose SSE answer
@@ -548,9 +553,9 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     /* The retry carries the freshly rotated lane exactly once: the draft
      * the fox already chose still lands — an expiry is a lifecycle
      * accident, never a reason the visitor's plan silently vanishes. */
-    if (expired && this.ctx.chatMode === "agent" && this.draftSessionFor(sessionId) !== lane) {
-      await this.planOnLaneInto(sessionId, this.draftSessionFor(sessionId), pointIds, signal, queue);
-    }
+    if (!expired || this.ctx.chatMode !== "agent" || this.draftSessionFor(sessionId) === lane) return;
+    const retried = await this.planOnLaneInto(sessionId, this.draftSessionFor(sessionId), pointIds, signal, queue);
+    if (retried) queue.push({ type: "session_error", code: "planning_failed", message: "Draft session expired during planning", retryable: true });
   }
 
   /* One plan POST pumped into the queue. Returns whether the stream
@@ -592,10 +597,10 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return response;
   }
 
-  private async pushAll(body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue, sessionId?: string): Promise<void> {
+  private async pushAll(body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue, sessionId?: string, lane?: string): Promise<void> {
     for await (const part of sseParts(body, signal)) {
       if (signal.aborted) return;
-      this.acceptPart(part, queue, sessionId);
+      this.acceptPart(part, queue, sessionId, lane);
     }
   }
 
@@ -604,10 +609,10 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     this.lastDraftId = part.draftId;
   }
 
-  private acceptPart(part: SessionStreamPartV2, queue: PartQueue, sessionId?: string): void {
+  private acceptPart(part: SessionStreamPartV2, queue: PartQueue, sessionId?: string, lane?: string): void {
     if (part.type === "itinerary_draft") this.recordDraft(part);
     if (part.type === "session_error" && part.code === "session_expired") {
-      this.expireLane(queue, sessionId);
+      this.expireLane(queue, sessionId, lane);
       return;
     }
     queue.push(part);
@@ -621,9 +626,12 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * plan/swap, and NEITHER the part NOR the close reaches the shared
    * transport — killing it would abort the signal every /v1/chat send
    * rides, turning a dead draft into a dead conversation. */
-  private expireLane(queue: PartQueue, sessionId: string | undefined): void {
+  private expireLane(queue: PartQueue, sessionId: string | undefined, lane: string | undefined): void {
     if (this.ctx.chatMode === "agent") {
-      if (sessionId !== undefined) this.rotateDraftSession(sessionId, this.draftSessionFor(sessionId));
+      /* The lane the expiry names is the one the pump was opened against —
+       * captured at open time, never re-read here: a rotation that already
+       * happened makes a stale pump's expiry a no-op by construction. */
+      if (sessionId !== undefined && lane !== undefined) this.rotateDraftSession(sessionId, lane);
       return;
     }
     queue.push({ type: "session_error", code: "session_expired", message: "the draft session expired", retryable: false });

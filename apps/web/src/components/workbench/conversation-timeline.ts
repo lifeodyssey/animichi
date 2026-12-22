@@ -85,8 +85,37 @@ function overlapLength(restored: readonly RestoredLine[], live: readonly { role:
   return 0;
 }
 
-function stripOverlap(restored: readonly RestoredLine[], live: readonly { role: string; text: string }[]): readonly RestoredLine[] {
+/* Exported for the hydration hook's ONE-SHOT seam trim: the strip runs
+ * exactly once, at the instant the history read resolves — re-running it
+ * on every render would eat the visitor's intentional repeats forever. */
+export function stripOverlap(restored: readonly RestoredLine[], live: readonly { role: string; text: string }[]): readonly RestoredLine[] {
   return restored.slice(0, restored.length - overlapLength(restored, live));
+}
+
+/* The live interleaving in render order, without any restored prefix —
+ * what the seam trim compares the snapshot's tail against. */
+export function liveEntriesOf(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly AssistantLine[]): readonly { role: string; text: string }[] {
+  const placed = placeAll(assistantMessages, new Map(), userMessages.length);
+  return liveSequence(userMessages, placed);
+}
+
+/* The reconnect lane replays answers the persisted history already
+ * carries. Only entries the reconnect produced (the `reconnect-` prefix
+ * the edge adapter mints) may deduplicate against restored rows: the live
+ * copy wins because it is the stream's freshest text, and ordinary turns
+ * never touch the restored prefix. */
+function reconnectTexts(assistantMessages: readonly AssistantLine[]): ReadonlySet<string> {
+  return new Set(assistantMessages.filter((message) => message.id.startsWith("reconnect-")).map((message) => message.text));
+}
+
+function stripReconnected(restored: readonly RestoredLine[], texts: ReadonlySet<string>): readonly RestoredLine[] {
+  let cut = restored.length;
+  while (cut > 0) {
+    const row: RestoredLine | undefined = restored[cut - 1];
+    if (row?.role !== "assistant" || !texts.has(row.text)) break;
+    cut -= 1;
+  }
+  return restored.slice(0, cut);
 }
 
 function liveSequence(userMessages: readonly WorkbenchMessage[], placed: readonly PlacedAssistant[]): readonly { role: string; text: string }[] {
@@ -102,7 +131,7 @@ export function conversationTimeline(
   userMessages: readonly WorkbenchMessage[], assistantMessages: readonly AssistantLine[], anchors: Map<string, number>, restored: readonly RestoredLine[] = [],
 ): readonly WorkbenchMessage[] {
   const placed = placeAll(assistantMessages, anchors, userMessages.length);
-  const deduped = stripOverlap(restored, liveSequence(userMessages, placed));
+  const deduped = stripReconnected(restored, reconnectTexts(assistantMessages));
   const timeline = prefixOf(deduped, placed);
   interleaveLive(timeline, userMessages, placed);
   return timeline;

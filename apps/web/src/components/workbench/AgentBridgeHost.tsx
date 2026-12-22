@@ -16,13 +16,13 @@
  *   for the magic-link claim; a signed-in save dispatches directly.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import BridgeModule from "./bridge-module";
 import type { CommandOrigin, ItineraryCommand, ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { useItinerarySession } from "../../features/itinerary-session/use-itinerary-session";
 import type { AuthStatusView, ConversationTranscriptEntry, V4RuntimePorts } from "../../platform/ports";
 import { ChatWorkbench, type WorkbenchPane } from "./ChatWorkbench";
-import { conversationTimeline } from "./conversation-timeline";
+import { conversationTimeline, liveEntriesOf } from "./conversation-timeline";
 import { useRestoredHistory } from "./use-restored-history";
 import { HostDrawer } from "./host-drawer";
 import { WorkbenchChallenge } from "./WorkbenchChallenge";
@@ -217,10 +217,25 @@ function selectPoint(patch: PatchHost): (pointId: string | null) => void {
   return (pointId) => { patch({ selectedPointId: pointId }); };
 }
 
+/* The settlement-instant reader of the live transcript: the ref is kept
+ * current after every commit, so when the history read resolves — deep
+ * inside a promise continuation, outside any render — it reads the live
+ * entries as they are at THAT instant, which is the seam the one-shot
+ * overlap trim strips exactly once. */
+function useLiveEntries(messages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[] | undefined): () => readonly { role: string; text: string }[] {
+  const live = useRef<readonly { role: string; text: string }[]>([]);
+  useEffect(() => { live.current = liveEntriesOf(messages, assistantMessages ?? []); });
+  /* The getter's identity must never change: it reads the ref at call
+   * time, so one stable closure serves every render — a fresh closure per
+   * render would re-fire the hydration effect in an endless loop. */
+  return useCallback(() => live.current, []);
+}
+
 function useTranscript(props: AgentBridgeHostProps) {
   const { messages, append } = useMessages(props.initialUserMessage);
   const view = useSessionView(props.session);
-  const restored = useRestoredHistory(props.ports.workbench, view.sessionId, props.initialUserMessage !== undefined);
+  const liveEntries = useLiveEntries(messages, view.assistantMessages);
+  const restored = useRestoredHistory(props.ports.workbench, view.sessionId, props.initialUserMessage !== undefined, liveEntries);
   return { view, append, timeline: useConversation(messages, view.assistantMessages, restored) };
 }
 

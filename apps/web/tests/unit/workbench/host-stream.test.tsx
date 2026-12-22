@@ -13,7 +13,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { cleanup } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { SessionStreamPartV2 } from "@animichi/contract";
 import { AgentBridgeHost } from "../../../src/components/workbench/AgentBridgeHost";
 import { workbenchCopyFor } from "../../../src/components/workbench/workbench-copy";
@@ -23,6 +23,14 @@ import { DRAFT, makeRuntime } from "../itinerary-session/fixtures";
 import { firstOf, flush, renderHost, streamingGatewayOf } from "./host-harness";
 
 afterEach(cleanup);
+
+/* Pre-warming the renderer module is the honest fix for the lazy chunk's
+ * cold-import cost: the dynamic import resolves once, before any test, so
+ * the first paint inside the test is a microtask hop instead of a module
+ * load — and the default polling window is honest again. */
+beforeAll(async () => {
+  await import("../../../src/features/micro-blocks/MicroBlockRenderer");
+});
 
 const GUIDANCE_PARTS: readonly SessionStreamPartV2[] = [
   { type: "fox_stage", stage: "recognizing" },
@@ -62,11 +70,7 @@ describe("stream-driven guidance", () => {
     /* The GET replay of a settled session can carry `recognizing`; the strip
      * must stay at rest posture while the transcript still gains the blocks. */
     const { session } = renderHost({ streamParts: GUIDANCE_PARTS, unseeded: true });
-    /* The lazy micro-block renderer pays an import on first paint; under a
-     * coverage-instrumented full-suite run that import can outlast the
-     * default one-second polling window without anything being wrong, so
-     * the wait is sized for the slow lane, not the fast one. */
-    await waitFor(() => { expect(document.querySelector("[data-micro-block='ClarifyChoiceChips']")).not.toBeNull(); }, { timeout: 5_000 });
+    await waitFor(() => { expect(document.querySelector("[data-micro-block='ClarifyChoiceChips']")).not.toBeNull(); });
     const copy = workbenchCopyFor("en");
     const statuses = screen.getAllByRole("status");
     expect(statuses.some((status) => status.textContent.includes(copy.guidanceRecognizing))).toBe(false);

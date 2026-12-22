@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { conversationTimeline } from "../../../src/components/workbench/conversation-timeline";
+import { conversationTimeline, stripOverlap } from "../../../src/components/workbench/conversation-timeline";
 
 const USER1 = { id: "u1", role: "user" as const, text: "宇治の聖地を教えて" };
 const USER2 = { id: "u2", role: "user" as const, text: "桜の季節は？" };
@@ -51,6 +51,50 @@ describe("the pure timeline fold", () => {
     const ids = idsOf(timeline);
     expect(ids).toContain("assistant-m-late");
     expect(ids.indexOf("assistant-m-late")).toBeGreaterThan(ids.indexOf("u1"));
+  });
+
+});
+
+describe("the reconnect merge and the one-shot seam trim", () => {
+  it("a reconnect-prefixed answer drops the matching trailing restored row — live wins once", () => {
+    /* The operation stream replays what history already persisted: the
+     * restored tail yields so the visitor reads the answer exactly once. */
+    const restored = [
+      { id: "h-1", role: "user" as const, text: "old question" },
+      { id: "h-2", role: "assistant" as const, text: "replayed answer" },
+    ];
+    const answers = [{ id: "reconnect-op-1/response", text: "replayed answer" }];
+    const timeline = conversationTimeline([], answers, new Map(), restored);
+    const texts = timeline.map((entry) => entry.text);
+    expect(texts.filter((text) => text === "replayed answer")).toHaveLength(1);
+    expect(texts).toContain("old question");
+  });
+
+  it("a non-reconnect answer never touches the restored rows — identical text or not", () => {
+    const restored = [{ id: "h-2", role: "assistant" as const, text: "same words" }];
+    const answers = [{ id: "turn-1/response", text: "same words" }];
+    const timeline = conversationTimeline([], answers, new Map(), restored);
+    expect(timeline.map((entry) => entry.text).filter((text) => text === "same words")).toHaveLength(2);
+  });
+
+  it("the one-shot seam trim strips exactly the overlap and nothing more", () => {
+    /* stripOverlap is the hydration hook's single settlement-instant call:
+     * a snapshot whose tail matches the live prefix drops that tail, a
+     * snapshot with no overlap survives verbatim, and a partial overlap
+     * strips only the matching rows. */
+    const restored = [
+      { id: "h-1", role: "user" as const, text: "older" },
+      { id: "h-2", role: "user" as const, text: "race" },
+      { id: "h-3", role: "assistant" as const, text: "raced answer" },
+    ];
+    const live = [
+      { role: "user", text: "race" },
+      { role: "assistant", text: "raced answer" },
+    ];
+    expect(stripOverlap(restored, live).map((row) => row.id)).toEqual(["h-1"]);
+    expect(stripOverlap(restored, []).map((row) => row.id)).toEqual(["h-1", "h-2", "h-3"]);
+    const unrelated = [{ role: "user", text: "different" }];
+    expect(stripOverlap(restored, unrelated)).toHaveLength(3);
   });
 
   it("an answer that arrived before any user turn keeps leading once turns exist", () => {
