@@ -44,6 +44,42 @@ describe("the hydration race dedups the overlap", () => {
   });
 });
 
+describe("the multi-turn hydration race", () => {
+  it("two turns completed before the GET resolves never duplicate — exact order q1, a1, q2, a2", async () => {
+    /* The visitor finished BOTH turns while the history GET was in
+     * flight: turn one's answer anchored after question one, turn two's
+     * after question two. The resolving snapshot carries turn one, which
+     * the live transcript ALREADY holds at its own positions — the seam
+     * trim must read the true interleaving, or the overlap never matches
+     * and both bubbles render twice. */
+    const pending = pendingHistory();
+    const turns: readonly (readonly SessionStreamPartV2[])[] = [
+      [{ type: "assistant_message", messageId: "turn-1/response", text: "first answer" }],
+      [{ type: "assistant_message", messageId: "turn-2/response", text: "second answer" }],
+    ];
+    renderHost({ unseeded: true, gatewayExtra: { readConversationHistory: pending.readConversationHistory }, gatewayWrap: answeringGateway, answers: turns });
+    await flush();
+    await userEvent.type(composer(), "first question{enter}");
+    await flush();
+    await userEvent.type(composer(), "second question{enter}");
+    await flush();
+    pending.resolve({ messages: [
+      { id: "h-1", role: "user", text: "first question" },
+      { id: "h-2", role: "assistant", text: "first answer" },
+    ] });
+    await flush();
+    await flush();
+    const transcript = transcriptText();
+    expect(occurrences(transcript, "first question")).toBe(1);
+    expect(occurrences(transcript, "first answer")).toBe(1);
+    expect(occurrences(transcript, "second question")).toBe(1);
+    expect(occurrences(transcript, "second answer")).toBe(1);
+    expect(transcript.indexOf("first question")).toBeLessThan(transcript.indexOf("first answer"));
+    expect(transcript.indexOf("first answer")).toBeLessThan(transcript.indexOf("second question"));
+    expect(transcript.indexOf("second question")).toBeLessThan(transcript.indexOf("second answer"));
+  });
+});
+
 describe("the reconnect replay dedups what history already carried", () => {
   it("a reconnect-prefixed answer matching the trailing restored row renders exactly one bubble", async () => {
     /* The genuine reconnect shape: the operation stream's messageId carries

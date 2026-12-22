@@ -93,9 +93,12 @@ export function stripOverlap(restored: readonly RestoredLine[], live: readonly {
 }
 
 /* The live interleaving in render order, without any restored prefix —
- * what the seam trim compares the snapshot's tail against. */
-export function liveEntriesOf(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly AssistantLine[]): readonly { role: string; text: string }[] {
-  const placed = placeAll(assistantMessages, new Map(), userMessages.length);
+ * what the seam trim compares the snapshot's tail against. The caller's
+ * persistent anchor map is copied in: a fresh one would float every
+ * answer to the tail and misread a multi-turn race as one block, while
+ * sharing the original would let this reader mutate the host's memory. */
+export function liveEntriesOf(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly AssistantLine[], anchors: ReadonlyMap<string, number>): readonly { role: string; text: string }[] {
+  const placed = placeAll(assistantMessages, new Map(anchors), userMessages.length);
   return liveSequence(userMessages, placed);
 }
 

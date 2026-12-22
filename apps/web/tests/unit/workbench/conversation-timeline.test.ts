@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { conversationTimeline, stripOverlap } from "../../../src/components/workbench/conversation-timeline";
+import { conversationTimeline, liveEntriesOf, stripOverlap } from "../../../src/components/workbench/conversation-timeline";
 
 const USER1 = { id: "u1", role: "user" as const, text: "宇治の聖地を教えて" };
 const USER2 = { id: "u2", role: "user" as const, text: "桜の季節は？" };
@@ -53,6 +53,27 @@ describe("the pure timeline fold", () => {
     expect(ids.indexOf("assistant-m-late")).toBeGreaterThan(ids.indexOf("u1"));
   });
 
+});
+
+describe("the live entries the seam trim compares", () => {
+  it("liveEntriesOf places every answer at its persisted anchor — the exact rendered order", () => {
+    /* Two user turns with answers anchored after their own questions:
+     * an empty anchor memory would float both answers to the tail and
+     * read q1,q2,a1,a2 — an order the visitor never saw, which is exactly
+     * how the multi-turn race duplicated history before this fix. */
+    const users = [
+      { id: "turn-1", role: "user" as const, text: "q1" },
+      { id: "turn-2", role: "user" as const, text: "q2" },
+    ];
+    const answers = [
+      { id: "turn-1/response", text: "a1" },
+      { id: "turn-2/response", text: "a2" },
+    ];
+    const anchors = new Map<string, number>([["turn-1/response", 1], ["turn-2/response", 2]]);
+    const entries = liveEntriesOf(users, answers, anchors);
+    expect(entries.map((entry) => entry.text)).toEqual(["q1", "a1", "q2", "a2"]);
+    expect(anchors.get("turn-1/response")).toBe(1);
+  });
 });
 
 describe("the reconnect merge and the one-shot seam trim", () => {

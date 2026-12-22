@@ -92,11 +92,10 @@ function useMessages(initialUserMessage: string | undefined) {
 /* The restored-history prefix never re-anchors: it precedes the live
  * transcript verbatim, so a reload reads the conversation exactly as the
  * visitor left it, and everything the resumed session says next appends. */
-function useConversation(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[] | undefined, restored: readonly ConversationTranscriptEntry[]): readonly WorkbenchMessage[] {
-  const anchors = useRef(new Map<string, number>());
+function useConversation(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[] | undefined, restored: readonly ConversationTranscriptEntry[], anchors: Map<string, number>): readonly WorkbenchMessage[] {
   return useMemo(
-    () => conversationTimeline(userMessages, assistantMessages ?? [], anchors.current, restored),
-    [userMessages, assistantMessages, restored],
+    () => conversationTimeline(userMessages, assistantMessages ?? [], anchors, restored),
+    [userMessages, assistantMessages, restored, anchors],
   );
 }
 
@@ -222,9 +221,9 @@ function selectPoint(patch: PatchHost): (pointId: string | null) => void {
  * inside a promise continuation, outside any render — it reads the live
  * entries as they are at THAT instant, which is the seam the one-shot
  * overlap trim strips exactly once. */
-function useLiveEntries(messages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[] | undefined): () => readonly { role: string; text: string }[] {
+function useLiveEntries(messages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[] | undefined, anchors: Map<string, number>): () => readonly { role: string; text: string }[] {
   const live = useRef<readonly { role: string; text: string }[]>([]);
-  useEffect(() => { live.current = liveEntriesOf(messages, assistantMessages ?? []); });
+  useEffect(() => { live.current = liveEntriesOf(messages, assistantMessages ?? [], anchors); });
   /* The getter's identity must never change: it reads the ref at call
    * time, so one stable closure serves every render — a fresh closure per
    * render would re-fire the hydration effect in an endless loop. */
@@ -234,9 +233,13 @@ function useLiveEntries(messages: readonly WorkbenchMessage[], assistantMessages
 function useTranscript(props: AgentBridgeHostProps) {
   const { messages, append } = useMessages(props.initialUserMessage);
   const view = useSessionView(props.session);
-  const liveEntries = useLiveEntries(messages, view.assistantMessages);
+  /* One anchor memory serves both readers: the rendered timeline and the
+   * hydration seam trim must agree on where every answer sits, or the
+   * trim compares against an order the visitor never sees. */
+  const anchors = useRef(new Map<string, number>()).current;
+  const liveEntries = useLiveEntries(messages, view.assistantMessages, anchors);
   const restored = useRestoredHistory(props.ports.workbench, view.sessionId, props.initialUserMessage !== undefined, liveEntries);
-  return { view, append, timeline: useConversation(messages, view.assistantMessages, restored) };
+  return { view, append, timeline: useConversation(messages, view.assistantMessages, restored, anchors) };
 }
 
 function useHostComposition(props: AgentBridgeHostProps) {
