@@ -17,6 +17,7 @@ import {
   overridePassClock, probeTurnstilePass, turnstilePassEstablished,
 } from "../../../src/lib/turnstile/pass-exchange";
 import { recordPassWarrant, passWarranted } from "../../../src/lib/turnstile/pass-warrant";
+import { currentTurnstileToken, rememberTurnstileToken } from "../../../src/lib/turnstile/token-store";
 import { createEdgeHttpWorkbenchGateway } from "../../../src/platform/workbench/edge-http";
 import { SESSION, flushMicrotasks, pathOf, quietBaseline } from "../platform/agent-lane-fixture";
 
@@ -70,6 +71,56 @@ describe("the probe-established pass expires sooner", () => {
     /* And the expired probe pass lets a fresh exchange actually travel. */
     expect(await exchangeTurnstilePass("fresh", "")).toBe(true);
     expect(vi.mocked(fetch).mock.calls.some((call) => new Headers(call[1]?.headers).get(TURNSTILE_HEADER) === "fresh")).toBe(true);
+  });
+});
+
+describe("a Turnstile 403 on the history GET wipes the pass too", () => {
+  it("turnstile_required clears pass, warrant AND token — the refusal is the whole chain's death", async () => {
+    overridePassClock(() => now);
+    settle204();
+    expect(await exchangeTurnstilePass("tok-1", "")).toBe(true);
+    rememberTurnstileToken("fresh-token");
+    expect(turnstilePassEstablished()).toBe(true);
+    expect(passWarranted()).toBe(true);
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+      if (pathOf(input).includes("/v1/conversations/")) {
+        return Promise.resolve(Response.json({ error: { code: "turnstile_required", message: "prove again" } }, { status: 403 }));
+      }
+      return quietBaseline({})(input);
+    }));
+    const gateway = createEdgeHttpWorkbenchGateway({ baseUrl: "https://edge.test", chatMode: "agent", chatHeaders: () => ({}) });
+    const readHistory = gateway.readConversationHistory?.bind(gateway);
+    if (readHistory === undefined) throw new Error("history lane missing");
+    await expect(readHistory(SESSION)).rejects.toThrow();
+    /* Mid-TTL, with a fresh token held: everything dies because the
+     * server's refusal indicts the whole credential chain. */
+    expect(turnstilePassEstablished()).toBe(false);
+    expect(passWarranted()).toBe(false);
+    expect(currentTurnstileToken()).toBeUndefined();
+  });
+
+  it("session_not_owned leaves the pass, warrant and token completely untouched", async () => {
+    overridePassClock(() => now);
+    settle204();
+    expect(await exchangeTurnstilePass("tok-1", "")).toBe(true);
+    rememberTurnstileToken("fresh-token");
+    vi.unstubAllGlobals();
+    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL) => {
+      if (pathOf(input).includes("/v1/conversations/")) {
+        return Promise.resolve(Response.json({ error: { code: "session_not_owned", message: "not yours" } }, { status: 403 }));
+      }
+      return quietBaseline({})(input);
+    }));
+    const gateway = createEdgeHttpWorkbenchGateway({ baseUrl: "https://edge.test", chatMode: "agent", chatHeaders: () => ({}) });
+    const readHistory = gateway.readConversationHistory?.bind(gateway);
+    if (readHistory === undefined) throw new Error("history lane missing");
+    await expect(readHistory(SESSION)).rejects.toThrow();
+    /* Ownership is not the pass's business: nothing about the credential
+     * chain changes for a conversation the visitor never owned. */
+    expect(turnstilePassEstablished()).toBe(true);
+    expect(passWarranted()).toBe(true);
+    expect(currentTurnstileToken()).toBe("fresh-token");
   });
 });
 

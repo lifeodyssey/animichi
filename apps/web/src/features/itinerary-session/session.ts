@@ -33,12 +33,11 @@ import type {
 import { curateClusters } from "./curation";
 import type { SwapRejectReason } from "./session-projections";
 import {
-  clusterFromServerGroup, clustersFromDraft, forwardAbort, initialSeed, initialView,
-  isValidationErrorCode, pointIdsOf, rejected, replaceCluster, sameCluster, screenshotRefusal, swapCluster, swapErrorCode,
+  appendMicroBlock, clarifyChipsBlock, clusterFromServerGroup, clustersFromDraft, forwardAbort, initialSeed, initialView,
+  isValidationErrorCode, pointIdsOf, rejected, replaceCluster, sameCluster, screenshotRefusal, searchResultsBlock, swapCluster, swapErrorCode,
 } from "./session-projections";
 import { AGENT_GUARD_REASON, isAgentBlocked } from "./guardrail";
 
-const MAX_VISIBLE_MICRO_BLOCKS = 50;
 /** The edge worker's per-screenshot byte budget (workers/api session-stream);
  * validated client-side so an oversized pick fails fast instead of round-tripping. */
 
@@ -649,25 +648,27 @@ class ItinerarySessionRuntime implements ItinerarySession {
    * lives in the transcript — so a stale chip can never answer the wrong
    * revision. Every other micro-block simply appends. */
   private applyMicroBlock(block: MicroBlock): void {
-    if (block.kind !== "ClarifyChoiceChips") {
-      this.commit({ microBlocks: [...this.view.microBlocks, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
-      return;
+    if (block.kind === "ClarifyChoiceChips") {
+      this.activeClarification = { clarificationId: block.clarificationId };
+      this.interactionEpoch += 1;
     }
-    const kept = this.view.microBlocks.filter((existing) => existing.kind !== "ClarifyChoiceChips");
-    this.activeClarification = { clarificationId: block.clarificationId };
-    this.interactionEpoch += 1;
-    this.commit({ microBlocks: [...kept, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
+    this.commit({ microBlocks: appendMicroBlock(this.view.microBlocks, block) });
   }
 
-  /* The reload re-arm: the server's open question becomes the active
-   * offer — same retirement semantics as a streamed one, because for the
-   * fox the conversation never paused. */
-  /* A hydration answer is only ever valid for a conversation that NEVER
-   * moved: any live turn, any live offer, or any interaction since mount
-   * makes the restored question stale — installing it would diverge the
-   * chips from the gateway's real pending revision into dead clicks. */
+  /* Two different staleness questions. `hydrationStale` is the wide one:
+   * a live turn or ANY interaction — including a live clarification's own
+   * epoch advance — means the conversation already moved, and installing
+   * a restored row would diverge the chips from the gateway's real pending
+   * revision into dead clicks. `restoreIsStale` adds the narrow bar only
+   * where a second chips row would collide: the RESTORED clarification
+   * itself is not a turn the visitor took, so it must not block the
+   * restored search results hydrating the same untouched conversation. */
+  private hydrationStale(): boolean {
+    return this.view.turnActive === true || this.interactionEpoch > 0;
+  }
+
   private restoreIsStale(): boolean {
-    return this.view.turnActive === true || this.interactionEpoch > 0 || this.activeClarification !== undefined;
+    return this.hydrationStale() || this.activeClarification !== undefined;
   }
 
   /* The reloaded search results re-arm under the exact guard the restored
@@ -676,18 +677,14 @@ class ItinerarySessionRuntime implements ItinerarySession {
    * already answered or replaced. Restoring is appending — the live
    * stream's own semantics — never replaying a search or planning a draft. */
   restoreSearchResults(points: readonly { readonly id: string; readonly name: string }[]): void {
-    if (this.disposed || this.restoreIsStale() || points.length === 0) return;
-    const block: MicroBlock = { kind: "SearchResultPoints", points: points.map((point) => ({ ...point })) };
-    this.commit({ microBlocks: [...this.view.microBlocks, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
+    if (this.disposed || this.hydrationStale() || points.length === 0) return;
+    this.commit({ microBlocks: appendMicroBlock(this.view.microBlocks, searchResultsBlock(points)) });
   }
 
   restoreClarification(offer: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }): void {
     if (this.disposed || this.restoreIsStale()) return;
-    const chips = { kind: "ClarifyChoiceChips" as const, question: offer.question, choices: [...offer.choices] };
-    const block = offer.clarificationId === undefined ? chips : { ...chips, clarificationId: offer.clarificationId };
-    const kept = this.view.microBlocks.filter((existing) => existing.kind !== "ClarifyChoiceChips");
     this.activeClarification = { clarificationId: offer.clarificationId };
-    this.commit({ microBlocks: [...kept, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
+    this.commit({ microBlocks: appendMicroBlock(this.view.microBlocks, clarifyChipsBlock(offer)) });
   }
 
   /* Only session_expired is terminal: every other stream error is a failed

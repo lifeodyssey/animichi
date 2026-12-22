@@ -77,11 +77,26 @@ describe("the restored search-results projection", () => {
     expect(snapshot.restoredSearchResults).toBeUndefined();
   });
 
+  it("the newest EMPTY search supersedes — zero rows, zero resurrection of older spots", async () => {
+    /* The probe: an older search with spots, a newer empty search — the
+     * empty one IS the visitor's last answer, so nothing may restore. */
+    const rows = [
+      searchRow([spot("old-spot", "古い")], "older"),
+      row("user", "again"),
+      searchRow([], "nothing found"),
+    ];
+    const snapshot = await readAllHistoryPages(() => Promise.resolve(page(rows, null)));
+    expect(snapshot.restoredSearchResults).toBeUndefined();
+  });
+
   it("a search finding zero valid rows restores nothing", async () => {
     const snapshot = await readAllHistoryPages(() => Promise.resolve(page([searchRow([{ id: "", name: "broken" }])], null)));
     expect(snapshot.restoredSearchResults).toBeUndefined();
   });
 
+});
+
+describe("the projection across pages and lanes", () => {
   it("the scan spans pages: a completed search on page two restores", async () => {
     /* The two-page defect class: a first-page-only scan would silently
      * drop exactly the recent tail the reload needs. */

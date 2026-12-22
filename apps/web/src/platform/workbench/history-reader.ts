@@ -131,13 +131,18 @@ async function readFrom(fetchPage: HistoryPageFetch, signal: AbortSignal | undef
   return readFrom(fetchPage, signal, next, depth + 1, all);
 }
 
-/* The latest completed search across EVERY page: scanning newest-first,
- * the first assistant row whose validated spots survive is the one the
- * visitor last saw — an older search's rows are superseded by definition,
- * and a search that found nothing restores nothing. */
+/* The LATEST search is the whole truth: scanning newest-first for the
+ * last assistant row whose intent IS a search — never skipping an empty
+ * one — because a search that found nothing is itself the answer the
+ * visitor last saw. Falling back to an older search's spots would
+ * resurrect rows the newer empty search already superseded. */
+function isSearchRow(candidate: HistoryRow): boolean {
+  const intent = candidate.response_data?.intent ?? "";
+  return candidate.role === "assistant" && (intent === "search_nearby" || intent === "search_bangumi");
+}
+
 function restoredResultsOf(rows: readonly HistoryRow[]): ConversationHistorySnapshot["restoredSearchResults"] {
-  const row = [...rows].reverse().find((candidate) =>
-    candidate.role === "assistant" && searchResultPointsOf(candidate.response_data?.intent ?? "", candidate.response_data?.data).length > 0);
+  const row = [...rows].reverse().find(isSearchRow);
   if (row === undefined) return undefined;
   const points = searchResultPointsOf(row.response_data?.intent ?? "", row.response_data?.data);
   return points.length === 0 ? undefined : points;

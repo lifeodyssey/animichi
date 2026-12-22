@@ -37,10 +37,13 @@ import type {
   SessionStreamTransport,
   WorkbenchGatewayPort,
 } from "../ports";
-import { clearTurnstileToken } from "../../lib/turnstile/token-store";
-import { forgetTurnstilePass } from "../../lib/turnstile/pass-exchange";
 import type { ClarificationPickOutcome } from "../ports";
 import { MountSnapshots } from "./mount-snapshots";
+import { EdgeHttpError, errorForResponse, invalidateOnTurnstileRefusal, readErrorEnvelope } from "./edge-errors";
+
+/* The error lane lives in edge-errors.ts; re-exported so the existing
+ * import surface — tests and callers alike — never moves. */
+export { EdgeHttpError } from "./edge-errors";
 import { candidatePickBody } from "./candidate-pick";
 import { readAllHistoryPages } from "./history-reader";
 import { sseParts, sseFrames } from "./sse-stream";
@@ -66,19 +69,6 @@ const SAVED_ROUTES_PATH = "/v1/users/saved-routes";
 export const GUEST_TOKEN_HEADER = "X-Animichi-Guest-Token";
 export const GUEST_TOKEN_STORAGE_KEY = "animichi.v2.guestToken";
 
-/** Raised when a v2 transport answers with a non-2xx status; carries the envelope fields. */
-export class EdgeHttpError extends Error {
-  constructor(
-    message: string,
-    readonly status: number,
-    readonly code?: string,
-    readonly retryAfterSeconds?: number,
-    readonly serverMessage?: string,
-  ) {
-    super(message);
-    this.name = "EdgeHttpError";
-  }
-}
 
 const AuthStatusViewSchema = z.discriminatedUnion("status", [
   z.object({ status: z.literal("pending") }),
@@ -95,13 +85,6 @@ const OutboxEntryResultSchema = z.object({
   reason: z.string().optional(),
 }).strict();
 const OutboxSyncResultSchema = z.object({ results: z.array(OutboxEntryResultSchema) }).strict();
-const ErrorEnvelopeSchema = z.object({
-  error: z.object({
-    code: z.string(),
-    message: z.string(),
-    retry_after_seconds: z.number(),
-  }).partial().optional(),
-});
 
 type FetchLike = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
 type HeaderSource = () => Promise<Readonly<Record<string, string>>> | Readonly<Record<string, string>>;
@@ -618,15 +601,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
      * exactly once, so retrying on the same one would loop the same 403 —
      * the widget re-arms on the cleared store and the retry waits for the
      * fresh solve instead. */
-    if (envelope.code === "turnstile_required" || envelope.code === "turnstile_failed") {
-      /* The refusal is the server's affirmative answer that NOTHING it
-       * holds carries this visitor: the cached pass — expired, clobbered
-       * or simply never landed — is exactly what the refusal is about, so
-       * it dies with the token it replaced and the next attempt solves
-       * fresh end to end. */
-      clearTurnstileToken();
-      forgetTurnstilePass();
-    }
+    invalidateOnTurnstileRefusal(response.status, envelope.code);
     queue.push({ type: "session_error", code: agentErrorCode(response.status, envelope.code), message: envelope.message ?? String(response.status), retryable: true });
   }
 
@@ -960,51 +935,6 @@ async function ensureOk(response: Response, label: string): Promise<void> {
   if (!response.ok) throw await errorForResponse(response, label);
 }
 
-async function errorForResponse(response: Response, label: string): Promise<EdgeHttpError> {
-  const body = await readErrorEnvelope(response);
-  return new EdgeHttpError(
-    `${label} answered ${String(response.status)}`,
-    response.status,
-    body.code,
-    retryAfterOf(response, body.retryAfterSeconds),
-    body.message,
-  );
-}
-
-interface ErrorEnvelope {
-  readonly code?: string;
-  readonly message?: string;
-  readonly retryAfterSeconds?: number;
-}
-
-async function readErrorEnvelope(response: Response): Promise<ErrorEnvelope> {
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch {
-    return {};
-  }
-  return envelopeOf(payload);
-}
-
-function envelopeOf(payload: unknown): ErrorEnvelope {
-  const parsed = ErrorEnvelopeSchema.safeParse(payload);
-  if (!parsed.success || parsed.data.error === undefined) return {};
-  const { code, message, retry_after_seconds } = parsed.data.error;
-  return {
-    ...(code === undefined ? {} : { code }),
-    ...(message === undefined ? {} : { message }),
-    ...(retry_after_seconds === undefined ? {} : { retryAfterSeconds: retry_after_seconds }),
-  };
-}
-
-function retryAfterOf(response: Response, bodyValue: number | undefined): number | undefined {
-  if (bodyValue !== undefined) return bodyValue;
-  const header = response.headers.get("Retry-After");
-  if (header === null) return undefined;
-  const parsed = Number.parseInt(header, 10);
-  return Number.isFinite(parsed) ? parsed : undefined;
-}
 
 function linkAbort(signal: AbortSignal | undefined, controller: AbortController): () => void {
   if (signal === undefined) return () => undefined;

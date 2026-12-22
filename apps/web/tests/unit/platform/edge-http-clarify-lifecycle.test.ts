@@ -106,7 +106,7 @@ describe("the clarification revision discipline", () => {
 });
 
 describe("the untagged fossil click", () => {
-  it("an untagged pick while a revision is pending fires ZERO posts and reports failure", async () => {
+  it("an untagged pick while a revision is pending fires ZERO posts and reports retained", async () => {
     /* The probe: pending revision 2 exists, and a click that names no
      * revision must not silently substitute the newer question — it dies
      * on the client, honestly, before any wire is touched. */

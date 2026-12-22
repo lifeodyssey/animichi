@@ -8,7 +8,7 @@
  * saw the first verification, while the pass cookie verifies everywhere.
  */
 
-import { TURNSTILE_HEADER, TURNSTILE_VERIFY_PATH } from "@animichi/contract/constants";
+import { TURNSTILE_HEADER, TURNSTILE_VERIFY_PATH, TURNSTILE_WINDOW_MS } from "@animichi/contract/constants";
 import { clearTurnstileToken } from "./token-store";
 import { clearPassWarrant, passWarranted, recordPassWarrant } from "./pass-warrant";
 
@@ -26,7 +26,7 @@ let passClock: () => number = () => Date.now();
 
 /** How long the client trusts a pass its own exchange minted: exactly the
  * server's cookie window — a cookie minted NOW lives the whole window. */
-export const PASS_CACHE_TTL_MS = 5 * 60_000;
+export const PASS_CACHE_TTL_MS = TURNSTILE_WINDOW_MS;
 /** A probe-established pass gets HALF the window: the cookie it confirmed
  * may have been minted minutes ago, and the probe cannot read how much of
  * its life remains — trusting it the full window would re-create the
@@ -66,8 +66,12 @@ export function overridePassClock(clock: () => number): void {
   passClock = clock;
 }
 
+/* A fresh pass is new information: the exhausted probe verdict — if any —
+ * described a world without this pass, so probing must ask again after it
+ * expires rather than dying on a stale refusal. */
 function establishPass(ttlMs: number): void {
   passExpiresAt = passClock() + ttlMs;
+  probeExhausted = false;
 }
 
 /* The verify answer has THREE endings, not two: `refused` (401/403) means

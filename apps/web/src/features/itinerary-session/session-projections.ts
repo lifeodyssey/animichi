@@ -18,6 +18,10 @@ import type {
   StageSeed,
 } from "./contract";
 import { curateClusters } from "./curation";
+import type { MicroBlock } from "./contract";
+
+/** How many micro-blocks the rail keeps — the transcript owns the history, so the rail only ever shows the recent surface. */
+export const MAX_VISIBLE_MICRO_BLOCKS = 50;
 
 const SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
 const SCREENSHOT_IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
@@ -109,4 +113,27 @@ export function swapErrorCode(reason: SwapRejectReason): NonNullable<ItinerarySe
 export function pointIdsOf(clusters: readonly PointClusterView[]): string[] {
   const ids = clusters.flatMap((cluster) => [cluster.anchorPoint.id, ...cluster.memberPoints.map((point) => point.id)]);
   return [...new Set(ids)].slice(0, MAX_ITINERARY_POINTS);
+}
+
+/* The micro-block rail's own algebra: non-chips simply append, a new
+ * ClarifyChoiceChips supersedes every older one (its question already lives
+ * in the transcript, so the stale chips can never answer the wrong
+ * revision) — and the rail is bounded either way. */
+export function appendMicroBlock(blocks: readonly MicroBlock[], block: MicroBlock): MicroBlock[] {
+  if (block.kind !== "ClarifyChoiceChips") return [...blocks, block].slice(-MAX_VISIBLE_MICRO_BLOCKS);
+  return [...blocks.filter((existing) => existing.kind !== "ClarifyChoiceChips"), block].slice(-MAX_VISIBLE_MICRO_BLOCKS);
+}
+
+/** The chips block one offer becomes — revision-tagged exactly when the
+ * server named one, because the deterministic selection channel matches
+ * the click against that revision. */
+export function clarifyChipsBlock(offer: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }): MicroBlock {
+  const chips = { kind: "ClarifyChoiceChips" as const, question: offer.question, choices: [...offer.choices] };
+  return offer.clarificationId === undefined ? chips : { ...chips, clarificationId: offer.clarificationId };
+}
+
+/** The restored spots as the same block the live stream emits — own copies,
+ * never the snapshot's frozen rows. */
+export function searchResultsBlock(points: readonly { readonly id: string; readonly name: string }[]): MicroBlock {
+  return { kind: "SearchResultPoints", points: points.map((point) => ({ ...point })) };
 }
