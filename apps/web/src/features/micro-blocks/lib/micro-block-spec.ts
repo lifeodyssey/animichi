@@ -23,6 +23,10 @@ export type MicroBlockRuntime = Readonly<{
   selectedChoiceId?: string;
   disabled?: boolean;
   onSelectChoice?: (choiceId: string) => void;
+  /* The selectable Points a search-results row offers: tapping one plans it
+   * into the draft through the host's own candidate lane, never inside the
+   * agent-authored payload. */
+  onSelectPoint?: (pointId: string) => void;
 }>;
 
 const ROOT_KEY = "micro-block";
@@ -35,6 +39,7 @@ function clarifyProps(block: MicroBlock & { kind: "ClarifyChoiceChips" }, runtim
   return {
     question: block.question,
     choices: block.choices,
+    ...(block.clarificationId === undefined ? {} : { clarificationId: block.clarificationId }),
     selectedChoiceId: runtime.selectedChoiceId,
     disabled: runtime.disabled,
     onSelectChoice: runtime.onSelectChoice,
@@ -45,6 +50,7 @@ function elementProps(block: MicroBlock, runtime: MicroBlockRuntime): Record<str
   if (block.kind === "ClarifyChoiceChips") return clarifyProps(block, runtime);
   if (block.kind === "WeatherRouteCompare") return { firstLabel: block.firstLabel, firstSummary: block.firstSummary, secondLabel: block.secondLabel, secondSummary: block.secondSummary };
   if (block.kind === "TransitWalkStrip") return { transitMinutes: block.transitMinutes, walkMinutes: block.walkMinutes };
+  if (block.kind === "SearchResultPoints") return { points: block.points, disabled: runtime.disabled, onSelectPoint: runtime.onSelectPoint };
   return { pointId: block.pointId, state: block.state, detail: block.detail };
 }
 

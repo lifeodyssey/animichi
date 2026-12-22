@@ -4,7 +4,7 @@
 import { renderHook } from "@testing-library/react";
 import { act } from "react";
 import { describe, expect, it, vi } from "vitest";
-import { candidatePickBody } from "../../../src/features/chat/selection/candidate-pick";
+import { candidatePickBody } from "../../../src/platform/workbench/candidate-pick";
 import { useClarifyPick, useClarifyPickState } from "../../../src/features/chat/selection/use-clarify-pick";
 import type { ChatSession } from "../../../src/features/chat/use-chat-session";
 

@@ -7,17 +7,16 @@
 
 import {
   MAX_ITINERARY_POINTS,
-  MAX_SWAP_CANDIDATES,
+  type RecognizedPoint,
   SessionStreamPartV2Schema,
   UNDO_WINDOW_MS,
   type ItineraryDraftPart,
   type Point,
   type MicroBlock,
   type CoLocatedStopGroup,
-  type DurationSplit,
   type SwapStopResponse,
 } from "@animichi/contract";
-import type { GuestDraftRecord, SessionStreamTransport, V4RuntimePorts } from "../../platform/ports";
+import type { ClarificationPickOutcome, GuestDraftRecord, SessionStreamTransport, V4RuntimePorts } from "../../platform/ports";
 import type {
   CommandOrigin,
   DispatchResult,
@@ -28,12 +27,19 @@ import type {
   ItinerarySessionView,
   PointClusterView,
   SessionSubscriber,
+  SessionTurnIntent,
   StageSeed,
 } from "./contract";
 import { curateClusters } from "./curation";
+import type { SwapRejectReason } from "./session-projections";
+import {
+  appendMicroBlock, clarifyChipsBlock, clusterFromServerGroup, clustersFromDraft, forwardAbort, initialSeed, initialView,
+  isValidationErrorCode, pointIdsOf, rejected, replaceCluster, sameCluster, screenshotRefusal, searchResultsBlock, swapCluster, swapErrorCode,
+} from "./session-projections";
 import { AGENT_GUARD_REASON, isAgentBlocked } from "./guardrail";
 
-const MAX_VISIBLE_MICRO_BLOCKS = 50;
+/** The edge worker's per-screenshot byte budget (workers/api session-stream);
+ * validated client-side so an oversized pick fails fast instead of round-tripping. */
 
 /** Inputs the host supplies when creating one Session runtime. */
 export interface ItinerarySessionDeps {
@@ -54,7 +60,7 @@ interface UndoState {
   readonly generation: number;
 }
 
-/** Create one headless Itinerary Session. */
+
 export function createItinerarySession(deps: ItinerarySessionDeps): ItinerarySession {
   return new ItinerarySessionRuntime(deps);
 }
@@ -63,7 +69,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private readonly deps: ItinerarySessionDeps;
   private readonly ports: V4RuntimePorts;
   private readonly now: () => number;
-  private readonly deviceId: string;
+  readonly deviceId: string;
   private readonly createdAt: string;
   private readonly subscribers = new Set<SessionSubscriber>();
   private readonly abort = new AbortController();
@@ -71,6 +77,10 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private view: ItinerarySessionView;
   private disposed = false;
   private transport: SessionStreamTransport | undefined;
+  /* Resolves once the stream attach settles — `undefined` when the open
+   * failed. Never rejects: the failure already surfaced through `setError`,
+   * and the send verbs read it as `stream_unavailable` instead. */
+  private transportReady: Promise<SessionStreamTransport | undefined> = Promise.resolve(undefined);
   private undoTimer: ReturnType<typeof setTimeout> | undefined;
   private undoState: UndoState | undefined;
   private savePromise: Promise<void> | undefined;
@@ -83,6 +93,15 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private pendingSwap = Promise.resolve();
   private readonly confirmedAnchors = new Map<string, string>();
   private readonly swapGenerations = new Map<string, number>();
+  /* The ONE active clarification offer: only its chips may submit, and a
+   * newer offer retires it. Everything else about old questions stays —
+   * the transcript text is forever; the clickable controls are not. */
+  private activeClarification: { readonly clarificationId: number | undefined } | undefined;
+  /* The interaction epoch: every live turn and every live offer increments
+   * it, so a stale hydration answer resolving AFTER the conversation moved
+   * on can never resurrect the question it asked an hour ago — the epoch
+   * is the proof the visitor already answered with their feet. */
+  private interactionEpoch = 0;
 
   constructor(deps: ItinerarySessionDeps) {
     this.deps = deps; this.ports = deps.ports;
@@ -105,6 +124,9 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return this.view;
   }
 
+  query(query: Extract<ItineraryQuery, { type: "total_point_count" }>): Extract<ItineraryQueryResult, { type: "count" }>;
+  query(query: Extract<ItineraryQuery, { type: "cluster_of_point" }>): Extract<ItineraryQueryResult, { type: "cluster" | "not_found" }>;
+  query(query: Extract<ItineraryQuery, { type: "swap_candidates" }>): Extract<ItineraryQueryResult, { type: "candidates" | "not_found" }>;
   query(query: ItineraryQuery): ItineraryQueryResult {
     if (query.type === "cluster_of_point") return this.clusterContaining(query.pointId);
     if (query.type === "swap_candidates") return this.candidatesFor(query.groupId);
@@ -118,7 +140,126 @@ class ItinerarySessionRuntime implements ItinerarySession {
     if (command.type === "undo") return this.undo(command, origin);
     if (command.type === "answer_clarification") return this.answerClarification(command, origin);
     if (command.type === "save_route") return this.saveRoute(command, origin);
-    return this.dismissError(command, origin);
+    /* Forged payloads bypass the static union, so the runtime comparison
+     * must not narrow away: an unknown command type is rejected fail-closed
+     * rather than falling through to a silent dismiss. */
+    if ((command.type as string) === "dismiss_error") return this.dismissError(command, origin);
+    return rejected(command, "unknown_command");
+  }
+
+  /* A non-clarify turn IS the visitor's answer to any pending question:
+   * they moved on, so the open offer retires — the chips die with the
+   * turn they chose instead, never lingering clickable under a question
+   * the conversation already passed. */
+  private retireForOrdinaryTurn(): void {
+    this.interactionEpoch += 1;
+    if (this.activeClarification === undefined) return;
+    this.activeClarification = undefined;
+    this.commit({ microBlocks: this.view.microBlocks.filter((block) => block.kind !== "ClarifyChoiceChips") });
+  }
+
+  async sendMessage(text: string, origin: CommandOrigin): Promise<DispatchResult> {
+    const intent: SessionTurnIntent = { type: "send_message", text };
+    const gate = this.turnGate(intent, text.trim() === "" ? "message_required" : undefined);
+    if (gate !== undefined) return gate;
+    this.retireForOrdinaryTurn();
+    this.beginTurn("recognizing");
+    return this.deliverMessage(intent, text, origin);
+  }
+
+  async planPoints(pointIds: readonly string[], origin: CommandOrigin): Promise<DispatchResult> {
+    const intent: SessionTurnIntent = { type: "plan_points", pointIds };
+    const gate = this.turnGate(intent, pointIds.length === 0 ? "points_required" : undefined);
+    if (gate !== undefined) return gate;
+    this.retireForOrdinaryTurn();
+    this.beginTurn("planning");
+    return this.deliverPlan(intent, pointIds, origin);
+  }
+
+  async recognizeScreenshots(files: readonly Blob[], origin: CommandOrigin): Promise<DispatchResult> {
+    const intent: SessionTurnIntent = { type: "recognize_screenshots", fileCount: files.length };
+    const gate = this.turnGate(intent, screenshotRefusal(files));
+    if (gate !== undefined) return gate;
+    this.retireForOrdinaryTurn();
+    this.beginTurn("recognizing");
+    return this.deliverRecognition(intent, files, origin);
+  }
+
+  /* The synchronous entry conditions of every turn verb, shared: disposal,
+   * one-turn-at-a-time, and the verb's own validation refusal. A validation
+   * refusal is visitor-visible: it commits the structured error the
+   * guidance strip renders, so picking an oversized or non-image file never
+   * fails silently. Disposal and in-flight refusals stay silent — there is
+   * no workbench left to show them. */
+  private turnGate(intent: SessionTurnIntent, validation: string | undefined): DispatchResult | undefined {
+    if (this.disposed) return rejected(intent, "session_disposed");
+    if (this.view.turnActive === true) return rejected(intent, "turn_in_flight");
+    if (validation !== undefined) {
+      if (isValidationErrorCode(validation)) this.commit({ error: validation });
+      return rejected(intent, validation);
+    }
+    return undefined;
+  }
+
+  /* Turn settlement is verb-completion: `transport.send` resolves only after
+   * the whole response has been pushed into the consumed queue (edge-http
+   * `sendMessage` awaits `pushAll`), so a response-shaped part can never
+   * still be in flight at resolution. Ending here — rather than waiting for
+   * an itinerary_draft that a text-only response never carries — is what
+   * keeps the composer from locking permanently on a fox_stage-only reply.
+   * Because turn_in_flight is the gate for the next verb, no endTurn can
+   * ever execute while a LATER turn runs: the later turn could only begin
+   * after this one ended. */
+  private async sendOnTransport(text: string): Promise<boolean> {
+    const transport = await this.transportReady;
+    if (this.disposed || transport === undefined) return false;
+    try {
+      await transport.send(text);
+    } catch {
+      return false;
+    }
+    return true;
+  }
+
+  private async deliverMessage(intent: SessionTurnIntent, text: string, origin: CommandOrigin): Promise<DispatchResult> {
+    if (!await this.sendOnTransport(text)) return this.failTurn(intent, "upstream_unavailable");
+    if (this.disposed) return rejected(intent, "session_disposed");
+    this.endTurn();
+    return this.accepted(intent, origin);
+  }
+
+  private async fetchPlan(pointIds: readonly string[]): Promise<ItineraryDraftPart | undefined> {
+    try {
+      return await this.ports.workbench.planGuestItinerary({ pointIds: [...pointIds] }, this.deps.sessionId);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async deliverPlan(intent: SessionTurnIntent, pointIds: readonly string[], origin: CommandOrigin): Promise<DispatchResult> {
+    const draft = await this.fetchPlan(pointIds);
+    if (draft === undefined) return this.failTurn(intent, "upstream_unavailable");
+    if (this.disposed) return rejected(intent, "session_disposed");
+    this.applyDraft(draft);
+    this.endTurn();
+    return this.accepted(intent, origin);
+  }
+
+  private async fetchRecognition(files: readonly Blob[]): Promise<{ readonly candidates: readonly RecognizedPoint[]; readonly clarification?: string } | undefined> {
+    try {
+      return await this.ports.workbench.recognizeScreenshots(files);
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async deliverRecognition(intent: SessionTurnIntent, files: readonly Blob[], origin: CommandOrigin): Promise<DispatchResult> {
+    const result = await this.fetchRecognition(files);
+    if (result === undefined) return this.failTurn(intent, "upstream_unavailable");
+    if (this.disposed) return rejected(intent, "session_disposed");
+    this.commit({ recognizedCandidates: result.candidates, recognitionClarification: result.clarification });
+    this.endTurn();
+    return this.accepted(intent, origin);
   }
 
   subscribe(subscriber: SessionSubscriber): () => void {
@@ -309,14 +450,63 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return until === undefined || this.now() > until;
   }
 
+  /* The chip click is a real turn on the native tier: the deterministic
+   * selection channel carries the pick to the fox and its answer streams
+   * back through the same transport. The synchronous contract never
+   * changes — validation and acceptance stay immediate — while the send
+   * lifecycle begins, settles and fails through the same begin/end/fail
+   * path every other turn uses. Transports without a selection channel
+   * (the v2 door, memory fakes) keep the legacy local-only behavior. */
   private answerClarification(command: Extract<ItineraryCommand, { type: "answer_clarification" }>, origin: CommandOrigin): DispatchResult {
     if (!this.hasChoice(command.choiceId)) return rejected(command, "unknown_choice");
+    this.interactionEpoch += 1;
     this.commit({});
+    void this.sendClarificationChoice(command.choiceId);
     return this.accepted(command, origin);
   }
 
+  /* Settlement reads the send's three-way outcome: `settled` ENDS the
+   * turn and retires the answered chips (unless the stream already
+   * replaced them with a newer question); `retained` ends the turn with
+   * NO error — the server answered in prose without confirming, and the
+   * chips stay exactly where the visitor can pick another option;
+   * `failed` retains everything AND shows the retryable error. */
+  private settleClarificationSend(outcome: ClarificationPickOutcome, clarificationId: number | undefined): void {
+    if (this.disposed) return;
+    if (outcome === "failed") { this.commit({ turnActive: false, error: "upstream_unavailable" }); return; }
+    if (outcome === "retained") { this.commit({ turnActive: false }); return; }
+    this.retireAnsweredOffer(clarificationId);
+    this.endTurn();
+  }
+
+  private retireAnsweredOffer(clarificationId: number | undefined): void {
+    if (this.activeClarification === undefined) return;
+    if (this.activeClarification.clarificationId !== clarificationId) return;
+    this.activeClarification = undefined;
+    this.commit({ microBlocks: this.view.microBlocks.filter((block) => block.kind !== "ClarifyChoiceChips") });
+  }
+
+  private async sendClarificationChoice(choiceId: string): Promise<void> {
+    const transport = await this.transportReady;
+    if (this.disposed || transport?.sendClarificationChoice === undefined) return;
+    if (this.view.turnActive) return;
+    const offer = this.activeOffer();
+    const clarificationId = offer?.kind === "ClarifyChoiceChips" ? offer.clarificationId : undefined;
+    this.beginTurn("planning");
+    const outcome = await transport.sendClarificationChoice(choiceId, clarificationId).then((verdict) => verdict, () => "failed" as const);
+    this.settleClarificationSend(outcome, clarificationId);
+  }
+
+  /* Only the ACTIVE offer's chips answer: retirement drops superseded
+   * rows off the rail, so this scan can never see them — and the revision
+   * rides the click so the edge can refuse a mismatched stale submit. */
+  private activeOffer(): MicroBlock | undefined {
+    return this.view.microBlocks.find((block) => block.kind === "ClarifyChoiceChips");
+  }
+
   private hasChoice(choiceId: string): boolean {
-    return this.view.microBlocks.some((block) => block.kind === "ClarifyChoiceChips" && block.choices.some((choice) => choice.id === choiceId));
+    const offer = this.activeOffer();
+    return offer?.kind === "ClarifyChoiceChips" && offer.choices.some((choice) => choice.id === choiceId);
   }
 
   private saveRoute(command: Extract<ItineraryCommand, { type: "save_route" }>, origin: CommandOrigin): DispatchResult {
@@ -373,7 +563,20 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const opening = provided === undefined
       ? this.ports.workbench.openSessionStream(this.deps.sessionId, this.abort.signal)
       : Promise.resolve(provided);
-    void opening.then((transport) => { this.attach(transport); }, () => { if (!this.disposed) this.setError("upstream_unavailable"); });
+    this.transportReady = opening.then((transport) => this.attachAndResolve(transport), () => {
+      this.failStreamOpen();
+      return undefined;
+    });
+  }
+
+  private attachAndResolve(transport: SessionStreamTransport): SessionStreamTransport {
+    this.attach(transport);
+    return transport;
+  }
+
+  private failStreamOpen(): undefined {
+    if (!this.disposed) this.setError("upstream_unavailable");
+    return undefined;
   }
 
   private attach(transport: SessionStreamTransport): void {
@@ -404,10 +607,20 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const parsed = SessionStreamPartV2Schema.safeParse(raw);
     if (!parsed.success) return;
     const part = parsed.data;
-    if (part.type === "fox_stage") this.commit({ stage: part.stage });
+    /* A fox_stage is meaningful only where work exists: inside an active
+     * turn, or for a seeded session whose refinement continues server-side.
+     * On a fresh untouched session the GET replay's `recognizing` is noise —
+     * no draft, no message, no turn — and the idle posture must hold. */
+    if (part.type === "fox_stage") this.applyFoxStage(part.stage);
     else if (part.type === "itinerary_draft") this.applyDraft(part);
     else if (part.type === "micro_block") this.applyMicroBlock(part.block);
+    else if (part.type === "assistant_message") this.applyAssistantMessage(part.messageId, part.text);
     else if (part.type === "session_error") this.applyError(part.code);
+  }
+
+  private applyFoxStage(stage: "recognizing" | "planning" | "curating" | "settled"): void {
+    if (this.view.turnActive !== true && this.view.clusters.length === 0) return;
+    this.commit({ stage });
   }
 
   private applyDraft(draft: ItineraryDraftPart): void {
@@ -420,14 +633,69 @@ class ItinerarySessionRuntime implements ItinerarySession {
     void this.persistDraft(clusters);
   }
 
-  private applyMicroBlock(block: MicroBlock): void {
-    const microBlocks = [...this.view.microBlocks, block].slice(-MAX_VISIBLE_MICRO_BLOCKS);
-    this.commit({ microBlocks });
+  /* Streaming re-emits the same id with the accumulated text, so an existing
+   * entry is replaced in place and only a genuinely new message appends. */
+  private applyAssistantMessage(messageId: string, text: string): void {
+    const current = this.view.assistantMessages ?? [];
+    const existing = current.findIndex((message) => message.id === messageId);
+    const entry = { id: messageId, text };
+    const assistantMessages = existing === -1 ? [...current, entry] : current.map((message) => message.id === messageId ? entry : message);
+    this.commit({ assistantMessages });
   }
 
+  /* A new clarification offer supersedes every older one: the previous
+   * chips retire off the rail entirely — their question text already
+   * lives in the transcript — so a stale chip can never answer the wrong
+   * revision. Every other micro-block simply appends. */
+  private applyMicroBlock(block: MicroBlock): void {
+    if (block.kind === "ClarifyChoiceChips") {
+      this.activeClarification = { clarificationId: block.clarificationId };
+      this.interactionEpoch += 1;
+    }
+    this.commit({ microBlocks: appendMicroBlock(this.view.microBlocks, block) });
+  }
+
+  /* Two different staleness questions. `hydrationStale` is the wide one:
+   * a live turn or ANY interaction — including a live clarification's own
+   * epoch advance — means the conversation already moved, and installing
+   * a restored row would diverge the chips from the gateway's real pending
+   * revision into dead clicks. `restoreIsStale` adds the narrow bar only
+   * where a second chips row would collide: the RESTORED clarification
+   * itself is not a turn the visitor took, so it must not block the
+   * restored search results hydrating the same untouched conversation. */
+  private hydrationStale(): boolean {
+    return this.view.turnActive === true || this.interactionEpoch > 0;
+  }
+
+  private restoreIsStale(): boolean {
+    return this.hydrationStale() || this.activeClarification !== undefined;
+  }
+
+  /* The reloaded search results re-arm under the exact guard the restored
+   * chips do: a conversation that moved since mount owns its own blocks,
+   * and a hydration arriving late must never resurrect spots a live turn
+   * already answered or replaced. Restoring is appending — the live
+   * stream's own semantics — never replaying a search or planning a draft. */
+  restoreSearchResults(points: readonly { readonly id: string; readonly name: string }[]): void {
+    if (this.disposed || this.hydrationStale() || points.length === 0) return;
+    this.commit({ microBlocks: appendMicroBlock(this.view.microBlocks, searchResultsBlock(points)) });
+  }
+
+  restoreClarification(offer: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }): void {
+    if (this.disposed || this.restoreIsStale()) return;
+    this.activeClarification = { clarificationId: offer.clarificationId };
+    this.commit({ microBlocks: appendMicroBlock(this.view.microBlocks, clarifyChipsBlock(offer)) });
+  }
+
+  /* Only session_expired is terminal: every other stream error is a failed
+   * TURN, and the in-character guidance copy tells the visitor to try again —
+   * a retry that rides this same transport. Closing it here would abort the
+   * signal every future transport.send shares, turning one recoverable
+   * failure into a dead composer until the next reload. The edge mirrors the
+   * split: edge-http closes its queue only on session_expired. */
   private applyError(code: Extract<ItinerarySessionView["error"], string>): void {
     this.commit({ error: code });
-    this.transport?.close();
+    if (code === "session_expired") this.transport?.close();
   }
 
   private setError(code: "upstream_unavailable"): void {
@@ -500,93 +768,26 @@ class ItinerarySessionRuntime implements ItinerarySession {
     if (this.activeWrite?.generation === generation) this.activeWrite = undefined;
   }
 
+  private beginTurn(stage: "recognizing" | "planning"): void {
+    this.commit({ stage, turnActive: true, error: undefined });
+  }
+
+  private endTurn(): void {
+    if (this.view.turnActive) this.commit({ turnActive: false });
+  }
+
+  private failTurn(intent: SessionTurnIntent, errorCode: "upstream_unavailable"): DispatchResult {
+    this.commit({ turnActive: false, error: errorCode });
+    return rejected(intent, errorCode);
+  }
+
   private commit(patch: Partial<Omit<ItinerarySessionView, "revision">>): void {
     if (this.disposed) return;
     this.view = { ...this.view, ...patch, revision: this.view.revision + 1 };
     for (const subscriber of [...this.subscribers]) subscriber(this.view);
   }
 
-  private accepted(command: ItineraryCommand, origin: CommandOrigin): DispatchResult {
+  private accepted(command: ItineraryCommand | SessionTurnIntent, origin: CommandOrigin): DispatchResult {
     return { type: "accepted", command, origin, revision: this.view.revision };
   }
-}
-
-function rejected(command: ItineraryCommand, reason: string): DispatchResult {
-  return { type: "rejected", command, reason };
-}
-
-function forwardAbort(parent: AbortSignal, child: AbortController): () => void {
-  const forward = (): void => { child.abort(); };
-  parent.addEventListener("abort", forward, { once: true });
-  return () => { parent.removeEventListener("abort", forward); };
-}
-
-function initialSeed(seed: StageSeed | undefined): StageSeed | undefined {
-  if (seed === undefined) return undefined;
-  const clusters = curateClusters(seed.clusters);
-  const totalPointCount = Math.min(seed.totalPointCount, MAX_ITINERARY_POINTS);
-  return { sessionId: seed.sessionId, draftId: seed.draftId, clusters, totalPointCount };
-}
-
-function initialView(sessionId: string, seed: StageSeed | undefined): ItinerarySessionView {
-  const stage: ItinerarySessionView["stage"] = seed === undefined ? "recognizing" : "curating";
-  const base = { sessionId, stage, seed, clusters: seed?.clusters ?? [], microBlocks: [], error: undefined, undoAvailableUntil: undefined };
-  return { ...base, revision: 0 };
-}
-
-function clustersFromDraft(draft: ItineraryDraftPart): PointClusterView[] {
-  return draft.stops.map((stop) => clusterFromStop(stop.group, stop.duration));
-}
-
-function clusterFromStop(group: CoLocatedStopGroup, duration: DurationSplit): PointClusterView {
-  const anchorPoint = group.points.reduce((found, point) => (point.id === group.anchorPointId ? point : found));
-  const memberPoints = group.points.filter((point) => point.id !== anchorPoint.id);
-  const swapCandidates = group.swapCandidates.filter((candidate) => candidate.id !== anchorPoint.id).slice(0, MAX_SWAP_CANDIDATES);
-  return { groupId: group.groupId, anchorPoint, memberPoints, swapCandidates, duration };
-}
-
-function swapCluster(cluster: PointClusterView, replacement: Point): PointClusterView {
-  const oldAnchor = cluster.anchorPoint;
-  const memberPoints = [oldAnchor, ...cluster.memberPoints.filter((point) => point.id !== replacement.id)];
-  const remaining = cluster.swapCandidates.filter((point) => point.id !== replacement.id);
-  const swapCandidates = [oldAnchor, ...remaining].slice(0, MAX_SWAP_CANDIDATES);
-  return { ...cluster, anchorPoint: replacement, memberPoints, swapCandidates };
-}
-
-function replaceCluster(clusters: readonly PointClusterView[], index: number, next: PointClusterView): PointClusterView[] {
-  return clusters.map((cluster, current) => (current === index ? next : cluster));
-}
-
-function clusterFromServerGroup(group: CoLocatedStopGroup, duration: DurationSplit): PointClusterView {
-  const anchorPoint = group.points.reduce((found, point) => (point.id === group.anchorPointId ? point : found));
-  return {
-    groupId: group.groupId, anchorPoint, duration,
-    memberPoints: group.points.filter((point) => point.id !== anchorPoint.id),
-    swapCandidates: group.swapCandidates,
-  };
-}
-
-function sameCluster(left: PointClusterView, right: PointClusterView): boolean {
-  return left.groupId === right.groupId
-    && left.anchorPoint.id === right.anchorPoint.id
-    && samePointIds(left.memberPoints, right.memberPoints)
-    && samePointIds(left.swapCandidates, right.swapCandidates)
-    && left.duration.transitMinutes === right.duration.transitMinutes
-    && left.duration.walkMinutes === right.duration.walkMinutes
-    && left.duration.dwellMinutes === right.duration.dwellMinutes;
-}
-
-function samePointIds(left: readonly Point[], right: readonly Point[]): boolean {
-  return left.length === right.length && left.every((point, index) => point.id === right[index]?.id);
-}
-
-type SwapRejectReason = Extract<SwapStopResponse, { outcome: "rejected" }>["reason"];
-
-function swapErrorCode(reason: SwapRejectReason): NonNullable<ItinerarySessionView["error"]> {
-  return reason === "session_expired" ? "session_expired" : "invalid_input";
-}
-
-function pointIdsOf(clusters: readonly PointClusterView[]): string[] {
-  const ids = clusters.flatMap((cluster) => [cluster.anchorPoint.id, ...cluster.memberPoints.map((point) => point.id)]);
-  return [...new Set(ids)].slice(0, MAX_ITINERARY_POINTS);
 }

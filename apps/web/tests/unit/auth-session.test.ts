@@ -8,7 +8,7 @@ const { fetchAuthToken, redeemAuthToken } = vi.hoisted(() => ({
 vi.mock("../../src/lib/auth/neon-auth", () => ({ fetchAuthToken, redeemAuthToken }));
 
 import {
-  authHeaders, clearAuthToken, establishAuthSession, getAuthToken, hasAuthSession,
+  authHeaders, clearAuthToken, establishAuthSession, getAuthToken, hasAuthSession, SIGNED_OUT_CACHE_MS,
 } from "../../src/lib/auth/auth-session";
 
 const NOW = 2_000_000_000_000;
@@ -105,6 +105,81 @@ describe("getAuthToken cache expiry", () => {
     await getAuthToken();
     await getAuthToken();
     expect(fetchAuthToken).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("concurrent probe dedup and generation guard", () => {
+  it("collapses a cold burst into exactly one fetchAuthToken probe", async () => {
+    let resolveProbe: (token: string | undefined) => void = () => undefined;
+    fetchAuthToken.mockReturnValueOnce(new Promise((resolve) => { resolveProbe = resolve; }));
+    const burst = Promise.all([getAuthToken(), getAuthToken(), authHeaders()]);
+    resolveProbe(undefined);
+    expect(await burst).toEqual([undefined, undefined, {}]);
+    expect(fetchAuthToken).toHaveBeenCalledTimes(1);
+  });
+
+  it("a stale negative probe never clobbers a session established while it was in flight", async () => {
+    let resolveProbe: (token: string | undefined) => void = () => undefined;
+    fetchAuthToken.mockReturnValueOnce(new Promise((resolve) => { resolveProbe = resolve; }));
+    const pending = getAuthToken();
+    const expiry = NOW + 60 * 60 * 1_000;
+    const positive = jwt(expiry);
+    redeemAuthToken.mockResolvedValueOnce({ token: positive });
+    await establishAuthSession();
+    resolveProbe(undefined);
+    expect(await pending).toBeUndefined();
+    expect(await getAuthToken()).toBe(positive);
+    expect(hasAuthSession()).toBe(true);
+  });
+
+  it("a stale positive probe never resurrects a session cleared while it was in flight", async () => {
+    let resolveProbe: (token: string | undefined) => void = () => undefined;
+    fetchAuthToken.mockReturnValueOnce(new Promise((resolve) => { resolveProbe = resolve; }));
+    const pending = getAuthToken();
+    clearAuthToken();
+    const positive = jwt(NOW + 60 * 60 * 1_000);
+    resolveProbe(positive);
+    expect(await pending).toBe(positive);
+    expect(hasAuthSession()).toBe(false);
+    fetchAuthToken.mockResolvedValue(undefined);
+    expect(await getAuthToken()).toBeUndefined();
+    expect(fetchAuthToken).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("signed-out negative caching", () => {
+  it("probes /get-session only once within the TTL while signed out, and hasAuthSession stays false", async () => {
+    fetchAuthToken.mockResolvedValue(undefined);
+    expect(await getAuthToken()).toBeUndefined();
+    expect(await getAuthToken()).toBeUndefined();
+    expect(await authHeaders()).toEqual({});
+    expect(fetchAuthToken).toHaveBeenCalledTimes(1);
+    expect(hasAuthSession()).toBe(false);
+  });
+
+  it("re-probes once the TTL passes, and clearAuthToken forces a fresh lookup immediately", async () => {
+    fetchAuthToken.mockResolvedValue(undefined);
+    await getAuthToken();
+    vi.setSystemTime(NOW + SIGNED_OUT_CACHE_MS - 1);
+    await getAuthToken();
+    expect(fetchAuthToken).toHaveBeenCalledTimes(1);
+    vi.setSystemTime(NOW + SIGNED_OUT_CACHE_MS);
+    await getAuthToken();
+    expect(fetchAuthToken).toHaveBeenCalledTimes(2);
+    clearAuthToken();
+    await getAuthToken();
+    expect(fetchAuthToken).toHaveBeenCalledTimes(3);
+  });
+
+  it("establishAuthSession replaces a cached signed-out verdict with the signed-in token", async () => {
+    fetchAuthToken.mockResolvedValue(undefined);
+    await getAuthToken();
+    expect(hasAuthSession()).toBe(false);
+    const token = jwt(NOW + 5 * 60_000);
+    redeemAuthToken.mockResolvedValue({ token });
+    expect(await establishAuthSession()).toBe(token);
+    expect(await getAuthToken()).toBe(token);
+    expect(hasAuthSession()).toBe(true);
   });
 });
 

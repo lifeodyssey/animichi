@@ -30,6 +30,7 @@ import {
 import {
   ClarifyChoiceChipsSchema,
   MicroBlockSchema,
+  SearchResultPointsSchema,
   PointHoursNoticeSchema,
   TransitWalkStripSchema,
   WeatherRouteCompareSchema,
@@ -169,12 +170,13 @@ describe("CheckInOutboxBatchRequestSchema", () => {
 });
 
 describe("MicroBlockSchema", () => {
-  it("accepts each of the four kinds", () => {
+  it("accepts each of the five kinds", () => {
     const blocks: unknown[] = [
       { kind: "WeatherRouteCompare", firstLabel: "Sat", firstSummary: "sun", secondLabel: "Sun", secondSummary: "rain" },
       { kind: "TransitWalkStrip", transitMinutes: 12, walkMinutes: 6 },
       { kind: "ClarifyChoiceChips", question: "Which?", choices: [{ id: "a", label: "A" }, { id: "b", label: "B" }] },
       { kind: "PointHoursNotice", pointId: "pt-1", state: "closing_soon" },
+      { kind: "SearchResultPoints", points: [{ id: "pt-1", name: "宇治橋" }] },
     ];
     for (const block of blocks) {
       expect(MicroBlockSchema.safeParse(block).success).toBe(true);
@@ -191,6 +193,24 @@ describe("MicroBlockSchema", () => {
     expect(ClarifyChoiceChipsSchema.safeParse({ kind: "ClarifyChoiceChips", question: "q", choices: choices(1) }).success).toBe(false);
     expect(ClarifyChoiceChipsSchema.safeParse({ kind: "ClarifyChoiceChips", question: "q", choices: choices(6) }).success).toBe(true);
     expect(ClarifyChoiceChipsSchema.safeParse({ kind: "ClarifyChoiceChips", question: "q", choices: choices(7) }).success).toBe(false);
+  });
+
+});
+
+describe("the micro-block revision and results rows", () => {
+  it("the clarify revision rides optionally and must be an integer", () => {
+    const base = { kind: "ClarifyChoiceChips", question: "q", choices: [{ id: "a", label: "A" }, { id: "b", label: "B" }] };
+    expect(ClarifyChoiceChipsSchema.safeParse(base).success).toBe(true);
+    expect(ClarifyChoiceChipsSchema.safeParse({ ...base, clarificationId: 7 }).success).toBe(true);
+    expect(ClarifyChoiceChipsSchema.safeParse({ ...base, clarificationId: 1.5 }).success).toBe(false);
+  });
+
+  it("the search-results row enforces a non-empty bounded points list of id/name pairs", () => {
+    expect(SearchResultPointsSchema.safeParse({ kind: "SearchResultPoints", points: [] }).success).toBe(false);
+    expect(SearchResultPointsSchema.safeParse({ kind: "SearchResultPoints", points: [{ id: "", name: "x" }] }).success).toBe(false);
+    const seven = Array.from({ length: 7 }, (_, index) => ({ id: `p-${String(index)}`, name: "x" }));
+    expect(SearchResultPointsSchema.safeParse({ kind: "SearchResultPoints", points: seven }).success).toBe(false);
+    expect(SearchResultPointsSchema.safeParse({ kind: "SearchResultPoints", points: [{ id: "pt-1", name: "宇治橋", extra: 1 }] }).success).toBe(false);
   });
 
   it("enforces integer strip minutes and the hours-state enum", () => {
@@ -293,6 +313,14 @@ describe("SessionStreamPartV2Schema", () => {
     expect(SessionStreamPartV2Schema.safeParse({ type: "poem" }).success).toBe(false);
     const bad = { type: "session_error", code: "mystery", message: "m", retryable: false };
     expect(SessionStreamPartV2Schema.safeParse(bad).success).toBe(false);
+  });
+
+  it("accepts an assistant_message part and rejects its malformed twins", () => {
+    const good = { type: "assistant_message", messageId: "m-1", text: "宇治橋から歩きましょう" };
+    expect(SessionStreamPartV2Schema.safeParse(good).success).toBe(true);
+    expect(SessionStreamPartV2Schema.safeParse({ type: "assistant_message", messageId: "", text: "x" }).success).toBe(false);
+    expect(SessionStreamPartV2Schema.safeParse({ type: "assistant_message", messageId: "m-1", text: "" }).success).toBe(false);
+    expect(SessionStreamPartV2Schema.safeParse({ ...good, foreign: 1 }).success).toBe(false);
   });
 
   it("rejects a part carrying a foreign key", () => {

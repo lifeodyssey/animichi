@@ -30,3 +30,6 @@ export const MAX_ORIGIN_LABEL_CHARS = 200;
 
 /** The longest note one offline check-in entry may carry. */
 export const MAX_CHECK_IN_NOTE_CHARS = 500;
+
+/** One search-results row offers at most this many selectable Points. */
+export const MAX_RESULT_POINTS = 6;

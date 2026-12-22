@@ -41,15 +41,19 @@ async function advance(ms: number): Promise<void> {
 }
 
 describe("MyRoutes while the read is in flight", () => {
-  it("paints route-shaped placeholders and says so once, to screen readers", () => {
+  it("paints route-shaped placeholders and says so once, to screen readers", async () => {
     const read = usersSavedRoutesHeldHandler();
     server.use(read.handler);
     renderHome(<MyRoutes />);
+    await act(async () => { await Promise.resolve(); });
     const status = screen.getByRole("status");
     expect(status.textContent).toBe(LOADING);
     expect(status.querySelectorAll('[data-slot="skeleton"]').length).toBeGreaterThan(1);
     expect(screen.queryAllByRole("heading", { level: 3 })).toHaveLength(0);
-    read.answer();
+    /* The read is never answered: it is in flight across the boundary by
+     * design, deterministically, instead of racing its released answer
+     * against the drain. */
+    expectAbandonedRequests(1);
   });
 
   it("keeps the placeholders, not the retry, until the deadline passes", async () => {
@@ -59,7 +63,7 @@ describe("MyRoutes while the read is in flight", () => {
     await advance(SAVED_ROUTES_READ_DEADLINE_MS - 1);
     expect(screen.getByRole("status").textContent).toBe(LOADING);
     expect(screen.queryByRole("button", { name: RETRY })).toBeNull();
-    read.answer();
+    expectAbandonedRequests(1);
   });
 
   it("ends a read that outlasts the deadline on the retry it offers", async () => {
@@ -94,13 +98,14 @@ describe("MyRoutes while the read is in flight", () => {
  * else. A separate block from the read-state cases above because it is a
  * different SUT — the shape of the placeholder, not where the read has got to. */
 describe("the placeholder's motion", () => {
-  it("pulses from its blocks alone, never from the card frame holding them", () => {
+  it("pulses from its blocks alone, never from the card frame holding them", async () => {
     const read = usersSavedRoutesHeldHandler();
     server.use(read.handler);
     renderHome(<MyRoutes />);
+    await act(async () => { await Promise.resolve(); });
     const pulsing = [...screen.getByRole("status").querySelectorAll("[class*='animate-pulse']")];
     expect(pulsing.length).toBeGreaterThan(0);
     expect(pulsing.filter((element) => element.getAttribute("data-slot") !== "skeleton")).toEqual([]);
-    read.answer();
+    expectAbandonedRequests(1);
   });
 });

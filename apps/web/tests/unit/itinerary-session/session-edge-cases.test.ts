@@ -161,7 +161,11 @@ describe("itinerary-session stream, write, and command edge cases", () => {
   it("ignores invalid stream parts and stream rejections after dispose", async () => {
     const { ports, workbench } = makeRuntime({ streamParts: [{ type: "bogus" } as unknown as SessionStreamPartV2, { type: "fox_stage", stage: "planning" }] });
     const session = createItinerarySession({ sessionId: "s-1", ports });
-    await vi.waitFor(() => { expect(session.snapshot().stage).toBe("planning"); });
+    /* A fox_stage outside an active turn is replay noise (the fresh GET
+     * stream replays it before the visitor acts): the idle posture holds. */
+    await flushMicrotasks();
+    expect(session.snapshot().stage).toBe("idle");
+    expect(session.snapshot().turnActive).not.toBe(true);
     session.dispose();
 
     let rejectOpen!: (error: Error) => void;

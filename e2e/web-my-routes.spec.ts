@@ -88,14 +88,6 @@ async function openHome(page: Page, routes: readonly SavedRoute[]): Promise<void
   await page.goto("/");
 }
 
-/** The two reads `/chat` makes the moment it mounts: its health probe, and the
- * conversation list the signed-in sidebar asks for. Without them the page still
- * paints, but in its backend-error shape. */
-async function stubChatReads(page: Page): Promise<void> {
-  await page.route("**/healthz", (route) => route.fulfill({ json: { status: "ok" } }));
-  await page.route("**/v1/conversations", (route) => route.fulfill({ json: [] }));
-}
-
 async function captureState(page: Page, testInfo: TestInfo, name: string): Promise<void> {
   await expect(page.locator('[data-splash="static"]')).toBeHidden();
   await testInfo.attach(name, { body: await page.screenshot(), contentType: "image/png" });
@@ -180,19 +172,21 @@ test.describe("mobile arrival", () => {
     await captureState(page, testInfo, "mobile-routes");
   });
 
-  test("hands a caller with no route to a chat page both its reads answered", async ({ page }, testInfo) => {
-    await stubChatReads(page);
-    const health = page.waitForResponse((response) => response.url().endsWith("/healthz"));
-    const conversations = page.waitForResponse((response) => response.url().endsWith("/v1/conversations"));
+  test("hands a caller with no route to the workbench, its replay stream answered", async ({ page }, testInfo) => {
+    /* The v4 workbench reads no /healthz and no conversation list (FE-T3A):
+     * its one entry read is the session replay stream, which is what a
+     * stubbed gateway answers here — and the composer is enabled because the
+     * guest posture never locks it. */
+    await page.route("**/v1/v2/sessions/*/stream", (route) =>
+      route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: "" }),
+    );
+    await page.route("**/v1/v2/auth/status", (route) => route.fulfill({ json: { status: "signed_out" } }));
+    const stream = page.waitForResponse((response) => response.url().endsWith("/stream"));
     await openHome(page, []);
     await page.waitForURL("**/chat");
-    // The composer is enabled only outside the A5 backend-unreachable shape
-    // (entry-state.ts), which is what a stubbed health probe buys. A signed-in
-    // visitor meets no Turnstile gate: `ChatEntryGate` hands them the page.
-    await expect(page.locator("main.chat-page")).toBeVisible();
-    await expect(page.getByRole("textbox")).toBeEnabled();
-    expect(await (await health).json()).toEqual({ status: "ok" });
-    expect(await (await conversations).json()).toEqual([]);
+    await expect(page.locator("[data-workbench]")).toBeVisible();
+    await expect(page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first()).toBeEnabled();
+    expect((await stream).status()).toBe(200);
     await captureState(page, testInfo, "mobile-chat");
   });
 });

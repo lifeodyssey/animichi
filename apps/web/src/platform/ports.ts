@@ -53,13 +53,68 @@ export interface CheckInOutboxSyncResult {
 }
 
 /** The live stream transport for one Session. */
+/** A clarification pick has THREE endings, not two: `settled` is the
+ * validated verdict confirming success — only then do the answered chips
+ * retire; `retained` is the server answering in prose without success (or
+ * never answering) — the question stays open exactly as it was, with no
+ * error banner, because nothing broke; `failed` is a transport or stream
+ * failure — the chips stay AND the retryable error shows. */
+export type ClarificationPickOutcome = "settled" | "retained" | "failed";
+
 export interface SessionStreamTransport {
   /** The ordered parts as they arrive; ends when the host ends the turn. */
   readonly parts: AsyncIterable<SessionStreamPartV2>;
   /** Send one guest message into the open turn; resolves once the server accepted it. */
   send(text: string): Promise<void>;
+  /* A clarification chip click is a TURN of its own on the native agent
+   * tier: the deterministic selection channel carries the candidate id and
+   * the pending clarification's revision, and the fox's answer streams back
+   * into this same transport. Optional because the v2 door has no selection
+   * channel — memory fakes and v2 callers never implement it. */
+  /* `true` only when the server confirmed the selection; `false` on any
+   * retryable failure — non-2xx, an in-stream error, a transport error or
+   * a stale-revision refusal — so the chips survive for the retry. */
+  sendClarificationChoice?(choiceId: string, clarificationId?: number): Promise<ClarificationPickOutcome>;
   /** Close the transport; the iterable terminates on the next tick. */
   close(): void;
+}
+
+/** One transcript row of the native conversation, reduced to what the workbench renders. */
+export interface ConversationTranscriptEntry {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
+/** The one clarification the server says is still open for the resumed
+ * conversation, reduced to exactly what a reloaded chip row needs: its
+ * question, the choices it offered, and the revision a pick must name. */
+export interface PendingClarificationView {
+  readonly question: string;
+  readonly clarificationId: number | undefined;
+  readonly choices: readonly { readonly id: string; readonly label: string }[];
+}
+
+/** What a resumed session's persisted conversation carries: the transcript
+ * rows in order, plus the id of a run still in flight (so the transport can
+ * reconnect its stream instead of starting a new turn), plus the pending
+ * clarification the server still considers open — the ONLY warrant a
+ * reloaded chip row may be clickable under. */
+/** One selectable spot a completed search left behind — the reload
+ * hydration restores them as the same micro-block the live stream renders. */
+export interface RestoredSearchResultPoint {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface ConversationHistorySnapshot {
+  readonly messages: readonly ConversationTranscriptEntry[];
+  readonly activeRunId?: string;
+  readonly pendingClarification?: PendingClarificationView;
+  /* The latest completed search's validated spots: reloading a conversation
+   * that ended in a nearby search restores the selectable buttons the
+   * transcript alone cannot carry — never replaying the search itself. */
+  readonly restoredSearchResults?: readonly RestoredSearchResultPoint[];
 }
 
 /** Neon Auth state, deferred until the browser answers it. */
@@ -74,9 +129,17 @@ export type AuthStatusView =
  * Worker, and the in-memory test double.
  */
 export interface WorkbenchGatewayPort {
-  planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart>;
+  /** Plan a guest itinerary. With `sessionId`, the plan rides the
+   * session-scoped stream so the edge records the draft against the session
+   * — an immediate swap then has a stored draft to swap against; without it
+   * the plan is the standalone catalog-shaped door (backwards compatible). */
+  planGuestItinerary(request: GuestItineraryRequest, sessionId?: string): Promise<ItineraryDraftPart>;
   swapStop(request: SwapStopRequest): Promise<SwapStopResponse>;
   openSessionStream(sessionId: string, signal?: AbortSignal): Promise<SessionStreamTransport>;
+  /* The native conversation's persisted transcript — the reload hydration
+   * seam. Optional because only the production agent tier persists a
+   * transcript: memory fakes and v2-only doubles have nothing to read. */
+  readConversationHistory?(sessionId: string, signal?: AbortSignal): Promise<ConversationHistorySnapshot>;
   recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult>;
   saveRoute(draftId: string, title: string, pointIds?: readonly string[], signal?: AbortSignal): Promise<SavedRouteSummary>;
   listSavedRoutes(): Promise<readonly SavedRouteSummary[]>;

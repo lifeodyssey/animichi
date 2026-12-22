@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import type { RecomputeStatus } from "../components/SelectionTray";
 import { isTurnActive } from "../lib/turn-gate";
 import type { ChatSession, ChatUIMessage } from "../use-chat-session";
-import type { CandidatePick } from "./candidate-pick";
+import type { CandidatePick } from "../../../platform/workbench/candidate-pick";
 import { useFiringPoint, useSelectionSettle } from "./use-selection-settle";
 import type { FiringPoint } from "./use-selection-settle";
 import { selectionSucceededIn } from "./use-clarify-resolution";

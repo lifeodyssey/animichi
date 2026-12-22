@@ -2,8 +2,8 @@ import { readStoreOrString, type Env } from "../env.ts";
 import { TURNSTILE_HEADER, type TurnstileGate, guardTurnstile } from "../protect/turnstile.ts";
 import { credentialsRequired } from "../gateway/responses.ts";
 import { type AnonymousIdentity, resolveAnonymous } from "./auth.ts";
-import { withAnonymousCookie } from "./anonymous-id.ts";
-import { issueTurnstilePass, verifyTurnstilePass } from "./turnstile-pass.ts";
+import { restoreAnonymousCookie, withAnonymousCookie } from "./anonymous-id.ts";
+import { issueTurnstilePass, provenIdentity } from "./turnstile-pass.ts";
 
 /** A verified visitor's answer, as a solved challenge has always had it: 204
  * with no body, writing the identity this request minted, then the pass it was
@@ -15,13 +15,20 @@ function verifiedResponse(setCookie: string | null, passCookie: string | null): 
   return new Response(null, { status: 204, headers });
 }
 
-/** Whether a request that presents no token holds a live pass for this
- * identity. One that presents a token is checked as it always has been, and a
- * solved token earns a new pass, held pass or not. */
-async function holdsLivePass(env: Env, request: Request, identity: AnonymousIdentity): Promise<boolean> {
-  if (request.headers.has(TURNSTILE_HEADER)) return false;
+/** The identity a tokenless request's live pass proves, or null. One that
+ * presents a token is checked as it always has been, and a solved token
+ * earns a new pass, held pass or not. The proof carries its own subject,
+ * so the answer heals the `aid` back onto it when a late cookieless
+ * response clobbered the jar — the reload-order race. */
+async function provenHolder(env: Env, request: Request, identity: AnonymousIdentity): Promise<AnonymousIdentity | null> {
+  if (request.headers.has(TURNSTILE_HEADER)) return null;
   const secret = await readStoreOrString(env.ANON_ID_SECRET) ?? "";
-  return verifyTurnstilePass(request, identity.userId, secret, Date.now());
+  const proven = await provenIdentity(request, secret, Date.now());
+  if (proven === null) return null;
+  /* Healing only when the drift exists: a request already presenting the
+   * pass's own identity answers as it always has — nothing written. */
+  if (proven === identity.userId) return { userId: proven, setCookie: null };
+  return { userId: proven, setCookie: await restoreAnonymousCookie(proven, secret) };
 }
 
 /**
@@ -38,7 +45,8 @@ export async function verifyAnonymousEntry(
 ): Promise<Response> {
   const identity = await resolveAnonymous(request, env);
   if (identity === null) return credentialsRequired();
-  if (await holdsLivePass(env, request, identity)) return verifiedResponse(identity.setCookie, null);
+  const holder = await provenHolder(env, request, identity);
+  if (holder !== null) return verifiedResponse(holder.setCookie, null);
   const challenged = await guardTurnstile(request, env, gate, identity.userId);
   if (challenged !== null) return withAnonymousCookie(challenged, identity.setCookie);
   const secret = await readStoreOrString(env.ANON_ID_SECRET);

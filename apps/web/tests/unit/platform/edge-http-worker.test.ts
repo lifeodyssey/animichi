@@ -49,6 +49,62 @@ function runtimePorts(workbench: WorkbenchGatewayPort, guestStore: GuestStorePor
   };
 }
 
+describe("the session-scoped plan records the draft the swap needs", () => {
+  it("a swap lands cleanly when nothing else intervened since the directory handoff planned", async () => {
+    /* Devin thread 3 on PR #2287: the standalone plan door never calls
+     * sessions.record, so a visitor who opens /chat?pointIds=… and swaps
+     * immediately was rolled back — the session DO held no draft. The
+     * session-scoped stream plans AND records atomically, and the real
+     * worker double proves the swap now answers swapped with ZERO
+     * intervening transport.send. */
+    const edge = createRealWorkerEdge({ draft: TEST_DRAFT });
+    const gateway = gatewayFor(edge.fetchImpl);
+    await gateway.planGuestItinerary({ pointIds: ["a", "b"] }, "s-dir");
+    const swapped = await gateway.swapStop({ sessionId: "s-dir", groupId: "a", replacementPointId: "b" });
+    expect(swapped.outcome).toBe("swapped");
+  });
+
+  it("the standalone door stays untouched for callers that plan without a session", async () => {
+    const edge = createRealWorkerEdge({ draft: TEST_DRAFT });
+    const gateway = gatewayFor(edge.fetchImpl);
+    const draft = await gateway.planGuestItinerary({ pointIds: ["a", "b"] });
+    expect(draft.draftId).toBe("draft-1");
+    /* No session exists: the standalone plan records nothing, and a swap
+     * against a never-planned session answers its typed refusal rather
+     * than a phantom success. */
+    const refused = await gateway.swapStop({ sessionId: "s-never", groupId: "a", replacementPointId: "b" });
+    expect(refused.outcome).not.toBe("swapped");
+  });
+});
+
+/* An SSE body whose frames never carry the part being read — the failure
+ * shapes a real stream door can answer when the session faults. */
+function sseBody(parts: readonly unknown[]): ReadableStream<Uint8Array> {
+  const encoder = new TextEncoder();
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const part of parts) controller.enqueue(encoder.encode(`data: ${JSON.stringify(part)}\n\n`));
+      controller.close();
+    },
+  });
+}
+
+function streamDoorFetch(parts: readonly unknown[]): EdgeFetch {
+  return () => Promise.resolve(new Response(sseBody(parts), { status: 200, headers: { "content-type": "text/event-stream" } }));
+}
+
+describe("the session-scoped plan refuses a stream that never delivers its draft", () => {
+  it("throws the typed no-draft failure when the stream ends without one", async () => {
+    const gateway = gatewayFor(streamDoorFetch([{ type: "fox_stage", stage: "planning" }]));
+    await expect(gateway.planGuestItinerary({ pointIds: ["a", "b"] }, "s-empty")).rejects.toThrow("without a draft part");
+  });
+
+  it("surfaces an in-band session_error as the typed edge failure", async () => {
+    const gateway = gatewayFor(streamDoorFetch([{ type: "session_error", code: "rate_limited", message: "slow down", retryable: true }]));
+    await expect(gateway.planGuestItinerary({ pointIds: ["a", "b"] }, "s-busy")).rejects.toMatchObject({ status: 200, code: "rate_limited" });
+  });
+});
+
 describe("edge-http live stream delivery", () => {
   it("delivers message parts on the same live iterator, replays, swaps, and syncs outbox idempotently", async () => {
     const edge = createRealWorkerEdge({ draft: TEST_DRAFT });

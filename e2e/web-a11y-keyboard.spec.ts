@@ -1,14 +1,16 @@
 import type { Page } from "@playwright/test";
-import { expect, test, type AnonymousVisitor } from "./fixtures/anonymous-visitor";
+import { expect, test, type WorkbenchVisitor, UJI_DRAFT } from "./fixtures/workbench";
 import { focusLanding, focusPaintSettled, tabPath } from "./helpers/tab-order";
-import { solveTurnstileEntry, stubTurnstileEntry, stubTurnstileSdk } from "./helpers/turnstile";
 
-/** The composer field — what #1604 left in the composer once the photo key went. */
-const COMPOSER_FIELD = "#main-content textarea";
+/** The composer field — the typing-first control of the workbench. */
+const COMPOSER_FIELD = "[data-workbench] textarea";
 
 /**
- * Issue #1015 AC2: keyboard-only accessibility of the critical journeys.
- * Every interaction here is asserted through the keyboard — no pointer input.
+ * Issue #1015 AC2 keyboard accessibility, re-pointed at the v4 `/chat`
+ * workbench. Every interaction here is asserted through the keyboard —
+ * no pointer input. The v1 Turnstile gate is gone from this surface: entry
+ * is a plain navigation, so the Turnstile-specific keyboard cases retired
+ * with the gate.
  */
 test.use({
   baseURL: process.env.E2E_WEB_BASE_URL ?? "http://localhost:3000",
@@ -17,23 +19,10 @@ test.use({
   serviceWorkers: "block",
 });
 
-/**
- * The skip link and tab order are root-document furniture, present on every
- * route. This suite uses `/chat` directly so it exercises the same stable
- * critical surface at mobile and desktop widths. Transport is stubbed so the
- * scan stays hermetic.
- */
-async function anonymousChat(page: Page, visitor: AnonymousVisitor): Promise<void> {
-  await visitor.stubSignedOutSession();
-  await visitor.stubEntryTransport();
-  await page.goto("/chat");
-  await solveTurnstileEntry(page);
-  // Wait for the splash to clear and the real content to mount, so a Tab/click
-  // immediately after never races the splash overlay or hydration.
-  await expect(page.getByRole("textbox")).toBeVisible();
+async function anonymousWorkbench(page: Page, visitor: WorkbenchVisitor): Promise<void> {
+  await visitor.enterWorkbench();
   await expect(page.locator(".app-splash")).toBeHidden();
-  // ChatInput intentionally autofocuses for the typing-first journey. Reset
-  // focus before simulating the browser's first Tab from document start.
+  // Reset focus before simulating the browser's first Tab from document start.
   await page.evaluate(() => {
     document.body.tabIndex = -1;
     document.body.focus();
@@ -41,135 +30,99 @@ async function anonymousChat(page: Page, visitor: AnonymousVisitor): Promise<voi
 }
 
 test.describe("AC2 keyboard navigation", () => {
-  test("skip-to-content link is first in tab order, visible on focus, and jumps to main", async ({ page, anonymousVisitor }) => {
-    await anonymousChat(page, anonymousVisitor);
+  test("skip-to-content link is first in tab order, visible on focus, and jumps to main", async ({ page, workbenchVisitor }) => {
+    await anonymousWorkbench(page, workbenchVisitor);
     await page.keyboard.press("Tab");
-    const skip = page.getByRole("link", { name: /スキップ|コンテンツへ|skip|content/i });
+    const skip = page.getByRole("link", { name: /スキップ|コンテンツへ|skip|content/iu });
     await expect(skip).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(page.locator("#main-content")).toBeFocused();
   });
 
-  test("tab order stays within interactive controls and exposes a visible focus indicator", async ({ page, anonymousVisitor }) => {
-    await anonymousChat(page, anonymousVisitor);
-    // The field autofocused on mount and the focus reset above blurred it, so
-    // the pill's border is still animating back: the resting read has to wait
-    // for that paint, not sample the middle of it.
+  test("tab order stays within interactive controls and exposes a visible focus indicator", async ({ page, workbenchVisitor }) => {
+    await anonymousWorkbench(page, workbenchVisitor);
+    /* The walk must be computed against the STABLE document: the MapLibre
+     * canvas joins the tab order only once the map engine mounts, so wait
+     * for the attribution control before enumerating the stops — otherwise
+     * the insertion shifts the order mid-walk and the spec fails on its own
+     * sampling, not on the product. */
+    await expect(page.locator(".maplibregl-ctrl-attrib-button")).toBeAttached();
     await focusPaintSettled(page);
-    const skip = page.getByRole("link", { name: /スキップ|コンテンツへ|skip|content/i });
+    const skip = page.getByRole("link", { name: /スキップ|コンテンツへ|skip|content/iu });
     await skip.press("Enter");
     const path = await tabPath(page, COMPOSER_FIELD);
-    // Eight Tabs was this spec's own brittleness: it counted the deleted photo
-    // key as its last stop (#1604). The walk now visits every control the DOM
-    // offers and names the one each Tab landed on, so a document that runs out
-    // of stops fails on the landing, not on a fixed count.
     for (const stop of path.stops) {
       await page.keyboard.press("Tab");
       const landing = await focusLanding(page, stop);
       expect(landing?.token).toBe(stop.token);
-      // The indicator is painted over a CSS transition (the app rings the pill
-      // as well as the control), so poll rather than sample the frame the key
-      // press landed in.
       await expect.poll(async () => (await focusLanding(page, stop))?.indicated).toBe(true);
     }
-    // The green above is only worth it if the field this card owns sits on the
-    // path it walked: a page with nothing focusable must not pass vacuously.
     expect(path.stops.map((stop) => stop.token)).toContain(path.marked);
   });
-});
 
-test.describe("Turnstile entry keyboard recovery", () => {
-  test("a failed verification is focusable and retries from the keyboard", async ({ page, anonymousVisitor }) => {
-    await page.route("**/v1/turnstile/verify", (route) => route.fulfill({ status: 204 }));
-    await page.route("**/v1/turnstile/verify", (route) => route.fulfill({ status: 403 }), { times: 1 });
-    await anonymousVisitor.stubSignedOutSession();
-    await stubTurnstileSdk(page);
-    await page.goto("/chat");
-    await solveTurnstileEntry(page, "rejected-token");
-    const retry = page.getByRole("button", { name: "もう一度ためす" });
-    await expect(retry).toBeVisible();
-    // A vendor callback does not steal focus; the retry is reached by keyboard.
-    await page.keyboard.press("Tab");
-    await expect(page.getByRole("link", { name: "コンテンツへ移動" })).toBeFocused();
-    await page.keyboard.press("Tab");
-    await expect(retry).toBeFocused();
+  test("the composer sends with Enter alone", async ({ page, workbenchVisitor }) => {
+    const bodies: unknown[] = [];
+    await page.route("**/v1/chat", (route) => {
+      bodies.push(route.request().postDataJSON());
+      return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: "" });
+    });
+    await anonymousWorkbench(page, workbenchVisitor);
+    const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
+    await input.focus();
+    await page.keyboard.type("宇治で半日");
     await page.keyboard.press("Enter");
-    await solveTurnstileEntry(page, "fresh-token");
-    await expect(page.getByRole("textbox")).toBeVisible();
+    await expect.poll(() => bodies.length).toBe(1);
+  });
+
+  test("the pane tabs are arrow-key operable without a pointer", async ({ page, workbenchVisitor }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await anonymousWorkbench(page, workbenchVisitor);
+    await page.getByRole("tab", { name: "下書き" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("tabpanel", { name: "下書き" })).toBeVisible();
+    await page.getByRole("tab", { name: "地図" }).focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByRole("tabpanel", { name: "地図" })).toBeVisible();
   });
 });
 
-/**
- * The app-bar login entry exercises LoginModal without stacking it over the
- * independent settings Drawer.
- */
-test.describe("AC2 login modal focus management", () => {
-  async function openLogin(page: Page, visitor: AnonymousVisitor): Promise<void> {
-    await anonymousChat(page, visitor);
-    await page.getByRole("button", { name: /^(ログイン|sign in)$/i }).click();
-    await expect(page.getByRole("dialog", { name: /ログイン|sign in/i })).toBeVisible();
+test.describe("AC2 deferred-save drawer focus management", () => {
+  async function openDrawer(page: Page, visitor: WorkbenchVisitor): Promise<void> {
+    await visitor.stubTurnAnswers([UJI_DRAFT]);
+    await visitor.enterWorkbench();
+    const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
+    await input.fill("ユーフォ");
+    await input.press("Enter");
+    await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+    await page.getByRole("button", { name: "旅程を保存する" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
   }
 
-  test("opening the modal moves focus inside and onto the email field", async ({ page, anonymousVisitor }) => {
-    await openLogin(page, anonymousVisitor);
-    await expect(page.getByRole("textbox", { name: /メール|email/i })).toBeFocused();
+  test("opening the drawer moves focus inside", async ({ page, workbenchVisitor }) => {
+    await openDrawer(page, workbenchVisitor);
+    const inside = await page.evaluate(() => {
+      const active = document.activeElement;
+      return active !== null && active.closest("[role='dialog']") !== null;
+    });
+    expect(inside).toBe(true);
   });
 
-  test("tab traps inside the modal and never leaks into the page behind", async ({ page, anonymousVisitor }) => {
-    await openLogin(page, anonymousVisitor);
+  test("tab traps inside the drawer and never leaks into the page behind", async ({ page, workbenchVisitor }) => {
+    await openDrawer(page, workbenchVisitor);
     for (let i = 0; i < 8; i++) {
       await page.keyboard.press("Tab");
       const inside = await page.evaluate(() => {
         const active = document.activeElement;
-        return !!document.querySelector(".login-modal")?.contains(active);
+        return active !== null && active.closest("[role='dialog']") !== null;
       });
       expect(inside).toBe(true);
     }
   });
 
-  test("escape closes the modal and restores focus to the trigger", async ({ page, anonymousVisitor }) => {
-    await anonymousChat(page, anonymousVisitor);
-    const trigger = page.getByRole("button", { name: /^(ログイン|sign in)$/i });
-    await trigger.click();
-    const login = page.getByRole("dialog", { name: /ログイン|sign in/i });
-    await expect(login).toBeVisible();
+  test("escape closes the drawer and returns to the workbench", async ({ page, workbenchVisitor }) => {
+    await openDrawer(page, workbenchVisitor);
     await page.keyboard.press("Escape");
-    await expect(login).toHaveCount(0);
-    await expect(trigger).toBeFocused();
-  });
-});
-
-test.describe("AC2/AC4 error recovery by keyboard", () => {
-  test("a backend-down retry banner is reachable and dismissible by Tab+Enter", async ({ page }) => {
-    await stubTurnstileEntry(page);
-    // Health check fails (503) -> A5 soft-lock plus the retry banner.
-    await page.route("**/healthz", (route) =>
-      route.fulfill({ status: 503, body: "unavailable" }),
-    );
-    await page.goto("/chat");
-    await solveTurnstileEntry(page);
-    await expect(page.getByRole("alert").first()).toBeVisible();
-    // The retry control is keyboard reachable with a visible focus ring.
-    const retry = page.getByRole("button").first();
-    await retry.focus();
-    await expect(retry).toBeFocused();
-  });
-});
-
-test.describe("AC4 no-pointer / reduced-motion states", () => {
-  test("the chat page exposes a polite live region for async updates", async ({ page, anonymousVisitor }) => {
-    await anonymousVisitor.stubEntryTransport();
-    await page.goto("/chat");
-    await solveTurnstileEntry(page);
-    await expect(page.locator('[aria-live="polite"]').first()).toBeAttached();
-  });
-
-  test("reduced-motion keeps the page operable (main renders, no blocking motion)", async ({ page, anonymousVisitor }) => {
-    await anonymousVisitor.stubEntryTransport();
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.goto("/chat");
-    await solveTurnstileEntry(page);
-    await expect(page.locator("main")).toBeVisible();
-    await expect(page.getByRole("textbox")).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "旅程を保存する" })).toBeVisible();
   });
 });

@@ -34,6 +34,10 @@ export default defineConfig({
         // Storybook fixtures exercise the component catalog and are covered by
         // the Storybook build, not this Istanbul unit-test denominator.
         "src/**/*.stories.{ts,tsx}",
+        /* Storybook workshop helpers ship zero runtime behavior: they exist
+         * so stories can compose states, exactly like the stories they serve. */
+        "src/components/workbench/stories-fixtures.ts",
+        "src/components/workbench/stories-helpers.tsx",
         // Bubble-map WebGL basemap glue: instantiates maplibre-gl (real GL context + dynamic
         // imports), unrunnable under jsdom. Its pure inputs (bubble-geometry) are unit-covered and
         // the interactive bubble overlay/sheet are DOM-covered; the live mount is an S5.2 browser AC

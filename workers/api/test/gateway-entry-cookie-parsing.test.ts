@@ -29,7 +29,7 @@ const AID_VALUE = `${ID}.${SIGNATURE}`;
 const FORGED_VALUE = `${"a".repeat(32)}.${SIGNATURE}`;
 /** Another visitor's signed id, minted by today's code under the same key. */
 const OTHER_VALUE = "fedcba9876543210fedcba9876543210.b42bbc3660a16f173d494c53129f65ede295a6b9b7d53d4ce944189da0431742";
-const PASS_VALUE = "1795435500000.8fb804c47fb711d17a18cdc21a5ac4f29f1f07e270e3d3aee2f0e2e10c92b4d2";
+const PASS_VALUE = "1795435500000.anon_0123456789abcdef0123456789abcdef.8fb804c47fb711d17a18cdc21a5ac4f29f1f07e270e3d3aee2f0e2e10c92b4d2";
 /** Forged values in front of a valid one: after two, the valid third is still tried; after three, it is not. */
 const TWO_FORGED_AIDS = `aid=${FORGED_VALUE}; aid=${"b".repeat(32)}.${SIGNATURE}`;
 const THREE_FORGED_AIDS = `${TWO_FORGED_AIDS}; aid=${"c".repeat(32)}.${SIGNATURE}`;

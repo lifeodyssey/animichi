@@ -37,7 +37,7 @@ export const NOW = 1795435200000;
 /** A signed anonymous id, minted by today's code under the fixed test key. */
 export const AID = "aid=0123456789abcdef0123456789abcdef.80d26bb16b9d931cfd330fea2c8338f4941eebd9c3d3cafe0e52c04602744a23";
 /** The same visitor's Turnstile pass, minted at `NOW` by today's code under the same key. */
-export const PASS = "turnstile_pass=1795435500000.8fb804c47fb711d17a18cdc21a5ac4f29f1f07e270e3d3aee2f0e2e10c92b4d2";
+export const PASS = "turnstile_pass=1795435500000.anon_0123456789abcdef0123456789abcdef.8fb804c47fb711d17a18cdc21a5ac4f29f1f07e270e3d3aee2f0e2e10c92b4d2";
 export const VISITOR = "anon_0123456789abcdef0123456789abcdef";
 /** A returning visitor who has already solved the challenge. */
 export const ADMITTED = { Cookie: `${AID}; ${PASS}` };

@@ -1,5 +1,4 @@
 import { expect, test, type Page } from "@playwright/test";
-import { solveTurnstileEntry, stubTurnstileEntry } from "./helpers/turnstile";
 
 // E2E_WEB_BASE_URL targets the apps/web app (dev :3000 / CI wrangler :8799).
 test.use({
@@ -22,7 +21,6 @@ test("undefined route hydrates without uncaught errors", async ({ page }) => {
 
 test("home route hydrates without uncaught errors", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await stubTurnstileEntry(page);
   // Keep the request pending for the journey, but let the handler SETTLE
   // before fixture teardown: Playwright 1.62 waits for active route handlers
   // when the fixture closes, so a never-resolving handler hangs the close.
@@ -46,11 +44,12 @@ test("home route hydrates without uncaught errors", async ({ page }) => {
   await page.addInitScript(() => {
     window.addEventListener("load", () => { void fetch("/held-open"); });
   });
-  const errors = collectPageErrors(page, "/", ".chat-page");
+  /* The mobile index hands itself off to /chat: the workbench shell is the
+   * hydrated-destination proof — v1's `.chat-page` retired with FE-T3A. */
+  const errors = collectPageErrors(page, "/", "[data-workbench]");
   // The load listener's fetch fired by now; the handler has captured the
   // release (heldOpenStarted settled), so releasing it is safe.
   await heldOpenStarted;
-  await solveTurnstileEntry(page);
   expect(await errors).toEqual([]);
   releaseHeldRoute();
   await page.close();

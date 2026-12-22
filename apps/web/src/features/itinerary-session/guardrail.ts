@@ -20,9 +20,17 @@ export function isUserGestureOnlyAction(action: string): action is UserGestureOn
   return (USER_GESTURE_ONLY_ACTIONS as readonly string[]).includes(action);
 }
 
+/* Snake_case and camelCase spellings of the same user-gesture-only intents
+ * are both blocked: the guardrail cannot depend on which casing a future
+ * command vocabulary or a crafted payload happens to carry. */
+const USER_GESTURE_ONLY_COMMANDS: readonly string[] = [
+  "save_route", "saveRoute", "save_itinerary", "saveItinerary", "delete_saved_route",
+  "deleteSavedRoute", "retain_exif", "save", "delete", "retainExif",
+];
+
 /** Whether this command type is user-gesture-only in the Session. */
 export function isUserGestureOnlyCommand(commandType: string): boolean {
-  return commandType === "save_route" || isUserGestureOnlyAction(commandType);
+  return USER_GESTURE_ONLY_COMMANDS.includes(commandType) || isUserGestureOnlyAction(commandType);
 }
 
 /** Parse an origin string/envelope fail-closed; conflicting or absent sources are unknown. */

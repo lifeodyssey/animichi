@@ -64,10 +64,18 @@ describe("the mounted /settings deep link inside the real route tree", () => {
     expect(await screen.findByRole("dialog", { name: copy.settingsTitle })).toBeTruthy();
   });
 
-  it("closing the dialog returns to the bare chat without a session", async () => {
+  it("closing the dialog returns to the chat whose session the workbench minted and preserved", async () => {
+    /* r9's URL contract: the workbench preserves its minted session UUID in
+     * the address bar the moment it attaches, so a bare arrival still lands
+     * on a chat that names its session — closing settings resumes exactly
+     * that session instead of colliding into a fresh mint. */
     const router = await mountSettings();
     await closeMountedDialog(router);
-    expect(router.state.location.search).toEqual({});
+    await waitFor(() => {
+      expect(typeof (router.state.location.search as { session?: unknown }).session).toBe("string");
+    });
+    const session = (router.state.location.search as { session: string }).session;
+    expect(session).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
   });
 
   it("closing the dialog restores the session search param", async () => {
@@ -176,13 +184,15 @@ describe("the back anchor's in-place navigation", () => {
     expect(router.state.location.pathname).toBe("/settings");
   });
 
-  it("a plain click without a session lands on the bare chat", async () => {
+  it("a plain click without a session lands on the chat, which names its minted session", async () => {
     const router = await mountSettings();
     const dialog = await screen.findByRole("dialog", { name: copy.settingsTitle });
     fireEvent.click(backAnchorOf(dialog), { button: 0 });
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/chat");
     });
-    expect(router.state.location.search).toEqual({});
+    await waitFor(() => {
+      expect(typeof (router.state.location.search as { session?: unknown }).session).toBe("string");
+    });
   });
 });

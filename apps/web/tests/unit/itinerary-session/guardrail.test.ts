@@ -42,6 +42,23 @@ describe("itinerary-session fail-closed origin guardrail", () => {
     expect(isAgentBlocked({ details: { source: "user" } }, "save_route")).toBe(false);
   });
 
+  it("blocks the snake_case and camelCase spellings of the same intents", () => {
+    const blocked = [
+      "save_route", "saveRoute", "save_itinerary", "saveItinerary", "delete_saved_route",
+      "deleteSavedRoute", "retain_exif", "save", "delete", "retainExif",
+    ];
+    for (const commandType of blocked) {
+      expect(isAgentBlocked({ details: { source: "agent" } }, commandType)).toBe(true);
+      expect(isAgentBlocked(undefined, commandType)).toBe(true);
+    }
+    expect(isAgentBlocked({ details: { source: "agent" } }, "undo")).toBe(false);
+    expect(isAgentBlocked({ details: { source: "agent" } }, "swap_anchor")).toBe(false);
+    expect(isAgentBlocked({ details: { source: "agent" } }, "answer_clarification")).toBe(false);
+  });
+
+});
+
+describe("spoofed-origin save rejection", () => {
   it("rejects spoofed save_route origins with zero claim or save side effects", async () => {
     for (const origin of SPOOFED_ORIGINS) {
       const { ports, workbench } = makeRuntime();

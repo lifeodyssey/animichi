@@ -29,7 +29,7 @@ type KeyboardPath = Readonly<{
  */
 async function readKeyboardPath(page: Page, mark: string | null): Promise<KeyboardPath> {
   return page.evaluate((selector) => {
-    const TAB_STOPS = 'a[href], button, input, select, textarea, summary, [contenteditable="true"]';
+    const TAB_STOPS = 'a[href], button, input, select, textarea, summary, canvas[tabindex], [contenteditable="true"]';
     const tokenOf = (element: Element): string =>
       `${element.tagName.toLowerCase()}:${element.getAttribute("aria-label") ?? element.textContent.trim().slice(0, 40)}`;
     const ringOf = (element: Element): string => {

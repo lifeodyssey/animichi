@@ -236,7 +236,7 @@ function schematicOf(props: PointMapCanvasProps, points: readonly Point[]) {
 function CanvasRegion({ props, points, canvasRef }: Readonly<{ props: PointMapCanvasProps; points: readonly Point[]; canvasRef: Readonly<{ current: HTMLDivElement | null }> }>) {
   return (
     <div className={canvasRegionClass(points.length > 0)}>
-      <div ref={canvasRef} role="img" aria-label={props.labels.mapLabel} className="absolute inset-0" />
+      <div ref={canvasRef} role="application" aria-label={props.labels.mapLabel} className="absolute inset-0" />
       {schematicOf(props, points)}
       <CanvasNotice props={props} pointCount={points.length} />
       <MapFailedHint props={props} pointCount={points.length} />

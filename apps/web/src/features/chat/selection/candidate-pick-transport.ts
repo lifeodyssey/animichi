@@ -1,8 +1,8 @@
 import type { UseChatHelpers } from "@ai-sdk/react";
 import { useCallback } from "react";
 import type { ChatUIMessage } from "../use-chat-session";
-import { candidatePickBody } from "./candidate-pick";
-import type { CandidatePick } from "./candidate-pick";
+import { candidatePickBody } from "../../../platform/workbench/candidate-pick";
+import type { CandidatePick } from "../../../platform/workbench/candidate-pick";
 
 /**
  * The `useChat` helpers a candidate pick send/resend needs (W1 #1220): the

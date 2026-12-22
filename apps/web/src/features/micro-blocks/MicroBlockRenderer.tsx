@@ -1,5 +1,5 @@
 /**
- * `MicroBlockRenderer` — the boundary of the closed 4-block catalog. It
+ * `MicroBlockRenderer` — the boundary of the closed 5-block catalog. It
  * runs `MicroBlockSchema.safeParse()` exactly once on the untrusted payload:
  * a valid block becomes the deterministic `@json-render` spec and renders
  * through the catalog registry, while any rejection — wrong shape, unknown
@@ -26,6 +26,9 @@ export type MicroBlockRendererProps = Readonly<{
   selectedChoiceId?: string;
   disabled?: boolean;
   onSelectChoice?: (choiceId: string) => void;
+  /* The selectable Points a search-results row offers: the host's own
+   * candidate-plan lane, never agent-authored. */
+  onSelectPoint?: (pointId: string) => void;
   labels?: Partial<MicroBlockLabels>;
   className?: string;
 }>;
@@ -47,11 +50,11 @@ function SpecSurface({ spec, registry, kind, className }: Readonly<{ spec: Micro
   );
 }
 
-export function MicroBlockRenderer({ block, fallbackText, selectedChoiceId, disabled, onSelectChoice, labels, className }: MicroBlockRendererProps) {
+export function MicroBlockRenderer({ block, fallbackText, selectedChoiceId, disabled, onSelectChoice, onSelectPoint, labels, className }: MicroBlockRendererProps) {
   const chrome = useMemo(() => microBlockLabels(labels), [labels]);
   const { registry } = useMemo(() => createMicroBlockRegistry(chrome), [chrome]);
   const parsed = MicroBlockSchema.safeParse(block);
-  const spec = parsed.success ? specOrNull(parsed.data, { selectedChoiceId, disabled, onSelectChoice }) : null;
+  const spec = parsed.success ? specOrNull(parsed.data, { selectedChoiceId, disabled, onSelectChoice, onSelectPoint }) : null;
   if (!parsed.success || spec === null) return <FallbackText text={fallbackText ?? chrome.invalidBlockNotice} className={className} />;
   return <SpecSurface spec={spec} registry={registry} kind={parsed.data.kind} className={className} />;
 }

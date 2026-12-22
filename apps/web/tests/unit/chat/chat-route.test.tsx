@@ -1,10 +1,13 @@
 /**
  * @vitest-environment jsdom
+ *
+ * The /chat file route composes the v4 workbench (FE-T3A): these tests pin
+ * the route-resolution and splash-release contracts only — the workbench
+ * itself is behaviorally covered under tests/unit/workbench/.
  */
 import { RouterProvider } from "@tanstack/react-router";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chatDictFor } from "../../../src/features/chat/i18n";
 import { getRouter } from "../../../src/router";
 import { setLanguages } from "../_i18n";
 import { server } from "../../msw/node";
@@ -27,7 +30,9 @@ describe("/chat route", () => {
     await waitFor(() => {
       expect(router.state.location.pathname).toBe("/chat");
     });
-    expect(await screen.findByRole("heading", { level: 1, name: chatDictFor("ja").coldStartHeading })).toBeTruthy();
+    await waitFor(() => {
+      expect(document.querySelector("[data-workbench]")).not.toBeNull();
+    }, { timeout: 10000 });
   });
 
   it("releases the mobile splash once the route has actually rendered", async () => {
@@ -37,7 +42,9 @@ describe("/chat route", () => {
     await router.navigate({ to: "/chat" });
     expect(document.documentElement.hasAttribute("data-splash-release")).toBe(false);
     render(<RouterProvider router={router} />);
-    await screen.findByRole("heading", { level: 1, name: chatDictFor("ja").coldStartHeading });
+    await waitFor(() => {
+      expect(document.querySelector("[data-workbench]")).not.toBeNull();
+    }, { timeout: 10000 });
     expect(document.documentElement.hasAttribute("data-splash-release")).toBe(true);
   });
 

@@ -1,5 +1,5 @@
 /**
- * Micro-blocks gallery — the closed 4-block catalog in one responsive
+ * Micro-blocks gallery — the closed 5-block catalog in one responsive
  * canvas, plus the SchemaRejection stories that prove the fail-closed
  * contract: an unknown kind, an out-of-range choice count, negative minutes,
  * and a raw script-looking string all degrade to plain text. Zero mocks:
@@ -58,12 +58,20 @@ function GallerySection({ title, children }: Readonly<{ title: string; children:
   );
 }
 
+function resultsBlock(l: StoryLocale) {
+  return { kind: "SearchResultPoints", points: [
+    { id: "byodoin", name: microCopy("resultSpotByodoin", l) },
+    { id: "uji-bridge", name: microCopy("resultSpotUjiBridge", l) },
+  ] } as const;
+}
+
 function allBlocksOf(l: StoryLocale) {
   return [
     ["WeatherRouteCompare", weatherBlock(l)],
     ["TransitWalkStrip", { kind: "TransitWalkStrip", transitMinutes: 42, walkMinutes: 12 }],
     ["ClarifyChoiceChips", clarifyBlock(l)],
     ["PointHoursNotice", hoursBlock(l)],
+    ["SearchResultPoints", resultsBlock(l)],
   ] as const;
 }
 
@@ -72,7 +80,7 @@ function allBlocksOf(l: StoryLocale) {
  * operable controls and the play test can press a real chip. */
 function GallerySections({ l, labels, selected, setSelected }: Readonly<{ l: StoryLocale; labels: ReturnType<typeof microBlockStoryLabels>; selected: string | undefined; setSelected: (id: string) => void }>) {
   return allBlocksOf(l).map(([title, block]) => (
-    <GallerySection key={title} title={title}><MicroBlockRenderer block={block} labels={labels} selectedChoiceId={selected} onSelectChoice={setSelected} /></GallerySection>
+    <GallerySection key={title} title={title}><MicroBlockRenderer block={block} labels={labels} selectedChoiceId={selected} onSelectChoice={setSelected} onSelectPoint={setSelected} /></GallerySection>
   ));
 }
 

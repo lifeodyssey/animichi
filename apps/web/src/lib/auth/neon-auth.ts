@@ -59,7 +59,27 @@ function loadSource(): Promise<AuthSessionSource> {
   return import("./neon-auth-client");
 }
 
+/* An unconfigured deployment answers every auth verb negatively without the
+ * SDK: no `neonAuthBaseUrl` means no session can ever exist, and importing
+ * `./neon-auth-client` (75 KB of better-auth machinery) to learn that would
+ * tax every anonymous visit. The return values mirror `neon-auth-client`'s
+ * own unconfigured verdicts exactly — sign-out included, which the client
+ * answers true (there is no auth base to sign out of). The object is shared
+ * and never cached in `source`, so a test that configures the base URL
+ * afterwards still loads the real client. */
+const unconfiguredBrowserSession: AuthSessionSource = {
+  sendMagicLink: () => Promise.resolve("not_configured"),
+  redeemAuthToken: () => Promise.resolve({ error: { message: "" } }),
+  fetchAuthToken: () => Promise.resolve(undefined),
+  signOut: () => Promise.resolve(true),
+};
+
+function isUnconfiguredBrowser(): boolean {
+  return !import.meta.env.SSR && !MOCK_MODE_ENABLED && !isNeonAuthConfigured();
+}
+
 export function authSessionSource(): Promise<AuthSessionSource> {
+  if (isUnconfiguredBrowser()) return Promise.resolve(unconfiguredBrowserSession);
   source ??= loadSource();
   return source;
 }

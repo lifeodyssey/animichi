@@ -114,6 +114,18 @@ describe("promoted Worker startup", () => {
   });
 });
 
+describe("the /chat workbench server render", () => {
+  it("ships the real workbench shell in the HTML, not a suspended hole", async () => {
+    const { status, html } = await fetchDocument("/chat");
+    expect(status, log).toBe(200);
+    /* The splash contract (`features/splash/splash-release.ts`) releases on
+     * the frame the destination paints — an empty Suspense hole would let the
+     * splash clear into a blank page, so the shell itself must be present. */
+    expect(html).toContain("data-workbench");
+    expect(html).toContain("workbench-pane-conversation");
+  });
+});
+
 describe("the policy the promoted Worker serves (issue #469)", () => {
   it.each([["/", 200], ["/chat", 200], ["/no-such-route-469", 404]])(
     "covers %s (status %i), with every inline script carrying the header's nonce",
