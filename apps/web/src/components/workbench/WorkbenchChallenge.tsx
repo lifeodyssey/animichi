@@ -3,16 +3,22 @@
  * mounts the Turnstile widget inline (interaction-only, so it is invisible
  * unless Cloudflare actually asks for interaction) and remembers the solved
  * token in the shared token store the chat headers already read. Rendered
- * ONLY when all three hold: the deployment configures a site key, the
- * visitor is anonymous, and no unexpired token is held — an unconfigured
- * build pays nothing at all, and a signed-in visitor never sees it.
+ * ONLY when all three hold: the deployment configures a site key, the auth
+ * probe has SETTLED signed-out, and no unexpired token is held.
+ *
+ * The settled-only rule exists because the probe's first paint is
+ * `pending`: mounting on that paint would fire the challenge script for a
+ * signed-in visitor whose status simply has not landed yet — exactly the
+ * cold-cache race the auth layer's negative cache makes common. Pending and
+ * signed-in both render nothing; only a settled signed-out verdict arms the
+ * widget, and settling signed-in unmounts it cleanly.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useTurnstileEmbed, type TurnstileConfig } from "../../features/chat/components/turnstile-sdk";
 import { configuredTurnstileSiteKey, TURNSTILE_ACTION, TURNSTILE_APPEARANCE, TURNSTILE_CALLBACK, TURNSTILE_ERROR_CALLBACK, TURNSTILE_EXPIRED_CALLBACK } from "../../features/chat/components/TurnstileGate";
 import { clearTurnstileToken, currentTurnstileToken, rememberTurnstileToken } from "../../lib/turnstile/token-store";
-import { hasAuthSession } from "../../lib/auth/auth-session";
+import type { AuthStatusView } from "../../platform/ports";
 
 const CHALLENGE_ATTRIBUTES = {
   "data-action": TURNSTILE_ACTION,
@@ -54,16 +60,20 @@ function WorkbenchChallengeWidget({ siteKey }: Readonly<{ siteKey: string }>) {
   return <div ref={ref} className="cf-turnstile" data-sitekey={siteKey} data-theme={theme} data-language={language} {...CHALLENGE_ATTRIBUTES} />;
 }
 
-function challengeNeeded(siteKey: string | undefined): boolean {
+/* The widget exists only for a SETTLED anonymous visitor with nothing
+ * already solved: pending never arms it (the probe may land signed_in),
+ * signed_in never arms it (an authenticated turn rides the bearer, not the
+ * challenge), and a held token covers the window already. React unmounts
+ * the widget when the status flips, so no detached widget keeps writing. */
+function challengeNeeded(siteKey: string | undefined, authStatus: AuthStatusView): boolean {
   if (siteKey === undefined) return false;
-  if (hasAuthSession()) return false;
+  if (authStatus.status !== "signed_out") return false;
   return currentTurnstileToken() === undefined;
 }
 
 /** The anonymous challenge, or nothing when the turn needs none. */
-export function WorkbenchChallenge() {
+export function WorkbenchChallenge({ authStatus }: Readonly<{ authStatus: AuthStatusView }>) {
   const siteKey = useMemo(() => configuredTurnstileSiteKey(), []);
-  const [needed] = useState(() => typeof window !== "undefined" && challengeNeeded(siteKey));
-  if (!needed || siteKey === undefined) return null;
+  if (!challengeNeeded(siteKey, authStatus) || siteKey === undefined) return null;
   return <WorkbenchChallengeWidget siteKey={siteKey} />;
 }

@@ -36,6 +36,7 @@ import type {
   SessionStreamTransport,
   WorkbenchGatewayPort,
 } from "../ports";
+import { clearTurnstileToken } from "../../lib/turnstile/token-store";
 import {
   agentChatBody, agentErrorCode, agentFailurePart, agentStreamState, framePayload, nextTurnId, translateChunk,
 } from "./chat-stream-adapter";
@@ -186,11 +187,11 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return jsonRequest(this.ctx, PLAN_PATH, "POST", request, ItineraryDraftPartSchema);
   }
 
-  private async planSessionScoped(request: GuestItineraryRequest, sessionId: string): Promise<ItineraryDraftPart> {
+  private async planSessionScoped(request: GuestItineraryRequest, sessionId: string, signal?: AbortSignal): Promise<ItineraryDraftPart> {
     const path = sessionPath(sessionId, "/stream");
-    const response = await gatewayFetch(this.ctx, path, jsonInit("POST", { request }, {}));
+    const response = await gatewayFetch(this.ctx, path, withSignal(jsonInit("POST", { request }, {}), signal));
     if (!response.ok) throw await errorForResponse(response, `POST ${path}`);
-    const draft = await this.readPlanDraft(response, sessionId);
+    const draft = await this.readPlanDraft(response, sessionId, signal);
     this.lastSessionId = sessionId;
     return draft;
   }
@@ -198,10 +199,10 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   /* The stream plans first and errors in-band: a session_error part is the
    * edge's typed refusal of the same turn the status code would have been,
    * surfaced through the same EdgeHttpError the rest of the adapter throws. */
-  private async readPlanDraft(response: Response, sessionId: string): Promise<ItineraryDraftPart> {
+  private async readPlanDraft(response: Response, sessionId: string, signal?: AbortSignal): Promise<ItineraryDraftPart> {
     const body = responseBody(response);
     if (body === null) throw new Error(`POST ${sessionPath(sessionId, "/stream")} answered without a stream`);
-    for await (const part of sseParts(body, new AbortController().signal)) {
+    for await (const part of sseParts(body, signal ?? NEVER_ABORTED)) {
       if (part.type === "session_error") throw new EdgeHttpError(part.message, 200, part.code);
       if (part.type === "itinerary_draft") return part;
     }
@@ -343,6 +344,11 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * Session's guidance copy and retry posture treat every failure alike. */
   private async failAgentTurn(response: Response, queue: PartQueue): Promise<void> {
     const envelope = await readErrorEnvelope(response);
+    /* A Turnstile refusal burns the held token: siteverify accepts a token
+     * exactly once, so retrying on the same one would loop the same 403 —
+     * the widget re-arms on the cleared store and the retry waits for the
+     * fresh solve instead. */
+    if (envelope.code === "turnstile_required" || envelope.code === "turnstile_failed") clearTurnstileToken();
     queue.push({ type: "session_error", code: agentErrorCode(response.status, envelope.code), message: envelope.message ?? String(response.status), retryable: true });
   }
 
@@ -350,14 +356,14 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     const state = agentStreamState();
     for await (const frame of sseFrames(body, signal)) {
       if (signal.aborted) return;
-      await this.applyAgentFrame(sessionId, turnId, state, frame, queue);
+      await this.applyAgentFrame(sessionId, turnId, signal, state, frame, queue);
     }
   }
 
-  private async applyAgentFrame(sessionId: string, turnId: string, state: ReturnType<typeof agentStreamState>, frame: string, queue: PartQueue): Promise<void> {
+  private async applyAgentFrame(sessionId: string, turnId: string, signal: AbortSignal, state: ReturnType<typeof agentStreamState>, frame: string, queue: PartQueue): Promise<void> {
     const payload = framePayload(frame);
     if (payload === undefined) return;
-    for (const event of translateChunk(state, payload)) await this.applyAgentEvent(sessionId, turnId, event, queue);
+    for (const event of translateChunk(state, payload)) await this.applyAgentEvent(sessionId, turnId, signal, event, queue);
   }
 
   /* The wire's answer id is the fixed literal "response" — within one turn
@@ -365,22 +371,24 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * would REPLACE the previous answer instead of appending the new one.
    * Prefixing with this send's turn id namespaces the bubble per turn:
    * in-turn updates merge, cross-turn answers append. */
-  private async applyAgentEvent(sessionId: string, turnId: string, event: ReturnType<typeof translateChunk>[number], queue: PartQueue): Promise<void> {
+  private async applyAgentEvent(sessionId: string, turnId: string, signal: AbortSignal, event: ReturnType<typeof translateChunk>[number], queue: PartQueue): Promise<void> {
     if (event.type === "assistant") queue.push({ type: "assistant_message", messageId: `${turnId}/${event.messageId}`, text: event.text });
     else if (event.type === "stage") queue.push({ type: "fox_stage", stage: event.stage });
     else if (event.type === "clarify") queue.push({ type: "micro_block", block: { kind: "ClarifyChoiceChips", question: event.question, choices: [...event.choices] } });
-    else if (event.type === "itinerary") await this.planInto(sessionId, event.pointIds, queue);
+    else if (event.type === "itinerary") await this.planInto(sessionId, event.pointIds, signal, queue);
     else queue.push(agentFailurePart(event.message));
   }
 
   /* The agent names the Points, the session-scoped door plans them: the draft
    * AND its recording land atomically, so Swap and Save light up on the same
-   * session the fox just planned. */
-  private async planInto(sessionId: string, pointIds: readonly string[], queue: PartQueue): Promise<void> {
-    const response = await gatewayFetch(this.ctx, sessionPath(sessionId, "/stream"), jsonInit("POST", { request: { pointIds: [...pointIds] } }, {}));
+   * session the fox just planned. The turn's own abort signal governs both
+   * the POST and the response pump: closing the transport mid-plan stops the
+   * read instead of leaking a detached pump into a closed queue. */
+  private async planInto(sessionId: string, pointIds: readonly string[], signal: AbortSignal, queue: PartQueue): Promise<void> {
+    const response = await gatewayFetch(this.ctx, sessionPath(sessionId, "/stream"), withSignal(jsonInit("POST", { request: { pointIds: [...pointIds] } }, {}), signal));
     if (!response.ok) { queue.push(agentFailurePart(`planning answered ${String(response.status)}`)); return; }
     const body = responseBody(response);
-    if (body !== null) await this.pushAll(body, new AbortController().signal, queue);
+    if (body !== null) await this.pushAll(body, signal, queue);
   }
 
   private async postMessage(sessionId: string, text: string, signal: AbortSignal): Promise<Response> {
@@ -465,6 +473,11 @@ function responseBody(response: Response): ReadableStream<Uint8Array> | null {
 }
 
 const UNRECOGNIZED_CLARIFICATION = "I could not identify a Point in that screenshot. Which Bangumi or scene is it?";
+
+/* The default read posture: callers that carry no cancellation semantics
+ * read to completion — one shared never-aborting signal instead of a fresh
+ * AbortController per call, which allocated a controller nobody could fire. */
+const NEVER_ABORTED = new AbortController().signal;
 
 function uniqueIds(ids: readonly string[]): string[] {
   return [...new Set(ids)].slice(0, MAX_ITINERARY_POINTS);

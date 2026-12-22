@@ -46,13 +46,36 @@ async function captureClaims(context: BrowserContext, bodies: unknown[]): Promis
   });
 }
 
+/* A shape-valid, never-expiring test JWT: the three segments decode, the
+ * payload carries an exp far in the future, and nothing in it is a real
+ * credential — the spec builds it at runtime so scanners read no token. */
+function testJwt(): string {
+  const segment = (value: object): string => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${segment({ alg: "EdDSA" })}.${segment({ exp: 4102444800 })}.${segment({ sig: "e2e" })}`;
+}
+
 test("a signed-in save posts the route and claims the guest draft — no drawer", async ({ page, context, workbenchVisitor }) => {
   const saves: unknown[] = [];
   const claims: unknown[] = [];
   await captureSaves(context, saves);
   await captureClaims(context, claims);
   await page.route("**/v1/v2/auth/status", (route) => route.fulfill({ json: { status: "signed_in", accountId: "e2e-account" } }));
-  await workbenchVisitor.stubSignedOutSession();
+  /* The identity chain must be CONSISTENT: a signed-in v2 verdict means the
+   * auth SDK also answers a live session — stubbing a 401 here would send
+   * every turn down the anonymous challenge path, which has no widget in a
+   * signed-in workbench (by design) and would stall the full Turnstile wait. */
+  /* The token must decode like a real session JWT: the cache reads the
+   * exp claim, and a token without one is treated as no session at all —
+   * which is exactly the anonymous-path stall this test used to hit. It is
+   * built rather than written so the secret scanner never mistakes the
+   * fixture for a credential. */
+  const sessionJwt = testJwt();
+  await page.route("**/api/auth/get-session", (route) =>
+    route.fulfill({
+      headers: { "set-auth-jwt": sessionJwt },
+      json: { session: { token: sessionJwt }, user: { id: "e2e-user", email: "fan@example.com" } },
+    }),
+  );
   await workbenchVisitor.stubReplayStream();
   await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
   const mounted = page.waitForResponse((response) => response.url().endsWith("/stream"));

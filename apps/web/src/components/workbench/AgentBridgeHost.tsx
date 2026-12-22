@@ -45,6 +45,10 @@ export type AgentBridgeHostProps = Readonly<{
   magicLink: (email: string) => Promise<void>;
   onBridgeReady?: (bridge: WorkbenchAgentBridge) => void;
   className?: string;
+  /* The consumed `?q=` handoff text, when the mount carried one: it is the
+   * conversation's first user bubble, so the answer the fox streams back
+   * anchors right after the question instead of floating anchorless. */
+  initialUserMessage?: string;
 }>;
 
 export type { WorkbenchAgentBridge } from "./bridge-module";
@@ -78,8 +82,13 @@ function userOrigin(): CommandOrigin {
 }
 
 
-function useMessages() {
-  const [messages, setMessages] = useState<readonly WorkbenchMessage[]>([]);
+function handoffBubble(initialUserMessage: string | undefined): WorkbenchMessage[] {
+  if (initialUserMessage === undefined || initialUserMessage === "") return [];
+  return [{ id: "handoff-q", role: "user" as const, text: initialUserMessage }];
+}
+
+function useMessages(initialUserMessage: string | undefined) {
+  const [messages, setMessages] = useState<readonly WorkbenchMessage[]>(() => handoffBubble(initialUserMessage));
   const counter = useRef(0);
   const append = (text: string): void => {
     counter.current += 1;
@@ -105,14 +114,22 @@ function assistantEntry(anchors: Map<string, number>, message: { readonly id: st
   return { anchor: anchorOf(anchors, message.id, userCount), entry: { id: `assistant-${message.id}`, role: "assistant", text: message.text } };
 }
 
+interface PlacedAssistant { readonly anchor: number; readonly entry: WorkbenchMessage }
+
+function anchoredAt(placed: readonly PlacedAssistant[], anchor: number): readonly PlacedAssistant[] {
+  return placed.filter((item) => item.anchor === anchor);
+}
+
 function conversationTimeline(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[], anchors: Map<string, number>): readonly WorkbenchMessage[] {
   const placed = assistantMessages.map((message) => assistantEntry(anchors, message, userMessages.length));
-  const timeline: WorkbenchMessage[] = [];
+  /* Anchor zero means the answer arrived before ANY user turn existed (the
+   * replayed seed): chronologically it precedes user1, so it leads the
+   * timeline — appending it after the loop would rewrite the past. */
+  const timeline: WorkbenchMessage[] = anchoredAt(placed, 0).map((item) => item.entry);
   userMessages.forEach((message, index) => {
-    timeline.push(message);
-    for (const item of placed) if (item.anchor === index + 1) timeline.push(item.entry);
+    timeline.push(message, ...anchoredAt(placed, index + 1).map((item) => item.entry));
   });
-  for (const item of placed) if (item.anchor === 0 || item.anchor > userMessages.length) timeline.push(item.entry);
+  timeline.push(...placed.filter((item) => item.anchor > userMessages.length).map((item) => item.entry));
   return timeline;
 }
 
@@ -284,7 +301,7 @@ function selectPoint(patch: PatchHost): (pointId: string | null) => void {
 
 function useHostComposition(props: AgentBridgeHostProps) {
   const { state, patch } = useHostState();
-  const { messages, append } = useMessages();
+  const { messages, append } = useMessages(props.initialUserMessage);
   const view = useSessionView(props.session);
   const timeline = useConversation(messages, view.assistantMessages);
   const [authStatus, refreshAuth] = useAuthStatus(props.ports, state.drawerOpen);
@@ -304,7 +321,7 @@ function hostBody(props: AgentBridgeHostProps, host: ReturnType<typeof useHostCo
   return (
     <>
       <BridgeModule {...bridgePropsOf(props, host)} />
-      <WorkbenchChallenge />
+      <WorkbenchChallenge authStatus={host.authStatus} />
       <ChatWorkbench {...workbenchProps(props, host.view, host.messages, host.state, host.callbacks)} />
     </>
   );

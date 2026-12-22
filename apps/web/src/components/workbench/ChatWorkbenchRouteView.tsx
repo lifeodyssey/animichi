@@ -74,6 +74,7 @@ export function sessionPreservedHref(href: string, sessionId: string, sessionCam
   if (!sessionCameFromUrl) url.searchParams.set("session", sessionId);
   url.searchParams.delete("q");
   url.searchParams.delete("pointIds");
+  url.searchParams.delete("bangumiId");
   return url.pathname + url.search + url.hash;
 }
 
@@ -81,7 +82,10 @@ function preserveSessionUrl(sessionId: string, sessionCameFromUrl: boolean): voi
   if (typeof window === "undefined") return;
   const next = sessionPreservedHref(window.location.href, sessionId, sessionCameFromUrl);
   if (next !== window.location.pathname + window.location.search + window.location.hash) {
-    window.history.replaceState(null, "", next);
+    /* TanStack Router keys its history entries in `history.state` — writing
+     * null here would orphan the entry's `__TSR_index` and key, so the state
+     * object rides the replacement verbatim. */
+    window.history.replaceState(window.history.state, "", next);
   }
 }
 
@@ -120,8 +124,13 @@ function settleRuntime(state: { live: boolean; mounted: MountedRuntime | undefin
   if (!state.live) { runtime.session.dispose(); return; }
   state.mounted = runtime;
   setRuntime(runtime);
-  void replayHandoff(runtime.session, handoffOf(initial.search, initial.rawSearch))
-    .finally(() => { if (state.live) preserveSessionUrl(runtime.sessionId, initial.search.session !== undefined); });
+  /* The session id lands in the address bar the moment the runtime mounts —
+   * NOT when the handoff's multi-second answer settles: a reload, the
+   * settings round trip or a magic-link departure DURING the first turn
+   * already reads `?session=` and resumes this session instead of replaying
+   * `?q=` into a second mint. */
+  preserveSessionUrl(runtime.sessionId, initial.search.session !== undefined);
+  void replayHandoff(runtime.session, handoffOf(initial.search, initial.rawSearch));
 }
 
 function mountEffectBody(initial: ChatWorkbenchRouteViewProps, setRuntime: (next: MountedRuntime | undefined) => void): () => void {
@@ -134,17 +143,22 @@ function mountEffectBody(initial: ChatWorkbenchRouteViewProps, setRuntime: (next
   };
 }
 
-function useMountedRuntime(props: ChatWorkbenchRouteViewProps): MountedRuntime | undefined {
+function useMountedRuntime(props: ChatWorkbenchRouteViewProps): { readonly runtime: MountedRuntime | undefined; readonly initial: ChatWorkbenchRouteViewProps } {
   const [runtime, setRuntime] = useState<MountedRuntime | undefined>(undefined);
   const initial = useInitialProps(props);
   useEffect(() => mountEffectBody(initial, setRuntime), [initial]);
-  return runtime;
+  return { runtime, initial };
 }
 
-function hostPropsOf(props: ChatWorkbenchRouteViewProps, runtime: MountedRuntime, locale: ReturnType<typeof useLocale>) {
+/* The consumed `?q=` handoff is the first user bubble of the conversation:
+ * the composer echo never fires for it (no visitor typed it), yet it IS the
+ * turn the fox is answering, so the host seeds it once — captured in the
+ * first render's props like the rest of the handoff. */
+function hostPropsOf(props: ChatWorkbenchRouteViewProps, runtime: MountedRuntime, locale: ReturnType<typeof useLocale>, initial: ChatWorkbenchRouteViewProps) {
   return {
     copy: workbenchCopyFor(locale), session: runtime.session, ports: runtime.ports,
     magicLink: props.magicLink ?? sendWorkbenchMagicLink, onBridgeReady: props.onBridgeReady, className: "h-dvh",
+    initialUserMessage: handoffOf(initial.search, initial.rawSearch).q === "" ? undefined : handoffOf(initial.search, initial.rawSearch).q,
   };
 }
 
@@ -184,9 +198,9 @@ function shellPropsOf(copy: WorkbenchCopy, className: string | undefined) {
 
 function RouteViewInner(props: ChatWorkbenchRouteViewProps) {
   const locale = useLocale();
-  const runtime = useMountedRuntime(props);
+  const { runtime, initial } = useMountedRuntime(props);
   if (runtime === undefined) return <ChatWorkbench {...shellPropsOf(workbenchCopyFor(locale), "h-dvh")} />;
-  return <AgentBridgeHost {...hostPropsOf(props, runtime, locale)} />;
+  return <AgentBridgeHost {...hostPropsOf(props, runtime, locale, initial)} />;
 }
 
 /** The `/chat` workbench under the shared locale provider. */

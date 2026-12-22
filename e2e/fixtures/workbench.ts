@@ -178,9 +178,22 @@ export class WorkbenchVisitor {
     );
   }
 
+  /** The Turnstile SDK, stubbed the way the hermetic lane needs it: the
+   *  widget "solves" itself the instant it renders, so the challenge seam
+   *  arms and the held-token headers flow without any of the specs paying
+   *  the real `TURNSTILE_WAIT_MS` (15s!) per send. The solve is honest —
+   *  it goes through the same `options.callback` the vendor would invoke. */
+  async stubSelfSolvingTurnstile(): Promise<void> {
+    await this.#page.route("https://challenges.cloudflare.com/**", (route) => route.fulfill({
+      contentType: "application/javascript",
+      body: "window.turnstile = { render: (el, options) => { setTimeout(() => options.callback('e2e-turnstile-token'), 0); return 'e2e-widget'; }, reset: () => {}, remove: () => {} };",
+    }));
+  }
+
   /** Load `/chat` hermetically and wait until the client runtime has mounted —
    *  the replay stream request is the proof, exactly as `/healthz` was before. */
   async enterWorkbench(path = "/chat"): Promise<void> {
+    await this.stubSelfSolvingTurnstile();
     await this.stubSignedOutSession();
     await this.stubAuthStatus();
     await this.stubReplayStream();

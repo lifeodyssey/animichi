@@ -1,10 +1,8 @@
 /**
  * @vitest-environment jsdom
  *
- * SUT: the browser wiring helpers of `workbench-runtime`. Behavioral
- * contracts: session ids are unique and monotone per page lifetime, the
- * magic-link seam returns to the current workbench URL, and a structured
- * auth error rejects instead of resolving silently.
+ * SUT: `workbench-runtime`'s browser wiring — canonical session ids, the
+ * magic-link return URL, structured auth errors, the lazy map-surface proxy.
  */
 
 import { describe, expect, it, vi } from "vitest";
@@ -15,17 +13,15 @@ vi.mock("../../../src/lib/auth/neon-auth", () => ({
 }));
 
 import { sendMagicLink } from "../../../src/lib/auth/neon-auth";
-
 describe("nextWorkbenchSessionId", () => {
   it("mints distinct canonical UUIDs — the id both session stores key on verbatim", () => {
-    /* A counter or a page-scoped salt hands every visitor in every browser
-     * the same id and the second one is refused entry to the first's
-     * session; canonical UUIDs are what `POST /v1/chat`'s id door and the
-     * v2 stores both accept, and they never collide. */
+    /* A counter hands every visitor the same id and the second one is
+     * refused entry to the first's session; canonical UUIDs are what the
+     * id door and the v2 stores both accept, and they never collide. */
     const first = nextWorkbenchSessionId();
     const second = nextWorkbenchSessionId();
-    expect(first).not.toBe(second);
     const canonical = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+    expect(first).not.toBe(second);
     expect(first).toMatch(canonical);
     expect(second).toMatch(canonical);
   });
@@ -47,14 +43,11 @@ describe("sendWorkbenchMagicLink", () => {
   });
 });
 
-
 describe("the lazy map-surface proxy", () => {
   it("degrades to status failed when the chunk cannot load, without breaking the workbench mount", async () => {
-    /* The pmtiles/maplibre chunks load when the canvas mounts, not with the
-     * ports bundle: a network failure there degrades the port to "failed"
-     * without throwing, exactly as a basemap outage does, so the workbench
-     * mount stays intact and the accessible point list keeps working while
-     * calls against the degraded surface drop quietly. */
+    /* A chunk-load failure degrades the port to "failed" without throwing:
+     * the workbench mount stays intact, the accessible point list keeps
+     * working, and calls against the degraded surface drop quietly. */
     vi.doMock("../../../src/platform/map-surface/maplibre", () => { throw new Error("chunk offline"); });
     vi.resetModules();
     const runtime = await import("../../../src/components/workbench/workbench-runtime");

@@ -41,13 +41,18 @@ void test("the fox answers a real question end to end, and a reload resends noth
   /* The remount's runtime-attached proof is its own replay stream — the
    * inert shell alone never proves the session reattached. Hydration replays
    * the recorded v2 stream instead of re-asking anything: no chat POST may
-   * fire on reload. */
+   * fire on reload. And the session the reload lands on is the EXACT minted
+   * UUID the first mount preserved in the address bar — a second mint would
+   * have lost the whole conversation the reload was supposed to resume. */
+  const minted = workbenchSessionId(page);
+  assert.match(minted, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u);
   const replayed = page.waitForResponse((response) => response.url().includes("/v1/v2/sessions/") && response.url().endsWith("/stream"));
   await page.reload();
   await replayed;
   await expect(page.locator("[data-workbench]")).toBeVisible();
   await expect(workbenchComposer(page)).toBeEnabled();
   assert.equal(traffic.chatPosts.length, 2);
+  assert.equal(workbenchSessionId(page), minted, "the reload resumes the same minted session, not a fresh one");
   assert.ok(traffic.streamGets.length >= 2, `the mount and the reload each open the replay stream, saw ${String(traffic.streamGets.length)}`);
 });
 
@@ -117,6 +122,14 @@ void test("the directory handoff's immediate swap succeeds with zero intervening
 
   const swap = page.waitForResponse((response) => response.url().endsWith("/v1/v2/itinerary/swap") && response.status() === 200);
   await page.getByRole("button", { name: /宇治上神社/ }).first().click();
-  await swap;
+  const swapResponse = await swap;
+  /* HTTP 200 is not the proof — the v2 swap door answers 200 for a typed
+   * ROLLBACK too (the pre-r9 bug this case guards). The body must carry the
+   * real outcome, the replacement must render as the active stop, and no
+   * error strip may surface anywhere. */
+  const body = await swapResponse.json() as { outcome?: unknown };
+  assert.equal(body.outcome, "swapped", `the immediate swap lands as a real swap, got ${JSON.stringify(body)}`);
+  await expect(page.getByText("宇治上神社").first()).toBeVisible({ timeout: 15_000 });
+  await expect(errorGuidance(page)).toHaveCount(0);
   assert.equal(traffic.chatPosts.length, 0);
 });
