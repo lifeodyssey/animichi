@@ -10,7 +10,8 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { TURNSTILE_HEADER, TURNSTILE_VERIFY_PATH } from "@animichi/contract/constants";
-import { exchangeTurnstilePass, forgetTurnstilePass, turnstilePassEstablished } from "../../../src/lib/turnstile/pass-exchange";
+import { exchangeTurnstilePass, forgetTurnstilePass, probeTurnstilePass, turnstilePassEstablished } from "../../../src/lib/turnstile/pass-exchange";
+import { passWarranted, recordPassWarrant } from "../../../src/lib/turnstile/pass-warrant";
 import { currentTurnstileToken, rememberTurnstileToken } from "../../../src/lib/turnstile/token-store";
 import { sessionHeaders } from "../../../src/features/chat/session-headers";
 import { RUNTIME_CONFIG_GLOBAL_KEY } from "../../../src/lib/runtime-config/provider";
@@ -125,6 +126,54 @@ describe("the warrant adapter itself", () => {
     recordPassWarrant();
     clearPassWarrant();
     if (original !== undefined) Object.defineProperty(globalThis, "sessionStorage", original);
+  });
+});
+
+describe("the parked waiter's solve race", () => {
+  it("a request parked before the solve never carries the token the exchange is spending", async () => {
+    /* The blocker: `sessionHeaders` parks in `awaitTurnstileToken` before
+     * the widget solves; the solve both starts the verify exchange AND
+     * wakes the waiter. The waiter must NOT resolve with the same
+     * single-use token the verify POST is burning — the pass lane answers
+     * it instead. */
+    vi.stubGlobal(RUNTIME_CONFIG_GLOBAL_KEY, { ...DEFAULT_RUNTIME_CONFIG, turnstileSiteKey: SITE_KEY });
+    let releaseVerify: (response: Response) => void = () => undefined;
+    const verifyGate = new Promise<Response>((done) => { releaseVerify = done; });
+    const posted: string[] = [];
+    vi.stubGlobal("fetch", vi.fn((input: unknown, init?: RequestInit) => {
+      posted.push(String(input));
+      expect(new Headers(init?.headers).get(TURNSTILE_HEADER)).toBe("raced-token");
+      return verifyGate;
+    }));
+    const pending = sessionHeaders({ sessionId: "s-1" });
+    /* Park first, THEN solve: the exchange POSTs before the token store
+     * wakes the waiter, exactly the production order. */
+    await Promise.resolve();
+    const exchanged = exchangeTurnstilePass("raced-token", "");
+    rememberTurnstileToken("raced-token");
+    releaseVerify(new Response(null, { status: 204 }));
+    await exchanged;
+    const headers = await pending;
+    expect(posted.filter((url) => url === TURNSTILE_VERIFY_PATH)).toHaveLength(1);
+    expect(headers).not.toHaveProperty("cf-turnstile-response");
+    expect(headers).toEqual({ "x-session-id": "s-1" });
+  });
+});
+
+describe("the refused probe drops the warrant", () => {
+  it("a 403 probe clears the sessionStorage warrant so no reload re-fires it", async () => {
+    recordPassWarrant();
+    expect(passWarranted()).toBe(true);
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(null, { status: 403 }))));
+    expect(await probeTurnstilePass()).toBe(false);
+    expect(passWarranted()).toBe(false);
+  });
+
+  it("a refused exchange drops the warrant an earlier life recorded", async () => {
+    recordPassWarrant();
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(null, { status: 403 }))));
+    expect(await exchangeTurnstilePass("t", "")).toBe(false);
+    expect(passWarranted()).toBe(false);
   });
 });
 

@@ -354,7 +354,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
       parts: queue,
       send: (text) => this.sendMessage(sessionId, text, controller.signal, queue),
       ...this.clarifyVerbs(sessionId, controller.signal, queue),
-      close: () => { this.mountSnapshots.delete(sessionId); queue.close(); controller.abort(); unlink(); },
+      close: () => { this.invalidateMount(sessionId); queue.close(); controller.abort(); unlink(); },
     };
   }
 
@@ -383,17 +383,25 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * The cache dies the moment any live turn starts or the stream closes:
    * from then on the snapshot is already history. */
   private readonly mountSnapshots = new Map<string, ConversationHistorySnapshot>();
+  /* Epoch guard against the post-close re-population: a read in flight
+   * when the stream closed still settles after the close's invalidation,
+   * and writing its stale result would resurrect the snapshot the close
+   * just killed. Close and live-turn each advance the epoch; a settling
+   * read writes only when nothing advanced since it launched. */
+  private readonly mountEpochs = new Map<string, number>();
 
   async readConversationHistory(sessionId: string, signal?: AbortSignal): Promise<ConversationHistorySnapshot> {
     const cached = this.mountSnapshots.get(sessionId);
     if (cached !== undefined) { this.seedPendingClarification(sessionId, cached); return cached; }
+    const epoch = this.mountEpochs.get(sessionId) ?? 0;
     const snapshot = await this.historyReads.read(sessionId, (shared) => this.readHistoryPages(sessionId, shared), signal);
-    this.cacheMountSnapshot(sessionId, snapshot);
+    this.cacheMountSnapshot(sessionId, snapshot, epoch);
     this.seedPendingClarification(sessionId, snapshot);
     return snapshot;
   }
 
-  private cacheMountSnapshot(sessionId: string, snapshot: ConversationHistorySnapshot): void {
+  private cacheMountSnapshot(sessionId: string, snapshot: ConversationHistorySnapshot, epoch: number): void {
+    if ((this.mountEpochs.get(sessionId) ?? 0) !== epoch) return;
     if (!this.liveTurnSessions.has(sessionId) && !this.mountSnapshots.has(sessionId)) this.mountSnapshots.set(sessionId, snapshot);
   }
 
@@ -401,7 +409,15 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * history now, and the session joins the live-turn set. */
   private noteLiveTurn(sessionId: string): void {
     this.liveTurnSessions.add(sessionId);
+    this.invalidateMount(sessionId);
+  }
+
+  /* Close and live-turn invalidation share one step: drop the snapshot
+   * AND advance the epoch, so a read already in flight cannot settle
+   * back into the cache behind the invalidation. */
+  private invalidateMount(sessionId: string): void {
     this.mountSnapshots.delete(sessionId);
+    this.mountEpochs.set(sessionId, (this.mountEpochs.get(sessionId) ?? 0) + 1);
   }
 
   private async readHistoryPages(sessionId: string, signal: AbortSignal): Promise<ConversationHistorySnapshot> {

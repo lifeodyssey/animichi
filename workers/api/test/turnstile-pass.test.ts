@@ -84,6 +84,32 @@ for (const [shape, reshape] of RESHAPED_SIGNATURES) {
   });
 }
 
+// The identity grammar is the boundary: anything but `anon_` and its 32
+// lowercase hex digits is refused both at issue and at parse, so a CRLF
+// smuggled into Set-Cookie or a non-anonymous subject is structurally
+// impossible rather than caught by a later comparison.
+const REJECTED_IDENTITIES: readonly (readonly [shape: string, identity: string])[] = [
+  ["a non-anonymous user id", "user:123"],
+  ["an underscored user id", "user_123"],
+  ["a dot-carrying identity", "anon_0123456789abcdef0123456789abcdef.extra"],
+  ["the empty string", ""],
+  ["an identity with a newline", "anon_0123456789abcdef0123456789abcde\n"],
+  ["an identity missing the prefix", "0123456789abcdef0123456789abcdef"],
+  ["upper-case hex digits", "anon_0123456789ABCDEF0123456789ABCDEF"],
+];
+
+for (const [shape, identity] of REJECTED_IDENTITIES) {
+  void test(`issuing rejects ${shape}`, async () => {
+    await assert.rejects(issueTurnstilePass(identity, SECRET, NOW), /anonymous id/u);
+  });
+}
+
+void test("a pass carrying a non-anonymous identity never parses", async () => {
+  const cookie = await issueTurnstilePass(ID, SECRET, NOW);
+  const swapped = replacePass(cookie, (value) => value.replace(ID, "user_deadbeef"));
+  assert.equal(await provenIdentity(request(swapped), SECRET, NOW + 1), null);
+});
+
 void test("a garbage leading value never shadows a valid pass", async () => {
   const cookie = await issueTurnstilePass(ID, SECRET, NOW);
   const valid = cookie.split(";")[0] ?? "";

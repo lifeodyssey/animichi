@@ -47,8 +47,12 @@ function unbindChallengeCallbacks(): void {
  * exchange confirms, because a failed exchange leaves it as the visitor's
  * only credential. */
 function solvedChallenge(token: string): void {
-  rememberTurnstileToken(token);
+  /* The exchange arms FIRST: `inFlightExchange` must exist synchronously
+   * before the token store wakes the waiters parked in `awaitTurnstileToken`,
+   * or one of them carries the same single-use token the verify POST is
+   * spending — both verify once, and one of them 403s. */
   void exchangeTurnstilePass(token);
+  rememberTurnstileToken(token);
 }
 
 /* The widget's own callbacks are the store's write path: a solve remembers

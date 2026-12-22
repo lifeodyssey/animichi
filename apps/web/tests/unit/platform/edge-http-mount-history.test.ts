@@ -52,6 +52,46 @@ describe("Probe 4A: the sequential eviction never double-reads", () => {
 
 });
 
+describe("the post-close read never re-populates the cache", () => {
+  it("a read in flight at close settles WITHOUT writing — the next read hits the network", async () => {
+    /* The minor: `close()` invalidates the snapshot, but the read that
+     * was already traveling writes its result on settle, resurrecting
+     * exactly what the close killed. The epoch guard must drop it. */
+    let historyGets = 0;
+    let releaseRead: (response: Response) => void = () => undefined;
+    const readGate = new Promise<Response>((done) => { releaseRead = done; });
+    const fetchImpl = async (input: RequestInfo | URL): Promise<Response> => {
+      const path = pathOf(input);
+      if (path.includes("/v1/conversations/") && path.includes("/messages")) {
+        historyGets += 1;
+        if (historyGets === 1) {
+          await Promise.resolve();
+          return readGate;
+        }
+        await Promise.resolve();
+        return Response.json({ messages: [], revision: 0, next_offset: null });
+      }
+      return sseStream([]);
+    };
+    const gateway = createEdgeHttpWorkbenchGateway({
+      baseUrl: "https://edge.test", fetchImpl, chatMode: "agent", chatHeaders: () => ({}),
+    });
+    const transport = await gateway.openSessionStream(SESSION);
+    const readHistory = historyOf(gateway);
+    const pending = readHistory(SESSION);
+    await flushMicrotasks();
+    /* Close BEFORE the read settles: the invalidation must outlive the
+     * in-flight read, not be overwritten by it. */
+    transport.close();
+    releaseRead(Response.json({ messages: [], revision: 0, next_offset: null }));
+    await pending;
+    await flushMicrotasks();
+    expect(historyGets).toBe(1);
+    await readHistory(SESSION);
+    expect(historyGets).toBe(2);
+  });
+});
+
 describe("the mount snapshot invalidation", () => {
   it("a live turn invalidates the mount snapshot — the next read hits the network", async () => {
     let historyGets = 0;

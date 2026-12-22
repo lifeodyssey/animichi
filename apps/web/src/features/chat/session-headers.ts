@@ -74,5 +74,10 @@ async function challengeHeaders(auth: Record<string, string>): Promise<Record<st
    * one POST, coalesced, and never repeated once positive. */
   if (await probeTurnstilePass()) return {};
   if (configuredTurnstileSiteKey() !== undefined) await awaitTurnstileToken();
+  /* The wake's own race: the solve that just released this waiter is
+   * spending the same single-use token at the verify exchange right now,
+   * so this request must answer the cookie lane exactly as if it had
+   * never parked — the token it read is already spent. */
+  if (turnstilePassEstablished() || await awaitPassExchange()) return {};
   return turnstileHeaders();
 }

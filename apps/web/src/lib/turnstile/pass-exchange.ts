@@ -48,14 +48,20 @@ async function postVerify(baseUrl: string, token: string): Promise<boolean> {
   }
 }
 
+/* An established exchange records itself; a refused one means no pass
+ * exists, so the warrant from an earlier life would only ever probe into
+ * refusals now — drop it with the verdict. */
+function settleExchange(ok: boolean): void {
+  inFlightExchange = undefined;
+  if (!ok) { clearPassWarrant(); return; }
+  passEstablished = true;
+  clearTurnstileToken();
+  recordPassWarrant();
+}
+
 async function completeExchange(verified: Promise<boolean>): Promise<boolean> {
   const ok = await verified;
-  if (ok) {
-    passEstablished = true;
-    clearTurnstileToken();
-    recordPassWarrant();
-  }
-  inFlightExchange = undefined;
+  settleExchange(ok);
   return ok;
 }
 
@@ -91,18 +97,30 @@ let inFlightProbe: Promise<boolean> | undefined;
  * every turn would tax every request for nothing. */
 let probeExhausted = false;
 
+/* A live probe establishes the memory; a refused one means the server
+ * holds no pass for this browser whatever the warrant remembers — keeping
+ * the warrant would re-fire the same doomed POST on every reload, so the
+ * refusal exhausts probing for this page's lifetime and drops it. */
+function settleProbe(ok: boolean): void {
+  inFlightProbe = undefined;
+  if (ok) { passEstablished = true; return; }
+  probeExhausted = true;
+  clearPassWarrant();
+}
+
 async function completeProbe(baseUrl: string): Promise<boolean> {
   const init = { method: "POST", credentials: "include" } as const;
   const ok = await fetch(`${baseUrl}${TURNSTILE_VERIFY_PATH}`, init).then((response) => response.ok, () => false);
-  inFlightProbe = undefined;
-  if (ok) passEstablished = true;
-  probeExhausted = !ok;
+  settleProbe(ok);
   return ok;
 }
 
 /** Ask the server whether this browser already holds a live pass. A
  * positive answer establishes the memory for the rest of the process; a
- * negative one is never cached, so a pass minted later is found later. */
+ * refusal exhausts probing for this page's lifetime and clears the
+ * sessionStorage warrant, so no later reload re-fires the doomed POST
+ * either. A pass minted later is always this tab's own exchange, which
+ * records itself — nothing is lost by never asking again. */
 export function probeTurnstilePass(baseUrl = ""): Promise<boolean> {
   if (passEstablished) return Promise.resolve(true);
   if (probeExhausted || !passWarranted()) return Promise.resolve(false);

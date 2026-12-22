@@ -1,5 +1,5 @@
 /**
- * The closed 4-block micro-block validation set. A payload outside the
+ * The closed 5-block micro-block validation set. A payload outside the
  * catalog fails closed to a plain-text fallback and is never rendered as UI.
  */
 

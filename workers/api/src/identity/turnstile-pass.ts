@@ -4,7 +4,13 @@ import { hmacHex, SIGNATURE_PATTERN, signaturesMatch } from "./cookie-signature.
 
 const PASS_COOKIE = "turnstile_pass";
 /** A whole pass value: its expiry in milliseconds, the identity it proves, a dot and its signature, with nothing after it. */
-const PASS_PATTERN = new RegExp(`^(\\d+)\\.(\\w+)\\.(${SIGNATURE_PATTERN.source})$`);
+/** The only identity shape a pass may ever carry: the anonymous id's own
+ * `anon_` prefix and its 32 lowercase hex digits — nothing else can sign
+ * or verify, so a CRLF or a non-anonymous subject is rejected at parse
+ * time rather than at some later comparison. */
+const ANON_IDENTITY_PATTERN = /^anon_[0-9a-f]{32}$/;
+/** A whole pass value: its expiry in milliseconds, the anonymous identity it proves, a dot and its signature, with nothing after it. */
+const PASS_PATTERN = new RegExp(`^(\\d+)\\.(${ANON_IDENTITY_PATTERN.source.slice(1, -1)})\\.(${SIGNATURE_PATTERN.source})$`);
 
 interface Pass {
   readonly expiresAt: number;
@@ -34,6 +40,11 @@ function cookie(value: string): string {
 export async function issueTurnstilePass(
   identity: string, secret: string, nowMs: number,
 ): Promise<string> {
+  /* Issuing is fail-closed too: a pass over anything but an anonymous id —
+   * or over an identity string carrying a CR/LF — would write a Set-Cookie
+   * header the value's own grammar smuggles through, so the shape is
+   * enforced here rather than trusted to every caller. */
+  if (!ANON_IDENTITY_PATTERN.test(identity)) throw new Error("turnstile pass identity must be an anonymous id");
   const expiresAt = nowMs + TURNSTILE_WINDOW_MS;
   const signature = await hmacHex(secret, payload(identity, expiresAt));
   return cookie(`${String(expiresAt)}.${identity}.${signature}`);
