@@ -30,6 +30,9 @@ export const MICRO_BLOCKS_COPY = {
   pointClosingSoon: { ja: "まもなく閉店", zh: "即将关门", en: "Closing soon" },
   pointClosed: { ja: "本日休業", zh: "今日休息", en: "Closed today" },
   pointHoursUnknown: { ja: "営業時間不明", zh: "营业时间不明", en: "Hours unknown" },
+  resultSpotByodoin: { ja: "平等院", zh: "平等院", en: "Byōdō-in" },
+  resultSpotUjiBridge: { ja: "宇治橋", zh: "宇治桥", en: "Uji Bridge" },
+  resultSpotTale: { ja: "源氏物語ミュージアム", zh: "源氏物语博物馆", en: "Tale of Genji Museum" },
 } as const satisfies Record<string, Record<StoryLocale, string>>;
 
 export type MicroBlocksCopyKey = keyof typeof MICRO_BLOCKS_COPY;

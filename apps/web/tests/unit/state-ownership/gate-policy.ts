@@ -57,6 +57,7 @@ export const STORAGE_ADAPTERS: readonly string[] = [
   "lib/i18n/locale-storage.ts",
   "lib/guest-token-storage.ts",
   "lib/draft-lanes/draft-lane-storage.ts",
+  "lib/turnstile/pass-warrant.ts",
   "lib/walk/walk-snapshot-storage.ts",
   "components/theme-bootstrap.ts",
 ];

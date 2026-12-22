@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURNSTILE_WINDOW_MS } from "@animichi/contract/constants";
-import { issueTurnstilePass, verifyTurnstilePass } from "../src/identity/turnstile-pass.ts";
+import { issueTurnstilePass, provenIdentity } from "../src/identity/turnstile-pass.ts";
 
 const ID = "anon_0123456789abcdef0123456789abcdef";
 const OTHER = "anon_fedcba9876543210fedcba9876543210";
@@ -16,37 +16,49 @@ function replacePass(cookie: string, transform: (value: string) => string): stri
   return cookie.replace(/turnstile_pass=([^;]+)/, (_, value: string) => `turnstile_pass=${transform(value)}`);
 }
 
-void test("a signed pass is valid for its aid inside the window", async () => {
+void test("a signed pass proves exactly its embedded identity inside the window", async () => {
   const cookie = await issueTurnstilePass(ID, SECRET, NOW);
-  assert.equal(await verifyTurnstilePass(request(cookie), ID, SECRET, NOW + 1), true);
+  assert.equal(await provenIdentity(request(cookie), SECRET, NOW + 1), ID);
 });
 
-void test("a pass cannot be replayed with another aid", async () => {
+void test("the embedded identity answers whoever presents it — the proof is self-describing", async () => {
+  /* The reload-order race: the browser's jar may carry an `aid` that drifted
+   * from the pass. The pass still proves what it was signed over, so the
+   * entry can heal the drift instead of rejecting the visitor forever. */
   const cookie = await issueTurnstilePass(ID, SECRET, NOW);
-  assert.equal(await verifyTurnstilePass(request(cookie), OTHER, SECRET, NOW + 1), false);
+  const foreign = new Request("https://animichi.test/v1/chat", {
+    headers: { Cookie: `aid=ffffffffffffffffffffffffffffffff.deadbeef; ${cookie.split(";")[0] ?? ""}` },
+  });
+  assert.equal(await provenIdentity(foreign, SECRET, NOW + 1), ID);
+});
+
+void test("a pass re-pointed at another identity fails — the binding holds", async () => {
+  const cookie = await issueTurnstilePass(ID, SECRET, NOW);
+  const repointed = replacePass(cookie, (value) => value.replace(ID, OTHER));
+  assert.equal(await provenIdentity(request(repointed), SECRET, NOW + 1), null);
 });
 
 void test("a tampered pass fails closed", async () => {
   const cookie = await issueTurnstilePass(ID, SECRET, NOW);
   const tampered = cookie.replace(/turnstile_pass=([^;]+)/, "turnstile_pass=$1x");
-  assert.equal(await verifyTurnstilePass(request(tampered), ID, SECRET, NOW + 1), false);
+  assert.equal(await provenIdentity(request(tampered), SECRET, NOW + 1), null);
 });
 
 void test("an expired pass fails closed", async () => {
   const cookie = await issueTurnstilePass(ID, SECRET, NOW);
-  assert.equal(await verifyTurnstilePass(request(cookie), ID, SECRET, NOW + TURNSTILE_WINDOW_MS), false);
+  assert.equal(await provenIdentity(request(cookie), SECRET, NOW + TURNSTILE_WINDOW_MS), null);
 });
 
 void test("a pass with an extra segment fails closed", async () => {
   const cookie = await issueTurnstilePass(ID, SECRET, NOW);
   const malformed = replacePass(cookie, (value) => `${value}.ignored`);
-  assert.equal(await verifyTurnstilePass(request(malformed), ID, SECRET, NOW + 1), false);
+  assert.equal(await provenIdentity(request(malformed), SECRET, NOW + 1), null);
 });
 
 void test("a pass with a malformed signature fails closed", async () => {
   const cookie = await issueTurnstilePass(ID, SECRET, NOW);
-  const malformed = replacePass(cookie, (value) => `${value.slice(0, value.indexOf(".") + 1)}ABC`);
-  assert.equal(await verifyTurnstilePass(request(malformed), ID, SECRET, NOW + 1), false);
+  const malformed = replacePass(cookie, (value) => `${value.slice(0, value.lastIndexOf(".") + 1)}ABC`);
+  assert.equal(await provenIdentity(request(malformed), SECRET, NOW + 1), null);
 });
 
 // The pass's format check admits only 64 lower-case hex characters, so none of
@@ -58,16 +70,25 @@ const RESHAPED_SIGNATURES: readonly (readonly [shape: string, reshape: (signatur
   ["emptied", () => ""],
   ["lengthened by one character", (signature) => `${signature}0`],
   ["upper-cased", (signature) => signature.toUpperCase()],
-  ["of the right length with one non-ASCII character", (signature) => `${signature.slice(0, -1)}é`],
+  ["punctuated", (signature) => `${signature.slice(0, 1)}-${signature.slice(1)}`],
 ];
 
 for (const [shape, reshape] of RESHAPED_SIGNATURES) {
-  void test(`a pass whose signature is ${shape} fails closed without throwing`, async () => {
+  void test(`a pass whose signature is ${shape} never reaches the comparison`, async () => {
     const cookie = await issueTurnstilePass(ID, SECRET, NOW);
-    const reshaped = replacePass(cookie, (value) => {
-      const signatureStart = value.indexOf(".") + 1;
-      return `${value.slice(0, signatureStart)}${reshape(value.slice(signatureStart))}`;
+    const malformed = replacePass(cookie, (value) => {
+      const signature = value.slice(value.lastIndexOf(".") + 1);
+      return `${value.slice(0, value.lastIndexOf(".") + 1)}${reshape(signature)}`;
     });
-    assert.equal(await verifyTurnstilePass(request(reshaped), ID, SECRET, NOW + 1), false);
+    assert.equal(await provenIdentity(request(malformed), SECRET, NOW + 1), null);
   });
 }
+
+void test("a garbage leading value never shadows a valid pass", async () => {
+  const cookie = await issueTurnstilePass(ID, SECRET, NOW);
+  const valid = cookie.split(";")[0] ?? "";
+  const mixed = new Request("https://animichi.test/v1/chat", {
+    headers: { Cookie: `turnstile_pass=garbage; ${valid}` },
+  });
+  assert.equal(await provenIdentity(mixed, SECRET, NOW + 1), ID);
+});

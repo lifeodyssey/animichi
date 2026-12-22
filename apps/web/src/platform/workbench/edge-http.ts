@@ -17,7 +17,7 @@ import {
   MAX_ITINERARY_POINTS,
   RecognizedPointSchema,
   SavedRoute,
-  SessionStreamPartV2Schema,
+
   SwapStopResponseSchema,
   type CheckInOutboxBatchRequest,
   type GuestItineraryRequest,
@@ -40,6 +40,13 @@ import type {
 import { clearTurnstileToken } from "../../lib/turnstile/token-store";
 import { candidatePickBody } from "./candidate-pick";
 import { readAllHistoryPages } from "./history-reader";
+import { sseParts, sseFrames } from "./sse-stream";
+import {
+  UNRECOGNIZED_CLARIFICATION,
+  batchScreenshotPayloads, mergedRecognition, screenshotPayloads, type ScreenshotPayload,
+} from "./screenshot-payloads";
+export { MAX_RECOGNIZE_REQUEST_BYTES, MAX_SCREENSHOT_BYTES, ScreenshotTooLargeError } from "./screenshot-payloads";
+import { TURNSTILE_HEADER } from "@animichi/contract/constants";
 import { InFlightReads } from "./in-flight-reads";
 import { defaultDraftLaneStore, type DraftLaneStore } from "../../lib/draft-lanes/draft-lane-storage";
 import {
@@ -55,12 +62,6 @@ const GUEST_CLAIM_PATH = "/v1/v2/guest/claim";
 const SAVED_ROUTES_PATH = "/v1/users/saved-routes";
 export const GUEST_TOKEN_HEADER = "X-Animichi-Guest-Token";
 export const GUEST_TOKEN_STORAGE_KEY = "animichi.v2.guestToken";
-export const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
-const MAX_SCREENSHOT_DATA_CHARS = Math.ceil(MAX_SCREENSHOT_BYTES / 3) * 4;
-/** Mirrors the edge's V2_MAX_SCREENSHOT_BODY_BYTES per-request JSON budget. */
-export const MAX_RECOGNIZE_REQUEST_BYTES = MAX_SCREENSHOT_DATA_CHARS + 128 * 1024;
-const RECOGNIZE_ENVELOPE_BYTES = new TextEncoder().encode(JSON.stringify({ screenshots: [] })).byteLength;
-const BASE64_CHUNK_BYTES = 0x2000;
 
 /** Raised when a v2 transport answers with a non-2xx status; carries the envelope fields. */
 export class EdgeHttpError extends Error {
@@ -73,19 +74,6 @@ export class EdgeHttpError extends Error {
   ) {
     super(message);
     this.name = "EdgeHttpError";
-  }
-}
-
-/** Raised before upload when a screenshot exceeds the documented 5 MiB ceiling. */
-export class ScreenshotTooLargeError extends Error {
-  readonly byteLength: number;
-  readonly maxBytes: number;
-
-  constructor(byteLength: number) {
-    super(`Screenshot is ${String(byteLength)} bytes; the maximum is ${String(MAX_SCREENSHOT_BYTES)}`);
-    this.name = "ScreenshotTooLargeError";
-    this.byteLength = byteLength;
-    this.maxBytes = MAX_SCREENSHOT_BYTES;
   }
 }
 
@@ -151,11 +139,6 @@ interface GatewayContext {
   readonly draftLanes: DraftLaneStore | undefined;
 }
 
-interface ScreenshotPayload {
-  readonly mediaType: string;
-  readonly byteLength: number;
-  readonly dataBase64: string;
-}
 
 function laneContextOf(options: EdgeHttpWorkbenchOptions): Pick<GatewayContext, "chatMode" | "chatHeaders" | "draftLanes"> {
   return { chatMode: options.chatMode ?? "v2", chatHeaders: options.chatHeaders, draftLanes: resolveDraftLanes(options) };
@@ -195,6 +178,10 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * carries a single-use Turnstile token — two simultaneous reads burn it
    * and one dies with a 403. Concurrent reads share exactly one fetch. */
   private readonly historyReads = new InFlightReads();
+  /* A session that already began a live turn has moved past whatever the
+   * history snapshot knew: seeding its stale pending clarification would
+   * re-ask a question the visitor already answered with new words. */
+  private readonly liveTurnSessions = new Set<string>();
   private lastRequest: GuestItineraryRequest | undefined;
   private lastSessionId: string | undefined;
   private lastDraftId: string | undefined;
@@ -367,13 +354,13 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
       parts: queue,
       send: (text) => this.sendMessage(sessionId, text, controller.signal, queue),
       ...this.clarifyVerbs(sessionId, controller.signal, queue),
-      close: () => { queue.close(); controller.abort(); unlink(); },
+      close: () => { this.mountSnapshots.delete(sessionId); queue.close(); controller.abort(); unlink(); },
     };
   }
 
   /* Only the agent lane carries a selection channel; v2 transports omit
    * the verb entirely so callers can tell the two apart. */
-  private clarifyVerbs(sessionId: string, signal: AbortSignal, queue: PartQueue): { readonly sendClarificationChoice?: (choiceId: string, clarificationId?: number) => Promise<void> } {
+  private clarifyVerbs(sessionId: string, signal: AbortSignal, queue: PartQueue): { readonly sendClarificationChoice?: (choiceId: string, clarificationId?: number) => Promise<boolean> } {
     if (this.ctx.chatMode !== "agent") return {};
     return { sendClarificationChoice: (choiceId: string, clarificationId?: number) => this.sendClarificationChoice(sessionId, choiceId, signal, queue, clarificationId) };
   }
@@ -389,12 +376,32 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   /* The native conversation's persisted transcript, reduced to bubbles.
    * A 404 is not an error: a session the visitor minted but never turned
    * has no history rows yet, and hydrating it is an empty transcript.
-   * Concurrent readers share ONE fetch: the anonymous reload's single-use
-   * Turnstile token must not burn twice before the verifier caches. */
+   * Concurrent readers share ONE fetch, and the mount's first settled
+   * snapshot serves the reconnect reader too — hydration and the
+   * active-run attach are the same instant of the same mount, so a second
+   * network read would only burn the single-use Turnstile token again.
+   * The cache dies the moment any live turn starts or the stream closes:
+   * from then on the snapshot is already history. */
+  private readonly mountSnapshots = new Map<string, ConversationHistorySnapshot>();
+
   async readConversationHistory(sessionId: string, signal?: AbortSignal): Promise<ConversationHistorySnapshot> {
+    const cached = this.mountSnapshots.get(sessionId);
+    if (cached !== undefined) { this.seedPendingClarification(sessionId, cached); return cached; }
     const snapshot = await this.historyReads.read(sessionId, (shared) => this.readHistoryPages(sessionId, shared), signal);
+    this.cacheMountSnapshot(sessionId, snapshot);
     this.seedPendingClarification(sessionId, snapshot);
     return snapshot;
+  }
+
+  private cacheMountSnapshot(sessionId: string, snapshot: ConversationHistorySnapshot): void {
+    if (!this.liveTurnSessions.has(sessionId) && !this.mountSnapshots.has(sessionId)) this.mountSnapshots.set(sessionId, snapshot);
+  }
+
+  /* Everything a live turn invalidates: the mount snapshot is pre-turn
+   * history now, and the session joins the live-turn set. */
+  private noteLiveTurn(sessionId: string): void {
+    this.liveTurnSessions.add(sessionId);
+    this.mountSnapshots.delete(sessionId);
   }
 
   private async readHistoryPages(sessionId: string, signal: AbortSignal): Promise<ConversationHistorySnapshot> {
@@ -402,12 +409,14 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return readAllHistoryPages((offset, pageSignal) => this.fetchHistoryPage(sessionId, headers, offset, pageSignal ?? signal), signal);
   }
 
-  /* One page read: the offset rides the query, the auth headers were
-   * minted once for the whole logical read — Turnstile verifies once and
-   * every later page of the same read hits the verifier's own cache. */
+  /* One page read: the single-use Turnstile token rides ONLY the first
+   * page — siteverify accepts it exactly once, so a second page carrying
+   * it 403s on any isolate that never saw the first verification, while
+   * the durable pass cookie (or the first page's same-window pass) is the
+   * credential the later pages present. */
   private async fetchHistoryPage(sessionId: string, headers: Readonly<Record<string, string>>, offset: number, signal: AbortSignal): Promise<unknown> {
     const path = `/v1/conversations/${encodeURIComponent(sessionId)}/messages?offset=${String(offset)}`;
-    const response = await gatewayFetch(this.ctx, path, withSignal({ method: "GET", headers: { ...headers } }, signal));
+    const response = await gatewayFetch(this.ctx, path, withSignal({ method: "GET", headers: pageHeaders(headers, offset) }, signal));
     if (response.status === 404) return emptyHistoryPage();
     if (!response.ok) throw await errorForResponse(response, `GET ${path}`);
     return response.json();
@@ -418,7 +427,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * page never left, because for the fox it never did. */
   private seedPendingClarification(sessionId: string, snapshot: ConversationHistorySnapshot): void {
     const pending = snapshot.pendingClarification;
-    if (pending === undefined || this.clarifications.has(sessionId)) return;
+    if (pending === undefined || this.clarifications.has(sessionId) || this.liveTurnSessions.has(sessionId)) return;
     const labels = Object.fromEntries(pending.choices.map((choice) => [choice.id, choice.label]));
     this.clarifications.set(sessionId, { clarificationId: pending.clarificationId, labels });
   }
@@ -435,31 +444,46 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return { id: sessionId, messages: [{ id: `pick-${turnId}`, role: "user", parts: [] }], trigger: "submit-message", ...pick };
   }
 
-  private async sendClarificationChoice(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue, clarificationId?: number): Promise<void> {
-    if (!this.clarificationMatches(sessionId, clarificationId)) return;
+  /* The pick's outcome, honestly: `false` means the selection did NOT
+   * reach a success — non-2xx, an in-stream error, a transport failure or
+   * a stale-revision refusal — and the pending question stays open for the
+   * retry. `true` only ever means the server confirmed the pick. */
+  private async sendClarificationChoice(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue, clarificationId?: number): Promise<boolean> {
+    if (!this.clarificationMatches(sessionId, clarificationId)) return false;
     const sent = await this.postClarificationPick(sessionId, choiceId, signal, queue);
     if (sent) this.settlePendingClarification(sessionId, clarificationId);
+    return sent;
   }
 
   /* A stale chip answers nothing: the submitted revision must match the
    * pending one exactly — silently substituting the newer revision would
-   * answer a question the visitor never read. An untagged click (no
-   * revision on the wire, no revision pending) is the legacy shape and
-   * passes through. */
+   * answer a question the visitor never read. A pending revision REQUIRES
+   * the click to name it: an untagged click while a revision is pending
+   * is a fossil from before revisions existed and submits nothing. Only
+   * the legacy shape — no revision pending anywhere — passes untagged. */
   private clarificationMatches(sessionId: string, clarificationId: number | undefined): boolean {
-    if (clarificationId === undefined) return true;
-    return this.clarifications.get(sessionId)?.clarificationId === clarificationId;
+    const pending = this.clarifications.get(sessionId);
+    if (pending === undefined) return clarificationId === undefined;
+    if (pending.clarificationId === undefined) return true;
+    return clarificationId !== undefined && pending.clarificationId === clarificationId;
   }
 
   private async postClarificationPick(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue): Promise<boolean> {
+    this.noteLiveTurn(sessionId);
     const turnId = nextTurnId();
     const extra = await this.chatHeaderRecord(sessionId, turnId);
-    const response = await gatewayFetch(this.ctx, "/v1/chat", withSignal(jsonInit("POST", this.pickBody(sessionId, choiceId, turnId), extra), signal)).catch(() => undefined);
+    const init = withSignal(jsonInit("POST", this.pickBody(sessionId, choiceId, turnId), extra), signal);
+    const response = await gatewayFetch(this.ctx, "/v1/chat", init).catch(() => undefined);
+    return this.pumpPickResponse(response, sessionId, turnId, signal, queue);
+  }
+
+  /* Transport and HTTP failures answer `false` — retryable. A body-less
+   * success is a completed pick; a streaming one settles on its events. */
+  private async pumpPickResponse(response: Response | undefined, sessionId: string, turnId: string, signal: AbortSignal, queue: PartQueue): Promise<boolean> {
     if (response === undefined) return false;
     if (!response.ok) { await this.failAgentTurn(response, queue); return false; }
     const stream = responseBody(response);
-    if (stream === null) return true;
-    return this.pumpAgentStream(sessionId, turnId, stream, signal, queue);
+    return stream === null ? true : await this.pumpAgentStream(sessionId, turnId, stream, signal, queue);
   }
 
   /* A completed pick closes the question it answered — unless the stream
@@ -548,6 +572,12 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * envelope — translated part by part into the same queue the replay lane
    * feeds, so the Session cannot tell which transport carried them. */
   private async sendAgentMessage(sessionId: string, text: string, signal: AbortSignal, queue: PartQueue): Promise<void> {
+    this.noteLiveTurn(sessionId);
+    /* An ordinary turn answers any pending question with the visitor's own
+     * words: the superseded clarification closes here, exactly as the
+     * session retires the chips — a fresh clarification the turn itself
+     * emits simply lands on the empty slot. */
+    this.clarifications.delete(sessionId);
     const turnId = nextTurnId();
     const response = await this.postAgentChat(sessionId, text, turnId, signal);
     if (!response.ok) return this.failAgentTurn(response, queue);
@@ -760,6 +790,15 @@ class PartQueue implements AsyncIterable<SessionStreamPartV2> {
   }
 }
 
+function pageHeaders(headers: Readonly<Record<string, string>>, offset: number): Record<string, string> {
+  const kept: Record<string, string> = {};
+  for (const [key, value] of Object.entries(headers)) {
+    if (offset > 0 && key === TURNSTILE_HEADER) continue;
+    kept[key] = value;
+  }
+  return kept;
+}
+
 /* The 404 stand-in: a conversation that does not exist yet pages as an
  * empty first page with no cursor — the accumulation loop then reads zero
  * rows and finishes immediately. */
@@ -796,7 +835,6 @@ function responseBody(response: Response): ReadableStream<Uint8Array> | null {
   return response.body;
 }
 
-const UNRECOGNIZED_CLARIFICATION = "I could not identify a Point in that screenshot. Which Bangumi or scene is it?";
 
 /* The default read posture: callers that carry no cancellation semantics
  * read to completion — one shared never-aborting signal instead of a fresh
@@ -947,150 +985,4 @@ function linkAbort(signal: AbortSignal | undefined, controller: AbortController)
   if (signal.aborted) { abort(); return () => undefined; }
   signal.addEventListener("abort", abort, { once: true });
   return () => { signal.removeEventListener("abort", abort); };
-}
-
-async function* sseParts(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<SessionStreamPartV2> {
-  for await (const frame of sseFrames(body, signal)) {
-    const part = parseSsePart(frame);
-    if (part !== undefined) yield part;
-  }
-}
-
-async function* sseFrames(body: ReadableStream<Uint8Array>, signal: AbortSignal): AsyncGenerator<string> {
-  const decoder = new SseDecoder(body);
-  for (let frame = await decoder.next(); frame !== undefined; frame = await decoder.next()) {
-    if (signal.aborted) return;
-    yield frame;
-  }
-}
-
-class SseDecoder {
-  private readonly reader: ReadableStreamDefaultReader<Uint8Array>;
-  private readonly decoder = new TextDecoder();
-  private readonly frames: string[] = [];
-  private buffer = "";
-  private finished = false;
-
-  constructor(body: ReadableStream<Uint8Array>) {
-    this.reader = body.getReader();
-  }
-
-  async next(): Promise<string | undefined> {
-    for (;;) {
-      const pending = this.frames.shift();
-      if (pending !== undefined) return pending;
-      if (this.finished) return undefined;
-      await this.readChunk();
-    }
-  }
-
-  private async readChunk(): Promise<void> {
-    const chunk = await nextChunk(this.reader);
-    if (chunk === undefined) {
-      this.finishDecoding();
-      return;
-    }
-    this.pushDecoded(this.decoder.decode(chunk, { stream: true }));
-  }
-
-  private pushDecoded(text: string): void {
-    const split = splitFrames(this.buffer + text);
-    this.buffer = split.rest;
-    this.frames.push(...split.frames);
-  }
-
-  private finishDecoding(): void {
-    this.finished = true;
-    this.pushDecoded(this.decoder.decode());
-    const trailing = this.buffer.trim();
-    this.buffer = "";
-    if (trailing !== "") this.frames.push(trailing);
-  }
-}
-
-async function nextChunk(reader: ReadableStreamDefaultReader<Uint8Array>): Promise<Uint8Array | undefined> {
-  try {
-    const chunk = await reader.read();
-    return chunk.done ? undefined : chunk.value;
-  } catch {
-    return undefined;
-  }
-}
-
-function splitFrames(text: string): { readonly frames: string[]; readonly rest: string } {
-  const pieces = text.replace(/\r\n/g, "\n").split("\n\n");
-  const rest = pieces.pop() ?? "";
-  return { frames: pieces, rest };
-}
-
-function parseSsePart(frame: string): SessionStreamPartV2 | undefined {
-  const payload = ssePayload(frame);
-  if (payload === undefined) return undefined;
-  try {
-    const parsed = SessionStreamPartV2Schema.safeParse(JSON.parse(payload));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function ssePayload(frame: string): string | undefined {
-  const payload = frame.split("\n").filter((line) => line.startsWith("data:"))
-    .map((line) => line.slice(5).trimStart()).join("\n");
-  return payload === "" ? undefined : payload;
-}
-
-async function screenshotPayloads(images: readonly Blob[]): Promise<readonly ScreenshotPayload[]> {
-  return await Promise.all(images.slice(0, MAX_ITINERARY_POINTS).map(toScreenshotPayload));
-}
-
-interface BatchState {
-  readonly batches: ScreenshotPayload[][];
-  current: ScreenshotPayload[];
-  bytes: number;
-}
-
-function batchScreenshotPayloads(payloads: readonly ScreenshotPayload[]): ScreenshotPayload[][] {
-  const encoder = new TextEncoder();
-  const state: BatchState = { batches: [], current: [], bytes: RECOGNIZE_ENVELOPE_BYTES };
-  for (const payload of payloads) pushPayload(state, encoder, payload);
-  if (state.current.length > 0) state.batches.push(state.current);
-  return state.batches;
-}
-
-function pushPayload(state: BatchState, encoder: TextEncoder, payload: ScreenshotPayload): void {
-  const itemBytes = encoder.encode(JSON.stringify(payload)).byteLength;
-  const separator = state.current.length === 0 ? 0 : 1;
-  if (state.current.length > 0 && state.bytes + separator + itemBytes > MAX_RECOGNIZE_REQUEST_BYTES) closeBatch(state);
-  state.bytes += (state.current.length === 0 ? 0 : 1) + itemBytes;
-  state.current.push(payload);
-}
-
-function closeBatch(state: BatchState): void {
-  state.batches.push(state.current);
-  state.current = [];
-  state.bytes = RECOGNIZE_ENVELOPE_BYTES;
-}
-
-function mergedRecognition(
-  candidates: readonly RecognizedPoint[], clarification: string | undefined,
-): ScreenshotRecognitionResult {
-  const kept = candidates.slice(0, MAX_ITINERARY_POINTS);
-  const merged = kept.length > 0 ? undefined : clarification ?? UNRECOGNIZED_CLARIFICATION;
-  return { candidates: kept, clarification: merged };
-}
-
-async function toScreenshotPayload(image: Blob): Promise<ScreenshotPayload> {
-  if (image.size > MAX_SCREENSHOT_BYTES) throw new ScreenshotTooLargeError(image.size);
-  const bytes = new Uint8Array(await image.arrayBuffer());
-  const mediaType = image.type === "" ? "application/octet-stream" : image.type;
-  return { mediaType, byteLength: bytes.byteLength, dataBase64: encodeBase64(bytes) };
-}
-
-function encodeBase64(bytes: Uint8Array): string {
-  const parts: string[] = [];
-  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_BYTES) {
-    parts.push(String.fromCharCode(...bytes.subarray(offset, offset + BASE64_CHUNK_BYTES)));
-  }
-  return btoa(parts.join(""));
 }

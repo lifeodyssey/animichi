@@ -25,10 +25,10 @@ import { LIMITED, UNLIMITED, type LimiterPlan } from "./doubles/entry-seam-limit
 const AID_SET_COOKIE =
   "aid=0123456789abcdef0123456789abcdef.80d26bb16b9d931cfd330fea2c8338f4941eebd9c3d3cafe0e52c04602744a23; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax";
 const PASS_SET_COOKIE =
-  "turnstile_pass=1795435500000.8fb804c47fb711d17a18cdc21a5ac4f29f1f07e270e3d3aee2f0e2e10c92b4d2; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax";
+  "turnstile_pass=1795435500000.anon_0123456789abcdef0123456789abcdef.8fb804c47fb711d17a18cdc21a5ac4f29f1f07e270e3d3aee2f0e2e10c92b4d2; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax";
 /** The same visitor's pass as minted one minute after `NOW`. */
 const NEXT_PASS_SET_COOKIE =
-  "turnstile_pass=1795435560000.ab27793da6723ff41466e797e9b27d6f157ec0decb628e7bc71c7748a195ae1b; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax";
+  "turnstile_pass=1795435560000.anon_0123456789abcdef0123456789abcdef.ab27793da6723ff41466e797e9b27d6f157ec0decb628e7bc71c7748a195ae1b; Path=/; Max-Age=300; HttpOnly; Secure; SameSite=Lax";
 /** Another visitor's signed id, minted by today's code under the same key. */
 const OTHER_AID = "aid=fedcba9876543210fedcba9876543210.b42bbc3660a16f173d494c53129f65ede295a6b9b7d53d4ce944189da0431742";
 const TRANSCRIPT = "/v1/conversations/s-42/messages";
@@ -50,11 +50,17 @@ void test("the literal pass still admits that visitor without a challenge", asyn
   assert.deepEqual(seam.log, ["auth absent", "coarse ip:unknown", `tier transcript ${VISITOR} anonymous s-42`]);
 });
 
-void test("the literal pass admits no other visitor", async (t) => {
+void test("a pass presented under a drifted aid admits its own identity and heals the jar", async (t) => {
+  /* The reload-order race: a cookieless in-flight response clobbered the
+   * `aid` the pass was signed over. The pass carries its own subject, so
+   * the answer acts under it — the binding holds exactly: what cannot
+   * happen is acting under the DRIFTED identity, and the healing write
+   * puts the jar back so the drift never recurs. */
   const seam = entrySeam(t);
   const response = await seam.send("GET", TRANSCRIPT, { Cookie: `${OTHER_AID}; ${PASS}` });
-  assert.equal(response.status, 403);
-  assert.deepEqual(seam.log, ["auth absent", "turnstile -"]);
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.headers.getSetCookie(), [AID_SET_COOKIE]);
+  assert.deepEqual(seam.log, ["auth absent", "coarse ip:unknown", `tier transcript ${VISITOR} anonymous s-42`]);
 });
 
 void test("the literal pass expires five minutes after it was minted", async (t) => {
@@ -86,11 +92,12 @@ void test("with a token, a visitor holding the literal pass is still checked and
   assert.deepEqual(seam.log, ["auth absent", "coarse public-read", "turnstile solved-token"]);
 });
 
-void test("the literal pass verifies no other visitor", async (t) => {
+void test("the literal pass verifies under a drifted aid, healing it and writing nothing more", async (t) => {
   const seam = entrySeam(t);
   const response = await seam.send("POST", VERIFY, { Cookie: `${OTHER_AID}; ${PASS}` });
-  assert.equal(response.status, 403);
-  assert.deepEqual(seam.log, ["auth absent", "coarse public-read", "turnstile -"]);
+  assert.equal(response.status, 204);
+  assert.deepEqual(response.headers.getSetCookie(), [AID_SET_COOKIE]);
+  assert.deepEqual(seam.log, ["auth absent", "coarse public-read"]);
 });
 
 void test("the literal pass verifies nobody five minutes after it was minted", async (t) => {

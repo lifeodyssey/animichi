@@ -48,11 +48,24 @@ describe("the draft-lane store", () => {
     expect(store.read("s-1")).toBe("lane-2");
   });
 
-  it("the store never grows past the bound — the oldest entries evict first", () => {
+});
+
+describe("the eviction bound", () => {
+  it("exactly MAX entries all survive — nothing truncates early", () => {
+    /* The negative-slice corruption: under the cap the slice start went
+     * negative and the store silently held fewer entries than the bound. */
     const store = createDraftLaneStore(memoryStorage());
-    for (let index = 0; index < MAX_PERSISTED_DRAFT_LANES + 5; index += 1) store.write(`s-${String(index)}`, `lane-${String(index)}`);
+    for (let index = 0; index < MAX_PERSISTED_DRAFT_LANES; index += 1) store.write(`s-${String(index)}`, `lane-${String(index)}`);
+    expect(store.read("s-0")).toBe("lane-0");
+    expect(store.read(`s-${String(MAX_PERSISTED_DRAFT_LANES - 1)}`)).toBe(`lane-${String(MAX_PERSISTED_DRAFT_LANES - 1)}`);
+  });
+
+  it("the one-past-the-bound write evicts exactly ONE oldest entry", () => {
+    const store = createDraftLaneStore(memoryStorage());
+    for (let index = 0; index <= MAX_PERSISTED_DRAFT_LANES; index += 1) store.write(`s-${String(index)}`, `lane-${String(index)}`);
     expect(store.read("s-0")).toBeUndefined();
-    expect(store.read(`s-${String(MAX_PERSISTED_DRAFT_LANES + 4)}`)).toBe(`lane-${String(MAX_PERSISTED_DRAFT_LANES + 4)}`);
+    expect(store.read("s-1")).toBe("lane-1");
+    expect(store.read(`s-${String(MAX_PERSISTED_DRAFT_LANES)}`)).toBe(`lane-${String(MAX_PERSISTED_DRAFT_LANES)}`);
   });
 
   it("a throwing getItem reads as absent instead of crashing", () => {

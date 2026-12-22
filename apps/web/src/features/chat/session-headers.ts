@@ -2,6 +2,7 @@ import { configuredTurnstileSiteKey } from "./components/TurnstileGate";
 import { authHeaders } from "../../lib/auth/auth-session";
 import { byokHeaders } from "../../lib/byok/byok-storage";
 import { awaitTurnstileToken, turnstileHeaders } from "../../lib/turnstile/token-store";
+import { awaitPassExchange, probeTurnstilePass, turnstilePassEstablished } from "../../lib/turnstile/pass-exchange";
 
 /**
  * The Session offer (TURN-4 #955): what the server granted/echoed for the
@@ -61,6 +62,17 @@ export async function sessionHeaders(offer?: SessionOffer): Promise<Record<strin
  */
 async function challengeHeaders(auth: Record<string, string>): Promise<Record<string, string>> {
   if (auth.Authorization !== undefined) return {};
+  /* An established pass IS the credential: waiting for a token that was
+   * deliberately dropped after the exchange would stall every send for
+   * the full timeout, and the cookie rides the request on its own. A
+   * solve already exchanging its token is awaited too — this request
+   * must never carry the same single-use token the verify POST is right
+   * now spending, or both verify once and one of them 403s. */
+  if (turnstilePassEstablished() || await awaitPassExchange()) return {};
+  /* The reload's truth: module memory dies with the page but the pass
+   * cookie survives, so a bare probe of the verify endpoint settles it —
+   * one POST, coalesced, and never repeated once positive. */
+  if (await probeTurnstilePass()) return {};
   if (configuredTurnstileSiteKey() !== undefined) await awaitTurnstileToken();
   return turnstileHeaders();
 }

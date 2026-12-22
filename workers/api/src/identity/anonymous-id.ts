@@ -58,6 +58,14 @@ async function mintAnonymousIdentity(secret: string): Promise<AnonymousIdentity>
   };
 }
 
+/** The `aid` Set-Cookie for a KNOWN identity — the pass's healing write.
+ * Minted exactly like a fresh identity's, so a response carrying it puts
+ * the browser's jar back on the identity the visitor's pass proves. */
+export async function restoreAnonymousCookie(userId: string, secret: string): Promise<string> {
+  const id = userId.replace(/^anon_/, "");
+  return anonymousCookie(`${id}.${await hmacHex(secret, id)}`);
+}
+
 /**
  * `response` carrying the identity this request minted, as every anonymous
  * answer does, whether it serves, verifies or refuses the visitor: a visitor

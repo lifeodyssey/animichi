@@ -1,4 +1,5 @@
 import { type AnonymousIdentity, resolveAnonymous } from "./auth.ts";
+import { restoreAnonymousCookie } from "./anonymous-id.ts";
 import { withAnonymousCookie } from "./anonymous-id.ts";
 import { budgetGuidanceResponse, budgetLatched, isBudgetRejection, latchBudget, utcDayKey } from "../protect/cost-breaker.ts";
 import { readStoreOrString, type Env } from "../env.ts";
@@ -7,7 +8,7 @@ import { clientIpOf } from "../gateway/read-key.ts";
 import { guardPolicy } from "../protect/burst-guard.ts";
 import type { RatePolicy } from "../gateway/rate-policy.ts";
 import { type TurnstileGate, guardTurnstile } from "../protect/turnstile.ts";
-import { verifyTurnstilePass } from "./turnstile-pass.ts";
+import { provenIdentity } from "./turnstile-pass.ts";
 
 /** The methods that only read: a HEAD is its GET without the body (RFC 9110 §9.3.2). */
 const READ_METHODS: readonly string[] = ["GET", "HEAD"];
@@ -72,22 +73,48 @@ async function servedAnonymously(call: AnonymousCall, identity: AnonymousIdentit
   return guardBudget(call.env, await call.serve(identity), dayKey);
 }
 
-/** The Turnstile refusal, or null when the visitor holds a live pass for this
- * identity or solves the challenge. */
-async function challengedOrNull(call: AnonymousCall, identity: AnonymousIdentity): Promise<Response | null> {
+/* A live pass IS the challenge's answer, and it knows its own identity:
+ * when the minted `aid` drifted from it — the reload-order race — the
+ * identity this request acts under is the one the pass proves, and the
+ * answer carries the healing `aid` write so the drift never recurs. */
+async function passOrNull(call: AnonymousCall, identity: AnonymousIdentity): Promise<AnonymousIdentity | null> {
   const secret = await readStoreOrString(call.env.ANON_ID_SECRET) ?? "";
-  if (await verifyTurnstilePass(call.request, identity.userId, secret, call.nowMs)) return null;
+  const proven = await provenIdentity(call.request, secret, call.nowMs);
+  if (proven === null) return null;
+  if (proven === identity.userId) return { userId: proven, setCookie: null };
+  return { userId: proven, setCookie: await restoreAnonymousCookie(proven, secret) };
+}
+
+async function challengedOrNull(call: AnonymousCall, identity: AnonymousIdentity): Promise<Response | null> {
   return guardTurnstile(call.request, call.env, call.gate, identity.userId);
 }
 
-/** What the walls and the service answer this identity: a refusal, or what it is served. */
-async function wallsAnswer(call: AnonymousCall, identity: AnonymousIdentity): Promise<Response> {
+/** What the walls and the service answer, plus the identity cookie the
+ * answer carries: the request's own mint, or the pass-holder's healing
+ * write when the walls healed a drifted `aid`. */
+interface WalledAnswer {
+  readonly response: Response;
+  readonly setCookie: string | null;
+}
+
+function walled(response: Response, identity: AnonymousIdentity): WalledAnswer {
+  return { response, setCookie: identity.setCookie };
+}
+
+async function wallsAnswer(call: AnonymousCall, identity: AnonymousIdentity): Promise<WalledAnswer> {
+  const holder = await passOrNull(call, identity);
+  if (holder !== null) {
+    const limited = await limitedOrNull(call.env, call.request, call.rate, holder.userId);
+    if (limited !== null) return walled(limited, holder);
+    const readOnly = READ_METHODS.includes(call.request.method) && call.rate.cost === "low";
+    return walled(readOnly ? await call.serve(holder) : await servedAnonymously(call, holder), holder);
+  }
   const challenged = await challengedOrNull(call, identity);
-  if (challenged !== null) return challenged;
+  if (challenged !== null) return walled(challenged, identity);
   const limited = await limitedOrNull(call.env, call.request, call.rate, identity.userId);
-  if (limited !== null) return limited;
+  if (limited !== null) return walled(limited, identity);
   const readOnly = READ_METHODS.includes(call.request.method) && call.rate.cost === "low";
-  return readOnly ? call.serve(identity) : servedAnonymously(call, identity);
+  return walled(readOnly ? await call.serve(identity) : await servedAnonymously(call, identity), identity);
 }
 
 /**
@@ -120,5 +147,5 @@ export async function handleAnonymousV1(
   const identity = await resolveAnonymous(request, env);
   if (identity === null) return null;
   const answer = await wallsAnswer({ env, request, nowMs, gate, rate, serve }, identity);
-  return withAnonymousCookie(answer, identity.setCookie);
+  return withAnonymousCookie(answer.response, answer.setCookie);
 }

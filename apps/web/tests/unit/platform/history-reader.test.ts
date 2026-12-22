@@ -70,6 +70,19 @@ describe("the paginated transcript read", () => {
     expect(snapshot.messages[0]?.text).toBe("plain content");
   });
 
+  it("the page cap terminates the read instead of following forever", async () => {
+    /* A pathological cursor that always advances must still stop: the cap
+     * reads its pages and finishes with what it has, never loops. */
+    let fetches = 0;
+    const endless = (offset: number): Promise<unknown> => {
+      fetches += 1;
+      return Promise.resolve(page(manyRows(100, `p${String(offset)}`), offset + 100));
+    };
+    const snapshot = await readAllHistoryPages(endless);
+    expect(fetches).toBe(12);
+    expect(snapshot.messages.length).toBeGreaterThan(0);
+  });
+
 describe("the pending clarification projection", () => {
   it("the matching clarify row re-arms with its question, choices and revision", async () => {
     const rows = [row("user", "uji?"), clarifyRow(7, CANDIDATES)];

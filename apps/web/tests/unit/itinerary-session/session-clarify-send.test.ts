@@ -70,7 +70,7 @@ describe("the chip click rides the selection channel", () => {
   it("a successful pick marks the turn, sends the choice and settles cleanly", async () => {
     const choices: string[] = [];
     const { session } = clarifyingSession({
-      sendClarificationChoice: (choiceId) => { choices.push(choiceId); return Promise.resolve(); },
+      sendClarificationChoice: (choiceId) => { choices.push(choiceId); return Promise.resolve(true); },
     });
     await chipsReady(session);
     expect(session.act({ type: "answer_clarification", choiceId: "sat" }, USER).type).toBe("accepted");
@@ -104,18 +104,21 @@ describe("the chip click rides the selection channel", () => {
 });
 
 describe("the pick's in-flight and disposal edges", () => {
-  it("a click during an in-flight turn never double-sends the pick", async () => {
+  it("an ordinary in-flight turn retires the chips — the stale click is rejected and never sends", async () => {
     /* The typed message must still be in flight when the chip is clicked —
-     * the send promise never settles, so the turn stays active. */
+     * the send promise never settles, so the turn stays active. Starting
+     * that ordinary turn already answered the pending question with the
+     * visitor's own words: the chips retired with it, so the stale click
+     * finds no choice and the pick never reaches the wire. */
     const choices: string[] = [];
     const { session } = clarifyingSession({
       send: () => new Promise(() => undefined),
-      sendClarificationChoice: (choiceId) => { choices.push(choiceId); return new Promise(() => undefined); },
+      sendClarificationChoice: (choiceId) => { choices.push(choiceId); return new Promise<boolean>(() => undefined); },
     });
     await chipsReady(session);
     void session.sendMessage("still busy", USER);
     await vi.waitFor(() => { expect(session.snapshot().turnActive).toBe(true); });
-    expect(session.act({ type: "answer_clarification", choiceId: "sat" }, USER).type).toBe("accepted");
+    expect(session.act({ type: "answer_clarification", choiceId: "sat" }, USER).type).toBe("rejected");
     await flushMicrotasks();
     expect(choices).toEqual([]);
     session.dispose();
@@ -124,7 +127,7 @@ describe("the pick's in-flight and disposal edges", () => {
   it("the settle after disposal never commits — the session dies quietly", async () => {
     let release: () => void = () => undefined;
     const { session } = clarifyingSession({
-      sendClarificationChoice: () => new Promise<void>((resolve) => { release = () => { resolve(); }; }),
+      sendClarificationChoice: () => new Promise<boolean>((resolve) => { release = () => { resolve(true); }; }),
     });
     await chipsReady(session);
     session.act({ type: "answer_clarification", choiceId: "sat" }, USER);

@@ -7,7 +7,6 @@
 
 import {
   MAX_ITINERARY_POINTS,
-  MAX_SWAP_CANDIDATES,
   type RecognizedPoint,
   SessionStreamPartV2Schema,
   UNDO_WINDOW_MS,
@@ -15,7 +14,6 @@ import {
   type Point,
   type MicroBlock,
   type CoLocatedStopGroup,
-  type DurationSplit,
   type SwapStopResponse,
 } from "@animichi/contract";
 import type { GuestDraftRecord, SessionStreamTransport, V4RuntimePorts } from "../../platform/ports";
@@ -33,24 +31,16 @@ import type {
   StageSeed,
 } from "./contract";
 import { curateClusters } from "./curation";
+import type { SwapRejectReason } from "./session-projections";
+import {
+  clusterFromServerGroup, clustersFromDraft, forwardAbort, initialSeed, initialView,
+  isValidationErrorCode, pointIdsOf, rejected, replaceCluster, sameCluster, screenshotRefusal, swapCluster, swapErrorCode,
+} from "./session-projections";
 import { AGENT_GUARD_REASON, isAgentBlocked } from "./guardrail";
 
 const MAX_VISIBLE_MICRO_BLOCKS = 50;
 /** The edge worker's per-screenshot byte budget (workers/api session-stream);
  * validated client-side so an oversized pick fails fast instead of round-tripping. */
-const SCREENSHOT_MAX_BYTES = 5 * 1024 * 1024;
-const SCREENSHOT_IMAGE_TYPES: readonly string[] = ["image/png", "image/jpeg", "image/webp"];
-
-function isValidationErrorCode(reason: string): reason is "unsupported_file" | "file_too_large" | "files_required" {
-  return reason === "unsupported_file" || reason === "file_too_large" || reason === "files_required";
-}
-
-function screenshotRefusal(files: readonly Blob[]): string | undefined {
-  if (files.length === 0) return "files_required";
-  const invalid = files.find((file) => !SCREENSHOT_IMAGE_TYPES.includes(file.type) || file.size === 0 || file.size > SCREENSHOT_MAX_BYTES);
-  if (invalid === undefined) return undefined;
-  return invalid.size > SCREENSHOT_MAX_BYTES ? "file_too_large" : "unsupported_file";
-}
 
 /** Inputs the host supplies when creating one Session runtime. */
 export interface ItinerarySessionDeps {
@@ -71,7 +61,7 @@ interface UndoState {
   readonly generation: number;
 }
 
-/** Create one headless Itinerary Session. */
+
 export function createItinerarySession(deps: ItinerarySessionDeps): ItinerarySession {
   return new ItinerarySessionRuntime(deps);
 }
@@ -108,6 +98,11 @@ class ItinerarySessionRuntime implements ItinerarySession {
    * newer offer retires it. Everything else about old questions stays —
    * the transcript text is forever; the clickable controls are not. */
   private activeClarification: { readonly clarificationId: number | undefined } | undefined;
+  /* The interaction epoch: every live turn and every live offer increments
+   * it, so a stale hydration answer resolving AFTER the conversation moved
+   * on can never resurrect the question it asked an hour ago — the epoch
+   * is the proof the visitor already answered with their feet. */
+  private interactionEpoch = 0;
 
   constructor(deps: ItinerarySessionDeps) {
     this.deps = deps; this.ports = deps.ports;
@@ -153,10 +148,22 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return rejected(command, "unknown_command");
   }
 
+  /* A non-clarify turn IS the visitor's answer to any pending question:
+   * they moved on, so the open offer retires — the chips die with the
+   * turn they chose instead, never lingering clickable under a question
+   * the conversation already passed. */
+  private retireForOrdinaryTurn(): void {
+    this.interactionEpoch += 1;
+    if (this.activeClarification === undefined) return;
+    this.activeClarification = undefined;
+    this.commit({ microBlocks: this.view.microBlocks.filter((block) => block.kind !== "ClarifyChoiceChips") });
+  }
+
   async sendMessage(text: string, origin: CommandOrigin): Promise<DispatchResult> {
     const intent: SessionTurnIntent = { type: "send_message", text };
     const gate = this.turnGate(intent, text.trim() === "" ? "message_required" : undefined);
     if (gate !== undefined) return gate;
+    this.retireForOrdinaryTurn();
     this.beginTurn("recognizing");
     return this.deliverMessage(intent, text, origin);
   }
@@ -165,6 +172,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const intent: SessionTurnIntent = { type: "plan_points", pointIds };
     const gate = this.turnGate(intent, pointIds.length === 0 ? "points_required" : undefined);
     if (gate !== undefined) return gate;
+    this.retireForOrdinaryTurn();
     this.beginTurn("planning");
     return this.deliverPlan(intent, pointIds, origin);
   }
@@ -173,6 +181,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const intent: SessionTurnIntent = { type: "recognize_screenshots", fileCount: files.length };
     const gate = this.turnGate(intent, screenshotRefusal(files));
     if (gate !== undefined) return gate;
+    this.retireForOrdinaryTurn();
     this.beginTurn("recognizing");
     return this.deliverRecognition(intent, files, origin);
   }
@@ -451,6 +460,7 @@ class ItinerarySessionRuntime implements ItinerarySession {
    * (the v2 door, memory fakes) keep the legacy local-only behavior. */
   private answerClarification(command: Extract<ItineraryCommand, { type: "answer_clarification" }>, origin: CommandOrigin): DispatchResult {
     if (!this.hasChoice(command.choiceId)) return rejected(command, "unknown_choice");
+    this.interactionEpoch += 1;
     this.commit({});
     void this.sendClarificationChoice(command.choiceId);
     return this.accepted(command, origin);
@@ -477,11 +487,11 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private async sendClarificationChoice(choiceId: string): Promise<void> {
     const transport = await this.transportReady;
     if (this.disposed || transport?.sendClarificationChoice === undefined) return;
-    if (this.view.turnActive === true) return;
+    if (this.view.turnActive) return;
     const offer = this.activeOffer();
     const clarificationId = offer?.kind === "ClarifyChoiceChips" ? offer.clarificationId : undefined;
     this.beginTurn("planning");
-    const sent = await transport.sendClarificationChoice(choiceId, clarificationId).then(() => true, () => false);
+    const sent = await transport.sendClarificationChoice(choiceId, clarificationId).then((ok) => ok, () => false);
     this.settleClarificationSend(sent, clarificationId);
   }
 
@@ -642,16 +652,28 @@ class ItinerarySessionRuntime implements ItinerarySession {
     }
     const kept = this.view.microBlocks.filter((existing) => existing.kind !== "ClarifyChoiceChips");
     this.activeClarification = { clarificationId: block.clarificationId };
+    this.interactionEpoch += 1;
     this.commit({ microBlocks: [...kept, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
   }
 
   /* The reload re-arm: the server's open question becomes the active
    * offer — same retirement semantics as a streamed one, because for the
    * fox the conversation never paused. */
+  /* A hydration answer is only ever valid for a conversation that NEVER
+   * moved: any live turn, any live offer, or any interaction since mount
+   * makes the restored question stale — installing it would diverge the
+   * chips from the gateway's real pending revision into dead clicks. */
+  private restoreIsStale(): boolean {
+    return this.view.turnActive === true || this.interactionEpoch > 0 || this.activeClarification !== undefined;
+  }
+
   restoreClarification(offer: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }): void {
-    if (this.disposed) return;
+    if (this.disposed || this.restoreIsStale()) return;
     const chips = { kind: "ClarifyChoiceChips" as const, question: offer.question, choices: [...offer.choices] };
-    this.applyMicroBlock(offer.clarificationId === undefined ? chips : { ...chips, clarificationId: offer.clarificationId });
+    const block = offer.clarificationId === undefined ? chips : { ...chips, clarificationId: offer.clarificationId };
+    const kept = this.view.microBlocks.filter((existing) => existing.kind !== "ClarifyChoiceChips");
+    this.activeClarification = { clarificationId: offer.clarificationId };
+    this.commit({ microBlocks: [...kept, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
   }
 
   /* Only session_expired is terminal: every other stream error is a failed
@@ -757,84 +779,4 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private accepted(command: ItineraryCommand | SessionTurnIntent, origin: CommandOrigin): DispatchResult {
     return { type: "accepted", command, origin, revision: this.view.revision };
   }
-}
-
-function rejected(command: ItineraryCommand | SessionTurnIntent, reason: string): DispatchResult {
-  return { type: "rejected", command, reason };
-}
-
-function forwardAbort(parent: AbortSignal, child: AbortController): () => void {
-  const forward = (): void => { child.abort(); };
-  parent.addEventListener("abort", forward, { once: true });
-  return () => { parent.removeEventListener("abort", forward); };
-}
-
-function initialSeed(seed: StageSeed | undefined): StageSeed | undefined {
-  if (seed === undefined) return undefined;
-  const clusters = curateClusters(seed.clusters);
-  const totalPointCount = Math.min(seed.totalPointCount, MAX_ITINERARY_POINTS);
-  return { sessionId: seed.sessionId, draftId: seed.draftId, clusters, totalPointCount };
-}
-
-function initialView(sessionId: string, seed: StageSeed | undefined): ItinerarySessionView {
-  const stage: ItinerarySessionView["stage"] = seed === undefined ? "idle" : "curating";
-  const base = { sessionId, stage, seed, clusters: seed?.clusters ?? [], microBlocks: [], recognizedCandidates: [], error: undefined, undoAvailableUntil: undefined, turnActive: false };
-  return { ...base, revision: 0 };
-}
-
-function clustersFromDraft(draft: ItineraryDraftPart): PointClusterView[] {
-  return draft.stops.map((stop) => clusterFromStop(stop.group, stop.duration));
-}
-
-function clusterFromStop(group: CoLocatedStopGroup, duration: DurationSplit): PointClusterView {
-  const anchorPoint = group.points.reduce((found, point) => (point.id === group.anchorPointId ? point : found));
-  const memberPoints = group.points.filter((point) => point.id !== anchorPoint.id);
-  const swapCandidates = group.swapCandidates.filter((candidate) => candidate.id !== anchorPoint.id).slice(0, MAX_SWAP_CANDIDATES);
-  return { groupId: group.groupId, anchorPoint, memberPoints, swapCandidates, duration };
-}
-
-function swapCluster(cluster: PointClusterView, replacement: Point): PointClusterView {
-  const oldAnchor = cluster.anchorPoint;
-  const memberPoints = [oldAnchor, ...cluster.memberPoints.filter((point) => point.id !== replacement.id)];
-  const remaining = cluster.swapCandidates.filter((point) => point.id !== replacement.id);
-  const swapCandidates = [oldAnchor, ...remaining].slice(0, MAX_SWAP_CANDIDATES);
-  return { ...cluster, anchorPoint: replacement, memberPoints, swapCandidates };
-}
-
-function replaceCluster(clusters: readonly PointClusterView[], index: number, next: PointClusterView): PointClusterView[] {
-  return clusters.map((cluster, current) => (current === index ? next : cluster));
-}
-
-function clusterFromServerGroup(group: CoLocatedStopGroup, duration: DurationSplit): PointClusterView {
-  const anchorPoint = group.points.reduce((found, point) => (point.id === group.anchorPointId ? point : found));
-  return {
-    groupId: group.groupId, anchorPoint, duration,
-    memberPoints: group.points.filter((point) => point.id !== anchorPoint.id),
-    swapCandidates: group.swapCandidates,
-  };
-}
-
-function sameCluster(left: PointClusterView, right: PointClusterView): boolean {
-  return left.groupId === right.groupId
-    && left.anchorPoint.id === right.anchorPoint.id
-    && samePointIds(left.memberPoints, right.memberPoints)
-    && samePointIds(left.swapCandidates, right.swapCandidates)
-    && left.duration.transitMinutes === right.duration.transitMinutes
-    && left.duration.walkMinutes === right.duration.walkMinutes
-    && left.duration.dwellMinutes === right.duration.dwellMinutes;
-}
-
-function samePointIds(left: readonly Point[], right: readonly Point[]): boolean {
-  return left.length === right.length && left.every((point, index) => point.id === right[index]?.id);
-}
-
-type SwapRejectReason = Extract<SwapStopResponse, { outcome: "rejected" }>["reason"];
-
-function swapErrorCode(reason: SwapRejectReason): NonNullable<ItinerarySessionView["error"]> {
-  return reason === "session_expired" ? "session_expired" : "invalid_input";
-}
-
-function pointIdsOf(clusters: readonly PointClusterView[]): string[] {
-  const ids = clusters.flatMap((cluster) => [cluster.anchorPoint.id, ...cluster.memberPoints.map((point) => point.id)]);
-  return [...new Set(ids)].slice(0, MAX_ITINERARY_POINTS);
 }

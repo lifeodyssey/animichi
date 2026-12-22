@@ -43,7 +43,7 @@ function entryOf(entry: unknown): RawEntry[] {
 }
 
 function bounded(entries: readonly RawEntry[]): RawEntry[] {
-  return entries.slice(entries.length - MAX_PERSISTED_DRAFT_LANES);
+  return entries.length <= MAX_PERSISTED_DRAFT_LANES ? [...entries] : entries.slice(-MAX_PERSISTED_DRAFT_LANES);
 }
 
 /* A lane rotation overwrites the session's previous mapping in place and

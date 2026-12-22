@@ -1,5 +1,5 @@
 /**
- * Micro-blocks feature barrel — the closed 4-block `@json-render` catalog
+ * Micro-blocks feature barrel — the closed 5-block `@json-render` catalog
  * (ADR-0013 Tier 2) and its fail-closed boundary renderer.
  */
 
@@ -11,6 +11,7 @@ export { WeatherRouteCompareBlock } from "./WeatherRouteCompareBlock";
 export { TransitWalkStripBlock } from "./TransitWalkStripBlock";
 export { ClarifyChoiceChipsBlock } from "./ClarifyChoiceChipsBlock";
 export { PointHoursNoticeBlock } from "./PointHoursNoticeBlock";
+export { SearchResultPointsBlock } from "./SearchResultPointsBlock";
 export { DEFAULT_MICRO_BLOCK_LABELS, microBlockLabels } from "./lib/labels";
 export type { MicroBlockLabels } from "./lib/labels";
 export { microBlockSpecOf, validateMicroBlockSpec } from "./lib/micro-block-spec";

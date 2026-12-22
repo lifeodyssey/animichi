@@ -12,6 +12,7 @@
 
 import { act, cleanup, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { forgetTurnstilePass } from "../../../src/lib/turnstile/pass-exchange";
 import { clearTurnstileToken, currentTurnstileToken, rememberTurnstileToken } from "../../../src/lib/turnstile/token-store";
 import { RUNTIME_CONFIG_GLOBAL_KEY } from "../../../src/lib/runtime-config/provider";
 import { DEFAULT_RUNTIME_CONFIG } from "../../../src/lib/runtime-config/runtime-config";
@@ -29,6 +30,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  forgetTurnstilePass();
   cleanup();
   window.turnstile = undefined;
   window.onAnimichiTurnstile = undefined;
@@ -112,6 +114,20 @@ describe("the challenge callbacks are the token store's write path", () => {
     /* A detached widget must never write into the store again: the binding
      * dies with the mount, so a late vendor callback hits nothing. */
     expect(window.onAnimichiTurnstile).toBeUndefined();
+  });
+
+  it("a solve ALSO posts the verify exchange — the spent token leaves the store", async () => {
+    /* The pass exchange at the seam: a solved widget spends its token at
+     * `/v1/turnstile/verify` and the pass's establishment drops it. The
+     * exchange is async fire-and-forget from the callback, so the assert
+     * waits for the network mock rather than a clock. */
+    vi.stubGlobal("fetch", vi.fn(() => Promise.resolve(new Response(null, { status: 204 }))));
+    installTurnstileSdk();
+    render(<WorkbenchChallenge authStatus={SIGNED_OUT} />);
+    await waitFor(() => { expect(window.onAnimichiTurnstile).toBeTypeOf("function"); });
+    act(() => { window.onAnimichiTurnstile?.("solved-token"); });
+    await waitFor(() => { expect(vi.mocked(fetch)).toHaveBeenCalledTimes(1); });
+    await waitFor(() => { expect(currentTurnstileToken()).toBeUndefined(); });
   });
 
   it("an error callback clears the token a solve just remembered", async () => {

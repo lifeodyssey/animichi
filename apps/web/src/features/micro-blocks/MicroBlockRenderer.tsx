@@ -1,5 +1,5 @@
 /**
- * `MicroBlockRenderer` — the boundary of the closed 4-block catalog. It
+ * `MicroBlockRenderer` — the boundary of the closed 5-block catalog. It
  * runs `MicroBlockSchema.safeParse()` exactly once on the untrusted payload:
  * a valid block becomes the deterministic `@json-render` spec and renders
  * through the catalog registry, while any rejection — wrong shape, unknown

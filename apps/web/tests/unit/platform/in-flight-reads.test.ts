@@ -77,6 +77,15 @@ describe("the abort discipline", () => {
     expect(await second).toBe("aborted-b");
   });
 
+  it("a failed read evicts immediately — the retry mints a fresh fetch", async () => {
+    const reads = new InFlightReads();
+    let calls = 0;
+    const factory = (): Promise<string> => { calls += 1; return calls === 1 ? Promise.reject(new Error("network died")) : Promise.resolve("recovered"); };
+    await expect(reads.read("s", factory)).rejects.toThrow("network died");
+    expect(await reads.read("s", factory)).toBe("recovered");
+    expect(calls).toBe(2);
+  });
+
   it("the last waiter's abort signals the shared factory", async () => {
     const reads = new InFlightReads();
     const controller = new AbortController();

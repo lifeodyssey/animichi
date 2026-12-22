@@ -63,7 +63,10 @@ export interface SessionStreamTransport {
    * the pending clarification's revision, and the fox's answer streams back
    * into this same transport. Optional because the v2 door has no selection
    * channel — memory fakes and v2 callers never implement it. */
-  sendClarificationChoice?(choiceId: string, clarificationId?: number): Promise<void>;
+  /* `true` only when the server confirmed the selection; `false` on any
+   * retryable failure — non-2xx, an in-stream error, a transport error or
+   * a stale-revision refusal — so the chips survive for the retry. */
+  sendClarificationChoice?(choiceId: string, clarificationId?: number): Promise<boolean>;
   /** Close the transport; the iterable terminates on the next tick. */
   close(): void;
 }

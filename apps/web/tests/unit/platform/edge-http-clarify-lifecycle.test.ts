@@ -32,7 +32,7 @@ function clarifyGateway(bodies: string[], answer: (input: RequestInfo | URL, ini
   });
 }
 
-async function openWithClarify(gateway: ReturnType<typeof agentGateway>): Promise<{ parts: AsyncIterable<SessionStreamPartV2>; send: (choiceId: string, clarificationId?: number) => Promise<void>; close: () => void }> {
+async function openWithClarify(gateway: ReturnType<typeof agentGateway>): Promise<{ parts: AsyncIterable<SessionStreamPartV2>; send: (choiceId: string, clarificationId?: number) => Promise<boolean>; close: () => void }> {
   const transport = await gateway.openSessionStream(SESSION);
   await transport.send("uji?");
   await flushMicrotasks();
@@ -101,6 +101,21 @@ describe("the clarification revision discipline", () => {
     await lane.send("sat", 2);
     lane.close();
     expect(picks).toBe(2);
+  });
+});
+
+describe("the untagged fossil click", () => {
+  it("an untagged pick while a revision is pending fires ZERO posts and reports failure", async () => {
+    /* The probe: pending revision 2 exists, and a click that names no
+     * revision must not silently substitute the newer question — it dies
+     * on the client, honestly, before any wire is touched. */
+    const bodies: string[] = [];
+    const gateway = clarifyGateway(bodies, answeringChat(clarifyChunks(2, "second ask")));
+    const lane = await openWithClarify(gateway);
+    const verdict = await lane.send("sat", undefined);
+    lane.close();
+    expect(verdict).toBe(false);
+    expect(bodies).toHaveLength(0);
   });
 });
 

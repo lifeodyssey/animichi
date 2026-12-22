@@ -31,6 +31,26 @@ function selectionGateway() {
   });
 }
 
+describe("the results row stays bounded", () => {
+  it("more than six rows truncate to exactly MAX_RESULT_POINTS", async () => {
+    const rows = Array.from({ length: 9 }, (_, index) => ({ id: `p-${String(index)}`, name: `Spot ${String(index)}` }));
+    const chunks = [{ type: "data-response", id: "response", data: { intent: "search_nearby", status: "ok", success: true, message: "found", data: { results: { kind: "nearby", rows, row_count: rows.length } } } }];
+    const gateway = agentGateway((input, init) => {
+      if (pathOf(input) === "/v1/chat") return Promise.resolve(sseStream(chunks));
+      return quietBaseline({})(input, init);
+    });
+    const transport = await gateway.openSessionStream(SESSION);
+    await transport.send("選んだ");
+    await flushMicrotasks();
+    const parts = [await nextPart(transport.parts), await nextPart(transport.parts)];
+    transport.close();
+    const block = parts.find((part) => part?.type === "micro_block");
+    const points = block?.type === "micro_block" && block.block.kind === "SearchResultPoints" ? block.block.points : [];
+    expect(points).toHaveLength(6);
+    expect(points[0]?.id).toBe("p-0");
+  });
+});
+
 describe("the selection results render as selectable points", () => {
   it("a search_nearby answer with rows and no itinerary emits the selectable-points micro block", async () => {
     const gateway = selectionGateway();

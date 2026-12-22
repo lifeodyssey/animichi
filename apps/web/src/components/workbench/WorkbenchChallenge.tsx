@@ -18,6 +18,7 @@ import { useEffect, useMemo, useRef } from "react";
 import { useTurnstileEmbed, type TurnstileConfig } from "../../features/chat/components/turnstile-sdk";
 import { configuredTurnstileSiteKey, TURNSTILE_ACTION, TURNSTILE_APPEARANCE, TURNSTILE_CALLBACK, TURNSTILE_ERROR_CALLBACK, TURNSTILE_EXPIRED_CALLBACK } from "../../features/chat/components/TurnstileGate";
 import { clearTurnstileToken, currentTurnstileToken, rememberTurnstileToken } from "../../lib/turnstile/token-store";
+import { exchangeTurnstilePass, forgetTurnstilePass } from "../../lib/turnstile/pass-exchange";
 import type { AuthStatusView } from "../../platform/ports";
 
 const CHALLENGE_ATTRIBUTES = {
@@ -39,12 +40,24 @@ function unbindChallengeCallbacks(): void {
   window.onAnimichiTurnstileExpired = undefined;
 }
 
+/* A solve is only the beginning: the single-use token verifies exactly
+ * once, ever, so it must be exchanged for the durable pass cookie before
+ * any request can ride it — every later anonymous call presents the
+ * cookie, not the spent token. The token stays remembered until the
+ * exchange confirms, because a failed exchange leaves it as the visitor's
+ * only credential. */
+function solvedChallenge(token: string): void {
+  rememberTurnstileToken(token);
+  void exchangeTurnstilePass(token);
+}
+
 /* The widget's own callbacks are the store's write path: a solve remembers
- * the token; an error or expiry clears it so the next turn waits for a
- * fresh solve instead of riding a token the edge will reject. */
+ * the token and starts the pass exchange; an error or expiry clears both
+ * so the next turn waits for a fresh solve instead of riding a token the
+ * edge will reject. */
 function bindChallengeCallbacks(): () => void {
-  const invalidate = (): void => { clearTurnstileToken(); };
-  window.onAnimichiTurnstile = (token) => { rememberTurnstileToken(token); };
+  const invalidate = (): void => { clearTurnstileToken(); forgetTurnstilePass(); };
+  window.onAnimichiTurnstile = solvedChallenge;
   window.onAnimichiTurnstileError = invalidate;
   window.onAnimichiTurnstileExpired = invalidate;
   return unbindChallengeCallbacks;

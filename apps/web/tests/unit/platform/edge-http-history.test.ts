@@ -151,7 +151,7 @@ describe("the clarification selection channel", () => {
     const transport = await gateway.openSessionStream(SESSION);
     await transport.send("ユーフォ");
     await collect(transport.parts, 2);
-    await transport.sendClarificationChoice?.("b-2");
+    await transport.sendClarificationChoice?.("b-2", 7);
     const parts = await collect(transport.parts, 1);
     transport.close();
     expect(parts[0]).toMatchObject({ type: "assistant_message", text: "Season 2 it is" });

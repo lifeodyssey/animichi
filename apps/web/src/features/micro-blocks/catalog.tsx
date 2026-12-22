@@ -1,5 +1,5 @@
 /**
- * The closed 4-block `@json-render` catalog (ADR-0013 Tier 2). The catalog
+ * The closed 5-block `@json-render` catalog (ADR-0013 Tier 2). The catalog
  * is a static registry — nothing swaps it (spec §3.2 fake seam #5) — and its
  * component prop schemas mirror the contract's strict wire schemas exactly,
  * minus the `kind` discriminator the renderer strips into the element `type`.
