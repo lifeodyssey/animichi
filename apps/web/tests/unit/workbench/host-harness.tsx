@@ -53,9 +53,10 @@ export function hostProps(harness: { session: ItinerarySession; ports: V4Runtime
   };
 }
 
-export function renderHost(options?: MemoryWorkbenchOptions & { magicLink?: (email: string) => Promise<void>; onBridgeReady?: (bridge: WorkbenchAgentBridge) => void; unseeded?: boolean; initialUserMessage?: string; gatewayWrap?: (base: MemoryWorkbenchGateway, answers: readonly (readonly import("@animichi/contract").SessionStreamPartV2[])[]) => MemoryWorkbenchGateway; answers?: readonly (readonly import("@animichi/contract").SessionStreamPartV2[])[] }): HostHarness {
-  const { magicLink, onBridgeReady, unseeded, gatewayWrap, answers, initialUserMessage, ...gatewayOptions } = options ?? {};
+export function renderHost(options?: MemoryWorkbenchOptions & { magicLink?: (email: string) => Promise<void>; onBridgeReady?: (bridge: WorkbenchAgentBridge) => void; unseeded?: boolean; initialUserMessage?: string; gatewayExtra?: Partial<MemoryWorkbenchGateway>; gatewayWrap?: (base: MemoryWorkbenchGateway, answers: readonly (readonly import("@animichi/contract").SessionStreamPartV2[])[]) => MemoryWorkbenchGateway; answers?: readonly (readonly import("@animichi/contract").SessionStreamPartV2[])[] }): HostHarness {
+  const { magicLink, onBridgeReady, unseeded, gatewayWrap, answers, initialUserMessage, gatewayExtra, ...gatewayOptions } = options ?? {};
   let workbench = createMemoryWorkbenchGateway({ draft: DRAFT, authStatus: { status: "signed_in", accountId: "u1" }, ...gatewayOptions });
+  if (gatewayExtra !== undefined) workbench = Object.assign(Object.create(Object.getPrototypeOf(workbench) as object) as MemoryWorkbenchGateway, workbench, gatewayExtra);
   if (gatewayWrap !== undefined) workbench = gatewayWrap(workbench, answers ?? []);
   const runtime = makeRuntime();
   const ports = { ...runtime.ports, workbench };

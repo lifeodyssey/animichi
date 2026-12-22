@@ -62,7 +62,11 @@ describe("stream-driven guidance", () => {
     /* The GET replay of a settled session can carry `recognizing`; the strip
      * must stay at rest posture while the transcript still gains the blocks. */
     const { session } = renderHost({ streamParts: GUIDANCE_PARTS, unseeded: true });
-    await waitFor(() => { expect(document.querySelector("[data-micro-block='ClarifyChoiceChips']")).not.toBeNull(); });
+    /* The lazy micro-block renderer pays an import on first paint; under a
+     * coverage-instrumented full-suite run that import can outlast the
+     * default one-second polling window without anything being wrong, so
+     * the wait is sized for the slow lane, not the fast one. */
+    await waitFor(() => { expect(document.querySelector("[data-micro-block='ClarifyChoiceChips']")).not.toBeNull(); }, { timeout: 5_000 });
     const copy = workbenchCopyFor("en");
     const statuses = screen.getAllByRole("status");
     expect(statuses.some((status) => status.textContent.includes(copy.guidanceRecognizing))).toBe(false);

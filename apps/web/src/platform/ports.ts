@@ -58,8 +58,29 @@ export interface SessionStreamTransport {
   readonly parts: AsyncIterable<SessionStreamPartV2>;
   /** Send one guest message into the open turn; resolves once the server accepted it. */
   send(text: string): Promise<void>;
+  /* A clarification chip click is a TURN of its own on the native agent
+   * tier: the deterministic selection channel carries the candidate id and
+   * the pending clarification's revision, and the fox's answer streams back
+   * into this same transport. Optional because the v2 door has no selection
+   * channel — memory fakes and v2 callers never implement it. */
+  sendClarificationChoice?(choiceId: string): Promise<void>;
   /** Close the transport; the iterable terminates on the next tick. */
   close(): void;
+}
+
+/** One transcript row of the native conversation, reduced to what the workbench renders. */
+export interface ConversationTranscriptEntry {
+  readonly id: string;
+  readonly role: "user" | "assistant";
+  readonly text: string;
+}
+
+/** What a resumed session's persisted conversation carries: the transcript
+ * rows in order, plus the id of a run still in flight (so the transport can
+ * reconnect its stream instead of starting a new turn). */
+export interface ConversationHistorySnapshot {
+  readonly messages: readonly ConversationTranscriptEntry[];
+  readonly activeRunId?: string;
 }
 
 /** Neon Auth state, deferred until the browser answers it. */
@@ -81,6 +102,10 @@ export interface WorkbenchGatewayPort {
   planGuestItinerary(request: GuestItineraryRequest, sessionId?: string): Promise<ItineraryDraftPart>;
   swapStop(request: SwapStopRequest): Promise<SwapStopResponse>;
   openSessionStream(sessionId: string, signal?: AbortSignal): Promise<SessionStreamTransport>;
+  /* The native conversation's persisted transcript — the reload hydration
+   * seam. Optional because only the production agent tier persists a
+   * transcript: memory fakes and v2-only doubles have nothing to read. */
+  readConversationHistory?(sessionId: string, signal?: AbortSignal): Promise<ConversationHistorySnapshot>;
   recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult>;
   saveRoute(draftId: string, title: string, pointIds?: readonly string[], signal?: AbortSignal): Promise<SavedRouteSummary>;
   listSavedRoutes(): Promise<readonly SavedRouteSummary[]>;

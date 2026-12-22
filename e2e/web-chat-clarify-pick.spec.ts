@@ -21,30 +21,31 @@ test("the clarify chips render inline from the streamed micro-block", async ({ p
   await expect(page.getByRole("button", { name: "日曜日" })).toBeVisible();
 });
 
-test("picking a chip keeps the session in a clean posture and the follow-up reaches the edge", async ({ page, workbenchVisitor }) => {
-  const texts: string[] = [];
+test("the chip click itself is the turn — it posts the structured pick and the fox answers", async ({ page, workbenchVisitor }) => {
+  /* Devin thread 5's shape: clicking the clarification chip must reach the
+   * fox through the deterministic selection channel — empty message parts
+   * plus the candidate id and the pending clarification's revision — not
+   * die as a local-only state update that never sends anything. */
+  const picks: { selected_candidate_ids?: string[]; clarification_id?: number | null }[] = [];
   await page.route("**/v1/chat", (route) => {
-    const body = route.request().postDataJSON() as { messages?: { parts?: { text?: string }[] }[] };
-    const text = body.messages?.at(-1)?.parts?.map((part) => part.text ?? "").join("") ?? "";
-    if (text !== "") texts.push(text);
-    /* The first turn asks which day; the follow-up lands the draft. */
-    const chunks = texts.length === 1
-      ? [{ type: "data-response", id: "response", data: { intent: "clarify", message: "どちらの日程にしましょう？", data: { candidates: [{ id: "sat", title: "土曜日" }, { id: "sun", title: "日曜日" }] } } }]
-      : [{ type: "data-response", id: "response", data: { intent: "plan_route", data: { itinerary: { ordered_points: ["p1", "p2"] } } } }];
+    const body = route.request().postDataJSON() as { selected_candidate_ids?: string[]; clarification_id?: number | null };
+    const isPick = body.selected_candidate_ids !== undefined;
+    if (isPick) picks.push({ selected_candidate_ids: body.selected_candidate_ids, clarification_id: body.clarification_id ?? null });
+    const chunks = isPick
+      ? [{ type: "data-response", id: "response", data: { intent: "plan_route", data: { itinerary: { ordered_points: ["p1", "p2"] } } } }]
+      : [{ type: "data-response", id: "response", data: { intent: "clarify", message: "どちらの日程にしましょう？", data: { clarification_id: 7, candidates: [{ id: "sat", title: "土曜日" }, { id: "sun", title: "日曜日" }] } } }];
     return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream; charset=utf-8" }, body: uiMessageStream(chunks) });
   });
   await workbenchVisitor.enterWorkbench();
   await sendWorkbenchMessage(page, "ハルヒ");
   await expect(page.getByRole("button", { name: "土曜日" })).toBeVisible();
 
-  /* Pick the chip, then send the follow-up the choice implies — the edge
-   * sees the visitor's own words, the draft lands, and no error posture
-   * ever appears. */
   await page.getByRole("button", { name: "土曜日" }).click();
-  await expect(page.getByText("うまく進みませんでした。もう一度試してください")).toHaveCount(0);
-  await sendWorkbenchMessage(page, "土曜日でお願い");
-  await expect.poll(() => texts).toEqual(["ハルヒ", "土曜日でお願い"]);
+  /* Zero typed follow-up: the click IS the answer, and the draft the fox
+   * builds from the pick lands in the Draft pane on its own. */
+  await expect.poll(() => picks).toEqual([{ selected_candidate_ids: ["sat"], clarification_id: 7 }]);
   await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  await expect(page.getByText("うまく進みませんでした。もう一度試してください")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 

@@ -13,6 +13,7 @@ vi.mock("../../../src/lib/auth/neon-auth", () => ({
 }));
 
 import { sendMagicLink } from "../../../src/lib/auth/neon-auth";
+import { fakeSurface, lazyPorts, unmockLazyPorts } from "./lazy-map-fixture";
 describe("nextWorkbenchSessionId", () => {
   it("mints distinct canonical UUIDs — the id both session stores key on verbatim", () => {
     /* A counter hands every visitor the same id and the second one is
@@ -64,38 +65,6 @@ describe("the lazy map-surface proxy", () => {
   });
 });
 
-function fakeSurface() {
-  const calls: string[] = [];
-  return {
-    calls,
-    surface: {
-      mount: () => { calls.push("mount"); return Promise.resolve(); },
-      unmount: () => { calls.push("unmount"); },
-      status: () => "ready" as const,
-      syncPoints: () => { calls.push("syncPoints"); },
-      focus: () => { calls.push("focus"); },
-      fitBounds: () => { calls.push("fitBounds"); },
-    },
-  };
-}
-
-async function lazyPorts() {
-  const { surface, calls } = fakeSurface();
-  const loads: number[] = [];
-  vi.doMock("../../../src/platform/map-surface/maplibre", () => ({
-    createMapLibreSurfaceAdapter: () => { loads.push(1); return surface; },
-  }));
-  vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyle: () => ({}) }));
-  vi.resetModules();
-  const runtime = await import("../../../src/components/workbench/workbench-runtime");
-  return { ports: runtime.createBrowserWorkbenchPorts(), calls, loads };
-}
-
-function unmockLazyPorts() {
-  vi.doUnmock("../../../src/platform/map-surface/maplibre");
-  vi.doUnmock("../../../src/lib/map/map-style");
-  vi.resetModules();
-}
 
 describe("the lazy proxy attaches and replays", () => {
   it("replays queued camera and point calls on the real surface once attached", async () => {

@@ -53,6 +53,14 @@ void test("the fox answers a real question end to end, and a reload resends noth
   await expect(workbenchComposer(page)).toBeEnabled();
   assert.equal(traffic.chatPosts.length, 2);
   assert.equal(workbenchSessionId(page), minted, "the reload resumes the same minted session, not a fresh one");
+  /* The transcript survives the reload whole (Devin thread 4): the native
+   * conversation persists server-side, so BOTH user bubbles and BOTH fox
+   * answers re-render from the hydrated history — a blank transcript after
+   * reload was the red finding this case now pins shut. */
+  await expect(page.getByText(FIRST)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(SECOND)).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText(FOX).nth(1)).toBeVisible({ timeout: 15_000 });
+  assert.equal(traffic.chatPosts.length, 2, "hydration never re-asks the fox");
   assert.ok(traffic.streamGets.length >= 2, `the mount and the reload each open the replay stream, saw ${String(traffic.streamGets.length)}`);
 });
 

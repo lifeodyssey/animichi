@@ -20,8 +20,9 @@ import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import BridgeModule from "./bridge-module";
 import type { CommandOrigin, ItineraryCommand, ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { useItinerarySession } from "../../features/itinerary-session/use-itinerary-session";
-import type { AuthStatusView, V4RuntimePorts } from "../../platform/ports";
+import type { AuthStatusView, ConversationTranscriptEntry, V4RuntimePorts } from "../../platform/ports";
 import { ChatWorkbench, type WorkbenchPane } from "./ChatWorkbench";
+import { conversationTimeline } from "./conversation-timeline";
 import { WorkbenchChallenge } from "./WorkbenchChallenge";
 import type { GuidanceKey, WorkbenchCopy } from "./workbench-copy";
 import { deferredAuthLabelsFor } from "./workbench-copy";
@@ -97,47 +98,14 @@ function useMessages(initialUserMessage: string | undefined) {
   return { messages, append };
 }
 
-/* The conversation in turn order: each assistant message is anchored after
- * the count of user turns already in flight when its id first arrived, so a
- * multi-turn dialogue reads [user1, assistant1, user2, assistant2], and a
- * streaming re-emission of the same id updates its one bubble in place
- * rather than appending a fragment. The anchors memo mutates only on a new
- * id's first sighting — the derived timeline itself is pure. */
-function anchorOf(anchors: Map<string, number>, id: string, userCount: number): number {
-  const existing = anchors.get(id);
-  if (existing !== undefined) return existing;
-  anchors.set(id, userCount);
-  return userCount;
-}
-
-function assistantEntry(anchors: Map<string, number>, message: { readonly id: string; readonly text: string }, userCount: number): { readonly anchor: number; readonly entry: WorkbenchMessage } {
-  return { anchor: anchorOf(anchors, message.id, userCount), entry: { id: `assistant-${message.id}`, role: "assistant", text: message.text } };
-}
-
-interface PlacedAssistant { readonly anchor: number; readonly entry: WorkbenchMessage }
-
-function anchoredAt(placed: readonly PlacedAssistant[], anchor: number): readonly PlacedAssistant[] {
-  return placed.filter((item) => item.anchor === anchor);
-}
-
-function conversationTimeline(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[], anchors: Map<string, number>): readonly WorkbenchMessage[] {
-  const placed = assistantMessages.map((message) => assistantEntry(anchors, message, userMessages.length));
-  /* Anchor zero means the answer arrived before ANY user turn existed (the
-   * replayed seed): chronologically it precedes user1, so it leads the
-   * timeline — appending it after the loop would rewrite the past. */
-  const timeline: WorkbenchMessage[] = anchoredAt(placed, 0).map((item) => item.entry);
-  userMessages.forEach((message, index) => {
-    timeline.push(message, ...anchoredAt(placed, index + 1).map((item) => item.entry));
-  });
-  timeline.push(...placed.filter((item) => item.anchor > userMessages.length).map((item) => item.entry));
-  return timeline;
-}
-
-function useConversation(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[] | undefined): readonly WorkbenchMessage[] {
+/* The restored-history prefix never re-anchors: it precedes the live
+ * transcript verbatim, so a reload reads the conversation exactly as the
+ * visitor left it, and everything the resumed session says next appends. */
+function useConversation(userMessages: readonly WorkbenchMessage[], assistantMessages: readonly { readonly id: string; readonly text: string }[] | undefined, restored: readonly ConversationTranscriptEntry[]): readonly WorkbenchMessage[] {
   const anchors = useRef(new Map<string, number>());
   return useMemo(
-    () => conversationTimeline(userMessages, assistantMessages ?? [], anchors.current),
-    [userMessages, assistantMessages],
+    () => conversationTimeline(userMessages, assistantMessages ?? [], anchors.current, restored),
+    [userMessages, assistantMessages, restored],
   );
 }
 
@@ -299,11 +267,45 @@ function selectPoint(patch: PatchHost): (pointId: string | null) => void {
   return (pointId) => { patch({ selectedPointId: pointId }); };
 }
 
-function useHostComposition(props: AgentBridgeHostProps) {
-  const { state, patch } = useHostState();
+/* The reload hydration: the native conversation persists server-side, so a
+ * resumed session's transcript is read once on mount and never re-read —
+ * it is the past, immutable. Reading it fires zero chat POSTs, and the
+ * handoff-entry case skips it because that mount's conversation starts
+ * with the handoff question, not with history. */
+function restoreHistory(workbench: V4RuntimePorts["workbench"], sessionId: string, live: () => boolean, setRestored: (entries: readonly ConversationTranscriptEntry[]) => void): void {
+  const read = workbench.readConversationHistory?.bind(workbench);
+  if (read === undefined) return;
+  void read(sessionId).then((snapshot) => {
+    if (live() && snapshot.messages.length > 0) setRestored(snapshot.messages);
+  }, () => undefined);
+}
+
+function useRestoredHistory(props: AgentBridgeHostProps, sessionId: string): readonly ConversationTranscriptEntry[] {
+  const [restored, setRestored] = useState<readonly ConversationTranscriptEntry[]>([]);
+  const workbench = props.ports.workbench;
+  const skip = props.initialUserMessage !== undefined;
+  useEffect(() => restoreEffect(workbench, sessionId, skip, setRestored), [workbench, sessionId, skip]);
+  return restored;
+}
+
+/* The hydration effect's body, factored out of the hook: the cleanup flag
+ * is what keeps a torn-down mount from writing state after unmount. */
+function restoreEffect(workbench: V4RuntimePorts["workbench"], sessionId: string, skip: boolean, setRestored: (entries: readonly ConversationTranscriptEntry[]) => void): () => void {
+  let live = true;
+  if (!skip) restoreHistory(workbench, sessionId, () => live, setRestored);
+  return () => { live = false; };
+}
+
+function useTranscript(props: AgentBridgeHostProps) {
   const { messages, append } = useMessages(props.initialUserMessage);
   const view = useSessionView(props.session);
-  const timeline = useConversation(messages, view.assistantMessages);
+  const restored = useRestoredHistory(props, view.sessionId);
+  return { view, append, timeline: useConversation(messages, view.assistantMessages, restored) };
+}
+
+function useHostComposition(props: AgentBridgeHostProps) {
+  const { state, patch } = useHostState();
+  const { view, append, timeline } = useTranscript(props);
   const [authStatus, refreshAuth] = useAuthStatus(props.ports, state.drawerOpen);
   const { onCommand } = useHostCommands(props.session, authStatus, patch);
   const callbacks = workbenchCallbacks(props, patch, onCommand, append);

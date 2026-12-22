@@ -123,6 +123,21 @@ describe("the challenge callbacks are the token store's write path", () => {
     expect(currentTurnstileToken()).toBeUndefined();
   });
 
+describe("the widget reflects the page's own theme and language", () => {
+  it("the night theme passes the dark face, and a zh document language passes zh-cn", async () => {
+    installTurnstileSdk();
+    document.documentElement.dataset.theme = "night";
+    document.documentElement.lang = "zh";
+    render(<WorkbenchChallenge authStatus={SIGNED_OUT} />);
+    await flushOnce();
+    const widget = document.querySelector("[data-theme='dark']");
+    expect(widget).not.toBeNull();
+    expect(document.querySelector("[data-language='zh-cn']")).not.toBeNull();
+    delete document.documentElement.dataset.theme;
+    document.documentElement.lang = "ja";
+  });
+});
+
   it("an expiry callback clears the token a solve just remembered", async () => {
     installTurnstileSdk();
     render(<WorkbenchChallenge authStatus={SIGNED_OUT} />);

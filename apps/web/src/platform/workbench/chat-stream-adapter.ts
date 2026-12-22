@@ -27,7 +27,7 @@ export function nextTurnId(): string {
 export type AgentStreamEvent =
   | { readonly type: "assistant"; readonly messageId: string; readonly text: string }
   | { readonly type: "stage"; readonly stage: "planning" | "curating" }
-  | { readonly type: "clarify"; readonly question: string; readonly choices: readonly { readonly id: string; readonly label: string }[] }
+  | { readonly type: "clarify"; readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }
   | { readonly type: "itinerary"; readonly pointIds: readonly string[] }
   | { readonly type: "failure"; readonly message: string };
 
@@ -104,10 +104,13 @@ function applyResponseData(state: AgentStreamState, data: unknown): void {
   if (answer.data !== undefined) applyItineraryIds(state, answer.intent, answer.data);
 }
 
-function applyClarify(state: AgentStreamState, answer: { readonly message?: string | undefined; readonly data?: { readonly reason?: string | undefined; readonly candidates?: readonly unknown[] | undefined } | undefined }): void {
+function applyClarify(state: AgentStreamState, answer: { readonly message?: string | undefined; readonly data?: { readonly reason?: string | undefined; readonly clarification_id?: number | undefined; readonly candidates?: readonly unknown[] | undefined } | undefined }): void {
   const choices = clarifyChoicesOf(answer.data?.candidates ?? []);
   const question = answer.message ?? answer.data?.reason ?? "";
-  if (choices.length >= 2 && question !== "") state.events.push({ type: "clarify", question, choices });
+  /* The clarification id rides the event so the pick can name the exact
+   * pending clarification it answers — without it the deterministic
+   * selection channel cannot match the click to the open question. */
+  if (choices.length >= 2 && question !== "") state.events.push({ type: "clarify", question, clarificationId: answer.data?.clarification_id, choices });
 }
 
 function applyItineraryIds(state: AgentStreamState, intent: string, data: Record<string, unknown>): void {

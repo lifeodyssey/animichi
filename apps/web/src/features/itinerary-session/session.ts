@@ -438,10 +438,33 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return until === undefined || this.now() > until;
   }
 
+  /* The chip click is a real turn on the native tier: the deterministic
+   * selection channel carries the pick to the fox and its answer streams
+   * back through the same transport. The synchronous contract never
+   * changes — validation and acceptance stay immediate — while the send
+   * lifecycle begins, settles and fails through the same begin/end/fail
+   * path every other turn uses. Transports without a selection channel
+   * (the v2 door, memory fakes) keep the legacy local-only behavior. */
   private answerClarification(command: Extract<ItineraryCommand, { type: "answer_clarification" }>, origin: CommandOrigin): DispatchResult {
     if (!this.hasChoice(command.choiceId)) return rejected(command, "unknown_choice");
     this.commit({});
+    void this.sendClarificationChoice(command.choiceId);
     return this.accepted(command, origin);
+  }
+
+  private settleClarificationSend(sent: boolean): void {
+    if (this.disposed) return;
+    if (sent) this.endTurn();
+    else this.commit({ turnActive: false, error: "upstream_unavailable" });
+  }
+
+  private async sendClarificationChoice(choiceId: string): Promise<void> {
+    const transport = await this.transportReady;
+    if (this.disposed || transport?.sendClarificationChoice === undefined) return;
+    if (this.view.turnActive === true) return;
+    this.beginTurn("planning");
+    const sent = await transport.sendClarificationChoice(choiceId).then(() => true, () => false);
+    this.settleClarificationSend(sent);
   }
 
   private hasChoice(choiceId: string): boolean {
