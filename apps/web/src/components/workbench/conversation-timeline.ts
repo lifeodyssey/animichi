@@ -59,11 +59,51 @@ function placeAll(assistantMessages: readonly AssistantLine[], anchors: Map<stri
   return assistantMessages.map((message) => assistantEntry(anchors, message, userCount));
 }
 
+/* The hydration race: a visitor typing while the history GET is in flight
+ * lands their own turn in the SAME snapshot the GET resolves with — the
+ * edge already persisted it. The leading live entries then duplicate the
+ * restored tail verbatim, so the overlap is stripped exactly at the seam:
+ * the longest suffix of restored rows pairwise equal (role AND text) to a
+ * prefix of the live sequence drops, and each exchange renders once. The
+ * same seam covers a reconnect replaying an assistant bubble the restored
+ * history already carried. */
+function rowMatches(row: RestoredLine | undefined, live: { role: string; text: string } | undefined): boolean {
+  return row !== undefined && live !== undefined && row.role === live.role && row.text === live.text;
+}
+
+function suffixMatchesPrefix(restored: readonly RestoredLine[], live: readonly { role: string; text: string }[], length: number): boolean {
+  for (let index = 0; index < length; index += 1) {
+    if (!rowMatches(restored[restored.length - length + index], live[index])) return false;
+  }
+  return true;
+}
+
+function overlapLength(restored: readonly RestoredLine[], live: readonly { role: string; text: string }[]): number {
+  for (let length = Math.min(restored.length, live.length); length > 0; length -= 1) {
+    if (suffixMatchesPrefix(restored, live, length)) return length;
+  }
+  return 0;
+}
+
+function stripOverlap(restored: readonly RestoredLine[], live: readonly { role: string; text: string }[]): readonly RestoredLine[] {
+  return restored.slice(0, restored.length - overlapLength(restored, live));
+}
+
+function liveSequence(userMessages: readonly WorkbenchMessage[], placed: readonly PlacedAssistant[]): readonly { role: string; text: string }[] {
+  const sequence: { role: string; text: string }[] = [...anchoredAt(placed, 0).map((item) => item.entry)];
+  userMessages.forEach((message, index) => {
+    sequence.push(message, ...anchoredAt(placed, index + 1).map((item) => item.entry));
+  });
+  sequence.push(...placed.filter((item) => item.anchor > userMessages.length).map((item) => item.entry));
+  return sequence;
+}
+
 export function conversationTimeline(
   userMessages: readonly WorkbenchMessage[], assistantMessages: readonly AssistantLine[], anchors: Map<string, number>, restored: readonly RestoredLine[] = [],
 ): readonly WorkbenchMessage[] {
   const placed = placeAll(assistantMessages, anchors, userMessages.length);
-  const timeline = prefixOf(restored, placed);
+  const deduped = stripOverlap(restored, liveSequence(userMessages, placed));
+  const timeline = prefixOf(deduped, placed);
   interleaveLive(timeline, userMessages, placed);
   return timeline;
 }

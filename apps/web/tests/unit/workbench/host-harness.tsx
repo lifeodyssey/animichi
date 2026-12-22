@@ -23,6 +23,7 @@ export interface HostHarness {
   readonly workbench: MemoryWorkbenchGateway;
   readonly ports: V4RuntimePorts;
   readonly bridge: { current: WorkbenchAgentBridge | undefined };
+  readonly unmount: () => void;
 }
 
 export async function flush(): Promise<void> {
@@ -63,8 +64,8 @@ export function renderHost(options?: MemoryWorkbenchOptions & { magicLink?: (ema
   const seed = unseeded === true ? undefined : SEED;
   const session = createItinerarySession({ sessionId: "s-1", ports, seed, deviceId: "dev-1" });
   const capture = captureBridge();
-  render(<AgentBridgeHost {...hostProps({ session, ports }, { magicLink, onBridgeReady: onBridgeReady ?? capture.ready, ...(initialUserMessage === undefined ? {} : { initialUserMessage }) })} />);
-  return { session, workbench, ports, bridge: capture };
+  const rendered = render(<AgentBridgeHost {...hostProps({ session, ports }, { magicLink, onBridgeReady: onBridgeReady ?? capture.ready, ...(initialUserMessage === undefined ? {} : { initialUserMessage }) })} />);
+  return { session, workbench, ports, bridge: capture, unmount: () => { rendered.unmount(); } };
 }
 
 export async function runBridge(bridge: { current: WorkbenchAgentBridge | undefined }, action: string, args: readonly unknown[]): Promise<Awaited<ReturnType<WorkbenchAgentBridge["act"]>>> {

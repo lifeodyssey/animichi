@@ -198,9 +198,15 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return this.rotatedDraftSessions.get(sessionId) ?? sessionId;
   }
 
-  private rotateDraftSession(sessionId: string): void {
+  /* Rotation is keyed on the lane that DIED, not on whether a rotation
+   * exists: two concurrent expiries of the same lane rotate it exactly
+   * once (the second finds its lane already superseded and does nothing),
+   * while a later expiry of the rotated lane itself rotates again — a
+   * long-lived conversation must never wedge on the first replacement. */
+  private rotateDraftSession(sessionId: string, expiredLane: string): void {
     if (this.ctx.chatMode !== "agent") return;
-    if (!this.rotatedDraftSessions.has(sessionId)) this.rotatedDraftSessions.set(sessionId, crypto.randomUUID());
+    if (this.draftSessionFor(sessionId) !== expiredLane) return;
+    this.rotatedDraftSessions.set(sessionId, crypto.randomUUID());
   }
 
   async planGuestItinerary(request: GuestItineraryRequest, sessionId?: string): Promise<ItineraryDraftPart> {
@@ -220,12 +226,40 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   }
 
   private async planSessionScoped(request: GuestItineraryRequest, sessionId: string, signal?: AbortSignal): Promise<ItineraryDraftPart> {
-    const path = sessionPath(this.draftSessionFor(sessionId), "/stream");
-    const response = await gatewayFetch(this.ctx, path, withSignal(jsonInit("POST", { request }, {}), signal));
-    if (!response.ok) throw await errorForResponse(response, `POST ${path}`);
-    const draft = await this.readPlanDraft(response, sessionId, signal);
+    const draft = await this.planOnLane(request, sessionId, this.draftSessionFor(sessionId), signal, false);
     this.lastSessionId = sessionId;
     return draft;
+  }
+
+  /* An in-band expiry inside the plan stream is a dead lane, not a dead
+   * plan: the lane rotates once and the SAME request re-plans on the fresh
+   * session — the visitor's directory handoff must never read as
+   * upstream_unavailable for a lifecycle accident the lane already healed.
+   * One retry only: a second expiry surfaces like any other refusal. */
+  private async planOnLane(request: GuestItineraryRequest, sessionId: string, lane: string, signal: AbortSignal | undefined, retried: boolean): Promise<ItineraryDraftPart> {
+    const path = sessionPath(lane, "/stream");
+    const response = await gatewayFetch(this.ctx, path, withSignal(jsonInit("POST", { request }, {}), signal));
+    if (!response.ok) throw await errorForResponse(response, `POST ${path}`);
+    return this.readOrRetry(request, response, sessionId, lane, signal, retried);
+  }
+
+  private async readOrRetry(request: GuestItineraryRequest, response: Response, sessionId: string, lane: string, signal: AbortSignal | undefined, retried: boolean): Promise<ItineraryDraftPart> {
+    try {
+      return await this.readPlanDraft(response, sessionId, signal);
+    } catch (error) {
+      return this.retryPlanAfterExpiry(error, request, sessionId, lane, signal, retried);
+    }
+  }
+
+  /* Only an agent-mode expiry heals, and exactly once: anything else is
+   * the edge's typed answer and propagates unchanged, and a second expiry
+   * on the retried lane surfaces like any other refusal — a lane that
+   * keeps dying under the same request is broken, not merely unlucky. */
+  private async retryPlanAfterExpiry(error: unknown, request: GuestItineraryRequest, sessionId: string, lane: string, signal: AbortSignal | undefined, retried: boolean): Promise<ItineraryDraftPart> {
+    if (!(error instanceof EdgeHttpError) || error.code !== "session_expired" || this.ctx.chatMode !== "agent" || retried) throw error;
+    this.rotateDraftSession(sessionId, lane);
+    if (this.draftSessionFor(sessionId) === lane) throw error;
+    return this.planOnLane(request, sessionId, this.draftSessionFor(sessionId), signal, true);
   }
 
   /* The stream plans first and errors in-band: a session_error part is the
@@ -509,10 +543,46 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * the POST and the response pump: closing the transport mid-plan stops the
    * read instead of leaking a detached pump into a closed queue. */
   private async planInto(sessionId: string, pointIds: readonly string[], signal: AbortSignal, queue: PartQueue): Promise<void> {
-    const response = await gatewayFetch(this.ctx, sessionPath(this.draftSessionFor(sessionId), "/stream"), withSignal(jsonInit("POST", { request: { pointIds: [...pointIds] } }, {}), signal));
-    if (!response.ok) { queue.push(agentFailurePart(`planning answered ${String(response.status)}`)); return; }
+    const lane = this.draftSessionFor(sessionId);
+    const expired = await this.planOnLaneInto(sessionId, lane, pointIds, signal, queue);
+    /* The retry carries the freshly rotated lane exactly once: the draft
+     * the fox already chose still lands — an expiry is a lifecycle
+     * accident, never a reason the visitor's plan silently vanishes. */
+    if (expired && this.ctx.chatMode === "agent" && this.draftSessionFor(sessionId) !== lane) {
+      await this.planOnLaneInto(sessionId, this.draftSessionFor(sessionId), pointIds, signal, queue);
+    }
+  }
+
+  /* One plan POST pumped into the queue. Returns whether the stream
+   * carried a session expiry — the caller rotates and retries, while the
+   * parts themselves still flow through acceptPart so nothing else about
+   * the lane's grammar changes. */
+  private async planOnLaneInto(sessionId: string, lane: string, pointIds: readonly string[], signal: AbortSignal, queue: PartQueue): Promise<boolean> {
+    const response = await gatewayFetch(this.ctx, sessionPath(lane, "/stream"), withSignal(jsonInit("POST", { request: { pointIds: [...pointIds] } }, {}), signal));
+    if (!response.ok) { queue.push(agentFailurePart(`planning answered ${String(response.status)}`)); return false; }
     const body = responseBody(response);
-    if (body !== null) await this.pushAll(body, signal, queue);
+    if (body === null) return false;
+    return this.pushPlanParts(body, signal, queue, sessionId, lane);
+  }
+
+  private async pushPlanParts(body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue, sessionId: string, lane: string): Promise<boolean> {
+    let expired = false;
+    for await (const part of sseParts(body, signal)) {
+      if (signal.aborted) return expired;
+      if (part.type === "session_error" && part.code === "session_expired") expired = this.expiredDuring(sessionId, lane);
+      else this.acceptPart(part, queue, sessionId);
+    }
+    return expired;
+  }
+
+  /* The expiry marker inside a plan stream: rotate for the retry, and the
+   * terminal part itself never reaches the conversation — the retried
+   * plan's draft is the only answer the visitor should see. There is no
+   * v2 path here: plan streams only ever run on the agent lane, where the
+   * turn-lane `send` dispatch guarantees the mode. */
+  private expiredDuring(sessionId: string, lane: string): boolean {
+    this.rotateDraftSession(sessionId, lane);
+    return true;
   }
 
   private async postMessage(sessionId: string, text: string, signal: AbortSignal): Promise<Response> {
@@ -553,7 +623,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * rides, turning a dead draft into a dead conversation. */
   private expireLane(queue: PartQueue, sessionId: string | undefined): void {
     if (this.ctx.chatMode === "agent") {
-      if (sessionId !== undefined) this.rotateDraftSession(sessionId);
+      if (sessionId !== undefined) this.rotateDraftSession(sessionId, this.draftSessionFor(sessionId));
       return;
     }
     queue.push({ type: "session_error", code: "session_expired", message: "the draft session expired", retryable: false });

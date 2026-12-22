@@ -72,8 +72,7 @@ describe("the malformed shapes", () => {
     const data = { intent: "clarify", message: "?", data: { candidates } };
     const events = eventsOf({ type: "data-response", id: "response", data });
     const clarify = events.find((event) => (event as { type: string }).type === "clarify");
-    if (clarify !== undefined && (clarify as { type: string }).type === "clarify") {
-      expect((clarify as { choices: readonly unknown[] }).choices).toHaveLength(6);
-    }
+    expect(clarify).toMatchObject({ type: "clarify" });
+    expect((clarify as { choices: readonly unknown[] }).choices).toHaveLength(6);
   });
 });

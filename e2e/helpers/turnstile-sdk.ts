@@ -10,6 +10,9 @@ import type { Page } from "@playwright/test";
 export async function stubTurnstileSdk(page: Page): Promise<void> {
   await page.route("https://challenges.cloudflare.com/**", (route) => route.fulfill({
     contentType: "application/javascript",
-    body: "window.turnstile = { render: (el, options) => { setTimeout(() => options.callback('e2e-turnstile-token'), 0); return 'e2e-widget'; }, reset: () => {}, remove: () => {} };",
+    /* The solve is recorded on the page: the vendor callback IS the proof
+     * the widget armed and answered, and tests wait on that fact instead
+     * of racing the binding the solve itself tears down. */
+    body: "window.turnstile = { render: (el, options) => { const inner = options.callback; options.callback = (token) => { window.__e2eTurnstileSolved = true; inner(token); }; setTimeout(() => options.callback('e2e-turnstile-token'), 0); return 'e2e-widget'; }, reset: () => {}, remove: () => {} };",
   }));
 }

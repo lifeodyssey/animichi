@@ -123,6 +123,16 @@ describe("the challenge callbacks are the token store's write path", () => {
     expect(currentTurnstileToken()).toBeUndefined();
   });
 
+  it("an expiry callback clears the token a solve just remembered", async () => {
+    installTurnstileSdk();
+    render(<WorkbenchChallenge authStatus={SIGNED_OUT} />);
+    await waitFor(() => { expect(window.onAnimichiTurnstile).toBeTypeOf("function"); });
+    act(() => { window.onAnimichiTurnstile?.("solved-token"); });
+    act(() => { window.onAnimichiTurnstileExpired?.(); });
+    expect(currentTurnstileToken()).toBeUndefined();
+  });
+});
+
 describe("the widget reflects the page's own theme and language", () => {
   it("the night theme passes the dark face, and a zh document language passes zh-cn", async () => {
     installTurnstileSdk();
@@ -135,15 +145,5 @@ describe("the widget reflects the page's own theme and language", () => {
     expect(document.querySelector("[data-language='zh-cn']")).not.toBeNull();
     delete document.documentElement.dataset.theme;
     document.documentElement.lang = "ja";
-  });
-});
-
-  it("an expiry callback clears the token a solve just remembered", async () => {
-    installTurnstileSdk();
-    render(<WorkbenchChallenge authStatus={SIGNED_OUT} />);
-    await waitFor(() => { expect(window.onAnimichiTurnstile).toBeTypeOf("function"); });
-    act(() => { window.onAnimichiTurnstile?.("solved-token"); });
-    act(() => { window.onAnimichiTurnstileExpired?.(); });
-    expect(currentTurnstileToken()).toBeUndefined();
   });
 });

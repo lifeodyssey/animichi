@@ -11,7 +11,7 @@
  * the `/v1/*` bodies (`workers/api/src/gateway/agent-turn-responses.ts`,
  * fed by `workers/api/src/agent/`). Consumers import these zod models from
  * `@animichi/contract` directly (`apps/web/src/features/chat/byok-probe.ts`,
- * `apps/web/src/features/chat/selection/candidate-pick.ts`) — one shared
+ * `apps/web/src/platform/workbench/candidate-pick.ts`) — one shared
  * declaration, no generated models and no handwritten wire mirrors. (The
  * FastAPI container that used to publish these shapes and the Python models
  * generated from them were retired in #1605/#1607.) Future capability cards

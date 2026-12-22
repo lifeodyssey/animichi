@@ -90,6 +90,15 @@ const HISTORY = {
   run: null,
 };
 
+
+/* One microtask flush per pending promise hop — the deterministic stand-in
+ * for wall-clock waits: the stream pump, the send chain and the queue
+ * handoff are all microtask-bound at fixed depth per chunk, so a generous
+ * fixed count always outlasts them without touching a real clock. */
+async function flushMicrotasks(times = 50): Promise<void> {
+  for (let index = 0; index < times; index += 1) await Promise.resolve();
+}
+
 describe("the native transcript hydration", () => {
   it("reads persisted rows as renderable bubbles with zero chat POSTs", async () => {
     const requests: Request[] = [];
@@ -165,7 +174,7 @@ describe("the expired draft lane rotation", () => {
     const transport = await gateway.openSessionStream(SESSION);
     /* The expiry part must never reach the queue: waiting on it would hang,
      * so the proof is that a send STILL round-trips after the replay died. */
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await flushMicrotasks();
     await transport.send("Wednesday follow-up");
     const parts = await collect(transport.parts, 1);
     transport.close();
@@ -181,7 +190,7 @@ describe("the expired draft lane rotation", () => {
       replayChunks: [{ type: "session_error", code: "session_expired", message: "expired", retryable: false }],
     }, requests);
     const transport = await gateway.openSessionStream(SESSION);
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await flushMicrotasks();
     transport.close();
     await gateway.planGuestItinerary({ pointIds: ["a", "b"] }, SESSION).catch(() => undefined);
     const planPost = requests.find((request) => request.method === "POST" && request.url.includes("/v1/v2/sessions/"));

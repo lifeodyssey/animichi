@@ -29,6 +29,18 @@ export async function stubTurnstileEntry(page: Page): Promise<void> {
  *  which is what lets these drivers assert the product's behaviour instead of
  *  exempting themselves from it with `bypassCSP`. */
 export async function solveTurnstileEntry(page: Page, token = "e2e-entry-token"): Promise<void> {
-  await page.waitForFunction(() => typeof (globalThis as TurnstileHost).onAnimichiTurnstile === "function");
+  /* The stubbed widget solves itself the moment it renders — exactly what
+   * the real interaction-only verdict does — so the manual drive races the
+   * auto-solve: a fast mount unbinds the callback before any fixed wait
+   * could reach it. The solved state is therefore both accepted endings:
+   * the binding still up (drive it) or the widget mounted AND torn down
+   * already (the auto-solve beat us here, and the token the send waits on
+   * is the same one either path writes). A challenge that never arms at
+   * all still fails the wait, which is the only misuse this guards. */
+  interface ProbeHost extends TurnstileHost { __e2eTurnstileSolved?: boolean }
+  await page.waitForFunction(() => {
+    const host = globalThis as ProbeHost;
+    return typeof host.onAnimichiTurnstile === "function" || host.__e2eTurnstileSolved === true;
+  });
   await page.evaluate((value) => { (globalThis as TurnstileHost).onAnimichiTurnstile?.(value); }, token);
 }

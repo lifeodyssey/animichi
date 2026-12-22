@@ -82,19 +82,20 @@ describe("the turnstile refusal ladder burns the held token", () => {
   });
 });
 
-/* The queue never self-closes on an empty stream, so silence is asserted
- * as it truly is: within the pump window NOTHING materializes, where a
- * fabricated part would have surfaced in tens of milliseconds. */
-async function nothingMaterializes(parts: AsyncIterable<SessionStreamPartV2>, windowMs = 60): Promise<readonly SessionStreamPartV2[]> {
-  const iterator = parts[Symbol.asyncIterator]();
+/* Closing the lane is the deterministic end of the drain: everything the
+ * pump wrote BEFORE close is buffered in the queue and surfaces here,
+ * everything after close cannot. No clock governs what was seen. */
+async function drainUntilClose(parts: AsyncIterable<SessionStreamPartV2>): Promise<readonly SessionStreamPartV2[]> {
   const seen: SessionStreamPartV2[] = [];
-  const pull = async (): Promise<void> => {
-    const next = await iterator.next();
-    if (!next.done) { seen.push(next.value); return pull(); }
-    return undefined;
-  };
-  await Promise.race([pull(), new Promise((resolve) => { setTimeout(resolve, windowMs); })]);
+  for await (const part of parts) seen.push(part);
   return seen.filter((part) => part.type !== "fox_stage");
+}
+
+/* One microtask flush per pending promise hop — the deterministic stand-in
+ * for "let the pump catch up": the send chain, the stream pump and the
+ * queue handoff are all microtask-bound, never clock-bound. */
+async function flushMicrotasks(times = 20): Promise<void> {
+  for (let index = 0; index < times; index += 1) await Promise.resolve();
 }
 
 describe("the malformed-frame silence", () => {
@@ -105,19 +106,21 @@ describe("the malformed-frame silence", () => {
     );
     const gateway = gatewayOver(baseline(() => Promise.resolve(malformed)));
     const transport = await gateway.openSessionStream(SESSION);
+    const draining = drainUntilClose(transport.parts);
     await transport.send("hi");
-    const seen = await nothingMaterializes(transport.parts);
+    await flushMicrotasks();
     transport.close();
-    expect(seen).toEqual([]);
+    expect(await draining).toEqual([]);
   });
 
   it("a stream with no body at all never pumps anything", async () => {
     const gateway = gatewayOver(baseline(() => Promise.resolve(new Response(null, { status: 200 }))));
     const transport = await gateway.openSessionStream(SESSION);
+    const draining = drainUntilClose(transport.parts);
     await transport.send("hi");
-    const seen = await nothingMaterializes(transport.parts);
+    await flushMicrotasks();
     transport.close();
-    expect(seen).toEqual([]);
+    expect(await draining).toEqual([]);
   });
 });
 
@@ -134,13 +137,15 @@ describe("the mid-stream abort", () => {
     });
     const gateway = gatewayOver(baseline(() => Promise.resolve(new Response(stream, { status: 200 }))));
     const transport = await gateway.openSessionStream(SESSION);
+    const draining = drainUntilClose(transport.parts);
     void transport.send("hi");
-    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    await flushMicrotasks();
     write?.({ type: "text-delta", id: "response", delta: "first" });
-    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    await flushMicrotasks();
     transport.close();
     write?.({ type: "text-delta", id: "response", delta: " second" });
-    const seen = await nothingMaterializes(transport.parts, 80);
+    await flushMicrotasks();
+    const seen = await draining;
     const assistant = seen.filter((part) => part.type === "assistant_message").map((part) => "text" in part ? part.text : "");
     expect(assistant.some((text) => text.includes("second"))).toBe(false);
     expect(assistant.some((text) => text.includes("first"))).toBe(true);

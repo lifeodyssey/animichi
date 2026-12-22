@@ -57,6 +57,15 @@ async function chipsReady(session: { snapshot: () => { microBlocks: readonly unk
   await vi.waitFor(() => { expect(session.snapshot().microBlocks).toHaveLength(1); });
 }
 
+
+/* The pick's fire-and-forget send chain is microtask-bound end to end —
+ * the transport handoff, the begin/commit writes and the settle all run
+ * inside promise continuations, so a fixed flush outlasts them without
+ * touching a wall clock. */
+async function flushMicrotasks(times = 50): Promise<void> {
+  for (let index = 0; index < times; index += 1) await Promise.resolve();
+}
+
 describe("the chip click rides the selection channel", () => {
   it("a successful pick marks the turn, sends the choice and settles cleanly", async () => {
     const choices: string[] = [];
@@ -86,7 +95,7 @@ describe("the chip click rides the selection channel", () => {
     const { session } = clarifyingSession({});
     await chipsReady(session);
     expect(session.act({ type: "answer_clarification", choiceId: "sat" }, USER).type).toBe("accepted");
-    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    await flushMicrotasks();
     expect(session.snapshot().turnActive).not.toBe(true);
     expect(session.snapshot().error).toBeUndefined();
     session.dispose();
@@ -107,7 +116,7 @@ describe("the pick's in-flight and disposal edges", () => {
     void session.sendMessage("still busy", USER);
     await vi.waitFor(() => { expect(session.snapshot().turnActive).toBe(true); });
     expect(session.act({ type: "answer_clarification", choiceId: "sat" }, USER).type).toBe("accepted");
-    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    await flushMicrotasks();
     expect(choices).toEqual([]);
     session.dispose();
   });
@@ -125,7 +134,7 @@ describe("the pick's in-flight and disposal edges", () => {
     const revision = session.snapshot().revision;
     session.dispose();
     release();
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
+    await flushMicrotasks();
     expect(session.snapshot().revision).toBe(revision);
   });
 });

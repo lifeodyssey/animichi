@@ -16,28 +16,19 @@
  *   for the magic-link claim; a signed-in save dispatches directly.
  */
 
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import BridgeModule from "./bridge-module";
 import type { CommandOrigin, ItineraryCommand, ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { useItinerarySession } from "../../features/itinerary-session/use-itinerary-session";
 import type { AuthStatusView, ConversationTranscriptEntry, V4RuntimePorts } from "../../platform/ports";
 import { ChatWorkbench, type WorkbenchPane } from "./ChatWorkbench";
 import { conversationTimeline } from "./conversation-timeline";
+import { useRestoredHistory } from "./use-restored-history";
+import { HostDrawer } from "./host-drawer";
 import { WorkbenchChallenge } from "./WorkbenchChallenge";
 import type { GuidanceKey, WorkbenchCopy } from "./workbench-copy";
-import { deferredAuthLabelsFor } from "./workbench-copy";
 import type { WorkbenchMessage } from "./ChatTranscript";
 import type { WorkbenchAgentBridge } from "./bridge-module";
-
-/* The deferred-auth drawer loads strictly on demand — a guest who never
- * taps Save never pays for it. The agent bridge is NOT split out: it mounts
- * with the workbench on every visit anyway (a lazy boundary here only added
- * a post-mount waterfall for bytes the visitor always downloads), so it
- * ships inside the budgeted `chat-*.js` entry where its cost is measured. */
-const LazyDeferredAuthDrawer = lazy(async () => {
-  const module = await import("../../features/deferred-auth/DeferredAuthDrawer");
-  return { default: module.DeferredAuthDrawer };
-});
 
 export type AgentBridgeHostProps = Readonly<{
   copy: WorkbenchCopy;
@@ -221,85 +212,15 @@ function workbenchProps(props: AgentBridgeHostProps, view: ItinerarySessionView,
   };
 }
 
-/* The draft claim belongs to the DEVICE that built the guest draft, not the
- * conversation session: the edge keys the claim on the device identity. */
-function claimAndRefresh(props: AgentBridgeHostProps, refreshAuth: () => void): () => Promise<void> {
-  return async () => {
-    await props.ports.workbench.claimGuestDraft(props.session.deviceId);
-    refreshAuth();
-  };
-}
-
-function drawerProps(props: AgentBridgeHostProps, authStatus: AuthStatusView, drawerOpen: boolean, patch: PatchHost, refreshAuth: () => void) {
-  return {
-    open: drawerOpen, routeTitle: props.copy.saveTitleDefault, authStatus, onSendMagicLink: props.magicLink,
-    labels: drawerLabelsOf(props.copy),
-    onOpenChange: (open: boolean) => { patch({ drawerOpen: open }); },
-    onClaimGuestDraft: claimAndRefresh(props, refreshAuth),
-  };
-}
-
-function drawerLabelsOf(copy: WorkbenchCopy) {
-  return deferredAuthLabelsFor(copy.locale);
-}
-
-/* The drawer stays mounted once it has opened (its close animation and
- * internal field state belong to one continuous save flow), but it never
- * loads for a visitor who never taps Save. */
-function useEverOpened(drawerOpen: boolean): boolean {
-  const [everOpened, setEverOpened] = useState(drawerOpen);
-  useEffect(() => { if (drawerOpen) setEverOpened(true); }, [drawerOpen]);
-  return everOpened;
-}
-
-function HostDrawer({ props, authStatus, drawerOpen, patch, refreshAuth }: Readonly<{ props: AgentBridgeHostProps; authStatus: AuthStatusView; drawerOpen: boolean; patch: PatchHost; refreshAuth: () => void }>) {
-  const everOpened = useEverOpened(drawerOpen);
-  if (!everOpened) return null;
-  return (
-    <Suspense fallback={null}>
-      <LazyDeferredAuthDrawer {...drawerProps(props, authStatus, drawerOpen, patch, refreshAuth)} />
-    </Suspense>
-  );
-}
-
 /* The bridge's null value is an honest deselection: no point is selected. */
 function selectPoint(patch: PatchHost): (pointId: string | null) => void {
   return (pointId) => { patch({ selectedPointId: pointId }); };
 }
 
-/* The reload hydration: the native conversation persists server-side, so a
- * resumed session's transcript is read once on mount and never re-read —
- * it is the past, immutable. Reading it fires zero chat POSTs, and the
- * handoff-entry case skips it because that mount's conversation starts
- * with the handoff question, not with history. */
-function restoreHistory(workbench: V4RuntimePorts["workbench"], sessionId: string, live: () => boolean, setRestored: (entries: readonly ConversationTranscriptEntry[]) => void): void {
-  const read = workbench.readConversationHistory?.bind(workbench);
-  if (read === undefined) return;
-  void read(sessionId).then((snapshot) => {
-    if (live() && snapshot.messages.length > 0) setRestored(snapshot.messages);
-  }, () => undefined);
-}
-
-function useRestoredHistory(props: AgentBridgeHostProps, sessionId: string): readonly ConversationTranscriptEntry[] {
-  const [restored, setRestored] = useState<readonly ConversationTranscriptEntry[]>([]);
-  const workbench = props.ports.workbench;
-  const skip = props.initialUserMessage !== undefined;
-  useEffect(() => restoreEffect(workbench, sessionId, skip, setRestored), [workbench, sessionId, skip]);
-  return restored;
-}
-
-/* The hydration effect's body, factored out of the hook: the cleanup flag
- * is what keeps a torn-down mount from writing state after unmount. */
-function restoreEffect(workbench: V4RuntimePorts["workbench"], sessionId: string, skip: boolean, setRestored: (entries: readonly ConversationTranscriptEntry[]) => void): () => void {
-  let live = true;
-  if (!skip) restoreHistory(workbench, sessionId, () => live, setRestored);
-  return () => { live = false; };
-}
-
 function useTranscript(props: AgentBridgeHostProps) {
   const { messages, append } = useMessages(props.initialUserMessage);
   const view = useSessionView(props.session);
-  const restored = useRestoredHistory(props, view.sessionId);
+  const restored = useRestoredHistory(props.ports.workbench, view.sessionId, props.initialUserMessage !== undefined);
   return { view, append, timeline: useConversation(messages, view.assistantMessages, restored) };
 }
 

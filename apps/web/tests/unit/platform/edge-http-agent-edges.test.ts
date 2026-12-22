@@ -42,6 +42,15 @@ async function drain(parts: AsyncIterable<SessionStreamPartV2>, count: number): 
   return seen;
 }
 
+
+/* One microtask flush per pending promise hop — the deterministic stand-in
+ * for wall-clock waits: the stream pump, the send chain and the queue
+ * handoff are all microtask-bound at fixed depth per chunk, so a generous
+ * fixed count always outlasts them without touching a real clock. */
+async function flushMicrotasks(times = 50): Promise<void> {
+  for (let index = 0; index < times; index += 1) await Promise.resolve();
+}
+
 describe("the transcript read's failure shapes", () => {
   it("a non-404 refusal throws the typed edge error", async () => {
     const gateway = gatewayOver(() => Promise.resolve(Response.json({ error: { code: "forbidden" } }, { status: 403 })), {});
@@ -76,7 +85,7 @@ describe("the reconnect's degraded shapes", () => {
       return Promise.resolve(sseStream([]));
     }, {});
     const transport = await gateway.openSessionStream(SESSION);
-    await new Promise((resolve) => { setTimeout(resolve, 30); });
+    await flushMicrotasks();
     transport.close();
   });
 
@@ -110,24 +119,5 @@ describe("the selection channel's refusal shape", () => {
     const parts = await drain(transport.parts, 1);
     transport.close();
     expect(parts[0]).toMatchObject({ type: "session_error", retryable: true });
-  });
-});
-
-describe("the draft lane rotates exactly once per expiry", () => {
-  it("a second expiry of the same session keeps the first rotation instead of churning lanes", async () => {
-    const paths: string[] = [];
-    const gateway = gatewayOver((input) => {
-      const url = new URL(typeof input === "string" ? input : input instanceof URL ? input.href : input.url);
-      paths.push(url.pathname);
-      if (url.pathname === "/v1/chat") return Promise.resolve(sseStream([]));
-      if (url.pathname.endsWith("/messages")) return Promise.resolve(Response.json({ error: {} }, { status: 404 }));
-      return Promise.resolve(sseStream([{ type: "session_error", code: "session_expired", message: "expired", retryable: false }]));
-    }, {});
-    const first = await gateway.openSessionStream(SESSION);
-    await new Promise((resolve) => { setTimeout(resolve, 20); });
-    first.close();
-    await gateway.planGuestItinerary({ pointIds: ["a"] }, SESSION).catch(() => undefined);
-    const lanes = paths.filter((path) => path.includes("/v1/v2/sessions/") && !path.includes(SESSION));
-    expect(new Set(lanes.map((lane) => lane.split("/")[4])).size).toBeLessThanOrEqual(1);
   });
 });
