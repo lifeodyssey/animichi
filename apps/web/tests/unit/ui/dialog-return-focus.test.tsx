@@ -10,7 +10,7 @@
  */
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { Dialog } from "../../../src/components/ui/Dialog";
 
@@ -73,6 +73,33 @@ function pinMetric(name: "scrollHeight" | "clientHeight" | "scrollTop", value: n
     Object.defineProperty(Element.prototype, name, real);
   };
 }
+
+describe("Dialog scroll observer", () => {
+  it("keeps one ResizeObserver and observation set across re-renders", async () => {
+    let constructed = 0;
+    let observed = 0;
+    let disconnected = 0;
+    class CountingObserver {
+      constructor() { constructed += 1; }
+      observe(): void { observed += 1; }
+      unobserve(): void { /* noop */ }
+      disconnect(): void { disconnected += 1; }
+    }
+    vi.stubGlobal("ResizeObserver", CountingObserver);
+    try {
+      const { rerender } = render(<Dialog open onOpenChange={() => undefined} title="設定">本文</Dialog>);
+      await screen.findByRole("dialog");
+      const firstObserved = observed;
+      rerender(<Dialog open onOpenChange={() => undefined} title="設定">更新した本文</Dialog>);
+      await screen.findByText("更新した本文");
+      expect(constructed).toBe(1);
+      expect(observed).toBe(firstObserved);
+      expect(disconnected).toBe(0);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
 
 describe("Dialog scroll fade", () => {
   it("an overflowing body scrolled to its bottom drops the fade mask but keeps the tail", async () => {

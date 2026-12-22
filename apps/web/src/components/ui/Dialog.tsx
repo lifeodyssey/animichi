@@ -219,23 +219,29 @@ function focusedOpenerOf(doc: Document): HTMLElement | null {
   return active instanceof HTMLElement && active !== doc.body ? active : null;
 }
 
-/** The merged ref the scrollport needs: the overflow observer's probe and
- * the initial-focus target are the same element. */
-function mergeScrollRef(scrollport: ReturnType<typeof useOverflowing>, scrollRef: React.RefObject<HTMLDivElement | null>): (node: HTMLDivElement | null) => void {
-  return (node) => { scrollport.ref(node); scrollRef.current = node; };
-}
-
 type ScrollViewportProps = Readonly<{ scrollport: ReturnType<typeof useOverflowing>; opener: React.RefObject<HTMLElement | null>; children: ReactNode }>;
 
-function ScrollViewport({ scrollport, opener, children }: ScrollViewportProps) {
+/** One callback ref for the scrollport's lifetime: memoized over the stable
+ * observer ref so a parent re-render never detaches/reattaches the node and
+ * rebuilds the ResizeObserver + scroll listener in `observeOverflow`. */
+function useScrollportAttach(observerRef: (node: HTMLDivElement | null) => void): Readonly<{ attach: (node: HTMLDivElement | null) => void; scrollRef: React.RefObject<HTMLDivElement | null> }> {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    observerRef(node);
+    scrollRef.current = node;
+  }, [observerRef, scrollRef]);
+  return { attach, scrollRef };
+}
+
+function ScrollViewport({ scrollport, opener, children }: ScrollViewportProps) {
+  const { attach, scrollRef } = useScrollportAttach(scrollport.ref);
   useIsoLayoutEffect(() => {
     const node = scrollRef.current;
     if (node === null) return;
     opener.current = focusedOpenerOf(node.ownerDocument);
     node.focus({ preventScroll: true });
-  }, [opener]);
-  return <div ref={mergeScrollRef(scrollport, scrollRef)} tabIndex={-1} className={scrollportClassOf(scrollport.fade)}>{children}</div>;
+  }, [opener, scrollRef]);
+  return <div ref={attach} tabIndex={-1} className={scrollportClassOf(scrollport.fade)}>{children}</div>;
 }
 
 export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, footer, children }: DialogProps) {

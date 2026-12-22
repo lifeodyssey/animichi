@@ -40,11 +40,12 @@ function usePreviewSubmit(email: string, setValidation: (next: ValidationKey | n
 }
 
 function usePreviewForm(phase: LoginPhase, initialEmail: string, onSend: (() => void) | undefined): MagicLinkForm {
+  const [currentPhase, setCurrentPhase] = useState(phase);
   const [email, setEmail] = useState(initialEmail);
   const [validation, setValidation] = useState<ValidationKey | null>(null);
-  const sentEmail = phase === "sent" || phase === "resending" || phase === "resend-failed" ? email : null;
-  const editEmail = useCallback(() => undefined, []);
-  return { email, status: statusOf(phase), validation, sentEmail, setEmail, onSubmit: usePreviewSubmit(email, setValidation, onSend), editEmail };
+  const sentEmail = currentPhase === "sent" || currentPhase === "resending" || currentPhase === "resend-failed" ? email : null;
+  const editEmail = useCallback(() => { setCurrentPhase("ready"); setValidation(null); }, []);
+  return { email, status: statusOf(currentPhase), validation, sentEmail, setEmail, onSubmit: usePreviewSubmit(email, setValidation, onSend), editEmail };
 }
 
 /** The dialog frame with the controlled form inside, optionally starting

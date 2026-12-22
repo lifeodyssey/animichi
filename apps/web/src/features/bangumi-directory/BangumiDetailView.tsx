@@ -128,7 +128,9 @@ type DetailHeading = Readonly<{ text: string; lang: "ja" | undefined; subtitle: 
  * Japanese original as the headline. */
 function headingOf(locale: DirectoryLocale, workTitle: string | undefined, workTitleCn: string | undefined, bangumiId: string): DetailHeading {
   const zhTitle = locale === "zh" && workTitleCn !== undefined && workTitleCn !== "" ? workTitleCn : undefined;
-  if (zhTitle === undefined) return { text: workTitle ?? bangumiId, lang: "ja", subtitle: undefined };
+  if (zhTitle === undefined) {
+    return { text: workTitle ?? bangumiId, lang: workTitle === undefined ? undefined : "ja", subtitle: undefined };
+  }
   return { text: zhTitle, lang: undefined, subtitle: workTitle === undefined || workTitle === zhTitle ? undefined : workTitle };
 }
 

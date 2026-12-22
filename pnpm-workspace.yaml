@@ -130,7 +130,7 @@ overrides:
   ws: ">=8.23.0"
   qs: ">=6.16.1"
   fast-uri: ">=4.2.3"
-  hono: ">=4.13.16"
+  hono: ">=4.13.26 <5"
   esbuild: "0.28.2"
   "@vitest/expect": "^4.1.12"
   "@vitest/spy": "^4.1.12"
@@ -184,6 +184,11 @@ overrides:
   # 8.1.1 is the fixed release for GHSA-wp8c-jm64-5g84; `<9` keeps this
   # advisory-only change on the parse5 8.x line its parents declare.
   parse5: ">=8.1.1 <9"
+  # 4.1.0 fixes the domutils advisories (GHSA-42h4-gpjh-8xhf and siblings);
+  # `<5` stays on the domutils 4.x line.
+  domutils: ">=4.1.0 <5"
+  # 1.53.1 fixes GHSA-mc5p-3gj7-h877; `<2` stays on the es-toolkit 1.x line.
+  es-toolkit: ">=1.53.1 <2"
   # 6.3.2 and 7.8.6 are the fixed releases for GHSA-rfgr-cjwv-66j6; each floor
   # stays on the major line its parent declares, so the two 6.x consumers resolve
   # 6.3.2 and every 7.x consumer resolves 7.8.6.

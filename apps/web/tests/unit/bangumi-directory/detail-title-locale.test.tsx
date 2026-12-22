@@ -57,4 +57,11 @@ describe("BangumiDetailView work title by locale (C2)", () => {
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("響け！ユーフォニアム");
     expect(screen.queryByText("響け！ユーフォニアム", { selector: "p" })).toBeNull();
   });
+
+  it("renders a bare bangumiId fallback without a lang attribute", () => {
+    renderFor("ja", { workTitle: undefined });
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading.textContent).toBe("12345");
+    expect(heading.getAttribute("lang")).toBeNull();
+  });
 });
