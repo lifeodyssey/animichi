@@ -239,7 +239,17 @@ function useTranscript(props: AgentBridgeHostProps) {
   const anchors = useRef(new Map<string, number>()).current;
   const liveEntries = useLiveEntries(messages, view.assistantMessages, anchors);
   const restored = useRestoredHistory(props.ports.workbench, view.sessionId, props.initialUserMessage !== undefined, liveEntries);
-  return { view, append, timeline: useConversation(messages, view.assistantMessages, restored, anchors) };
+  useRestoredClarification(props.session, restored.pendingClarification);
+  return { view, append, timeline: useConversation(messages, view.assistantMessages, restored.entries, anchors) };
+}
+
+/* The reloaded session re-arms exactly the clarification the server still
+ * holds open — never an older one: the snapshot carries only the server's
+ * verdict, so absence renders every historical question read-only. */
+function useRestoredClarification(session: ItinerarySession, pending: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] } | undefined): void {
+  useEffect(() => {
+    if (pending !== undefined) session.restoreClarification(pending);
+  }, [session, pending]);
 }
 
 function useHostComposition(props: AgentBridgeHostProps) {

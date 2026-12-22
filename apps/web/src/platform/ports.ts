@@ -63,7 +63,7 @@ export interface SessionStreamTransport {
    * the pending clarification's revision, and the fox's answer streams back
    * into this same transport. Optional because the v2 door has no selection
    * channel — memory fakes and v2 callers never implement it. */
-  sendClarificationChoice?(choiceId: string): Promise<void>;
+  sendClarificationChoice?(choiceId: string, clarificationId?: number): Promise<void>;
   /** Close the transport; the iterable terminates on the next tick. */
   close(): void;
 }
@@ -75,12 +75,24 @@ export interface ConversationTranscriptEntry {
   readonly text: string;
 }
 
+/** The one clarification the server says is still open for the resumed
+ * conversation, reduced to exactly what a reloaded chip row needs: its
+ * question, the choices it offered, and the revision a pick must name. */
+export interface PendingClarificationView {
+  readonly question: string;
+  readonly clarificationId: number | undefined;
+  readonly choices: readonly { readonly id: string; readonly label: string }[];
+}
+
 /** What a resumed session's persisted conversation carries: the transcript
  * rows in order, plus the id of a run still in flight (so the transport can
- * reconnect its stream instead of starting a new turn). */
+ * reconnect its stream instead of starting a new turn), plus the pending
+ * clarification the server still considers open — the ONLY warrant a
+ * reloaded chip row may be clickable under. */
 export interface ConversationHistorySnapshot {
   readonly messages: readonly ConversationTranscriptEntry[];
   readonly activeRunId?: string;
+  readonly pendingClarification?: PendingClarificationView;
 }
 
 /** Neon Auth state, deferred until the browser answers it. */

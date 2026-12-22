@@ -16,10 +16,11 @@ const VALID_WEATHER = { kind: "WeatherRouteCompare", firstLabel: "日曜", first
 const VALID_TRANSIT = { kind: "TransitWalkStrip", transitMinutes: 40, walkMinutes: 12 } as const;
 const VALID_CLARIFY = { kind: "ClarifyChoiceChips", question: "どちら？", choices: [{ id: "a", label: "神社" }, { id: "b", label: "川沿い" }] } as const;
 const VALID_HOURS = { kind: "PointHoursNotice", pointId: "p1", state: "closing_soon", detail: "16:30 最終入場" } as const;
+const VALID_RESULTS = { kind: "SearchResultPoints", points: [{ id: "p1", name: "平等院" }] } as const;
 
 describe("MicroBlockSchema boundary", () => {
-  it("accepts one payload of each of the four kinds", () => {
-    for (const block of [VALID_WEATHER, VALID_TRANSIT, VALID_CLARIFY, VALID_HOURS]) {
+  it("accepts one payload of each of the five kinds", () => {
+    for (const block of [VALID_WEATHER, VALID_TRANSIT, VALID_CLARIFY, VALID_HOURS, VALID_RESULTS]) {
       expect(MicroBlockSchema.safeParse(block).success).toBe(true);
     }
   });
@@ -54,8 +55,19 @@ describe("microBlockSpecOf", () => {
     expect(spec.elements["micro-block"]?.props).not.toHaveProperty("kind");
   });
 
-  it("produces catalog-valid specs for all four kinds", () => {
-    for (const block of [VALID_WEATHER, VALID_TRANSIT, VALID_CLARIFY, VALID_HOURS]) {
+  it("the clarification revision rides the spec props when present and stays absent when not", () => {
+    const withId = MicroBlockSchema.parse({ ...VALID_CLARIFY, clarificationId: 7 });
+    expect(microBlockSpecOf(withId).elements["micro-block"]?.props).toMatchObject({ clarificationId: 7 });
+    const without = MicroBlockSchema.parse(VALID_CLARIFY);
+    expect(microBlockSpecOf(without).elements["micro-block"]?.props).not.toHaveProperty("clarificationId");
+  });
+
+  it("rejects a search-results row with an empty points array", () => {
+    expect(MicroBlockSchema.safeParse({ kind: "SearchResultPoints", points: [] }).success).toBe(false);
+  });
+
+  it("produces catalog-valid specs for all five kinds", () => {
+    for (const block of [VALID_WEATHER, VALID_TRANSIT, VALID_CLARIFY, VALID_HOURS, VALID_RESULTS]) {
       expect(validateMicroBlockSpec(microBlockSpecOf(MicroBlockSchema.parse(block)))).toBe(true);
     }
   });

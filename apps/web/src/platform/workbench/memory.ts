@@ -48,6 +48,7 @@ export interface MemoryWorkbenchGateway extends WorkbenchGatewayPort {
   readonly claimedDevices: string[];
   readonly outboxBatches: CheckInOutboxBatchRequest[];
   readonly savedRoutes: SavedRouteSummary[];
+  readonly plannedPointIds: string[][];
 }
 
 /** Create one isolated in-memory workbench gateway. */
@@ -83,7 +84,12 @@ class MemoryWorkbenchGatewayImpl implements MemoryWorkbenchGateway {
     if (this.configuredDraft !== undefined) this.drafts.set(this.configuredDraft.draftId, this.configuredDraft);
   }
 
+  /* Every plan request as it arrived — the host tests read the real
+   * candidate lane through this instead of spying on internals. */
+  readonly plannedPointIds: string[][] = [];
+
   planGuestItinerary(request: GuestItineraryRequest): Promise<ItineraryDraftPart> {
+    this.plannedPointIds.push([...request.pointIds]);
     const draft = this.configuredDraft ?? defaultDraft(request, this.nextId("draft"));
     this.drafts.set(draft.draftId, draft);
     this.draftPoints.set(draft.draftId, uniquePointIds(request.pointIds));

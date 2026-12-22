@@ -7,7 +7,7 @@
  * is provable in a unit test without a single fetch.
  */
 
-import { ChatResponseDataPart } from "@animichi/contract";
+import { ChatResponseDataPart, MAX_RESULT_POINTS } from "@animichi/contract";
 import type { SessionStreamPartV2 } from "@animichi/contract";
 
 /** The `POST /v1/chat` envelope the native agent tier's chat-envelope reader accepts. */
@@ -29,6 +29,7 @@ export type AgentStreamEvent =
   | { readonly type: "stage"; readonly stage: "planning" | "curating" }
   | { readonly type: "clarify"; readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }
   | { readonly type: "itinerary"; readonly pointIds: readonly string[] }
+  | { readonly type: "results"; readonly points: readonly { readonly id: string; readonly name: string }[] }
   | { readonly type: "failure"; readonly message: string };
 
 interface AgentStreamState {
@@ -101,7 +102,30 @@ function applyResponseData(state: AgentStreamState, data: unknown): void {
     state.events.push({ type: "assistant", messageId: "response", text: answer.message });
   }
   if (answer.intent === "clarify") applyClarify(state, answer);
-  if (answer.data !== undefined) applyItineraryIds(state, answer.intent, answer.data);
+  if (answer.data !== undefined) applyAnswerData(state, answer.intent, answer.data);
+}
+
+function applyAnswerData(state: AgentStreamState, intent: string, data: Record<string, unknown>): void {
+  applyItineraryIds(state, intent, data);
+  applySearchResults(state, intent, data);
+}
+
+/* A place-selection answer carries its found spots in `results.rows`, not
+ * an itinerary: each valid row becomes a selectable Point the workbench
+ * renders by name, and malformed rows drop out one by one instead of
+ * sinking the whole answer. */
+function applySearchResults(state: AgentStreamState, intent: string, data: Record<string, unknown>): void {
+  if (intent !== "search_nearby" && intent !== "search_bangumi") return;
+  const results = isRecord(data.results) ? data.results : undefined;
+  const rows = Array.isArray(results?.rows) ? results.rows : [];
+  const points = rows.flatMap((row) => resultPointOf(row));
+  if (points.length > 0) state.events.push({ type: "results", points: points.slice(0, MAX_RESULT_POINTS) });
+}
+
+function resultPointOf(row: unknown): { id: string; name: string }[] {
+  if (!isRecord(row) || typeof row.id !== "string" || row.id === "") return [];
+  if (typeof row.name !== "string" || row.name === "") return [];
+  return [{ id: row.id, name: row.name }];
 }
 
 function applyClarify(state: AgentStreamState, answer: { readonly message?: string | undefined; readonly data?: { readonly reason?: string | undefined; readonly clarification_id?: number | undefined; readonly candidates?: readonly unknown[] | undefined } | undefined }): void {

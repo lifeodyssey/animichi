@@ -104,6 +104,10 @@ class ItinerarySessionRuntime implements ItinerarySession {
   private pendingSwap = Promise.resolve();
   private readonly confirmedAnchors = new Map<string, string>();
   private readonly swapGenerations = new Map<string, number>();
+  /* The ONE active clarification offer: only its chips may submit, and a
+   * newer offer retires it. Everything else about old questions stays —
+   * the transcript text is forever; the clickable controls are not. */
+  private activeClarification: { readonly clarificationId: number | undefined } | undefined;
 
   constructor(deps: ItinerarySessionDeps) {
     this.deps = deps; this.ports = deps.ports;
@@ -452,23 +456,45 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return this.accepted(command, origin);
   }
 
-  private settleClarificationSend(sent: boolean): void {
+  /* Settlement reads the send's outcome: success ENDS the turn and retires
+   * the answered chips (unless the stream already replaced them with a
+   * newer question); a retryable failure retains everything — the chips
+   * stay exactly where the visitor can tap them again. */
+  private settleClarificationSend(sent: boolean, clarificationId: number | undefined): void {
     if (this.disposed) return;
-    if (sent) this.endTurn();
-    else this.commit({ turnActive: false, error: "upstream_unavailable" });
+    if (!sent) { this.commit({ turnActive: false, error: "upstream_unavailable" }); return; }
+    this.retireAnsweredOffer(clarificationId);
+    this.endTurn();
+  }
+
+  private retireAnsweredOffer(clarificationId: number | undefined): void {
+    if (this.activeClarification === undefined) return;
+    if (this.activeClarification.clarificationId !== clarificationId) return;
+    this.activeClarification = undefined;
+    this.commit({ microBlocks: this.view.microBlocks.filter((block) => block.kind !== "ClarifyChoiceChips") });
   }
 
   private async sendClarificationChoice(choiceId: string): Promise<void> {
     const transport = await this.transportReady;
     if (this.disposed || transport?.sendClarificationChoice === undefined) return;
     if (this.view.turnActive === true) return;
+    const offer = this.activeOffer();
+    const clarificationId = offer?.kind === "ClarifyChoiceChips" ? offer.clarificationId : undefined;
     this.beginTurn("planning");
-    const sent = await transport.sendClarificationChoice(choiceId).then(() => true, () => false);
-    this.settleClarificationSend(sent);
+    const sent = await transport.sendClarificationChoice(choiceId, clarificationId).then(() => true, () => false);
+    this.settleClarificationSend(sent, clarificationId);
+  }
+
+  /* Only the ACTIVE offer's chips answer: retirement drops superseded
+   * rows off the rail, so this scan can never see them — and the revision
+   * rides the click so the edge can refuse a mismatched stale submit. */
+  private activeOffer(): MicroBlock | undefined {
+    return this.view.microBlocks.find((block) => block.kind === "ClarifyChoiceChips");
   }
 
   private hasChoice(choiceId: string): boolean {
-    return this.view.microBlocks.some((block) => block.kind === "ClarifyChoiceChips" && block.choices.some((choice) => choice.id === choiceId));
+    const offer = this.activeOffer();
+    return offer?.kind === "ClarifyChoiceChips" && offer.choices.some((choice) => choice.id === choiceId);
   }
 
   private saveRoute(command: Extract<ItineraryCommand, { type: "save_route" }>, origin: CommandOrigin): DispatchResult {
@@ -605,9 +631,27 @@ class ItinerarySessionRuntime implements ItinerarySession {
     this.commit({ assistantMessages });
   }
 
+  /* A new clarification offer supersedes every older one: the previous
+   * chips retire off the rail entirely — their question text already
+   * lives in the transcript — so a stale chip can never answer the wrong
+   * revision. Every other micro-block simply appends. */
   private applyMicroBlock(block: MicroBlock): void {
-    const microBlocks = [...this.view.microBlocks, block].slice(-MAX_VISIBLE_MICRO_BLOCKS);
-    this.commit({ microBlocks });
+    if (block.kind !== "ClarifyChoiceChips") {
+      this.commit({ microBlocks: [...this.view.microBlocks, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
+      return;
+    }
+    const kept = this.view.microBlocks.filter((existing) => existing.kind !== "ClarifyChoiceChips");
+    this.activeClarification = { clarificationId: block.clarificationId };
+    this.commit({ microBlocks: [...kept, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
+  }
+
+  /* The reload re-arm: the server's open question becomes the active
+   * offer — same retirement semantics as a streamed one, because for the
+   * fox the conversation never paused. */
+  restoreClarification(offer: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }): void {
+    if (this.disposed) return;
+    const chips = { kind: "ClarifyChoiceChips" as const, question: offer.question, choices: [...offer.choices] };
+    this.applyMicroBlock(offer.clarificationId === undefined ? chips : { ...chips, clarificationId: offer.clarificationId });
   }
 
   /* Only session_expired is terminal: every other stream error is a failed

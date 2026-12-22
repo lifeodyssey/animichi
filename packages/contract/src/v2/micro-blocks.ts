@@ -5,7 +5,7 @@
  */
 
 import { z } from "zod";
-import { MAX_CLARIFY_CHOICES, MIN_CLARIFY_CHOICES } from "./constants.js";
+import { MAX_CLARIFY_CHOICES, MAX_RESULT_POINTS, MIN_CLARIFY_CHOICES } from "./constants.js";
 
 /** Side-by-side weather comparison for two candidate Itinerary dates. */
 export const WeatherRouteCompareSchema = z
@@ -35,12 +35,34 @@ export const ClarifyChoiceSchema = z
   })
   .strict();
 
-/** A row of 2..6 chips the visitor picks one answer from. */
+/** A row of 2..6 chips the visitor picks one answer from. The
+ * `clarificationId` binds the row to the exact pending clarification
+ * revision it answers: when the fox re-asks, the superseded row is retired
+ * so a stale chip can never answer the wrong question. Optional because
+ * streams minted before revisions existed carry no id. */
 export const ClarifyChoiceChipsSchema = z
   .object({
     kind: z.literal("ClarifyChoiceChips"),
     question: z.string().min(1),
     choices: z.array(ClarifyChoiceSchema).min(MIN_CLARIFY_CHOICES).max(MAX_CLARIFY_CHOICES),
+    clarificationId: z.number().int().optional(),
+  })
+  .strict();
+
+/** One selectable Point inside a search-results row. */
+export const ResultPointSchema = z
+  .object({
+    id: z.string().min(1),
+    name: z.string().min(1),
+  })
+  .strict();
+
+/** The pilgrimage spots a place-selection answer found, as up to six
+ * selectable rows: tapping one plans it into the session-scoped draft. */
+export const SearchResultPointsSchema = z
+  .object({
+    kind: z.literal("SearchResultPoints"),
+    points: z.array(ResultPointSchema).min(1).max(MAX_RESULT_POINTS),
   })
   .strict();
 
@@ -62,6 +84,7 @@ export const MicroBlockSchema = z.discriminatedUnion("kind", [
   TransitWalkStripSchema,
   ClarifyChoiceChipsSchema,
   PointHoursNoticeSchema,
+  SearchResultPointsSchema,
 ]);
 
 export type WeatherRouteCompare = z.infer<typeof WeatherRouteCompareSchema>;
@@ -70,4 +93,6 @@ export type ClarifyChoice = z.infer<typeof ClarifyChoiceSchema>;
 export type ClarifyChoiceChips = z.infer<typeof ClarifyChoiceChipsSchema>;
 export type PointHoursState = z.infer<typeof PointHoursStateSchema>;
 export type PointHoursNotice = z.infer<typeof PointHoursNoticeSchema>;
+export type ResultPoint = z.infer<typeof ResultPointSchema>;
+export type SearchResultPoints = z.infer<typeof SearchResultPointsSchema>;
 export type MicroBlock = z.infer<typeof MicroBlockSchema>;

@@ -32,7 +32,6 @@ import type {
   AuthStatusView,
   CheckInOutboxSyncResult,
   ConversationHistorySnapshot,
-  ConversationTranscriptEntry,
   SavedRouteSummary,
   ScreenshotRecognitionResult,
   SessionStreamTransport,
@@ -40,7 +39,9 @@ import type {
 } from "../ports";
 import { clearTurnstileToken } from "../../lib/turnstile/token-store";
 import { candidatePickBody } from "./candidate-pick";
-import { GetSessionHistoryResponse } from "@animichi/contract/session-history-contract";
+import { readAllHistoryPages } from "./history-reader";
+import { InFlightReads } from "./in-flight-reads";
+import { defaultDraftLaneStore, type DraftLaneStore } from "../../lib/draft-lanes/draft-lane-storage";
 import {
   agentChatBody, agentErrorCode, agentFailurePart, agentStreamState, framePayload, nextTurnId, translateChunk,
 } from "./chat-stream-adapter";
@@ -135,6 +136,9 @@ export interface EdgeHttpWorkbenchOptions {
   readonly guestToken?: string;
   /** Injectable guest-token storage; null keeps the token in memory only. */
   readonly storage?: GuestTokenStorage | null;
+  /* The rotated-draft persistence seam; `null` keeps rotations in memory
+   * only — the pre-reload behavior, kept for doubles that pin it. */
+  readonly draftLanes?: DraftLaneStore | null;
 }
 
 interface GatewayContext {
@@ -144,6 +148,7 @@ interface GatewayContext {
   readonly guestToken: string;
   readonly chatMode: "agent" | "v2";
   readonly chatHeaders: ChatHeaderSource | undefined;
+  readonly draftLanes: DraftLaneStore | undefined;
 }
 
 interface ScreenshotPayload {
@@ -152,16 +157,18 @@ interface ScreenshotPayload {
   readonly dataBase64: string;
 }
 
+function laneContextOf(options: EdgeHttpWorkbenchOptions): Pick<GatewayContext, "chatMode" | "chatHeaders" | "draftLanes"> {
+  return { chatMode: options.chatMode ?? "v2", chatHeaders: options.chatHeaders, draftLanes: resolveDraftLanes(options) };
+}
+
+function contextOf(options: EdgeHttpWorkbenchOptions): GatewayContext {
+  const base = { baseUrl: options.baseUrl, fetch: options.fetchImpl ?? defaultFetch, headers: options.headers, guestToken: resolveGuestToken(options) };
+  return { ...base, ...laneContextOf(options) };
+}
+
 /** Create the production edge gateway adapter. */
 export function createEdgeHttpWorkbenchGateway(options: EdgeHttpWorkbenchOptions = {}): WorkbenchGatewayPort {
-  return new EdgeHttpWorkbenchGateway({
-    baseUrl: options.baseUrl,
-    fetch: options.fetchImpl ?? defaultFetch,
-    headers: options.headers,
-    guestToken: resolveGuestToken(options),
-    chatMode: options.chatMode ?? "v2",
-    chatHeaders: options.chatHeaders,
-  });
+  return new EdgeHttpWorkbenchGateway(contextOf(options));
 }
 
 /* What a clarify answer left pending on one session: the id of the pending
@@ -183,6 +190,11 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * v2 session instead of killing the conversation the visitor is still
    * having. In v2-only mode the two are one lane and this stays undefined. */
   private rotatedDraftSessions = new Map<string, string>();
+  /* The reload seam coalescing: hydration and the active-run reconnect
+   * both read the conversation history at mount, and an anonymous reload
+   * carries a single-use Turnstile token — two simultaneous reads burn it
+   * and one dies with a 403. Concurrent reads share exactly one fetch. */
+  private readonly historyReads = new InFlightReads();
   private lastRequest: GuestItineraryRequest | undefined;
   private lastSessionId: string | undefined;
   private lastDraftId: string | undefined;
@@ -195,7 +207,9 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * canonical one, or the rotation an expiry opened. */
   private draftSessionFor(sessionId: string): string {
     if (this.ctx.chatMode !== "agent") return sessionId;
-    return this.rotatedDraftSessions.get(sessionId) ?? sessionId;
+    const rotated = this.rotatedDraftSessions.get(sessionId) ?? this.ctx.draftLanes?.read(sessionId);
+    if (rotated !== undefined) this.rotatedDraftSessions.set(sessionId, rotated);
+    return rotated ?? sessionId;
   }
 
   /* Rotation is keyed on the lane that DIED, not on whether a rotation
@@ -206,7 +220,11 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   private rotateDraftSession(sessionId: string, expiredLane: string): void {
     if (this.ctx.chatMode !== "agent") return;
     if (this.draftSessionFor(sessionId) !== expiredLane) return;
-    this.rotatedDraftSessions.set(sessionId, crypto.randomUUID());
+    const rotated = crypto.randomUUID();
+    this.rotatedDraftSessions.set(sessionId, rotated);
+    /* Persist immediately: a reload remounts the gateway with an empty
+     * memory, and the draft lives server-side on the ROTATED lane only. */
+    this.ctx.draftLanes?.write(sessionId, rotated);
   }
 
   async planGuestItinerary(request: GuestItineraryRequest, sessionId?: string): Promise<ItineraryDraftPart> {
@@ -355,9 +373,9 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
 
   /* Only the agent lane carries a selection channel; v2 transports omit
    * the verb entirely so callers can tell the two apart. */
-  private clarifyVerbs(sessionId: string, signal: AbortSignal, queue: PartQueue): { readonly sendClarificationChoice?: (choiceId: string) => Promise<void> } {
+  private clarifyVerbs(sessionId: string, signal: AbortSignal, queue: PartQueue): { readonly sendClarificationChoice?: (choiceId: string, clarificationId?: number) => Promise<void> } {
     if (this.ctx.chatMode !== "agent") return {};
-    return { sendClarificationChoice: (choiceId: string) => this.sendClarificationChoice(sessionId, choiceId, signal, queue) };
+    return { sendClarificationChoice: (choiceId: string, clarificationId?: number) => this.sendClarificationChoice(sessionId, choiceId, signal, queue, clarificationId) };
   }
 
   /* The headers one native-tier call rides: the same Bearer/BYOK/Turnstile/
@@ -370,15 +388,39 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
 
   /* The native conversation's persisted transcript, reduced to bubbles.
    * A 404 is not an error: a session the visitor minted but never turned
-   * has no history rows yet, and hydrating it is an empty transcript. */
+   * has no history rows yet, and hydrating it is an empty transcript.
+   * Concurrent readers share ONE fetch: the anonymous reload's single-use
+   * Turnstile token must not burn twice before the verifier caches. */
   async readConversationHistory(sessionId: string, signal?: AbortSignal): Promise<ConversationHistorySnapshot> {
-    const path = `/v1/conversations/${encodeURIComponent(sessionId)}/messages`;
-    const response = await gatewayFetch(this.ctx, path, withSignal({ method: "GET", headers: await this.chatHeaderRecord(sessionId) }, signal));
-    if (response.status === 404) return { messages: [] };
+    const snapshot = await this.historyReads.read(sessionId, (shared) => this.readHistoryPages(sessionId, shared), signal);
+    this.seedPendingClarification(sessionId, snapshot);
+    return snapshot;
+  }
+
+  private async readHistoryPages(sessionId: string, signal: AbortSignal): Promise<ConversationHistorySnapshot> {
+    const headers = await this.chatHeaderRecord(sessionId);
+    return readAllHistoryPages((offset, pageSignal) => this.fetchHistoryPage(sessionId, headers, offset, pageSignal ?? signal), signal);
+  }
+
+  /* One page read: the offset rides the query, the auth headers were
+   * minted once for the whole logical read — Turnstile verifies once and
+   * every later page of the same read hits the verifier's own cache. */
+  private async fetchHistoryPage(sessionId: string, headers: Readonly<Record<string, string>>, offset: number, signal: AbortSignal): Promise<unknown> {
+    const path = `/v1/conversations/${encodeURIComponent(sessionId)}/messages?offset=${String(offset)}`;
+    const response = await gatewayFetch(this.ctx, path, withSignal({ method: "GET", headers: { ...headers } }, signal));
+    if (response.status === 404) return emptyHistoryPage();
     if (!response.ok) throw await errorForResponse(response, `GET ${path}`);
-    const parsed = GetSessionHistoryResponse.safeParse(await response.json());
-    if (!parsed.success) throw new Error(`Invalid response from GET ${path}`);
-    return { messages: transcriptEntries(parsed.data.messages), ...activeRunOf(parsed.data) };
+    return response.json();
+  }
+
+  /* The reload re-arms the selection channel: a pending clarification the
+   * server still holds open must answer a chip click exactly as if the
+   * page never left, because for the fox it never did. */
+  private seedPendingClarification(sessionId: string, snapshot: ConversationHistorySnapshot): void {
+    const pending = snapshot.pendingClarification;
+    if (pending === undefined || this.clarifications.has(sessionId)) return;
+    const labels = Object.fromEntries(pending.choices.map((choice) => [choice.id, choice.label]));
+    this.clarifications.set(sessionId, { clarificationId: pending.clarificationId, labels });
   }
 
   /* The deterministic selection channel: the chip click rides POST /v1/chat
@@ -393,13 +435,39 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return { id: sessionId, messages: [{ id: `pick-${turnId}`, role: "user", parts: [] }], trigger: "submit-message", ...pick };
   }
 
-  private async sendClarificationChoice(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue): Promise<void> {
+  private async sendClarificationChoice(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue, clarificationId?: number): Promise<void> {
+    if (!this.clarificationMatches(sessionId, clarificationId)) return;
+    const sent = await this.postClarificationPick(sessionId, choiceId, signal, queue);
+    if (sent) this.settlePendingClarification(sessionId, clarificationId);
+  }
+
+  /* A stale chip answers nothing: the submitted revision must match the
+   * pending one exactly — silently substituting the newer revision would
+   * answer a question the visitor never read. An untagged click (no
+   * revision on the wire, no revision pending) is the legacy shape and
+   * passes through. */
+  private clarificationMatches(sessionId: string, clarificationId: number | undefined): boolean {
+    if (clarificationId === undefined) return true;
+    return this.clarifications.get(sessionId)?.clarificationId === clarificationId;
+  }
+
+  private async postClarificationPick(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue): Promise<boolean> {
     const turnId = nextTurnId();
     const extra = await this.chatHeaderRecord(sessionId, turnId);
-    const response = await gatewayFetch(this.ctx, "/v1/chat", withSignal(jsonInit("POST", this.pickBody(sessionId, choiceId, turnId), extra), signal));
-    if (!response.ok) return this.failAgentTurn(response, queue);
+    const response = await gatewayFetch(this.ctx, "/v1/chat", withSignal(jsonInit("POST", this.pickBody(sessionId, choiceId, turnId), extra), signal)).catch(() => undefined);
+    if (response === undefined) return false;
+    if (!response.ok) { await this.failAgentTurn(response, queue); return false; }
     const stream = responseBody(response);
-    if (stream !== null) await this.pumpAgentStream(sessionId, turnId, stream, signal, queue);
+    if (stream === null) return true;
+    return this.pumpAgentStream(sessionId, turnId, stream, signal, queue);
+  }
+
+  /* A completed pick closes the question it answered — unless the stream
+   * already opened a NEWER one, which is the pending clarification now. */
+  private settlePendingClarification(sessionId: string, clarificationId: number | undefined): void {
+    const pending = this.clarifications.get(sessionId);
+    if (pending === undefined || pending.clarificationId !== clarificationId) return;
+    this.clarifications.delete(sessionId);
   }
 
   async recognizeScreenshots(images: readonly Blob[]): Promise<ScreenshotRecognitionResult> {
@@ -506,18 +574,28 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     queue.push({ type: "session_error", code: agentErrorCode(response.status, envelope.code), message: envelope.message ?? String(response.status), retryable: true });
   }
 
-  private async pumpAgentStream(sessionId: string, turnId: string, body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue): Promise<void> {
+  /* Pumps one agent stream into the queue; resolves `false` when the
+   * stream carried a failure event — the clarify lane reads that as "the
+   * selection did NOT succeed" and keeps the pending question open. */
+  private async pumpAgentStream(sessionId: string, turnId: string, body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue): Promise<boolean> {
     const state = agentStreamState();
+    let clean = true;
     for await (const frame of sseFrames(body, signal)) {
-      if (signal.aborted) return;
-      await this.applyAgentFrame(sessionId, turnId, signal, state, frame, queue);
+      if (signal.aborted) return clean;
+      clean = await this.applyAgentFrame(sessionId, turnId, signal, state, frame, queue) && clean;
     }
+    return clean;
   }
 
-  private async applyAgentFrame(sessionId: string, turnId: string, signal: AbortSignal, state: ReturnType<typeof agentStreamState>, frame: string, queue: PartQueue): Promise<void> {
+  private async applyAgentFrame(sessionId: string, turnId: string, signal: AbortSignal, state: ReturnType<typeof agentStreamState>, frame: string, queue: PartQueue): Promise<boolean> {
     const payload = framePayload(frame);
-    if (payload === undefined) return;
-    for (const event of translateChunk(state, payload)) await this.applyAgentEvent(sessionId, turnId, signal, event, queue);
+    if (payload === undefined) return true;
+    let clean = true;
+    for (const event of translateChunk(state, payload)) {
+      await this.applyAgentEvent(sessionId, turnId, signal, event, queue);
+      if (event.type === "failure") clean = false;
+    }
+    return clean;
   }
 
   /* The wire's answer id is the fixed literal "response" — within one turn
@@ -530,7 +608,15 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     else if (event.type === "stage") queue.push({ type: "fox_stage", stage: event.stage });
     else if (event.type === "clarify") this.applyClarifyEvent(sessionId, event, queue);
     else if (event.type === "itinerary") await this.planInto(sessionId, event.pointIds, signal, queue);
+    else if (event.type === "results") this.applyResultsEvent(event, queue);
     else queue.push(agentFailurePart(event.message));
+  }
+
+  /* The pilgrimage spots a place-selection answer found: they render as
+   * selectable Points — tapping one plans it into the session-scoped draft
+   * through the host's own candidate lane. */
+  private applyResultsEvent(event: Extract<ReturnType<typeof translateChunk>[number], { type: "results" }>, queue: PartQueue): void {
+    queue.push({ type: "micro_block", block: { kind: "SearchResultPoints", points: [...event.points] } });
   }
 
   /* The chips render exactly as before, and the pending clarification is
@@ -539,7 +625,9 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
   private applyClarifyEvent(sessionId: string, event: Extract<ReturnType<typeof translateChunk>[number], { type: "clarify" }>, queue: PartQueue): void {
     const labels = Object.fromEntries(event.choices.map((choice) => [choice.id, choice.label]));
     this.clarifications.set(sessionId, { clarificationId: event.clarificationId, labels });
-    queue.push({ type: "micro_block", block: { kind: "ClarifyChoiceChips", question: event.question, choices: [...event.choices] } });
+    const chips = { kind: "ClarifyChoiceChips" as const, question: event.question, choices: [...event.choices] };
+    const block = event.clarificationId === undefined ? chips : { ...chips, clarificationId: event.clarificationId };
+    queue.push({ type: "micro_block", block });
   }
 
   /* The agent names the Points, the session-scoped door plans them: the draft
@@ -672,26 +760,16 @@ class PartQueue implements AsyncIterable<SessionStreamPartV2> {
   }
 }
 
-function entryText(row: { readonly role: string; readonly content: string; readonly response_data?: { readonly message?: string | null | undefined } | null | undefined }): string {
-  if (row.role === "assistant") return row.response_data?.message ?? row.content;
-  return row.content;
+/* The 404 stand-in: a conversation that does not exist yet pages as an
+ * empty first page with no cursor — the accumulation loop then reads zero
+ * rows and finishes immediately. */
+function emptyHistoryPage(): Record<string, unknown> {
+  return { messages: [], revision: 0, next_offset: null };
 }
 
-/* The transcript reduced to renderable bubbles: user and assistant rows
- * only, in order, with empty rows dropped — tool rows, system rows and
- * selection commitments are not conversation bubbles. */
-function transcriptEntries(rows: readonly { readonly role: string; readonly content: string; readonly response_data?: { readonly message?: string | null | undefined } | null | undefined }[]): ConversationTranscriptEntry[] {
-  const entries: ConversationTranscriptEntry[] = [];
-  rows.forEach((row, index) => {
-    if (row.role !== "user" && row.role !== "assistant") return;
-    const text = entryText(row);
-    if (text.trim() !== "") entries.push({ id: `history-${String(index)}`, role: row.role, text });
-  });
-  return entries;
-}
-
-function activeRunOf(history: { readonly run?: { readonly run_id: string; readonly status: string } | null | undefined }): { readonly activeRunId?: string } {
-  return history.run?.status === "running" ? { activeRunId: history.run.run_id } : {};
+function resolveDraftLanes(options: EdgeHttpWorkbenchOptions): DraftLaneStore | undefined {
+  if (options.draftLanes === null) return undefined;
+  return options.draftLanes ?? defaultDraftLaneStore();
 }
 
 function createGuestToken(): string {

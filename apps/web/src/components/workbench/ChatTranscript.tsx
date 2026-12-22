@@ -119,21 +119,21 @@ function recognitionOf(props: ChatTranscriptProps) {
   return <RecognitionStrip copy={props.copy} candidates={candidates} clarification={props.recognitionClarification} disabled={props.disabled === true} onPlanCandidate={props.onPlanCandidate} />;
 }
 
-function MicroBlockRow({ copy, block, disabled, onSelectChoice }: Readonly<{ copy: WorkbenchCopy; block: MicroBlock; disabled: boolean; onSelectChoice?: (choiceId: string) => void }>) {
+function MicroBlockRow({ copy, block, disabled, onSelectChoice, onSelectPoint }: Readonly<{ copy: WorkbenchCopy; block: MicroBlock; disabled: boolean; onSelectChoice?: (choiceId: string) => void; onSelectPoint?: (pointId: string) => void }>) {
   return (
     <div className="px-4 py-3">
       <Suspense fallback={null}>
-        <LazyMicroBlockRenderer block={block} disabled={disabled} onSelectChoice={onSelectChoice} fallbackText={copy.emptyConversationHint} />
+        <LazyMicroBlockRenderer block={block} disabled={disabled} onSelectChoice={onSelectChoice} onSelectPoint={onSelectPoint} fallbackText={copy.emptyConversationHint} />
       </Suspense>
     </div>
   );
 }
 
-function MicroBlockRail({ copy, microBlocks, disabled, onSelectChoice }: Readonly<{ copy: WorkbenchCopy; microBlocks: readonly MicroBlock[]; disabled: boolean; onSelectChoice?: (choiceId: string) => void }>) {
+function MicroBlockRail({ copy, microBlocks, disabled, onSelectChoice, onSelectPoint }: Readonly<{ copy: WorkbenchCopy; microBlocks: readonly MicroBlock[]; disabled: boolean; onSelectChoice?: (choiceId: string) => void; onSelectPoint?: (pointId: string) => void }>) {
   if (microBlocks.length === 0) return null;
   return (
     <section aria-label={copy.microBlocksLabel} className="border-t border-separator">
-      {microBlocks.map((block, index) => <MicroBlockRow key={`${String(index)}-${block.kind}`} copy={copy} block={block} disabled={disabled} onSelectChoice={onSelectChoice} />)}
+      {microBlocks.map((block, index) => <MicroBlockRow key={`${String(index)}-${block.kind}`} copy={copy} block={block} disabled={disabled} onSelectChoice={onSelectChoice} onSelectPoint={onSelectPoint} />)}
     </section>
   );
 }
@@ -148,7 +148,7 @@ function transcriptContent(props: ChatTranscriptProps) {
     <>
       {props.messages.map((message) => <TranscriptTurn key={message.id} copy={props.copy} message={message} />)}
       {recognitionOf(props)}
-      <MicroBlockRail copy={props.copy} microBlocks={props.microBlocks} disabled={props.disabled === true} onSelectChoice={props.onSelectChoice} />
+      <MicroBlockRail copy={props.copy} microBlocks={props.microBlocks} disabled={props.disabled === true} onSelectChoice={props.onSelectChoice} onSelectPoint={props.onPlanCandidate} />
     </>
   );
 }

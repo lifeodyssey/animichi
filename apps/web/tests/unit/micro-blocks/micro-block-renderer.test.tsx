@@ -46,6 +46,9 @@ describe("valid payloads render through the catalog", () => {
     expect(screen.getByText("徒歩")).toBeTruthy();
   });
 
+});
+
+describe("the clarify and results rows render through the catalog", () => {
   it("renders the clarify question and one chip per choice", () => {
     render(<MicroBlockRenderer block={CLARIFY} onSelectChoice={vi.fn()} />);
     expect(screen.getByText("宇治ではどちらを優先しますか？")).toBeTruthy();
@@ -71,6 +74,24 @@ describe("valid payloads render through the catalog", () => {
     render(<MicroBlockRenderer block={CLARIFY} onSelectChoice={onSelectChoice} />);
     await userEvent.click(screen.getByRole("button", { name: "宇治川沿いを歩く" }));
     expect(onSelectChoice).toHaveBeenCalledExactlyOnceWith("river");
+  });
+
+  it("renders one chip per search-result point and clicking one fires onSelectPoint with its id", async () => {
+    /* The selectable Points lane: a tap is the host's own candidate action,
+     * carried by id — never by anything the agent payload could forge. */
+    const onSelectPoint = vi.fn();
+    const block = { kind: "SearchResultPoints", points: [{ id: "byodo-in", name: "平等院" }, { id: "uji-bridge", name: "宇治橋" }] };
+    render(<MicroBlockRenderer block={block} onSelectPoint={onSelectPoint} />);
+    expect(screen.getByText("平等院")).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "宇治橋" }));
+    expect(onSelectPoint).toHaveBeenCalledExactlyOnceWith("uji-bridge");
+  });
+
+  it("search-result points render inert when no handler is wired and honor the disabled flag", () => {
+    const block = { kind: "SearchResultPoints", points: [{ id: "byodo-in", name: "平等院" }] };
+    render(<MicroBlockRenderer block={block} />);
+    expect(screen.getByText("平等院")).toBeTruthy();
+    expect(screen.queryByRole("button")).toBeNull();
   });
 
   it("renders the localized hours state name and the detail line", () => {

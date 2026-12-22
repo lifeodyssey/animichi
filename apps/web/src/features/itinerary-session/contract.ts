@@ -152,6 +152,12 @@ export interface ItinerarySession {
   /** Recognize screenshots into candidate Points; validation failures and
    * network failures surface in `view.error`, never as unhandled rejections. */
   recognizeScreenshots(files: readonly Blob[], origin: CommandOrigin): Promise<DispatchResult>;
+  /** Re-arm the one clarification the server still holds open after a
+   * reload: its question, choices and revision render as the active chip
+   * row exactly as if the page never left. Offer-less and superseded
+   * clarifications must never reach this verb — the server's verdict is
+   * the only authority that may call it. */
+  restoreClarification(offer: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }): void;
   /** Subscribe to revisions; returns the unsubscribe function. */
   subscribe(subscriber: SessionSubscriber): () => void;
   /** Release every resource; the Session answers nothing after this. */
