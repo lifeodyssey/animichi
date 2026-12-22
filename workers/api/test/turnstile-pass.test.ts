@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { TURNSTILE_WINDOW_MS } from "@animichi/contract/constants";
+import { hmacHex } from "../src/identity/cookie-signature.ts";
 import { issueTurnstilePass, provenIdentity } from "../src/identity/turnstile-pass.ts";
 
 const ID = "anon_0123456789abcdef0123456789abcdef";
@@ -104,10 +105,21 @@ for (const [shape, identity] of REJECTED_IDENTITIES) {
   });
 }
 
-void test("a pass carrying a non-anonymous identity never parses", async () => {
+void test("a pass carrying a non-anonymous identity never parses — even with its valid signature", async () => {
+  /* Genuinely differential: the signature is REAL, computed over exactly
+   * the payload the forged shape claims — `user_123` passes the signature
+   * comparison and only the identity grammar refuses it. The pre-tightening
+   * `\w+` pattern would have answered the forged identity here. */
+  const expiresAt = NOW + TURNSTILE_WINDOW_MS;
+  const signature = await hmacHex(SECRET, `user_123\n${String(expiresAt)}`);
+  const forged = new Request("https://animichi.test/v1/chat", {
+    headers: { Cookie: `turnstile_pass=${String(expiresAt)}.user_123.${signature}` },
+  });
+  assert.equal(await provenIdentity(forged, SECRET, NOW + 1), null);
+  /* And the same signature machinery over a properly-shaped identity still
+   * passes, so the refusal above is the grammar, not a broken signer. */
   const cookie = await issueTurnstilePass(ID, SECRET, NOW);
-  const swapped = replacePass(cookie, (value) => value.replace(ID, "user_deadbeef"));
-  assert.equal(await provenIdentity(request(swapped), SECRET, NOW + 1), null);
+  assert.equal(await provenIdentity(request(cookie), SECRET, NOW + 1), ID);
 });
 
 void test("a garbage leading value never shadows a valid pass", async () => {

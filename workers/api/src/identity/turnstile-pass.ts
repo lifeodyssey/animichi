@@ -3,7 +3,6 @@ import { firstVerifiedCookie } from "./cookie-header.ts";
 import { hmacHex, SIGNATURE_PATTERN, signaturesMatch } from "./cookie-signature.ts";
 
 const PASS_COOKIE = "turnstile_pass";
-/** A whole pass value: its expiry in milliseconds, the identity it proves, a dot and its signature, with nothing after it. */
 /** The only identity shape a pass may ever carry: the anonymous id's own
  * `anon_` prefix and its 32 lowercase hex digits — nothing else can sign
  * or verify, so a CRLF or a non-anonymous subject is rejected at parse

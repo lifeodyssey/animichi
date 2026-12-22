@@ -36,33 +36,48 @@ export function forgetTurnstilePass(): void {
   clearPassWarrant();
 }
 
+/* The verify answer has THREE endings, not two: `refused` (401/403) means
+ * the server affirmatively holds no pass for this browser, while
+ * `transient` (a 5xx or a network failure) means it never answered at
+ * all. Collapsing them would let one offline blip wipe the warrant and
+ * exhaust probing for the page's lifetime — a price only a refusal may
+ * ever charge. */
+type VerifyVerdict = "ok" | "refused" | "transient";
+
+function verdictOf(status: number): VerifyVerdict {
+  if (status >= 200 && status < 300) return "ok";
+  return status === 401 || status === 403 ? "refused" : "transient";
+}
+
 /* The exchange itself: one POST, credentials included so the Set-Cookie
  * lands. A refused or unreachable verify leaves the token exactly where it
  * was — it is the visitor's only remaining credential, however fragile. */
-async function postVerify(baseUrl: string, token: string): Promise<boolean> {
+async function postVerify(baseUrl: string, token: string): Promise<VerifyVerdict> {
   const init = { method: "POST", credentials: "include", headers: { [TURNSTILE_HEADER]: token } } as const;
   try {
-    return (await fetch(`${baseUrl}${TURNSTILE_VERIFY_PATH}`, init)).ok;
+    return verdictOf((await fetch(`${baseUrl}${TURNSTILE_VERIFY_PATH}`, init)).status);
   } catch {
-    return false;
+    return "transient";
   }
 }
 
-/* An established exchange records itself; a refused one means no pass
- * exists, so the warrant from an earlier life would only ever probe into
- * refusals now — drop it with the verdict. */
-function settleExchange(ok: boolean): void {
+/* Only a REFUSAL drops the warrant: it proves no pass exists, so the
+ * warrant from an earlier life would only ever probe into refusals now.
+ * A transient failure proves nothing — the live cookie may be perfectly
+ * fine, and the next probe asks again. */
+function settleExchange(verdict: VerifyVerdict): void {
   inFlightExchange = undefined;
-  if (!ok) { clearPassWarrant(); return; }
+  if (verdict === "refused") { clearPassWarrant(); return; }
+  if (verdict === "transient") return;
   passEstablished = true;
   clearTurnstileToken();
   recordPassWarrant();
 }
 
-async function completeExchange(verified: Promise<boolean>): Promise<boolean> {
-  const ok = await verified;
-  settleExchange(ok);
-  return ok;
+async function completeExchange(verified: Promise<VerifyVerdict>): Promise<boolean> {
+  const verdict = await verified;
+  settleExchange(verdict);
+  return verdict === "ok";
 }
 
 /** Exchange the freshly solved token for the durable pass cookie. Resolves
@@ -97,22 +112,23 @@ let inFlightProbe: Promise<boolean> | undefined;
  * every turn would tax every request for nothing. */
 let probeExhausted = false;
 
-/* A live probe establishes the memory; a refused one means the server
- * holds no pass for this browser whatever the warrant remembers — keeping
- * the warrant would re-fire the same doomed POST on every reload, so the
- * refusal exhausts probing for this page's lifetime and drops it. */
-function settleProbe(ok: boolean): void {
+/* A live probe establishes the memory; a refusal exhausts probing for
+ * this page's lifetime and drops the warrant, since keeping it would
+ * re-fire the same doomed POST on every reload. A transient failure
+ * settles nothing: the warrant stays and the next probe asks again. */
+function settleProbe(verdict: VerifyVerdict): void {
   inFlightProbe = undefined;
-  if (ok) { passEstablished = true; return; }
+  if (verdict === "ok") { passEstablished = true; return; }
+  if (verdict === "transient") return;
   probeExhausted = true;
   clearPassWarrant();
 }
 
 async function completeProbe(baseUrl: string): Promise<boolean> {
   const init = { method: "POST", credentials: "include" } as const;
-  const ok = await fetch(`${baseUrl}${TURNSTILE_VERIFY_PATH}`, init).then((response) => response.ok, () => false);
-  settleProbe(ok);
-  return ok;
+  const verdict = await fetch(`${baseUrl}${TURNSTILE_VERIFY_PATH}`, init).then((response) => verdictOf(response.status), () => "transient" as const);
+  settleProbe(verdict);
+  return verdict === "ok";
 }
 
 /** Ask the server whether this browser already holds a live pass. A

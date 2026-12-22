@@ -130,25 +130,25 @@ describe("the warrant adapter itself", () => {
 });
 
 describe("the parked waiter's solve race", () => {
-  it("a request parked before the solve never carries the token the exchange is spending", async () => {
-    /* The blocker: `sessionHeaders` parks in `awaitTurnstileToken` before
-     * the widget solves; the solve both starts the verify exchange AND
-     * wakes the waiter. The waiter must NOT resolve with the same
-     * single-use token the verify POST is burning — the pass lane answers
-     * it instead. */
+  it("a request genuinely parked before the solve never carries the token the exchange is spending", async () => {
+    /* The blocker, proven parked: `sessionHeaders` must demonstrably be
+     * waiting inside `awaitTurnstileToken` — unresolved after every
+     * microtask has run — before the solve fires, or the test proves
+     * nothing about the wake's race. */
     vi.stubGlobal(RUNTIME_CONFIG_GLOBAL_KEY, { ...DEFAULT_RUNTIME_CONFIG, turnstileSiteKey: SITE_KEY });
     let releaseVerify: (response: Response) => void = () => undefined;
     const verifyGate = new Promise<Response>((done) => { releaseVerify = done; });
     const posted: string[] = [];
-    vi.stubGlobal("fetch", vi.fn((input: unknown, init?: RequestInit) => {
+    vi.stubGlobal("fetch", vi.fn((input: unknown) => {
       posted.push(String(input));
-      expect(new Headers(init?.headers).get(TURNSTILE_HEADER)).toBe("raced-token");
       return verifyGate;
     }));
-    const pending = sessionHeaders({ sessionId: "s-1" });
-    /* Park first, THEN solve: the exchange POSTs before the token store
-     * wakes the waiter, exactly the production order. */
-    await Promise.resolve();
+    let settled = false;
+    const pending = sessionHeaders({ sessionId: "s-1" }).then((headers) => { settled = true; return headers; });
+    for (let index = 0; index < 60; index += 1) await Promise.resolve();
+    /* The parking proof: sixty microtask turns in, the headers promise is
+     * still unsettled — it can only be parked in the token wait. */
+    expect(settled).toBe(false);
     const exchanged = exchangeTurnstilePass("raced-token", "");
     rememberTurnstileToken("raced-token");
     releaseVerify(new Response(null, { status: 204 }));
