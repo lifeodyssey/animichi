@@ -195,7 +195,7 @@ function TimetableColumn(props: SavedRouteTimetableViewProps) {
 
 export function SavedRouteTimetableView(props: SavedRouteTimetableViewProps) {
   return (
-    <div className={cn("flex min-h-[100dvh] w-full flex-col bg-washi text-ink", props.className)}>
+    <div className={cn("flex min-h-full w-full flex-col bg-washi text-ink", props.className)}>
       <TimetableColumn {...props} />
     </div>
   );

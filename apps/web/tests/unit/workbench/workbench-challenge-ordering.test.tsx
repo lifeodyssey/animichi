@@ -19,7 +19,7 @@ import { sessionHeaders } from "../../../src/features/chat/session-headers";
 import { RUNTIME_CONFIG_GLOBAL_KEY } from "../../../src/lib/runtime-config/provider";
 import { DEFAULT_RUNTIME_CONFIG } from "../../../src/lib/runtime-config/runtime-config";
 import { WorkbenchChallenge } from "../../../src/components/workbench/WorkbenchChallenge";
-import { installTurnstileSdk } from "../chat/turnstile-sdk-fixture";
+import { installTurnstileSdk } from "../turnstile/turnstile-sdk-fixture";
 
 const { authHeaders } = vi.hoisted(() => ({ authHeaders: vi.fn().mockResolvedValue({}) }));
 vi.mock("../../../src/lib/auth/auth-session", () => ({ authHeaders }));

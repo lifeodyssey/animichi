@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { createWalkController } from "../../../src/components/field-walk/lib/walk-controller";
 import { flushAsync, makeWalkDeps, UJI_BRIDGE, WALK_ROUTE_ID } from "./walk-fixtures";
 import { BYODOIN } from "../../../src/features/pilgrimage-stage/stories-fixtures";
-import { makeJpegWithExif } from "../shiori/_jpeg-fixtures";
+import { makeJpegWithExif } from "../lib/_jpeg-fixtures";
 
 function photoFile(): File {
   return new File(["png-bytes"], "field.png", { type: "image/png" });

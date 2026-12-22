@@ -192,9 +192,8 @@ describe("SenbonToriiWelcome reduced motion", () => {
 
   it("prefersReducedMotionNow answers false when matchMedia is absent", () => {
     const original = window.matchMedia;
-    // @ts-expect-error probing the absent-matchMedia boundary honestly
-    window.matchMedia = undefined;
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: undefined });
     expect(prefersReducedMotionNow()).toBe(false);
-    window.matchMedia = original;
+    Object.defineProperty(window, "matchMedia", { configurable: true, writable: true, value: original });
   });
 });

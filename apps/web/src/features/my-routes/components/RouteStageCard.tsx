@@ -4,14 +4,12 @@ import type { Dict } from "../../../i18n/dictionaries";
 import { useLocale } from "../../../i18n/LocaleProvider";
 import { nextDestination, nextStepCopyKey, stageCopyKey } from "../lib/route-stage";
 
-/** The library's own pill, so the stage's step presses like every other
- * control on the page. */
-const CTA = "animal-btn animal-btn-primary animal-btn-middle no-underline";
+/* The page's pill in local classes over the `--color-*` ramp (the retired
+ * package's class layer is gone): same press shadow, same 44px floor. */
+const CTA = "inline-flex min-h-[44px] items-center justify-center rounded-full border-2 border-primary bg-primary px-5 py-2 text-base font-bold text-primary-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 [line-height:1.35] hover:-translate-y-0.5 active:translate-y-1 active:shadow-none motion-reduce:transition-none motion-reduce:transform-none";
 
-/** Teal, the page's interaction colour, one step below the gold call to action:
- * the two custom properties are the whole retint, the press shadow is the
- * library's. `ml-auto shrink-0` rides here because this span is the flex item. */
-const CTA_GROUND = "ml-auto shrink-0 [--animal-bg-color:var(--color-primary)] [--animal-text-color:var(--color-primary-ink)]";
+/** `ml-auto shrink-0` rides here because this span is the flex item. */
+const CTA_GROUND = "ml-auto shrink-0";
 
 /** The three stages in the semantic tints the page already carries: a draft is
  * gold paper, ready to go is the interaction teal, a walked route is green. */

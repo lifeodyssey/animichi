@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { stripExif, stripExifFromJpeg } from "../../../src/platform/share/exif-strip";
-import { bytesToText, makeJpegBlobWithExif, makeJpegWithExif, makeMalformedJpegBlob } from "../shiori/_jpeg-fixtures";
+import { bytesToText, makeJpegBlobWithExif, makeJpegWithExif, makeMalformedJpegBlob } from "../lib/_jpeg-fixtures";
 
 afterEach(() => {
   vi.unstubAllGlobals();

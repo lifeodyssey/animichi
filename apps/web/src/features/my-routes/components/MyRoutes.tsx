@@ -7,12 +7,12 @@ import { NewPilgrimageEntry } from "./NewPilgrimageEntry";
 import { RoutesLoading } from "./RoutesLoading";
 import { RouteStageCard } from "./RouteStageCard";
 
-/** The library's own pill, so the retry presses like the stage step it repeats. */
-const RETRY = "animal-btn animal-btn-primary animal-btn-middle";
+/* The page's pill in local classes over the `--color-*` ramp: retry is teal,
+ * the page's interaction colour — a stage's own step, not the gold call to
+ * action. */
+const RETRY = "inline-flex min-h-[44px] items-center justify-center rounded-full border-2 border-primary bg-primary px-5 py-2 text-base font-bold text-primary-ink shadow-[var(--shadow-press)] transition-transform duration-100 [line-height:1.35] hover:-translate-y-0.5 active:translate-y-1 active:shadow-none motion-reduce:transition-none motion-reduce:transform-none";
 
-/** Retry is teal, the page's interaction colour: pressing it is a stage's own
- * step, not the gold call to action. Only the two custom properties change. */
-const RETRY_ROW = "mt-3 block [--animal-bg-color:var(--color-primary)] [--animal-text-color:var(--color-primary-ink)]";
+const RETRY_ROW = "mt-3 block";
 
 function RoutesHeading({ home }: { readonly home: Dict["home"] }) {
   return (

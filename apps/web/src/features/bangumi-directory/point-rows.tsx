@@ -11,10 +11,11 @@
  *   changes their semantics (same listitem role, positions and button).
  */
 
-import { useEffect } from "react";
-import type { CSSProperties, UIEvent } from "react";
+import { Fragment, useEffect } from "react";
+import type { CSSProperties, ReactNode, UIEvent } from "react";
 import { cn } from "../../lib/utils";
 import { VIRTUAL_ROW_HEIGHT_PX } from "./lib/constants";
+import { placeLang } from "../../lib/text-script";
 import type { DirectoryCopy, DirectoryPointRow } from "./lib/types";
 import { useVirtualRows } from "./use-virtual-rows";
 
@@ -47,12 +48,21 @@ function absoluteRowStyle(topPx: number): CSSProperties {
   return { transform: `translateY(${String(topPx)}px)`, height: `${String(VIRTUAL_ROW_HEIGHT_PX)}px` };
 }
 
-function PointRowMeta({ row, copy }: Readonly<{ row: DirectoryPointRow; copy: DirectoryCopy }>) {
-  const facts: string[] = [];
+function pointRowFacts(row: DirectoryPointRow, copy: DirectoryCopy): readonly ReactNode[] {
+  const facts: ReactNode[] = [];
   if (row.episode !== undefined) facts.push(copy.episodeLabel(row.episode));
-  if (row.city !== undefined) facts.push(row.city);
+  if (row.city !== undefined) facts.push(<span lang={placeLang(row.city)}>{row.city}</span>);
+  return facts;
+}
+
+function PointRowMeta({ row, copy }: Readonly<{ row: DirectoryPointRow; copy: DirectoryCopy }>) {
+  const facts = pointRowFacts(row, copy);
   if (facts.length === 0) return null;
-  return <span className="truncate text-caption text-ink-secondary">{facts.join(" · ")}</span>;
+  return (
+    <span className="truncate text-caption text-ink-secondary">
+      {facts.map((fact, index) => <Fragment key={index}>{index === 0 ? null : " · "}{fact}</Fragment>)}
+    </span>
+  );
 }
 
 function PointRowText({ row, copy }: Readonly<{ row: DirectoryPointRow; copy: DirectoryCopy }>) {

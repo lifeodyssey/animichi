@@ -1,16 +1,9 @@
 @import "tailwindcss";
-@import "animal-island-ui-tailwind/style/core";
 /* 4th-gen 稲荷朱紅 × 京都和紙 token layer — the v4 design authority. The
  * legacy `--color-*` ramp below stays alive ONLY until Wave 4 retires the
  * remaining legacy pages; new v4 code consumes the v4 semantic utilities. */
 @import "./v4-tokens.css";
 @import "./fonts.css";
-@import "./shiori.css";
-@import "./shiori-photos.css";
-@import "./shiori-generator.css";
-@import "./chat.css";
-@import "./settings.css";
-@import "./card-plane.css";
 
 :root {
   color-scheme: light;
@@ -44,8 +37,8 @@
    * WCAG 1.4.11's 3:1 applies in full. #aaa69d (the package primitive) read
    * 2.18:1 on card and failed that job; #8d8272 keeps the same warm gray one
    * step darker: 3.38:1 on card, 3.10:1 on the cream floor, 3.53:1 on paper.
-   * It deliberately diverges from `--animal-border-color` (see
-   * design-token-surfaces.test.ts). */
+   * It deliberately diverges from the retired
+   * package primitive, whose value failed WCAG 1.4.11 here. */
   --color-border: #8d8272;
   /* The design-sync line colour — a hint of an edge, for surfaces that read as
    * content rather than as an operable control (WCAG 1.4.11 keeps the loud
@@ -68,44 +61,7 @@
   --color-map-pin-green: #4caf50;
   --color-map-pin-orange: #ff9800;
   --color-map-pin-brand: #c1440e;
-  /* Route-card gold (issue #271 S1.5): star, track, and the route pill. */
-  --color-gold: #f5c31c;
-  --color-gold-soft: #fbf0cf;
-  --color-gold-fg: #6b5200;
-  /* Ink for the SOLID gold ground. `--color-gold-fg` belongs to the tinted
-   * `--color-gold-soft` ground and flips at night; solid gold does not flip, so
-   * riding it needs a theme-invariant ink the way `--color-primary-ink` does.
-   * Design-sync `Chat 完整状态.html` calls this `--gold-ink`; 5.31:1 on gold. */
-  --color-gold-ink: #5c4813;
-  /* design-sync `--gold-deep` — one step darker than the solid gold, i.e. the
-   * §4.2 3D ledge for the gold family, the way `--shadow-3d` is the ledge for
-   * the cream family. `route-detail.css` and `shiori.css` each used to carry
-   * their own copy of this same hex; this is the single declaration. */
-  --color-gold-deep: #d9a412;
-  /* Animal Island Switch (docs/design/animal-island-ref/component-specs.md
-   * §Switch). Only the values the token layer had no equivalent for are new:
-   * the OFF track and its line (a deeper inactive cream than --color-muted, so
-   * the raised handle still reads), the ON ground, and the deep ledge under an
-   * ON handle. The ON BORDER is --color-success-fg, whose value already IS the
-   * design system's #6fba2c; the OFF ledge is --shadow-3d (#bdaea0), likewise
-   * an exact match; the focus ring is --color-focus (#ffcc00), likewise. */
-  --color-switch-off: #d4c9b4;
-  --color-switch-off-border: #c4b89e;
-  --color-switch-on: #86d67a;
-  --color-success-deep: #5a9e1e;
-  /* The knob is a physical part, not a surface: it stays the same near-white in
-   * both palettes, the way the teal and the solid gold do. */
-  --color-switch-handle: #f8f8f0;
-  --shadow-switch-off: inset 0 2px 4px rgb(114 93 66 / 15%);
-  --shadow-switch-on: inset 0 2px 4px rgb(90 158 30 / 20%);
-  /* Animal Island Select (component-specs.md §Select): the soft-yellow menu
-   * ground and the gold pill bar behind the option in force. Brand surfaces
-   * like the solid gold — theme-invariant, so --color-gold-ink (already the
-   * validated ink for a solid gold ground) rides them in both palettes. */
-  --color-menu: #ffeea0;
-  --color-menu-marker: rgb(255 204 0 / 30%);
-  --shadow-menu: 0 8px 20px rgb(107 92 67 / 24%);
-  --shadow-3d: #bdaea0;
+        --shadow-3d: #bdaea0;
   --shadow-press: 0 5px 0 0 var(--shadow-3d);
   /* The press-ledge family, sized by surface: the big cream cards (shell
    * panel, sidebar) press harder than the composer pill and the entry doors.
@@ -114,18 +70,14 @@
   --shadow-press-sm: 0 4px 0 0 var(--shadow-3d);
   --shadow-press-lg: 0 6px 0 0 var(--shadow-3d);
 
-  /* Nook pastel chips (from the animal-island palette): brand surfaces, theme-
+  /* Nook pastel chips: brand surfaces, theme-
    * invariant, each paired with the fixed warm-brown ink below. The ink is the
    * AA pair for all three pastels (#5c4813 on yellow 5.8:1, teal 5.1:1, pink
    * 4.6:1) — the body ink #725d42 the chips shipped with read 3.3–4.1:1 and
    * failed the axe gate (2026-08-30). */
-  --color-nook-yellow: #f7cd67;
-  --color-nook-teal: #82d5bb;
-  --color-nook-pink: #f8a6b2;
-  --color-nook-ink: #5c4813;
 
   /* Direction E (user-approved 2026-08-29, faithful to upstream
-   * animal-island-ui): the leaf-green ground is the brand field, not an accent
+   * the retired 3rd-gen UI): the leaf-green ground is the brand field, not an accent
    * (sampled from the upstream demo). Leaf tiles were rebuilt from the package's
    * icon-leaf into public/images/leaf-tile-*.png; page-scoped use only. */
   --color-ground: #6eb68e;
@@ -208,11 +160,6 @@
   --color-map-pin-green: var(--color-map-pin-green);
   --color-map-pin-orange: var(--color-map-pin-orange);
   --color-map-pin-brand: var(--color-map-pin-brand);
-  --color-gold: var(--color-gold);
-  --color-gold-soft: var(--color-gold-soft);
-  --color-gold-fg: var(--color-gold-fg);
-  --color-gold-ink: var(--color-gold-ink);
-  --color-gold-deep: var(--color-gold-deep);
   --color-switch-off: var(--color-switch-off);
   --color-switch-off-border: var(--color-switch-off-border);
   --color-switch-on: var(--color-switch-on);
@@ -505,8 +452,6 @@ button, input, select, textarea, [role="button"] {
   --color-explore-fg: #7fdcd2;
   --color-walk-bg: #1c3320;
   --color-walk-fg: #a8d5ab;
-  --color-gold-soft: #3a3117;
-  --color-gold-fg: #f0d98a;
   /* Press shadow follows via var(--shadow-3d) in :root. */
   --shadow-3d: #120d07;
   /* At night the green ground darkens to deep pine; the on-ground ink flips to
@@ -544,27 +489,6 @@ button, input, select, textarea, [role="button"] {
   .app-splash {
     animation-duration: 1ms;
   }
-  /* Shared settings controls still convey state without motion. */
-  .animal-switch,
-  .animal-switch-thumb {
-    transition: none;
-  }
-  .animal-select-content {
-    animation: none;
-  }
-}
-
-/* Doorway search box: the package input's inks miss AA on its own cream field
- * (#fffbe7) — the hardcoded base #8a7b66 reads 3.95:1 and the placeholder var
- * (--animal-text-color-disabled, #c4b89e) 1.9:1. The var remap follows the
- * settings.css pattern; the base color is not var-driven in the package, so it
- * is restated here. The doorway is the input's only consumer (2026-08-30):
- * typed text --color-fg 6.0:1, placeholder --color-muted-fg 5.6:1. */
-.animal-input-wrapper {
-  --animal-text-color-disabled: var(--color-muted-fg);
-}
-.animal-input-control {
-  color: var(--color-fg);
 }
 
 /* WCAG 2.4.1 Bypass Blocks: skip link is visually hidden until keyboard focus

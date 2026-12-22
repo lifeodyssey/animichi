@@ -1,4 +1,3 @@
-import { Button } from "animal-island-ui-tailwind/button";
 import { useEffect, useId, useRef } from "react";
 import type { ReactNode, RefObject } from "react";
 import { createPortal } from "react-dom";
@@ -14,9 +13,9 @@ interface LoginModalProps {
   returnTarget?: string;
 }
 
-const MASK = "login-modal__mask fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-fg/40 p-4";
-const PANEL = "login-modal relative my-auto grid w-full max-w-[420px] [max-height:calc(100dvh_-_32px)] overflow-y-auto overscroll-contain rounded-3xl bg-paper p-6 text-left text-fg shadow-[0_24px_72px_-20px_color-mix(in_srgb,var(--color-fg)_45%,transparent)] outline-none focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ground-ink";
-const CLOSE = "absolute right-3 top-4 [height:40px]! [width:40px]! [min-width:40px]! [padding:0]! [--animal-text-color:var(--color-muted-fg)] focus-visible:outline-primary-strong motion-reduce:transition-none";
+const MASK = "login-modal__mask fixed inset-0 z-[100] grid place-items-center overflow-y-auto bg-overlay p-4";
+const PANEL = "login-modal relative my-auto grid w-full max-w-[420px] [max-height:calc(100dvh_-_32px)] overflow-y-auto overscroll-contain rounded-3xl border border-hairline bg-surface p-6 text-left text-ink outline-none";
+const CLOSE = "ui-tap-icon v4-focus-ring absolute right-3 top-4 inline-flex items-center justify-center rounded-full text-ink-secondary hover:bg-surface-subtle";
 
 function useEscapeToClose(open: boolean, onClose: () => void): void {
   useEffect(() => {
@@ -84,7 +83,7 @@ function CloseGlyph() {
 
 function LoginDialog({ auth, onClose, children, headingId, panelRef }: LoginDialogProps) {
   return <div className={PANEL} role="dialog" aria-modal="true" aria-labelledby={headingId} tabIndex={-1} ref={panelRef} onClick={(event) => { event.stopPropagation(); }}>
-    <Button htmlType="button" type="text" className={CLOSE} aria-label={auth.close} onClick={onClose} icon={<CloseGlyph />} />
+    <button type="button" className={CLOSE} aria-label={auth.close} onClick={onClose}><CloseGlyph /></button>
     {children}
   </div>;
 }

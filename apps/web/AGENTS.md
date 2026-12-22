@@ -20,8 +20,13 @@ hue (`--bangumi-hue` → `.bg-bangumi`), the double-ring focus contract, two fon
 (240ms enter / 170ms exit / 0ms instant) — exposed as semantic utilities (`bg-washi`,
 `bg-surface`, `bg-surface-subtle`, `text-ink`, `text-ink-secondary`, `bg-inari`, `text-on-inari`,
 `border-hairline`, `border-separator`, `bg-positive`, `bg-negative`, …) through `@theme inline`.
-The legacy `--color-*` ramp in `globals.css` and `animal-island-ui-tailwind` remain ONLY while
-the remaining legacy pages are retired in Waves 3/4; new v4 code consumes the v4 utilities.
+The 3rd-generation chat UI and the `animal-island-ui-tailwind` package left the tree entirely in
+FE-T4 (Wave 4): the dependency, its `animal-island-vite.ts` aliases, its type shims and the legacy
+per-page stylesheets are gone. What survives of the legacy era is the `--color-*` ramp in
+`globals.css`, consumed only by the retained doorway-era surfaces (`/` doorway, `/settings`,
+`/terms`, `/privacy`, the `/routes` data views) until those surfaces themselves are redesigned —
+the ramp shrinks with them and is never extended to new v4 surfaces; new v4 code consumes the v4
+utilities.
 
 The v4 architecture is the **3-in-1 deep-module seam** design, locked in FE-T0:
 
@@ -63,43 +68,13 @@ every boundary schema.
 - TanStack file routes live in `src/routes/`; create the router in `src/router.tsx`.
 - Keep production functions at ≤10 lines and tests at ≤50. `apps/web/.oxlintrc.json` owns both
   limits and extends the root strict, type-aware config.
-- **[Legacy 3rd-gen reference — retained only until FE-T4 retires `animal-island-ui-tailwind`;
-  new v4 work follows the design authority at the top of this file]** —
-  **CSS is Tailwind v4 utilities first** — no new hand-written page CSS files; use the
-  `tailwind-design-system` skill (user scope) for Tailwind work. Semantic tokens live
-  once in `src/styles/globals.css` `:root` and are exposed to utilities via `@theme inline`
-  (`bg-ground`, `text-ground-ink`, …); night variants use the `@custom-variant night` selector
-  declared in `globals.css`. The legacy per-page stylesheets (`chat.css`, `shiori.css`, …)
-  shrink as pages are rebuilt in the 2026-08-29 direction-E redesign.
-- **[Legacy 3rd-gen reference — same retirement scope as above]** —
-  **UI styling comes from `animal-island-ui-tailwind`'s CSS class layer**
-  (`animal-btn`, `animal-input-wrapper`, `animal-card`, …; already global via the
-  `style/core` import in `globals.css`). React components come only through the
-  subpath specifiers `animal-island-vite.ts` aliases onto the package's per-component
-  `dist/es/components/<Name>/<Name>.js` files (the package's `exports` declares no such
-  subpaths; `vite.config.ts` and `vitest.config.ts` load the aliases) —
-  `animal-island-ui-tailwind/button` (`Button`), `/input`
-  (`Input`), `/checkbox` (`Checkbox`), `/cursor` (`Cursor`), `/radio` (`Radio`), `/select` (`Select`), `/switch` (`Switch`);
-  their type shims live in `src/env.d.ts`. A new component needs both an alias and a shim.
-  Do NOT import the package's main JS entry: it vendors its own `react-dom` under
-  `node_modules/animal-island-ui-tailwind/dist/es/node_modules`, built for a different React than the one `package.json` installs,
-  and loading it crashes ("Incompatible React versions"). Where no aliased
-  component exists, mirror the class structure its components render; retheme
-  via `--animal-*` custom properties on a wrapper.
-  `node_modules/animal-island-ui-tailwind/AI_USAGE.md` documents the design
-  grammar (its HARD RULES are binding: never override the 3D press shadow, etc.).
-  - Pitfall: the package ships its own compiled Tailwind, so its plain utilities
-    (`.hidden`, `.flex`, `.grid`, …) land in our shared `@layer utilities` AFTER our
-    variant rules and beat them. Never pair a plain utility the package also
-    defines with a responsive/state variant (`hidden md:block` breaks); use
-    arbitrary properties instead (`[display:none] md:[display:block]`).
-- **[Legacy 3rd-gen reference — same retirement scope as above]** —
-  Visual direction is **E · 绿底动森** (2026-08-29, user-approved comp): leaf-green ground
-  `#6eb68e` + leaf tile, cream cards, teal `#19c8b9` interaction, gold `#f5c31c` CTA, brown
-  `#827157` text. Mascot = flat fox set in `public/images/mascot/` (fox-peek/fox-cheer/fox-lying).
-  Product truth for design work lives in `apps/web/PRODUCT.md` (impeccable).
-- Use semantic tokens from `src/styles/globals.css`; alignment tests pin the Animal Island token
-  layer.
+- **CSS is Tailwind v4 utilities first** — no new hand-written page CSS files; use the
+  `tailwind-design-system` skill (user scope) for Tailwind work. The v4 semantic tokens live in
+  `src/styles/v4-tokens.css`, exposed to utilities via `@theme inline` (`bg-washi`, `text-ink`, …);
+  night variants use the `@custom-variant night` selector declared in `globals.css`. The legacy
+  `--color-*` ramp in `globals.css` is a shrinking compatibility layer for the retained
+  doorway-era surfaces only.
+- Use the v4 semantic tokens from `src/styles/v4-tokens.css` for new work.
 - Keep legacy and rebuild E2E origins separate until cutover: `E2E_WEB_BASE_URL` targets this app.
 
 ## API layer (`src/api/`)
@@ -142,18 +117,18 @@ every boundary schema.
   2. `src/features/*/` — feature units. May import `src/api/` clients/hooks, `src/lib/`,
      `src/platform/`. No runtime imports from other features' internals — share via `src/lib/`
      or `src/api/hooks/`. **Exempt edges** (`tests/unit/state-ownership/gate-policy.ts`): the
-     shared map primitives — chat maps reuse the `src/features/bubble-map/` geometry/controller,
-     and bubble-map mounts the shared maplibre adapter; the shared map style itself completed
-     the #842 `src/lib/map/` extract in FE-T0, retiring the map-spike demo that was its other
-     consumer — and the `src/features/auth/ui` login wall, which
-     any feature may import.
+     `src/features/auth/ui` login wall, which any feature may import. The #842 shared-map
+     exemption retired with the legacy chat maps and `bubble-map` in FE-T4 — the v4
+     `PointMapCanvas` mounts the shared maplibre adapter through `src/platform/`, inside the
+     layering, and the empty `MAP_PRIMITIVE_EDGES` constant is the guard's regression pin.
   3. `src/api/` (transport + hooks) · `src/lib/` (pure utilities) · `src/platform/` — never import
      UI or features. Nothing may reverse this order.
 - A feature owns everything it needs under `src/features/<feature>/` — components/, hooks, and a
   `lib/` subfolder for pure logic. `src/lib/` is reserved for cross-cutting/platform-adjacent
   utilities (auth, byok, turnstile); it must never hold a feature's code twice.
-- Chat is single-homed (consolidated in #842): its pure logic lives in
-  `src/features/chat/lib/` — do NOT recreate a `chat` directory under `src/lib/`.
+- Chat is single-homed (consolidated in #842): the v1 surface retired in FE-T4; what remains
+  of `src/features/chat/` is the shared chat transport and Turnstile seam the workbench and the
+  saved-route surfaces consume — do NOT recreate a `chat` directory under `src/lib/`.
 - The Bangumi directory is single-homed too: `src/features/bangumi-directory/` holds the `/anime`
   catalog, the `/anime/$bangumiId` Point directory and the `/routes/$routeId` SavedRoute timetable —
   do NOT recreate a `route-detail` or `anime` directory under `src/lib/` or `src/components/`.

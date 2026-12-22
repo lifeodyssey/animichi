@@ -7,7 +7,6 @@ import { nitroV2Plugin } from "@tanstack/nitro-v2-vite-plugin";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, type Plugin } from "vite";
-import { animalIslandAliases } from "./animal-island-vite";
 import { catalogMockResponse } from "./src/mocks/dev-catalog";
 
 const require = createRequire(import.meta.url);
@@ -51,7 +50,7 @@ export default defineConfig(({ command }) => {
   return {
     build: { sourcemap: process.env.ANALYZE_BUNDLE === "true" },
     define: { __ANIMICHI_DEV_MOCK__: mockMode },
-    resolve: { alias: animalIslandAliases, dedupe: ["react", "react-dom"] },
+    resolve: { dedupe: ["react", "react-dom"] },
     plugins: [
       tailwindcss(),
       tanstackStart({

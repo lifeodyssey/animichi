@@ -29,12 +29,10 @@ const BYOK_STORAGE_RELATIVE = "lib/byok/byok-storage.ts";
 /**
  * #282 rebase follow-up: the rule the AC states is "no *component* calls
  * `sessionStorage` directly" — the boundary, not the single file. The D12
- * composer draft is a second, non-secret tab-local value, so it gets its own
- * storage module under the same discipline rather than a component reaching
- * for the API. Adding a module here is a deliberate review decision; adding a
- * *component* to this list would gut the guard.
+ * composer draft lane retired with the 3rd-gen chat surface (FE-T4). Adding a
+ * module here is a deliberate review decision; adding a *component* to this
+ * list would gut the guard.
  */
-const CHAT_DRAFT_STORAGE_RELATIVE = "features/chat/lib/draft-storage.ts";
 /** #482: the one-time save-failure flash, armed by the auth callback and
  * consumed by the settings destination. Tab-scoped by design, so it is a
  * storage module, not a component reaching for the API. */
@@ -44,7 +42,7 @@ const DEV_MOCK_AUTH_STORAGE_RELATIVE = "lib/auth/dev-mock-auth-storage.ts";
 /** Dev-only MSW conversation and saved-route fixtures; non-production and gated behind the mock flag. */
 const DEV_MOCK_SESSION_STORAGE_RELATIVE = "lib/dev-mock-session-storage.ts";
 const PASS_WARRANT_RELATIVE = "lib/turnstile/pass-warrant.ts";
-const STORAGE_MODULES = [BYOK_STORAGE_RELATIVE, CHAT_DRAFT_STORAGE_RELATIVE, SAVE_FAILURE_NOTICE_RELATIVE, DEV_MOCK_AUTH_STORAGE_RELATIVE, DEV_MOCK_SESSION_STORAGE_RELATIVE, PASS_WARRANT_RELATIVE];
+const STORAGE_MODULES = [BYOK_STORAGE_RELATIVE, SAVE_FAILURE_NOTICE_RELATIVE, DEV_MOCK_AUTH_STORAGE_RELATIVE, DEV_MOCK_SESSION_STORAGE_RELATIVE, PASS_WARRANT_RELATIVE];
 const SOURCE_EXTENSIONS = [".ts", ".tsx"];
 
 function isSourceFile(name: string): boolean {

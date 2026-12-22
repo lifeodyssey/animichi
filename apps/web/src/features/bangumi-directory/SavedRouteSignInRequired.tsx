@@ -18,7 +18,7 @@ import { QueryClientContext } from "@tanstack/react-query";
 import { useContext, useEffect, useState } from "react";
 import { routePlanning, users } from "../../api/orpc";
 import { Button, Surface } from "../../components/ui/index";
-import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
+import { useLocale } from "../../i18n/LocaleProvider";
 import type { Locale } from "../../i18n/locales";
 import { mockSignedInUrl } from "../../lib/auth/dev-mock-auth-url";
 import { MOCK_MODE_ENABLED } from "../../lib/auth/mock-mode-flag";
@@ -74,18 +74,18 @@ function MockSignInPanel({ copy, routeId, hl }: Readonly<{ copy: ReturnType<type
 function ModalSignInSurface({ copy, routeId, hl }: Readonly<{ copy: ReturnType<typeof directoryCopyFor> } & Pick<SavedRouteSignInRequiredProps, "routeId" | "hl">>) {
   const [open, setOpen] = useState(false);
   return (
-    <main className="flex w-full flex-col items-center px-4 py-16">
+    <div className="flex w-full flex-col items-center px-4 py-16">
       <SignInPanel copy={copy} onSignIn={() => { setOpen(true); }} />
       <LoginModal open={open} onClose={() => { setOpen(false); }} returnTarget={savedRouteReturnTarget(routeId, hl)} />
-    </main>
+    </div>
   );
 }
 
 function MockSignInSurface({ copy, routeId, hl }: Readonly<{ copy: ReturnType<typeof directoryCopyFor> } & Pick<SavedRouteSignInRequiredProps, "routeId" | "hl">>) {
   return (
-    <main className="flex w-full flex-col items-center px-4 py-16">
+    <div className="flex w-full flex-col items-center px-4 py-16">
       <MockSignInPanel copy={copy} routeId={routeId} hl={hl} />
-    </main>
+    </div>
   );
 }
 
@@ -96,14 +96,10 @@ function SignInSurface({ routeId, hl, devMockActive = MOCK_MODE_ENABLED }: Saved
   return <ModalSignInSurface copy={copy} routeId={routeId} hl={hl} />;
 }
 
-/** The shared magic-link dialog reads its copy through `LocaleProvider`, so
- * the wall pins the provider even though its own copy is parameterized; the
- * panel reads `useLocale()` inside that provider, keeping wall and dialog in
- * one language even when no `?hl=` pins the page. */
+/** The wall renders inside `_stage`, whose single `LocaleProvider` already
+ * pins the validated `?hl=` — wall copy and the shared magic-link dialog read
+ * one language there, and a nested provider here would freeze the wall in the
+ * mount-time locale when the in-place settings dialog switches languages. */
 export function SavedRouteSignInRequired(props: SavedRouteSignInRequiredProps) {
-  return (
-    <LocaleProvider pinned={props.hl}>
-      <SignInSurface {...props} />
-    </LocaleProvider>
-  );
+  return <SignInSurface {...props} />;
 }

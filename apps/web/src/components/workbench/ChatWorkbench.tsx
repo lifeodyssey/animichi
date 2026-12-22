@@ -199,7 +199,10 @@ function WorkbenchPanes({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
 
 export function ChatWorkbench(props: ChatWorkbenchProps) {
   return (
-    <div data-workbench="" className={cn("flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden bg-washi text-ink", props.className)}>
+    /* `h-full`, not `100dvh`: inside `_stage` the shell's `<main>` is the
+     * scrollport and owns the viewport arithmetic — a viewport-height surface
+     * nested in it would overflow by the top rail's height on every screen. */
+    <div data-workbench="" className={cn("flex h-full min-h-full flex-col overflow-hidden bg-washi text-ink", props.className)}>
       <PaneSwitcher props={props} />
       <WorkbenchPanes props={props} />
     </div>

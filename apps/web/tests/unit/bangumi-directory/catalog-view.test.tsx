@@ -37,6 +37,30 @@ describe("BangumiCatalogView — the catalog list", () => {
     expect(screen.getByText("君の名は。").getAttribute("lang")).toBe("ja");
   });
 
+  it.each(["ja", "zh", "en"] as const)("a Han city name tags lang=ja in the %s UI — it is Uji, not a Chinese name", (locale) => {
+    /* Script-aware tagging (FE-T4): the Gazetteer is a Japanese geo database,
+     * so 宇治 is Uji's own orthography and must read with Japanese glyph
+     * forms in every UI locale — an untagged span on a zh page renders it in
+     * the Simplified-Chinese font with wrong glyph variants. */
+    render(<BangumiCatalogView {...baseProps([entry("1", "Title", { city: "宇治" })])} copy={directoryCopyFor(locale)} />);
+    expect(screen.getByText("宇治").getAttribute("lang")).toBe("ja");
+  });
+
+  it.each(["ja", "zh", "en"] as const)("a kana city name tags lang=ja in the %s UI", (locale) => {
+    render(<BangumiCatalogView {...baseProps([entry("1", "Title", { city: "かまくら" })])} copy={directoryCopyFor(locale)} />);
+    expect(screen.getByText("かまくら").getAttribute("lang")).toBe("ja");
+  });
+
+  it("a romanized city name stays untagged — it is not English", () => {
+    render(<BangumiCatalogView {...baseProps([entry("1", "Title", { city: "Hida" })])} />);
+    expect(screen.getByText("Hida").getAttribute("lang")).toBeNull();
+  });
+
+  it("the unknown-region fallback copy carries no lang tag", () => {
+    render(<BangumiCatalogView {...baseProps([entry("1", "Title")])} />);
+    expect(screen.getByText(copy.regionUnknownLabel).getAttribute("lang")).toBeNull();
+  });
+
   it("opening an entry reports its bangumi id", () => {
     const onOpenBangumi = vi.fn();
     render(<BangumiCatalogView {...baseProps([entry("12345", "Kimi no Na wa")])} onOpenBangumi={onOpenBangumi} />);

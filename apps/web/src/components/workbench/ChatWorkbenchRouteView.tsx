@@ -26,7 +26,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { V4RuntimePorts } from "../../platform/ports";
 import type { ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
-import { LocaleProvider, useLocale } from "../../i18n/LocaleProvider";
+import { useLocale } from "../../i18n/LocaleProvider";
 import { AgentBridgeHost, type WorkbenchAgentBridge } from "./AgentBridgeHost";
 import { ChatWorkbench } from "./ChatWorkbench";
 import { workbenchCopyFor, type WorkbenchCopy } from "./workbench-copy";
@@ -157,7 +157,7 @@ function useMountedRuntime(props: ChatWorkbenchRouteViewProps): { readonly runti
 function hostPropsOf(props: ChatWorkbenchRouteViewProps, runtime: MountedRuntime, locale: ReturnType<typeof useLocale>, initial: ChatWorkbenchRouteViewProps) {
   return {
     copy: workbenchCopyFor(locale), session: runtime.session, ports: runtime.ports,
-    magicLink: props.magicLink ?? sendWorkbenchMagicLink, onBridgeReady: props.onBridgeReady, className: "h-dvh",
+    magicLink: props.magicLink ?? sendWorkbenchMagicLink, onBridgeReady: props.onBridgeReady, className: "h-full",
     initialUserMessage: handoffOf(initial.search, initial.rawSearch).q === "" ? undefined : handoffOf(initial.search, initial.rawSearch).q,
   };
 }
@@ -199,15 +199,14 @@ function shellPropsOf(copy: WorkbenchCopy, className: string | undefined) {
 function RouteViewInner(props: ChatWorkbenchRouteViewProps) {
   const locale = useLocale();
   const { runtime, initial } = useMountedRuntime(props);
-  if (runtime === undefined) return <ChatWorkbench {...shellPropsOf(workbenchCopyFor(locale), "h-dvh")} />;
+  if (runtime === undefined) return <ChatWorkbench {...shellPropsOf(workbenchCopyFor(locale), "h-full")} />;
   return <AgentBridgeHost {...hostPropsOf(props, runtime, locale, initial)} />;
 }
 
-/** The `/chat` workbench under the shared locale provider. */
+/** The `/chat` workbench, nested inside `_stage`: the layout's single
+ * `LocaleProvider` is the language in force — a second one here would freeze
+ * the workbench in the mount-time locale while the in-place settings dialog
+ * switches the shell around it. */
 export function ChatWorkbenchRouteView(props: ChatWorkbenchRouteViewProps) {
-  return (
-    <LocaleProvider>
-      <RouteViewInner {...props} />
-    </LocaleProvider>
-  );
+  return <RouteViewInner {...props} />;
 }

@@ -1,13 +1,14 @@
 import { Link } from "@tanstack/react-router";
 import { useDict } from "../../../i18n/LocaleProvider";
 
-/** The library's own pill and its 3D press; nothing here re-states a colour or
- * a radius the design tokens already carry. */
-const CTA = "animal-btn animal-btn-primary animal-btn-middle no-underline";
+/* The page's pill in local classes over the `--color-*` ramp — the retired
+ * package's class layer is gone; the press shadow and 44px floor are the same
+ * measurements the rest of the page presses with. */
+const CTA = "inline-flex min-h-[44px] items-center justify-center rounded-full border-2 px-5 py-2 text-base font-bold no-underline shadow-[var(--shadow-press)] transition-transform duration-100 [line-height:1.35] hover:-translate-y-0.5 active:translate-y-1 active:shadow-none motion-reduce:transition-none motion-reduce:transform-none";
 
-/** The gold ground rides the wrapper, the way `DoorwaySummary.tsx` retints the
- * library's own pill: only the two custom properties change, never the press. */
-const GOLD = "[--animal-bg-color:var(--color-gold)] [--animal-text-color:var(--color-gold-ink)]";
+/** The gold ground: the page's main call to action wherever the caller places
+ * the entry. */
+const GOLD = "border-gold-deep bg-gold text-gold-ink";
 
 /** 「新しい巡礼」: the home's always-present way into chat, gold so it stays the
  * page's main call to action wherever the caller places it. No route selected,
@@ -16,8 +17,8 @@ const GOLD = "[--animal-bg-color:var(--color-gold)] [--animal-text-color:var(--c
 export function NewPilgrimageEntry() {
   const home = useDict().home;
   return (
-    <span className={GOLD}>
-      <Link className={CTA} to="/chat"><span aria-hidden="true" className="mr-1">＋</span>{home.new_pilgrimage}</Link>
+    <span>
+      <Link className={`${CTA} ${GOLD}`} to="/chat"><span aria-hidden="true" className="mr-1">＋</span>{home.new_pilgrimage}</Link>
     </span>
   );
 }

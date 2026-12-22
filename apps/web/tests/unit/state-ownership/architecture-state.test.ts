@@ -39,8 +39,9 @@ describe("AC3: URL-owned chat state has no second durable authority", () => {
       return source.includes("sessionStorage") || source.includes("localStorage");
     });
     const chatStorage = storageUsers.filter((file) => file.includes("chat"));
+    /* FE-T4: the legacy chat draft lane left with the 3rd-gen surface; the
+     * one chat-namespaced storage adapter left is the deferred-save intent. */
     expect(chatStorage).toEqual([
-      "features/chat/lib/draft-storage.ts",
       "features/chat/save/deferred-save.ts",
     ]);
   });

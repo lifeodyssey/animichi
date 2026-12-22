@@ -6,9 +6,9 @@
  */
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
-import { Route as AnimeIndexRoute } from "../../../src/routes/anime/index";
-import { Route as AnimeDetailRoute } from "../../../src/routes/anime/$bangumiId";
-import { Route as TimetableRoute } from "../../../src/routes/routes/$routeId";
+import { Route as AnimeIndexRoute } from "../../../src/routes/_stage/anime/index";
+import { Route as AnimeDetailRoute } from "../../../src/routes/_stage/anime/$bangumiId";
+import { Route as TimetableRoute } from "../../../src/routes/_stage/routes/$routeId";
 import { server } from "../../msw/node";
 import { animeOverviewHandler, animeOverviewNotFoundHandler, animeOverviewOutageHandler, fullOverviewFixture } from "../../msw/anime-overview";
 import { popularHandler } from "../../msw/popular";

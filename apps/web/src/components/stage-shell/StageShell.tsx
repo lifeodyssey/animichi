@@ -98,12 +98,15 @@ function StageBody({ copy, canvas, children }: Readonly<{ copy: Copy; canvas: Re
   return <div className="flex min-h-0 flex-1 flex-col max-lg:pb-14">{slot}<main className="min-h-0 flex-1 overflow-y-auto">{children}</main></div>;
 }
 
+/* Bounded viewport height, not `min-h`: the percentage heights the
+ * workbench surfaces use (`h-full`) only resolve when the column chain is
+ * definite end to end — the shell's `<main>` stays the single scrollport. */
 export function StageShell({ copy, canvas, onOpenSettings, children }: StageShellProps) {
   const pathname = useLocation({ select: (location) => location.pathname });
   const rail = { pathname, onOpenSettings, copy };
   return (
     <StageShellMapProvider canvas={canvas ?? null}>
-      <div className="flex min-h-[100dvh] flex-col bg-washi text-ink"><TopRail {...rail} /><StageBody copy={copy} canvas={canvas}>{children}</StageBody><BottomNav pathname={pathname} copy={copy} /></div>
+      <div className="flex h-[100dvh] flex-col bg-washi text-ink"><TopRail {...rail} /><StageBody copy={copy} canvas={canvas}>{children}</StageBody><BottomNav pathname={pathname} copy={copy} /></div>
     </StageShellMapProvider>
   );
 }

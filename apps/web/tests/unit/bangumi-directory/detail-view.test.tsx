@@ -119,6 +119,24 @@ describe("BangumiDetailView — the selection bar actions", () => {
   });
 });
 
+describe("BangumiDetailView — script-aware city tagging (FE-T4)", () => {
+  it.each(["宇治", "飛騨高山"] as const)("the Han city %s tags lang=ja so Japanese glyph forms survive the page locale", (city) => {
+    const rows: DirectoryPointRow[] = [
+      { pointId: "p0", name: "Point", episode: undefined, timeSeconds: undefined, city, latitude: 1, longitude: 1 },
+    ];
+    render(<BangumiDetailView {...baseProps(rows)} />);
+    expect(screen.getByText(city).getAttribute("lang")).toBe("ja");
+  });
+
+  it("a romanized city stays untagged in the point rows too", () => {
+    const rows: DirectoryPointRow[] = [
+      { pointId: "p0", name: "Point", episode: undefined, timeSeconds: undefined, city: "Hida", latitude: 1, longitude: 1 },
+    ];
+    render(<BangumiDetailView {...baseProps(rows)} />);
+    expect(screen.getByText("Hida").closest("span[lang]")).toBeNull();
+  });
+});
+
 describe("BangumiDetailView — meta facts and restoration branches", () => {
   it("a row without episode or city renders no meta line at all", () => {
     const bareRows: DirectoryPointRow[] = [

@@ -111,11 +111,14 @@ describe("SavedRouteTimetablePage — the composed timetable", () => {
     expect(await screen.findByText(savedRoute.title)).toBeTruthy();
   });
 
-  it("renders no walk CTA while /walk/$savedRouteId does not exist on main", async () => {
+  it("renders the live walk CTA whose href is this route's exact /walk/<encodedId> link (FE-T4: /walk/$id is on main)", async () => {
     server.use(usersSavedRoutesAllStagesHandler, routePlanningItineraryHandler);
     renderHome(<Pinned locale="ja"><SavedRouteTimetablePage routeId={savedRoute.id} /></Pinned>);
-    await screen.findByText(savedRoute.title);
-    expect(screen.queryByText("歩くモードで開く")).toBeNull();
+    const cta = await screen.findByRole("link", { name: "歩くモードで開く" });
+    expect(cta.getAttribute("href")).toBe(`/walk/${encodeURIComponent(savedRoute.id)}`);
+    /* The href must resolve to the live `/walk/$id` route pattern, not a 404
+     * surface: the id is a wire-validated UUID, so encoding never escapes it. */
+    expect(cta.getAttribute("href")).toMatch(/^\/walk\/[0-9a-f-]{36}$/u);
   });
 
   it("an unknown route id surfaces the ownership failure through the error boundary, never invented stops", async () => {

@@ -10,30 +10,12 @@
 import type { Decorator, Preview } from "@storybook/react-vite";
 import { ChatReviewSurface } from "./chat-chrome/ChatReviewSurface";
 import { StoryProviders } from "./chat-chrome/StoryProviders";
-import { chatDictFor } from "../src/features/chat/i18n";
-import { isLocale } from "../src/i18n/locales";
 import { WithV4Environment, fieldOf, globalOf, stringFieldOf } from "./v4-environment";
 import "../src/styles/globals.css";
 
 function titleOf(context: unknown): string {
   return stringFieldOf(context, "title");
 }
-
-function argsOf(context: unknown): Record<string, unknown> {
-  const args = fieldOf(context, "args");
-  return typeof args === "object" && args !== null ? args as Record<string, unknown> : {};
-}
-
-function localeOf(context: unknown) {
-  const locale = globalOf(context, "locale");
-  return typeof locale === "string" && isLocale(locale) ? locale : "ja";
-}
-
-const withChatDict: Decorator = (Story, context) => {
-  const args = argsOf(context);
-  if (!titleOf(context).startsWith("Chat/") || !("dict" in args)) return <Story />;
-  return <Story args={{ ...args, dict: chatDictFor(localeOf(context)) }} />;
-};
 
 const withProviders: Decorator = (Story, context) => (
   <StoryProviders locale={globalOf(context, "locale")}>
@@ -54,7 +36,7 @@ const V4_VIEWPORTS = {
 } as const;
 
 const preview: Preview = {
-  decorators: [WithV4Environment, withProviders, withChatDict],
+  decorators: [WithV4Environment, withProviders],
   globalTypes: {
     palette: {
       description: "v4 seasonal palette (稲荷朱紅 × 京都和紙)",

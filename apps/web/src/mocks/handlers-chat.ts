@@ -194,13 +194,35 @@ function sessionResourceHandlers(origin: string) {
   ];
 }
 
-/** Chat, session history, adoption, and BYOK mock endpoints. */
-export function chatResourceHandlers(origin: string) {
+/* The v4 workbench's v2 session protocol (FE-T4): the replay stream answers
+ * one inert frame and closes — a fresh session has nothing to replay — and
+ * the auth status reads signed-out, which is the honest posture of a mock
+ * lane with no account. Text turns already ride the `/v1/chat` handler
+ * above, exactly as production translates them. */
+function v2ReplayStream(): HttpResponse<string> {
+  const frame = `data: ${JSON.stringify({ type: "fox_stage", stage: "recognizing" })}\n\n`;
+  return new HttpResponse(frame, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
+}
+
+function v2AuthStatus(): HttpResponse<JsonBodyType> {
+  return HttpResponse.json({ status: "signed_out" }, { headers: jsonHeaders });
+}
+
+function v1ConversationHandlers(origin: string) {
   return [
     http.post(`${origin}/v1/chat`, handleChat),
     http.get(`${origin}/v1/conversations`, conversationsResponse),
     http.get(`${origin}/v1/conversations/:sessionId/stream`, idleStream),
     http.get(`${origin}/v1/conversations/:sessionId/messages`, historyHandler),
+  ];
+}
+
+/** Chat, session history, adoption, BYOK, and the v2 workbench protocol. */
+export function chatResourceHandlers(origin: string) {
+  return [
+    ...v1ConversationHandlers(origin),
+    http.get(`${origin}/v1/v2/sessions/:sessionId/stream`, v2ReplayStream),
+    http.get(`${origin}/v1/v2/auth/status`, v2AuthStatus),
     ...sessionResourceHandlers(origin),
   ];
 }

@@ -153,7 +153,7 @@ function DetailColumn(props: BangumiDetailViewProps & Readonly<{ selected: Reado
 
 function DetailSurface(props: BangumiDetailViewProps & Readonly<{ selected: ReadonlySet<string>; onToggle: (pointId: string) => void }>) {
   return (
-    <div style={hueStyle(props.hueDegrees)} className={cn("bangumi-hue-surface flex min-h-[100dvh] w-full flex-col bg-washi text-ink", props.className)}>
+    <div style={hueStyle(props.hueDegrees)} className={cn("bangumi-hue-surface flex min-h-full w-full flex-col bg-washi text-ink", props.className)}>
       <DetailColumn {...props} />
     </div>
   );

@@ -13,6 +13,7 @@ import { ChatWorkbenchRouteView } from "../../../src/components/workbench/ChatWo
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
 import type { ItinerarySession } from "../../../src/features/itinerary-session/contract";
 import { createMemoryWorkbenchGateway } from "../../../src/platform/workbench/memory";
+import { LocaleProvider } from "../../../src/i18n/LocaleProvider";
 import { DRAFT, makeRuntime } from "../itinerary-session/fixtures";
 import type { V4RuntimePorts } from "../../../src/platform/ports";
 
@@ -37,8 +38,12 @@ describe("the SSR shell posture", () => {
     let releasePorts: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => { releasePorts = resolve; });
     const buildPorts = async (): Promise<V4RuntimePorts> => { await gate; return ports; };
+    /* `_stage` owns the single LocaleProvider in production; the test mounts
+     * the composition root directly, so it wraps one itself. */
     render(
-      <ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={buildSession} magicLink={() => Promise.resolve()} />,
+      <LocaleProvider>
+        <ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={buildSession} magicLink={() => Promise.resolve()} />
+      </LocaleProvider>,
     );
     expect(document.querySelector("[data-workbench]")).not.toBeNull();
     expect(document.querySelector("#workbench-pane-conversation")).not.toBeNull();
@@ -59,7 +64,11 @@ describe("the SSR shell posture", () => {
     let releasePorts: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => { releasePorts = resolve; });
     const buildPorts = async (): Promise<V4RuntimePorts> => { await gate; return makeRuntime().ports; };
-    render(<ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={(id, ports) => createItinerarySession({ sessionId: id, ports, deviceId: "dev-1" })} magicLink={() => Promise.resolve()} />);
+    render(
+      <LocaleProvider>
+        <ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={(id, ports) => createItinerarySession({ sessionId: id, ports, deviceId: "dev-1" })} magicLink={() => Promise.resolve()} />
+      </LocaleProvider>,
+    );
     const prelude = screen.getAllByRole("textbox", { name: "Ask the fox" })[0];
     if (prelude === undefined) throw new Error("composer missing");
     expect((prelude as HTMLTextAreaElement).disabled).toBe(true);

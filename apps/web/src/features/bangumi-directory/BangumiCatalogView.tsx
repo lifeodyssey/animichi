@@ -9,6 +9,7 @@
 import { TextInput, StateNotice } from "../../components/ui/index";
 import { cn } from "../../lib/utils";
 import { filterCatalogEntries } from "./lib/filter";
+import { placeLang } from "../../lib/text-script";
 import type { BangumiCatalogEntry, DirectoryCopy } from "./lib/types";
 import { HueAccent } from "./HueAccent";
 
@@ -36,13 +37,17 @@ function CatalogEntryTitle({ entry }: Readonly<{ entry: BangumiCatalogEntry }>) 
   );
 }
 
+function CityFact({ city, unknownLabel }: Readonly<{ city: string | undefined; unknownLabel: string }>) {
+  if (city === undefined) return <span>{unknownLabel}</span>;
+  return <span lang={placeLang(city)}>{city}</span>;
+}
+
 function CatalogEntryMeta({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy }>) {
-  const region = entry.city ?? copy.regionUnknownLabel;
   return (
     <span className="flex items-center gap-2 text-caption text-ink-secondary">
       <span className="tabular-nums">{copy.pointsCountLabel(entry.pointsCount)}</span>
       <span aria-hidden="true">·</span>
-      <span>{region}</span>
+      <CityFact city={entry.city} unknownLabel={copy.regionUnknownLabel} />
     </span>
   );
 }
@@ -105,7 +110,7 @@ function SearchBox({ copy, query, onQueryChange }: Readonly<{ copy: DirectoryCop
  * reading measure inside it. */
 export function BangumiCatalogView(props: BangumiCatalogViewProps) {
   return (
-    <div className={cn("flex min-h-[100dvh] w-full flex-col bg-washi text-ink", props.className)}>
+    <div className={cn("flex min-h-full w-full flex-col bg-washi text-ink", props.className)}>
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
         <SearchBox copy={props.copy} query={props.query} onQueryChange={props.onQueryChange} />
         <CatalogContent {...props} />

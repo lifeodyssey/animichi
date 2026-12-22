@@ -39,7 +39,6 @@
     "@tanstack/react-router-ssr-query": "catalog:",
     "@tanstack/react-start": "catalog:",
     "ai": "catalog:",
-    "animal-island-ui-tailwind": "^1.10.0",
     "maplibre-gl": "^6.23.0",
     "pmtiles": "^4.5.0",
     "react": "^19.3.1",
