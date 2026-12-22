@@ -158,6 +158,12 @@ export interface ItinerarySession {
    * clarifications must never reach this verb — the server's verdict is
    * the only authority that may call it. */
   restoreClarification(offer: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }): void;
+  /** Restore the latest completed search's selectable spots after a reload:
+   * they render as the same micro-block the live stream produced, and tapping
+   * one rides the real `planPoints` lane. Never replays the search, never
+   * auto-plans — and the same staleness guard as `restoreClarification`
+   * applies, because a conversation that moved owns its own blocks. */
+  restoreSearchResults(points: readonly { readonly id: string; readonly name: string }[]): void;
   /** Subscribe to revisions; returns the unsubscribe function. */
   subscribe(subscriber: SessionSubscriber): () => void;
   /** Release every resource; the Session answers nothing after this. */

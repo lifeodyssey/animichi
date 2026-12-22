@@ -53,6 +53,14 @@ export interface CheckInOutboxSyncResult {
 }
 
 /** The live stream transport for one Session. */
+/** A clarification pick has THREE endings, not two: `settled` is the
+ * validated verdict confirming success — only then do the answered chips
+ * retire; `retained` is the server answering in prose without success (or
+ * never answering) — the question stays open exactly as it was, with no
+ * error banner, because nothing broke; `failed` is a transport or stream
+ * failure — the chips stay AND the retryable error shows. */
+export type ClarificationPickOutcome = "settled" | "retained" | "failed";
+
 export interface SessionStreamTransport {
   /** The ordered parts as they arrive; ends when the host ends the turn. */
   readonly parts: AsyncIterable<SessionStreamPartV2>;
@@ -66,7 +74,7 @@ export interface SessionStreamTransport {
   /* `true` only when the server confirmed the selection; `false` on any
    * retryable failure — non-2xx, an in-stream error, a transport error or
    * a stale-revision refusal — so the chips survive for the retry. */
-  sendClarificationChoice?(choiceId: string, clarificationId?: number): Promise<boolean>;
+  sendClarificationChoice?(choiceId: string, clarificationId?: number): Promise<ClarificationPickOutcome>;
   /** Close the transport; the iterable terminates on the next tick. */
   close(): void;
 }
@@ -92,10 +100,21 @@ export interface PendingClarificationView {
  * reconnect its stream instead of starting a new turn), plus the pending
  * clarification the server still considers open — the ONLY warrant a
  * reloaded chip row may be clickable under. */
+/** One selectable spot a completed search left behind — the reload
+ * hydration restores them as the same micro-block the live stream renders. */
+export interface RestoredSearchResultPoint {
+  readonly id: string;
+  readonly name: string;
+}
+
 export interface ConversationHistorySnapshot {
   readonly messages: readonly ConversationTranscriptEntry[];
   readonly activeRunId?: string;
   readonly pendingClarification?: PendingClarificationView;
+  /* The latest completed search's validated spots: reloading a conversation
+   * that ended in a nearby search restores the selectable buttons the
+   * transcript alone cannot carry — never replaying the search itself. */
+  readonly restoredSearchResults?: readonly RestoredSearchResultPoint[];
 }
 
 /** Neon Auth state, deferred until the browser answers it. */

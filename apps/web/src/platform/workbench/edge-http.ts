@@ -38,6 +38,9 @@ import type {
   WorkbenchGatewayPort,
 } from "../ports";
 import { clearTurnstileToken } from "../../lib/turnstile/token-store";
+import { forgetTurnstilePass } from "../../lib/turnstile/pass-exchange";
+import type { ClarificationPickOutcome } from "../ports";
+import { MountSnapshots } from "./mount-snapshots";
 import { candidatePickBody } from "./candidate-pick";
 import { readAllHistoryPages } from "./history-reader";
 import { sseParts, sseFrames } from "./sse-stream";
@@ -150,6 +153,14 @@ function contextOf(options: EdgeHttpWorkbenchOptions): GatewayContext {
 }
 
 /** Create the production edge gateway adapter. */
+/* The stream's three-way settlement: failure beats verdict — a stream
+ * carrying both an error and a success is still a failed turn, because
+ * the visitor saw the error frame. */
+function outcomeOf(clean: boolean, verdict: boolean | undefined): ClarificationPickOutcome {
+  if (!clean) return "failed";
+  return verdict === true ? "settled" : "retained";
+}
+
 export function createEdgeHttpWorkbenchGateway(options: EdgeHttpWorkbenchOptions = {}): WorkbenchGatewayPort {
   return new EdgeHttpWorkbenchGateway(contextOf(options));
 }
@@ -360,7 +371,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
 
   /* Only the agent lane carries a selection channel; v2 transports omit
    * the verb entirely so callers can tell the two apart. */
-  private clarifyVerbs(sessionId: string, signal: AbortSignal, queue: PartQueue): { readonly sendClarificationChoice?: (choiceId: string, clarificationId?: number) => Promise<boolean> } {
+  private clarifyVerbs(sessionId: string, signal: AbortSignal, queue: PartQueue): { readonly sendClarificationChoice?: (choiceId: string, clarificationId?: number) => Promise<ClarificationPickOutcome> } {
     if (this.ctx.chatMode !== "agent") return {};
     return { sendClarificationChoice: (choiceId: string, clarificationId?: number) => this.sendClarificationChoice(sessionId, choiceId, signal, queue, clarificationId) };
   }
@@ -382,27 +393,16 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
    * network read would only burn the single-use Turnstile token again.
    * The cache dies the moment any live turn starts or the stream closes:
    * from then on the snapshot is already history. */
-  private readonly mountSnapshots = new Map<string, ConversationHistorySnapshot>();
-  /* Epoch guard against the post-close re-population: a read in flight
-   * when the stream closed still settles after the close's invalidation,
-   * and writing its stale result would resurrect the snapshot the close
-   * just killed. Close and live-turn each advance the epoch; a settling
-   * read writes only when nothing advanced since it launched. */
-  private readonly mountEpochs = new Map<string, number>();
+  private readonly mounts = new MountSnapshots();
 
   async readConversationHistory(sessionId: string, signal?: AbortSignal): Promise<ConversationHistorySnapshot> {
-    const cached = this.mountSnapshots.get(sessionId);
+    const cached = this.mounts.cached(sessionId);
     if (cached !== undefined) { this.seedPendingClarification(sessionId, cached); return cached; }
-    const epoch = this.mountEpochs.get(sessionId) ?? 0;
+    const epoch = this.mounts.launchEpoch(sessionId);
     const snapshot = await this.historyReads.read(sessionId, (shared) => this.readHistoryPages(sessionId, shared), signal);
-    this.cacheMountSnapshot(sessionId, snapshot, epoch);
+    this.mounts.settle(sessionId, snapshot, epoch, this.liveTurnSessions.has(sessionId));
     this.seedPendingClarification(sessionId, snapshot);
     return snapshot;
-  }
-
-  private cacheMountSnapshot(sessionId: string, snapshot: ConversationHistorySnapshot, epoch: number): void {
-    if ((this.mountEpochs.get(sessionId) ?? 0) !== epoch) return;
-    if (!this.liveTurnSessions.has(sessionId) && !this.mountSnapshots.has(sessionId)) this.mountSnapshots.set(sessionId, snapshot);
   }
 
   /* Everything a live turn invalidates: the mount snapshot is pre-turn
@@ -412,12 +412,9 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     this.invalidateMount(sessionId);
   }
 
-  /* Close and live-turn invalidation share one step: drop the snapshot
-   * AND advance the epoch, so a read already in flight cannot settle
-   * back into the cache behind the invalidation. */
+  /* Close and live-turn invalidation share one step, inside the cache. */
   private invalidateMount(sessionId: string): void {
-    this.mountSnapshots.delete(sessionId);
-    this.mountEpochs.set(sessionId, (this.mountEpochs.get(sessionId) ?? 0) + 1);
+    this.mounts.invalidate(sessionId);
   }
 
   private async readHistoryPages(sessionId: string, signal: AbortSignal): Promise<ConversationHistorySnapshot> {
@@ -460,15 +457,17 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return { id: sessionId, messages: [{ id: `pick-${turnId}`, role: "user", parts: [] }], trigger: "submit-message", ...pick };
   }
 
-  /* The pick's outcome, honestly: `false` means the selection did NOT
-   * reach a success — non-2xx, an in-stream error, a transport failure or
-   * a stale-revision refusal — and the pending question stays open for the
-   * retry. `true` only ever means the server confirmed the pick. */
-  private async sendClarificationChoice(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue, clarificationId?: number): Promise<boolean> {
-    if (!this.clarificationMatches(sessionId, clarificationId)) return false;
-    const sent = await this.postClarificationPick(sessionId, choiceId, signal, queue);
-    if (sent) this.settlePendingClarification(sessionId, clarificationId);
-    return sent;
+  /* The pick's outcome, honestly, in three endings: `failed` means the
+   * selection died in transport — non-2xx, an in-stream error, a network
+   * failure — and the retryable error shows; `retained` means the server
+   * answered cleanly in prose WITHOUT confirming success — nothing broke,
+   * no banner, but the question stays open exactly as it was; `settled`
+   * is the validated verdict alone — only then does the question close. */
+  private async sendClarificationChoice(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue, clarificationId?: number): Promise<ClarificationPickOutcome> {
+    if (!this.clarificationMatches(sessionId, clarificationId)) return "retained";
+    const outcome = await this.postClarificationPick(sessionId, choiceId, signal, queue);
+    if (outcome === "settled") this.settlePendingClarification(sessionId, clarificationId);
+    return outcome;
   }
 
   /* A stale chip answers nothing: the submitted revision must match the
@@ -484,7 +483,7 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return clarificationId !== undefined && pending.clarificationId === clarificationId;
   }
 
-  private async postClarificationPick(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue): Promise<boolean> {
+  private async postClarificationPick(sessionId: string, choiceId: string, signal: AbortSignal, queue: PartQueue): Promise<ClarificationPickOutcome> {
     this.noteLiveTurn(sessionId);
     const turnId = nextTurnId();
     const extra = await this.chatHeaderRecord(sessionId, turnId);
@@ -493,13 +492,16 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
     return this.pumpPickResponse(response, sessionId, turnId, signal, queue);
   }
 
-  /* Transport and HTTP failures answer `false` — retryable. A body-less
-   * success is a completed pick; a streaming one settles on its events. */
-  private async pumpPickResponse(response: Response | undefined, sessionId: string, turnId: string, signal: AbortSignal, queue: PartQueue): Promise<boolean> {
-    if (response === undefined) return false;
-    if (!response.ok) { await this.failAgentTurn(response, queue); return false; }
+  /* Transport and HTTP failures are `failed` — retryable with a banner.
+   * Everything downstream of a 2xx settles on the validated verdict: a
+   * body-less answer or a verdictless stream never confirmed anything, so
+   * it is `retained` — not the success a pre-verdict reading assumed. */
+  private async pumpPickResponse(response: Response | undefined, sessionId: string, turnId: string, signal: AbortSignal, queue: PartQueue): Promise<ClarificationPickOutcome> {
+    if (response === undefined) return "failed";
+    if (!response.ok) { await this.failAgentTurn(response, queue); return "failed"; }
     const stream = responseBody(response);
-    return stream === null ? true : await this.pumpAgentStream(sessionId, turnId, stream, signal, queue);
+    if (stream === null) return "retained";
+    return this.pumpAgentStream(sessionId, turnId, stream, signal, queue);
   }
 
   /* A completed pick closes the question it answered — unless the stream
@@ -616,21 +618,30 @@ class EdgeHttpWorkbenchGateway implements WorkbenchGatewayPort {
      * exactly once, so retrying on the same one would loop the same 403 —
      * the widget re-arms on the cleared store and the retry waits for the
      * fresh solve instead. */
-    if (envelope.code === "turnstile_required" || envelope.code === "turnstile_failed") clearTurnstileToken();
+    if (envelope.code === "turnstile_required" || envelope.code === "turnstile_failed") {
+      /* The refusal is the server's affirmative answer that NOTHING it
+       * holds carries this visitor: the cached pass — expired, clobbered
+       * or simply never landed — is exactly what the refusal is about, so
+       * it dies with the token it replaced and the next attempt solves
+       * fresh end to end. */
+      clearTurnstileToken();
+      forgetTurnstilePass();
+    }
     queue.push({ type: "session_error", code: agentErrorCode(response.status, envelope.code), message: envelope.message ?? String(response.status), retryable: true });
   }
 
-  /* Pumps one agent stream into the queue; resolves `false` when the
-   * stream carried a failure event — the clarify lane reads that as "the
-   * selection did NOT succeed" and keeps the pending question open. */
-  private async pumpAgentStream(sessionId: string, turnId: string, body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue): Promise<boolean> {
+  /* Pumps one agent stream into the queue. A failure event is `failed`;
+   * a validated `success === true` verdict is `settled`; everything else —
+   * a clean stream whose answer arrived without success, or without a
+   * verdict at all — is `retained`: nothing broke, but nothing settled. */
+  private async pumpAgentStream(sessionId: string, turnId: string, body: ReadableStream<Uint8Array>, signal: AbortSignal, queue: PartQueue): Promise<ClarificationPickOutcome> {
     const state = agentStreamState();
     let clean = true;
     for await (const frame of sseFrames(body, signal)) {
-      if (signal.aborted) return clean;
+      if (signal.aborted) return outcomeOf(clean, state.verdict);
       clean = await this.applyAgentFrame(sessionId, turnId, signal, state, frame, queue) && clean;
     }
-    return clean;
+    return outcomeOf(clean, state.verdict);
   }
 
   private async applyAgentFrame(sessionId: string, turnId: string, signal: AbortSignal, state: ReturnType<typeof agentStreamState>, frame: string, queue: PartQueue): Promise<boolean> {

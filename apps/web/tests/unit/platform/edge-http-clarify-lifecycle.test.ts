@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { SessionStreamPartV2 } from "@animichi/contract";
+import type { ClarificationPickOutcome } from "../../../src/platform/ports";
 import {
   SESSION, flushMicrotasks, nextPart, pathOf, quietBaseline, sseStream, agentGateway,
 } from "./agent-lane-fixture";
@@ -20,7 +21,7 @@ function pickBodiesOf(bodies: string[]): (input: RequestInfo | URL, init?: Reque
   return (input, init) => {
     if (pathOf(input) !== "/v1/chat" || typeof init?.body !== "string" || !init.body.includes("pick-")) return undefined;
     bodies.push(init.body);
-    return sseStream([]);
+    return sseStream([{ type: "data-response", id: "response", data: { intent: "plan_selected", success: true, message: "done" } }]);
   };
 }
 
@@ -32,7 +33,7 @@ function clarifyGateway(bodies: string[], answer: (input: RequestInfo | URL, ini
   });
 }
 
-async function openWithClarify(gateway: ReturnType<typeof agentGateway>): Promise<{ parts: AsyncIterable<SessionStreamPartV2>; send: (choiceId: string, clarificationId?: number) => Promise<boolean>; close: () => void }> {
+async function openWithClarify(gateway: ReturnType<typeof agentGateway>): Promise<{ parts: AsyncIterable<SessionStreamPartV2>; send: (choiceId: string, clarificationId?: number) => Promise<ClarificationPickOutcome>; close: () => void }> {
   const transport = await gateway.openSessionStream(SESSION);
   await transport.send("uji?");
   await flushMicrotasks();
@@ -114,7 +115,7 @@ describe("the untagged fossil click", () => {
     const lane = await openWithClarify(gateway);
     const verdict = await lane.send("sat", undefined);
     lane.close();
-    expect(verdict).toBe(false);
+    expect(verdict).toBe("retained");
     expect(bodies).toHaveLength(0);
   });
 });

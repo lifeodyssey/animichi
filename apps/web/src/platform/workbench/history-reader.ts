@@ -11,6 +11,7 @@
 import { z } from "zod";
 import { GetSessionHistoryResponse } from "@animichi/contract/session-history-contract";
 import type { ConversationHistorySnapshot, ConversationTranscriptEntry, PendingClarificationView } from "../ports";
+import { searchResultPointsOf } from "./search-result-points";
 
 /** The transcript is server-capped (offset ≤ 1000 at 100 a page); anything
  * beyond that is a pagination defect, never a longer transcript. */
@@ -130,14 +131,29 @@ async function readFrom(fetchPage: HistoryPageFetch, signal: AbortSignal | undef
   return readFrom(fetchPage, signal, next, depth + 1, all);
 }
 
+/* The latest completed search across EVERY page: scanning newest-first,
+ * the first assistant row whose validated spots survive is the one the
+ * visitor last saw — an older search's rows are superseded by definition,
+ * and a search that found nothing restores nothing. */
+function restoredResultsOf(rows: readonly HistoryRow[]): ConversationHistorySnapshot["restoredSearchResults"] {
+  const row = [...rows].reverse().find((candidate) =>
+    candidate.role === "assistant" && searchResultPointsOf(candidate.response_data?.intent ?? "", candidate.response_data?.data).length > 0);
+  if (row === undefined) return undefined;
+  const points = searchResultPointsOf(row.response_data?.intent ?? "", row.response_data?.data);
+  return points.length === 0 ? undefined : points;
+}
+
 /** Read the whole transcript, following `next_offset` within the page cap,
  * and reduce the accumulated rows into the hydration snapshot: transcript
- * bubbles with stable cumulative ids, the latest page's run verdict, and
- * the pending clarification scanned across EVERY page — a re-asked
- * clarification lives in the recent tail, never the first page. */
+ * bubbles with stable cumulative ids, the latest page's run verdict, the
+ * pending clarification scanned across EVERY page — a re-asked
+ * clarification lives in the recent tail, never the first page — and the
+ * completed search's selectable spots, restored through the exact same
+ * validated projector the live stream used. */
 export async function readAllHistoryPages(fetchPage: HistoryPageFetch, signal?: AbortSignal): Promise<ConversationHistorySnapshot> {
   const { rows, page } = await readFrom(fetchPage, signal, 0, 0, []);
-  return { messages: transcriptEntries(rows), ...activeRunOf(page), ...pendingOf(rows, page) };
+  const restored = restoredResultsOf(rows);
+  return { messages: transcriptEntries(rows), ...activeRunOf(page), ...pendingOf(rows, page), ...(restored === undefined ? {} : { restoredSearchResults: restored }) };
 }
 
 function pendingOf(rows: readonly HistoryRow[], page: HistoryPagePayload): { readonly pendingClarification?: PendingClarificationView } {

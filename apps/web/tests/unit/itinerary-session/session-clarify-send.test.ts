@@ -70,7 +70,7 @@ describe("the chip click rides the selection channel", () => {
   it("a successful pick marks the turn, sends the choice and settles cleanly", async () => {
     const choices: string[] = [];
     const { session } = clarifyingSession({
-      sendClarificationChoice: (choiceId) => { choices.push(choiceId); return Promise.resolve(true); },
+      sendClarificationChoice: (choiceId) => { choices.push(choiceId); return Promise.resolve("settled" as const); },
     });
     await chipsReady(session);
     expect(session.act({ type: "answer_clarification", choiceId: "sat" }, USER).type).toBe("accepted");
@@ -113,7 +113,7 @@ describe("the pick's in-flight and disposal edges", () => {
     const choices: string[] = [];
     const { session } = clarifyingSession({
       send: () => new Promise(() => undefined),
-      sendClarificationChoice: (choiceId) => { choices.push(choiceId); return new Promise<boolean>(() => undefined); },
+      sendClarificationChoice: (choiceId) => { choices.push(choiceId); return new Promise<never>(() => undefined); },
     });
     await chipsReady(session);
     void session.sendMessage("still busy", USER);
@@ -127,7 +127,7 @@ describe("the pick's in-flight and disposal edges", () => {
   it("the settle after disposal never commits — the session dies quietly", async () => {
     let release: () => void = () => undefined;
     const { session } = clarifyingSession({
-      sendClarificationChoice: () => new Promise<boolean>((resolve) => { release = () => { resolve(true); }; }),
+      sendClarificationChoice: () => new Promise<"settled">((resolve) => { release = () => { resolve("settled"); }; }),
     });
     await chipsReady(session);
     session.act({ type: "answer_clarification", choiceId: "sat" }, USER);

@@ -240,6 +240,7 @@ function useTranscript(props: AgentBridgeHostProps) {
   const liveEntries = useLiveEntries(messages, view.assistantMessages, anchors);
   const restored = useRestoredHistory(props.ports.workbench, view.sessionId, props.initialUserMessage !== undefined, liveEntries);
   useRestoredClarification(props.session, restored.pendingClarification);
+  useRestoredSearchResults(props.session, restored.restoredSearchResults);
   return { view, append, timeline: useConversation(messages, view.assistantMessages, restored.entries, anchors) };
 }
 
@@ -250,6 +251,15 @@ function useRestoredClarification(session: ItinerarySession, pending: { readonly
   useEffect(() => {
     if (pending !== undefined) session.restoreClarification(pending);
   }, [session, pending]);
+}
+
+/* The reloaded spots re-arm exactly as the streamed ones did — same block,
+ * same click lane — under the session's own staleness guard, so a hydration
+ * landing after the visitor already moved never resurrects dead buttons. */
+function useRestoredSearchResults(session: ItinerarySession, points: readonly { readonly id: string; readonly name: string }[] | undefined): void {
+  useEffect(() => {
+    if (points !== undefined) session.restoreSearchResults(points);
+  }, [session, points]);
 }
 
 function useHostComposition(props: AgentBridgeHostProps) {

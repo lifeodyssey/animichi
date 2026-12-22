@@ -67,7 +67,7 @@ describe("one active clarification offer at a time", () => {
 
   it("a successful pick retires the answered chips from the rail", async () => {
     const session = sessionWith([chipsOf(2, "which?", ["sat", "kum"])], {
-      sendClarificationChoice: () => Promise.resolve(true),
+      sendClarificationChoice: () => Promise.resolve("settled" as const),
     });
     await vi.waitFor(() => { expect(chipsBlocks(session)).toBe(1); });
     session.act({ type: "answer_clarification", choiceId: "sat" }, USER);
@@ -89,7 +89,7 @@ describe("one active clarification offer at a time", () => {
   it("the pick passes the active offer's revision down the transport", async () => {
     const sent: (readonly [string, number | undefined])[] = [];
     const session = sessionWith([chipsOf(2, "which?", ["sat", "kum"])], {
-      sendClarificationChoice: (choiceId, clarificationId) => { sent.push([choiceId, clarificationId]); return Promise.resolve(true); },
+      sendClarificationChoice: (choiceId, clarificationId) => { sent.push([choiceId, clarificationId]); return Promise.resolve("settled" as const); },
     });
     await vi.waitFor(() => { expect(chipsBlocks(session)).toBe(1); });
     session.act({ type: "answer_clarification", choiceId: "sat" }, USER);

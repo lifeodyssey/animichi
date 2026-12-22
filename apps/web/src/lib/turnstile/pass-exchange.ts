@@ -14,26 +14,60 @@ import { clearPassWarrant, passWarranted, recordPassWarrant } from "./pass-warra
 
 /* The pass's establishment is client memory of a cookie the browser holds:
  * HttpOnly means nothing can read it back, so the exchange records the one
- * moment it was provably minted. A reload loses the memory — the widget
- * re-arms and a fresh solve re-exchanges, which is exactly as expensive as
- * the pre-pass world and never worse. */
-let passEstablished = false;
+ * moment it was provably minted — AND the moment it provably dies: the
+ * cookie expires with `TURNSTILE_WINDOW_MS` on the server, so a boolean
+ * memory would ride a dead pass through every same-document re-entry after
+ * five minutes, 403ing every send until the reload the SPA never takes. */
+let passExpiresAt: number | null = null;
 let inFlightExchange: Promise<boolean> | undefined;
+/* The clock is a seam, not a constant: production rides `Date.now`, tests
+ * drive the expiry boundary deterministically without a single real sleep. */
+let passClock: () => number = () => Date.now();
 
-/** True once a verify exchange succeeded in this session — anonymous
- * requests may ride the pass cookie instead of a token header. */
-export function turnstilePassEstablished(): boolean {
-  return passEstablished;
+/** How long the client trusts a pass its own exchange minted: exactly the
+ * server's cookie window — a cookie minted NOW lives the whole window. */
+export const PASS_CACHE_TTL_MS = 5 * 60_000;
+/** A probe-established pass gets HALF the window: the cookie it confirmed
+ * may have been minted minutes ago, and the probe cannot read how much of
+ * its life remains — trusting it the full window would re-create the
+ * dead-pass ride this module exists to kill. */
+export const PROBE_PASS_CACHE_TTL_MS = PASS_CACHE_TTL_MS / 2;
+
+/* Expiry-aware reading: a pass whose window closed is no pass at all, and
+ * the memory clears itself so nothing downstream has to know the difference. */
+function establishedPass(): boolean {
+  if (passExpiresAt === null) return false;
+  if (passClock() < passExpiresAt) return true;
+  passExpiresAt = null;
+  return false;
 }
 
-/** Forget the pass — the widget error/expiry path, where the edge's answer
- * can no longer be trusted to carry the visitor either. */
+/** True while a verified pass is within its TTL — anonymous requests may
+ * ride the pass cookie instead of a token header. */
+export function turnstilePassEstablished(): boolean {
+  return establishedPass();
+}
+
+/** Forget the pass — the widget error/expiry path and the server's explicit
+ * Turnstile refusal, where the edge's answer can no longer be trusted to
+ * carry the visitor either. Also resets the clock seam for test isolation. */
 export function forgetTurnstilePass(): void {
-  passEstablished = false;
+  passExpiresAt = null;
   inFlightExchange = undefined;
   inFlightProbe = undefined;
   probeExhausted = false;
+  passClock = () => Date.now();
   clearPassWarrant();
+}
+
+/** Test-only clock seam: drive the pass-expiry boundary without one real
+ * wall-clock sleep. `forgetTurnstilePass` restores the production clock. */
+export function overridePassClock(clock: () => number): void {
+  passClock = clock;
+}
+
+function establishPass(ttlMs: number): void {
+  passExpiresAt = passClock() + ttlMs;
 }
 
 /* The verify answer has THREE endings, not two: `refused` (401/403) means
@@ -69,7 +103,7 @@ function settleExchange(verdict: VerifyVerdict): void {
   inFlightExchange = undefined;
   if (verdict === "refused") { clearPassWarrant(); return; }
   if (verdict === "transient") return;
-  passEstablished = true;
+  establishPass(PASS_CACHE_TTL_MS);
   clearTurnstileToken();
   recordPassWarrant();
 }
@@ -85,7 +119,7 @@ async function completeExchange(verified: Promise<VerifyVerdict>): Promise<boole
  * exchange is idempotent: a second call while the first is in flight waits
  * on the same POST — the single-use token burns exactly once, ever. */
 export function exchangeTurnstilePass(token: string, baseUrl = ""): Promise<boolean> {
-  if (passEstablished) return Promise.resolve(true);
+  if (establishedPass()) return Promise.resolve(true);
   if (inFlightExchange !== undefined) return inFlightExchange;
   inFlightExchange = completeExchange(postVerify(baseUrl, token));
   return inFlightExchange;
@@ -98,7 +132,7 @@ export function exchangeTurnstilePass(token: string, baseUrl = ""): Promise<bool
 export async function awaitPassExchange(): Promise<boolean> {
   const pending = inFlightExchange;
   if (pending !== undefined) await pending;
-  return passEstablished;
+  return establishedPass();
 }
 
 /* The probe: `verify` answers 204 to a tokenless request that holds a live
@@ -118,7 +152,7 @@ let probeExhausted = false;
  * settles nothing: the warrant stays and the next probe asks again. */
 function settleProbe(verdict: VerifyVerdict): void {
   inFlightProbe = undefined;
-  if (verdict === "ok") { passEstablished = true; return; }
+  if (verdict === "ok") { establishPass(PROBE_PASS_CACHE_TTL_MS); return; }
   if (verdict === "transient") return;
   probeExhausted = true;
   clearPassWarrant();
@@ -138,7 +172,7 @@ async function completeProbe(baseUrl: string): Promise<boolean> {
  * either. A pass minted later is always this tab's own exchange, which
  * records itself — nothing is lost by never asking again. */
 export function probeTurnstilePass(baseUrl = ""): Promise<boolean> {
-  if (passEstablished) return Promise.resolve(true);
+  if (establishedPass()) return Promise.resolve(true);
   if (probeExhausted || !passWarranted()) return Promise.resolve(false);
   if (inFlightProbe !== undefined) return inFlightProbe;
   inFlightProbe = completeProbe(baseUrl);

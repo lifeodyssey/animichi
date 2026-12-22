@@ -45,7 +45,7 @@ describe("Probe A: the ordinary turn retires the pending chips", () => {
   it("sendMessage after a clarification drops the chips to zero and rejects the old revision", async () => {
     const sent: (readonly [string, number | undefined])[] = [];
     const session = sessionWith([chipsOf(7, "which?", ["sat", "kum"])], {
-      sendClarificationChoice: (choiceId, clarificationId) => { sent.push([choiceId, clarificationId]); return Promise.resolve(true); },
+      sendClarificationChoice: (choiceId, clarificationId) => { sent.push([choiceId, clarificationId]); return Promise.resolve("settled" as const); },
     });
     await vi.waitFor(() => { expect(chipsCount(session)).toBe(1); });
     void session.sendMessage("show Kyoto", USER);

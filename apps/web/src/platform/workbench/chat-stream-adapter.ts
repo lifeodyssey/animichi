@@ -7,7 +7,8 @@
  * is provable in a unit test without a single fetch.
  */
 
-import { ChatResponseDataPart, MAX_RESULT_POINTS } from "@animichi/contract";
+import { ChatResponseDataPart } from "@animichi/contract";
+import { searchResultPointsOf } from "./search-result-points";
 import type { SessionStreamPartV2 } from "@animichi/contract";
 
 /** The `POST /v1/chat` envelope the native agent tier's chat-envelope reader accepts. */
@@ -35,6 +36,11 @@ export type AgentStreamEvent =
 interface AgentStreamState {
   readonly events: AgentStreamEvent[];
   readonly text: Map<string, string>;
+  /* The validated `data-response` envelope's own verdict — the ONLY
+   * confirmation a clarification pick may settle on: a clean HTTP 200
+   * stream carrying `success: false` is the server REFUSING the pick in
+   * prose, not an error, and never an answer. */
+  verdict: boolean | undefined;
 }
 
 const PLANNING_TOOLS: Readonly<Record<string, true>> = { plan_route: true };
@@ -94,13 +100,16 @@ function itineraryIdsOf(data: Record<string, unknown>): string[] {
   return ids;
 }
 
+function pushAnswerMessage(state: AgentStreamState, message: string | undefined): void {
+  if (typeof message === "string" && message !== "") state.events.push({ type: "assistant", messageId: "response", text: message });
+}
+
 function applyResponseData(state: AgentStreamState, data: unknown): void {
   const parsed = ChatResponseDataPart.safeParse(data);
   if (!parsed.success) return;
   const answer = parsed.data;
-  if (typeof answer.message === "string" && answer.message !== "") {
-    state.events.push({ type: "assistant", messageId: "response", text: answer.message });
-  }
+  if (typeof answer.success === "boolean") state.verdict = answer.success;
+  pushAnswerMessage(state, answer.message);
   if (answer.intent === "clarify") applyClarify(state, answer);
   if (answer.data !== undefined) applyAnswerData(state, answer.intent, answer.data);
 }
@@ -111,21 +120,11 @@ function applyAnswerData(state: AgentStreamState, intent: string, data: Record<s
 }
 
 /* A place-selection answer carries its found spots in `results.rows`, not
- * an itinerary: each valid row becomes a selectable Point the workbench
- * renders by name, and malformed rows drop out one by one instead of
- * sinking the whole answer. */
+ * an itinerary: the shared projector validates row by row, so the stream
+ * and the reload hydration render bit-for-bit the same selectable Points. */
 function applySearchResults(state: AgentStreamState, intent: string, data: Record<string, unknown>): void {
-  if (intent !== "search_nearby" && intent !== "search_bangumi") return;
-  const results = isRecord(data.results) ? data.results : undefined;
-  const rows = Array.isArray(results?.rows) ? results.rows : [];
-  const points = rows.flatMap((row) => resultPointOf(row));
-  if (points.length > 0) state.events.push({ type: "results", points: points.slice(0, MAX_RESULT_POINTS) });
-}
-
-function resultPointOf(row: unknown): { id: string; name: string }[] {
-  if (!isRecord(row) || typeof row.id !== "string" || row.id === "") return [];
-  if (typeof row.name !== "string" || row.name === "") return [];
-  return [{ id: row.id, name: row.name }];
+  const points = searchResultPointsOf(intent, data);
+  if (points.length > 0) state.events.push({ type: "results", points });
 }
 
 function applyClarify(state: AgentStreamState, answer: { readonly message?: string | undefined; readonly data?: { readonly reason?: string | undefined; readonly clarification_id?: number | undefined; readonly candidates?: readonly unknown[] | undefined } | undefined }): void {
@@ -159,7 +158,7 @@ export function foldUiMessageChunk(state: AgentStreamState, chunk: Record<string
 
 /** A fresh translation state for one turn's stream. */
 export function agentStreamState(): AgentStreamState {
-  return { events: [], text: new Map() };
+  return { events: [], text: new Map(), verdict: undefined };
 }
 
 /** The events one frame's payload produced, in arrival order. */

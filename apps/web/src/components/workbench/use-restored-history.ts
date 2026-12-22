@@ -23,9 +23,10 @@ import { stripOverlap } from "./conversation-timeline";
 export interface RestoredHistory {
   readonly entries: readonly ConversationTranscriptEntry[];
   readonly pendingClarification: PendingClarificationView | undefined;
+  readonly restoredSearchResults: ConversationHistorySnapshot["restoredSearchResults"];
 }
 
-const EMPTY_RESTORED: RestoredHistory = { entries: [], pendingClarification: undefined };
+const EMPTY_RESTORED: RestoredHistory = { entries: [], pendingClarification: undefined, restoredSearchResults: undefined };
 
 /* The seam trim runs EXACTLY HERE, once, at the settlement instant: the
  * snapshot's tail is stripped against the live entries as they are right
@@ -48,7 +49,7 @@ function hydrationEffect(workbench: V4RuntimePorts["workbench"], sessionId: stri
   let live = true;
   setRestored(EMPTY_RESTORED);
   const apply = (snapshot: ConversationHistorySnapshot): void => {
-    setRestored({ entries: stripOverlap(snapshot.messages, liveEntries()), pendingClarification: snapshot.pendingClarification });
+    setRestored({ entries: stripOverlap(snapshot.messages, liveEntries()), pendingClarification: snapshot.pendingClarification, restoredSearchResults: snapshot.restoredSearchResults });
   };
   if (!skip) readHistory(workbench, sessionId, controller.signal, () => live, liveEntries, apply);
   return () => { live = false; controller.abort(); };

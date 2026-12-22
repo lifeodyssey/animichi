@@ -16,7 +16,7 @@ import {
   type CoLocatedStopGroup,
   type SwapStopResponse,
 } from "@animichi/contract";
-import type { GuestDraftRecord, SessionStreamTransport, V4RuntimePorts } from "../../platform/ports";
+import type { ClarificationPickOutcome, GuestDraftRecord, SessionStreamTransport, V4RuntimePorts } from "../../platform/ports";
 import type {
   CommandOrigin,
   DispatchResult,
@@ -466,13 +466,16 @@ class ItinerarySessionRuntime implements ItinerarySession {
     return this.accepted(command, origin);
   }
 
-  /* Settlement reads the send's outcome: success ENDS the turn and retires
-   * the answered chips (unless the stream already replaced them with a
-   * newer question); a retryable failure retains everything — the chips
-   * stay exactly where the visitor can tap them again. */
-  private settleClarificationSend(sent: boolean, clarificationId: number | undefined): void {
+  /* Settlement reads the send's three-way outcome: `settled` ENDS the
+   * turn and retires the answered chips (unless the stream already
+   * replaced them with a newer question); `retained` ends the turn with
+   * NO error — the server answered in prose without confirming, and the
+   * chips stay exactly where the visitor can pick another option;
+   * `failed` retains everything AND shows the retryable error. */
+  private settleClarificationSend(outcome: ClarificationPickOutcome, clarificationId: number | undefined): void {
     if (this.disposed) return;
-    if (!sent) { this.commit({ turnActive: false, error: "upstream_unavailable" }); return; }
+    if (outcome === "failed") { this.commit({ turnActive: false, error: "upstream_unavailable" }); return; }
+    if (outcome === "retained") { this.commit({ turnActive: false }); return; }
     this.retireAnsweredOffer(clarificationId);
     this.endTurn();
   }
@@ -491,8 +494,8 @@ class ItinerarySessionRuntime implements ItinerarySession {
     const offer = this.activeOffer();
     const clarificationId = offer?.kind === "ClarifyChoiceChips" ? offer.clarificationId : undefined;
     this.beginTurn("planning");
-    const sent = await transport.sendClarificationChoice(choiceId, clarificationId).then((ok) => ok, () => false);
-    this.settleClarificationSend(sent, clarificationId);
+    const outcome = await transport.sendClarificationChoice(choiceId, clarificationId).then((verdict) => verdict, () => "failed" as const);
+    this.settleClarificationSend(outcome, clarificationId);
   }
 
   /* Only the ACTIVE offer's chips answer: retirement drops superseded
@@ -665,6 +668,17 @@ class ItinerarySessionRuntime implements ItinerarySession {
    * chips from the gateway's real pending revision into dead clicks. */
   private restoreIsStale(): boolean {
     return this.view.turnActive === true || this.interactionEpoch > 0 || this.activeClarification !== undefined;
+  }
+
+  /* The reloaded search results re-arm under the exact guard the restored
+   * chips do: a conversation that moved since mount owns its own blocks,
+   * and a hydration arriving late must never resurrect spots a live turn
+   * already answered or replaced. Restoring is appending — the live
+   * stream's own semantics — never replaying a search or planning a draft. */
+  restoreSearchResults(points: readonly { readonly id: string; readonly name: string }[]): void {
+    if (this.disposed || this.restoreIsStale() || points.length === 0) return;
+    const block: MicroBlock = { kind: "SearchResultPoints", points: points.map((point) => ({ ...point })) };
+    this.commit({ microBlocks: [...this.view.microBlocks, block].slice(-MAX_VISIBLE_MICRO_BLOCKS) });
   }
 
   restoreClarification(offer: { readonly question: string; readonly clarificationId: number | undefined; readonly choices: readonly { readonly id: string; readonly label: string }[] }): void {
