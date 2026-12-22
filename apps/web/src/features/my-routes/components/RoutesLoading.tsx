@@ -24,7 +24,7 @@ function RouteCardPlaceholder() {
   return (
     <li aria-hidden="true" className={ROUTE_CARD_FRAME}>
       <RoutePlaceholderCopy />
-      <Skeleton className="h-11 w-28 shrink-0 rounded-full" />
+      <Skeleton className="h-11 w-28 shrink-0 rounded-full" style={{ backgroundColor: "var(--v4-surface-subtle)" }} />
     </li>
   );
 }
@@ -36,8 +36,8 @@ function RouteCardPlaceholder() {
 function RoutePlaceholderCopy() {
   return (
     <div className="grid w-full min-w-0 gap-0.5">
-      <Skeleton className="h-6 w-2/3 rounded-md" />
-      <Skeleton className="h-5 w-1/3 rounded-md" />
+      <Skeleton className="h-6 w-2/3 rounded-md" style={{ backgroundColor: "var(--v4-surface-subtle)" }} />
+      <Skeleton className="h-5 w-1/3 rounded-md" style={{ backgroundColor: "var(--v4-surface-subtle)" }} />
     </div>
   );
 }

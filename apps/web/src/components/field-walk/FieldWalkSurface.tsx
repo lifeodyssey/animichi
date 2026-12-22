@@ -145,7 +145,7 @@ function PhotoInput({ inputRef, handlers }: Readonly<{ inputRef: RefObject<HTMLI
     if (file !== undefined) handlers.onPhotoPicked(file);
     event.target.value = "";
   };
-  return <input ref={inputRef} type="file" accept="image/*" capture="environment" onChange={onChange} className="sr-only" aria-hidden="true" tabIndex={-1} />;
+  return <input ref={inputRef} type="file" accept="image/*" capture="environment" onChange={onChange} className="sr-only min-h-11 min-w-11" aria-hidden="true" tabIndex={-1} />;
 }
 
 function heroBodyState(view: ItinerarySessionView, hydrating: boolean): { loading: boolean; error: string | undefined } {

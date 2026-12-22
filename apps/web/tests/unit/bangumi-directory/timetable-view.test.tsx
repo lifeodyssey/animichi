@@ -97,6 +97,23 @@ describe("SavedRouteTimetableView — per-leg segments", () => {
   });
 });
 
+describe("SavedRouteTimetableView — work chips on stops (P1)", () => {
+  it("names a single work once in the header, not as a chip on every stop", () => {
+    render(<SavedRouteTimetableView {...baseProps()} />);
+    expect(screen.getAllByText("Kimi no Na wa")).toHaveLength(1);
+  });
+
+  it("keeps a stop's chip when it belongs to a different work than the route header", () => {
+    const mixed = data({
+      bangumiTitles: ["Kimi no Na wa"],
+      stops: data().stops.map((stop, index) => ({ ...stop, bangumiTitles: index === 0 ? ["Kimi no Na wa"] : ["Suzume"] })),
+    });
+    render(<SavedRouteTimetableView {...baseProps()} data={mixed} />);
+    expect(screen.getAllByText("Kimi no Na wa")).toHaveLength(1);
+    expect(screen.getAllByText("Suzume")).toHaveLength(1);
+  });
+});
+
 describe("SavedRouteTimetableView — remaining branches", () => {
   it("a route covering no bangumi renders no title badges anywhere", () => {
     const bare = data({ bangumiTitles: [], stops: data().stops.map((stop) => ({ ...stop, bangumiTitles: [] })) });

@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 import type { CSSProperties, ChangeEvent } from "react";
+import "../../components/ui/ui.css";
 import { useDict } from "../../i18n/LocaleProvider";
 import type { Dict } from "../../i18n/dictionaries";
 import { LoginModal } from "../auth/ui/LoginModal";
@@ -41,12 +42,12 @@ const COMPARE = {
 /* Example chips share one quiet v4 paper treatment — the wash subtle
  * ground with the hairline frame; the text is the page ink. */
 
-/** Two-tone lockup: ink first half, teal chip on the second. */
+/** Two-tone lockup: ink first half, inari chip on the second. */
 function BrandLockup({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
     <span className="flex items-center gap-2.5">
       <img src="/images/landing/torii.svg" alt="" width={40} height={40} />
-      <span className="font-body text-2xl font-black text-ground-ink">{landing.brand_pre}<span className="ml-1 rounded-lg bg-primary px-2 py-0.5 text-primary-ink">{landing.brand_accent}</span></span>
+      <span className="font-display text-2xl font-black text-ink">{landing.brand_pre}<span className="ml-1 rounded-lg bg-inari px-2 py-0.5 text-on-inari">{landing.brand_accent}</span></span>
     </span>
   );
 }
@@ -75,25 +76,23 @@ function TopBar({ landing }: Readonly<{ landing: Dict["landing"] }>) {
 function HeroCopy({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
     <div className="grid justify-items-start gap-6 text-left">
-      <span className="rounded-full bg-primary px-4 py-2 text-base font-black tracking-[0.12em] text-primary-ink">{landing.eyebrow}</span>
-      <h1 className="m-0 max-w-[15ch] font-body text-[clamp(3rem,5.4vw,5.5rem)] font-black leading-[1.1] text-ground-ink"><span className="relative">{landing.headline_pre}</span><em className="not-italic"><span className="box-decoration-clone inline rounded-xl bg-inari-soft px-2 text-inari"><span className="relative">{landing.headline_em}</span></span></em></h1>
-      <p className="m-0 max-w-[34rem] text-xl leading-9 text-ground-ink">{landing.lead}</p>
+      <span className="rounded-full border border-hairline bg-inari-soft px-4 py-2 text-caption font-semibold tracking-[0.12em] text-inari">{landing.eyebrow}</span>
+      <h1 className="m-0 max-w-[15ch] font-display text-[clamp(3rem,5.4vw,5.5rem)] font-black leading-[1.1] text-ink"><span className="relative">{landing.headline_pre}</span><em className="not-italic"><span className="box-decoration-clone inline rounded-xl bg-inari-soft px-2 text-inari"><span className="relative">{landing.headline_em}</span></span></em></h1>
+      <p className="m-0 max-w-[34rem] text-prose leading-relaxed text-ink-secondary">{landing.lead}</p>
     </div>
   );
 }
 
-/* The pill family the doorway presses used to rent from the retired package:
- * 44px+ tap floors, the page's teal and inari grounds, the press shadow read
- * from `--shadow-press` like every 3rd-gen control on the page. Local classes
- * over the same `--color-*` ramp — the visual direction is unchanged. */
-const PILL_BASE = "inline-flex min-h-[52px] items-center justify-center rounded-full border-2 px-6 py-2 text-lg font-bold no-underline shadow-[var(--shadow-press)] transition-transform duration-100 [line-height:1.35] hover:-translate-y-0.5 active:translate-y-1 active:shadow-none motion-reduce:transition-none motion-reduce:transform-none";
-const LOGIN_BUTTON = `${PILL_BASE} border-primary bg-primary text-primary-ink`;
-const SEARCH_BUTTON = `${PILL_BASE} w-full border-inari bg-inari text-on-inari sm:w-auto`;
-const SEARCH_INPUT = "min-h-[52px] w-full flex-1 rounded-full border-2 border-primary bg-paper px-5 text-lg text-fg outline-none placeholder:text-muted-fg focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ground-ink";
+/* Flat v4 pill family over the Kyoto washi × inari ramp: no offset shadows,
+ * no teal. `whitespace-nowrap` keeps the CTA on one line at 320px (V1). */
+const PILL_BASE = "ui-tap v4-focus-ring inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full px-6 text-body font-medium no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
+const LOGIN_BUTTON = `${PILL_BASE} border border-hairline bg-surface text-ink hover:bg-surface-subtle active:bg-surface-subtle`;
+const SEARCH_BUTTON = `${PILL_BASE} w-full bg-inari text-on-inari hover:bg-inari-pressed active:bg-inari-pressed sm:w-auto`;
+const SEARCH_INPUT = "ui-tap-input v4-focus-ring min-h-11 w-full flex-1 rounded-xl border border-hairline bg-surface px-4 text-body text-ink outline-none placeholder:text-ink-secondary";
 
 function HomeSearch({ home }: Readonly<{ home: Dict["home"] }>) {
   return (
-    <form action="/chat" method="get" className="flex w-full max-w-2xl flex-col items-stretch gap-3 text-lg sm:flex-row sm:items-start">
+    <form action="/chat" method="get" className="flex w-full max-w-2xl flex-col items-stretch gap-2 sm:flex-row">
       <input name="q" className={SEARCH_INPUT} placeholder={home.search_placeholder} aria-label={home.search_placeholder} />
       <button type="submit" className={SEARCH_BUTTON}>{home.search_cta}</button>
     </form>
@@ -104,7 +103,7 @@ function HomeSearch({ home }: Readonly<{ home: Dict["home"] }>) {
  * (`ChatAppBar.tsx:53`): `?q=` opens a NEW conversation, and only a cold start
  * can guarantee that — a client navigation cannot reset a live scope. */
 function ChipLink({ query }: Readonly<{ query: string }>) {
-  return <a href={`/chat?q=${encodeURIComponent(query)}`} className="rounded-full border border-hairline bg-surface-subtle px-6 py-3 text-lg font-bold text-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-1 active:shadow-none">{query}</a>;
+  return <a href={`/chat?q=${encodeURIComponent(query)}`} className="ui-tap v4-focus-ring inline-flex min-h-11 items-center rounded-full border border-hairline bg-surface px-5 text-body font-medium text-ink no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-surface-subtle active:bg-surface-subtle">{query}</a>;
 }
 
 function ExampleChips({ examples }: Readonly<{ examples: readonly string[] }>) {
@@ -126,14 +125,14 @@ function ComparePane({ src, alt, label, clipped }: Readonly<{ src: string; alt: 
   return (
     <div className={clipped ? "absolute inset-0 [clip-path:inset(0_calc(100%_-_var(--reveal))_0_0)]" : "relative"}>
       <img src={src} alt={alt} className="aspect-video h-full w-full object-cover" />
-      <span className={`absolute rounded-full bg-overlay px-2.5 py-1 text-xs font-bold text-primary-fg ${clipped ? "left-3 top-3" : "bottom-3 right-3"}`}>{label}</span>
+      <span className={`absolute rounded-full bg-overlay px-2.5 py-1 text-caption font-semibold text-washi ${clipped ? "left-3 top-3" : "bottom-3 right-3"}`}>{label}</span>
     </div>
   );
 }
 
 function SeamArrows() {
   return (
-    <svg viewBox="0 0 16 10" aria-hidden="true" className="size-4 fill-primary-strong">
+    <svg viewBox="0 0 16 10" aria-hidden="true" className="size-4 fill-inari">
       <path d="M5 1 1 5l4 4z" />
       <path d="M11 1l4 4-4 4z" />
     </svg>
@@ -145,8 +144,8 @@ function SeamArrows() {
 function SeamHandle({ value, onChange, label }: Readonly<{ value: number; onChange: (event: ChangeEvent<HTMLInputElement>) => void; label: string }>) {
   return (
     <>
-      <div className="pointer-events-none absolute inset-y-0 left-[var(--reveal)] w-0.5 -translate-x-1/2 bg-paper" />
-      <div className="pointer-events-none absolute top-1/2 left-[var(--reveal)] grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-primary bg-paper shadow-[var(--shadow-press)]"><SeamArrows /></div>
+      <div className="pointer-events-none absolute inset-y-0 left-[var(--reveal)] w-0.5 -translate-x-1/2 bg-washi" />
+      <div className="pointer-events-none absolute top-1/2 left-[var(--reveal)] grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-hairline bg-surface"><SeamArrows /></div>
       <input type="range" min={0} max={100} value={value} onChange={onChange} aria-label={label} className="absolute inset-0 size-full cursor-ew-resize opacity-0" />
     </>
   );
@@ -163,12 +162,13 @@ function CompareSlider({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   );
 }
 
-/** The washi-taped tilted postcard frame around the comparison. */
+/** The washi-taped tilted postcard frame around the comparison — flat paper,
+ * hairline edge, inari-soft tape (no offset shadow, no legacy teal). */
 function CompareCard({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <div className="relative rotate-[3deg] rounded-2xl border-[12px] border-paper bg-paper shadow-[var(--shadow-press)]">
-      <span className="absolute -top-4 left-10 h-5 w-16 -rotate-6 rounded-sm bg-primary-soft/80" />
-      <span className="absolute -bottom-4 right-10 h-5 w-16 rotate-3 rounded-sm bg-primary-soft/80" />
+    <div className="relative rotate-[2deg] rounded-2xl border border-hairline bg-surface p-2">
+      <span className="absolute -top-4 left-10 h-5 w-16 -rotate-6 rounded-sm bg-inari-soft/80" />
+      <span className="absolute -bottom-4 right-10 h-5 w-16 rotate-3 rounded-sm bg-inari-soft/80" />
       <CompareSlider landing={landing} />
     </div>
   );
@@ -177,9 +177,9 @@ function CompareCard({ landing }: Readonly<{ landing: Dict["landing"] }>) {
 function FooterLinks({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
     <nav aria-label={landing.footer_nav} className="flex gap-5">
-      <Link to="/privacy" className="text-ground-ink underline underline-offset-4">{landing.privacy}</Link>
-      <Link to="/terms" className="text-ground-ink underline underline-offset-4">{landing.terms}</Link>
-      <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-ground-ink underline underline-offset-4">{landing.github}</a>
+      <Link to="/privacy" className="text-ink underline underline-offset-4">{landing.privacy}</Link>
+      <Link to="/terms" className="text-ink underline underline-offset-4">{landing.terms}</Link>
+      <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-ink underline underline-offset-4">{landing.github}</a>
     </nav>
   );
 }
@@ -187,7 +187,7 @@ function FooterLinks({ landing }: Readonly<{ landing: Dict["landing"] }>) {
 function LandingFooter({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
     <footer className="flex w-full max-w-7xl items-center justify-between pt-10 text-base font-bold">
-      <span className="text-ground-ink">Animichi</span>
+      <span className="text-ink">Animichi</span>
       <FooterLinks landing={landing} />
     </footer>
   );
@@ -212,7 +212,7 @@ function HeroGrid({ dict }: Readonly<{ dict: Dict }>) {
   );
 }
 
-const MAIN_CLASS = "grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-center overflow-x-clip px-6 pb-6 text-ground-ink [background-color:var(--color-ground)] [background-image:var(--leaf-tile-image)] [background-size:clamp(90px,18vw,260px)]";
+const MAIN_CLASS = "grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-center overflow-x-clip bg-washi px-6 pb-6 text-ink";
 
 function LandingSections({ dict }: Readonly<{ dict: Dict }>) {
   return (

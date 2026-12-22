@@ -238,16 +238,31 @@ function SchematicMarker({ marker }: Readonly<{ marker: SchematicMarkerView }>) 
   return <span className="absolute flex h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-inari px-1 text-caption font-semibold tabular-nums text-on-inari" style={style}>{marker.label}</span>;
 }
 
+/* The schematic preview carries the numbered stop pins + route order on a
+ * clean canvas. It stands in whenever there is no map port, the port failed,
+ * or the dev-mock build runs its offline ground (no tile server) — never a
+ * blank pane when the draft already has stops (V3). */
 function schematicOf(props: PointMapCanvasProps, points: readonly Point[]) {
-  if (props.mapSurface !== undefined || points.length === 0) return null;
-  return <SchematicPreview points={points} />;
+  if (points.length === 0) return null;
+  const fallback = props.mapSurface === undefined || __ANIMICHI_DEV_MOCK__ || props.mapStatus === "failed";
+  return fallback ? <SchematicPreview points={points} /> : null;
+}
+
+function SchematicAttribution() {
+  return <p className="absolute bottom-2 right-2 rounded-full bg-surface/80 px-3 py-1 text-caption text-ink-secondary">{MAP_ATTRIBUTION}</p>;
+}
+
+function SchematicLayer({ props, points }: Readonly<{ props: PointMapCanvasProps; points: readonly Point[] }>) {
+  const schematic = schematicOf(props, points);
+  if (schematic === null) return null;
+  return <>{schematic}<SchematicAttribution /></>;
 }
 
 function CanvasRegion({ props, points, canvasRef }: Readonly<{ props: PointMapCanvasProps; points: readonly Point[]; canvasRef: Readonly<{ current: HTMLDivElement | null }> }>) {
   return (
     <div className={canvasRegionClass(points.length > 0)}>
       <div ref={canvasRef} role="application" aria-label={props.labels.mapLabel} className="absolute inset-0" />
-      {schematicOf(props, points)}
+      <SchematicLayer props={props} points={points} />
       <CanvasNotice props={props} pointCount={points.length} />
       <MapFailedHint props={props} pointCount={points.length} />
     </div>

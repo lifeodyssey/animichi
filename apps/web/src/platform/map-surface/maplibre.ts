@@ -5,6 +5,7 @@
  * `firstSymbolId` so labels stay above data (`addLayer(itineraryLine, …)`).
  */
 
+import "maplibre-gl/dist/maplibre-gl.css";
 import type { GeoJSONSource, Map as MapLibreMap, Source, StyleSpecification } from "maplibre-gl";
 import type { Point } from "@animichi/contract";
 import type {

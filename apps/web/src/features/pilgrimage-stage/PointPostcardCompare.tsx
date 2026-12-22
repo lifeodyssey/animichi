@@ -79,12 +79,20 @@ function useSliderDrag(trackRef: Readonly<{ current: HTMLDivElement | null }>, s
   };
 }
 
-function FrameLayer({ url, alt, placeholder, clipped }: Readonly<{ url: string | undefined; alt: string; placeholder: string; clipped: number | undefined }>) {
+/* An empty layer's prompt is centered inside the half the layer actually owns
+ * — the field placeholder on the right of the seam, the anime placeholder on
+ * the left — so the clipped overlay can never cut the words in half (V4). */
+const PLACEHOLDER_REGION: Readonly<Record<"left" | "right", string>> = {
+  left: "left-0 right-1/2",
+  right: "left-1/2 right-0",
+};
+
+function FrameLayer({ url, alt, placeholder, clipped, side }: Readonly<{ url: string | undefined; alt: string; placeholder: string; clipped: number | undefined; side: "left" | "right" }>) {
   const clip = frameClipStyle(clipped);
   if (url !== undefined) return <img src={url} alt={alt} className="absolute inset-0 h-full w-full object-cover" style={clip} draggable={false} />;
   return (
-    <div className="absolute inset-0 flex items-start justify-center bg-surface-subtle pt-24" style={clip}>
-      <span className="px-6 text-center text-caption text-ink-secondary">{placeholder}</span>
+    <div className={cn("absolute inset-y-0 flex items-center justify-center bg-surface-subtle px-3", PLACEHOLDER_REGION[side])} style={clip}>
+      <span className="text-center text-caption text-ink-secondary">{placeholder}</span>
     </div>
   );
 }
@@ -172,15 +180,15 @@ function frameLayersOf(props: PointPostcardCompareProps, position: number) {
   const { point, animeFrameUrl, animeFrameAlt, fieldPhotoUrl, fieldPhotoAlt, labels } = props;
   return (
     <>
-      <FrameLayer url={nonEmptyUrl(fieldPhotoUrl)} alt={fieldPhotoAlt ?? labels.fieldPhotoAlt} placeholder={labels.fieldPlaceholder} clipped={undefined} />
-      <FrameLayer url={animeFrameUrlOf(point, animeFrameUrl)} alt={animeFrameAlt ?? labels.animeFrameAlt} placeholder={labels.animePlaceholder} clipped={sliderValueNow(position)} />
+      <FrameLayer url={nonEmptyUrl(fieldPhotoUrl)} alt={fieldPhotoAlt ?? labels.fieldPhotoAlt} placeholder={labels.fieldPlaceholder} clipped={undefined} side="right" />
+      <FrameLayer url={animeFrameUrlOf(point, animeFrameUrl)} alt={animeFrameAlt ?? labels.animeFrameAlt} placeholder={labels.animePlaceholder} clipped={sliderValueNow(position)} side="left" />
     </>
   );
 }
 
 function CompareFrame({ props, position, setPosition, trackRef, drag }: Readonly<{ props: PointPostcardCompareProps; position: number; setPosition: (position: number) => void; trackRef: Readonly<{ current: HTMLDivElement | null }>; drag: DragHandlers }>) {
   return (
-    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-t-2xl bg-surface-subtle">
+    <div className="relative aspect-[4/5] w-full overflow-hidden rounded-t-2xl bg-surface-subtle lg:max-h-[54dvh]">
       {frameLayersOf(props, position)}
       <FrameTags labels={props.labels} />
       <CompareSlider position={position} setPosition={setPosition} sliderLabel={props.labels.sliderLabel} disabled={props.disabled === true} trackRef={trackRef} drag={drag} />

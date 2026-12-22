@@ -55,7 +55,7 @@ function selectionProps(rows: ReturnType<typeof projectDirectoryRows>, rawSelect
 
 function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: HueDerivation, overview: ReturnType<typeof useBangumiDirectory>, rawSelection: readonly string[], setSelection: (ids: readonly string[]) => void, onStartItinerary: (selection: PointSelection) => void, scroll: ReturnType<typeof useScrollMemory>) {
   const rows = projectDirectoryRows(overview);
-  const work = { workTitle: overview.title, regionCount: overview.circles.length };
+  const work = { workTitle: overview.title, workTitleCn: overview.title_cn, locale, regionCount: overview.circles.length };
   const identity = { bangumiId, hueDegrees: hueFor(bangumiId), rows, copy: directoryCopyFor(locale), dataState: "ready" as const, ...work };
   return { ...identity, ...selectionProps(rows, rawSelection, setSelection, onStartItinerary), ...scroll };
 }

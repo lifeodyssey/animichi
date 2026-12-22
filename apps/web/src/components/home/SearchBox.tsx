@@ -14,14 +14,19 @@ function useSearchBox(onSubmit: (query: string) => void) {
   return { query, submit, onChange, onKeyDown };
 }
 
-/** App Home search box: submits the query into `/chat` (spec S5.5, reuses S1.1 A2). */
+const INPUT = "ui-tap-input v4-focus-ring min-h-11 w-full flex-1 rounded-xl border border-hairline bg-surface px-4 text-body text-ink outline-none placeholder:text-ink-secondary";
+const BUTTON = "ui-tap v4-focus-ring inline-flex min-h-11 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-inari px-5 text-body font-medium text-on-inari transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-inari-pressed active:bg-inari-pressed";
+
+/** App Home search box: submits the query into `/chat` (spec S5.5, reuses S1.1 A2).
+ * Stacked on a phone so the input owns the full width and the primary CTA
+ * never wraps to three lines; one flat row from `sm` up (V1). */
 export function SearchBox({ onSubmit }: SearchBoxProps) {
   const home = useDict().home;
   const box = useSearchBox(onSubmit);
   return (
-    <div className="flex gap-2 rounded-2xl bg-[var(--color-card)] p-2 shadow-sm">
-      <input type="search" className="flex-1 rounded-xl bg-transparent px-3 py-2 text-[var(--color-fg)] outline-none" value={box.query} placeholder={home.search_placeholder} aria-label={home.search_placeholder} onChange={box.onChange} onKeyDown={box.onKeyDown} />
-      <button type="button" className="rounded-xl bg-[var(--color-primary)] px-4 py-2 font-bold text-[var(--color-primary-ink)]" onClick={box.submit}>{home.search_cta}</button>
+    <div className="flex w-full flex-col gap-2 sm:flex-row">
+      <input type="search" className={INPUT} value={box.query} placeholder={home.search_placeholder} aria-label={home.search_placeholder} onChange={box.onChange} onKeyDown={box.onKeyDown} />
+      <button type="button" className={BUTTON} onClick={box.submit}>{home.search_cta}</button>
     </div>
   );
 }

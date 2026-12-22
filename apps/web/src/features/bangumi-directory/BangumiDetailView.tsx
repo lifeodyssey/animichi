@@ -26,7 +26,7 @@ import { Button, StateNotice } from "../../components/ui/index";
 import { cn } from "../../lib/utils";
 import { MAX_ITINERARY_POINTS, POINT_LIST_VIRTUALIZATION_THRESHOLD } from "./lib/constants";
 import { selectionIsFull, togglePointSelection } from "./lib/selection";
-import type { DirectoryCopy, PointSelection } from "./lib/types";
+import type { DirectoryCopy, DirectoryLocale, PointSelection } from "./lib/types";
 import { HueAccent, hueStyle } from "./HueAccent";
 import { FlatPointList, VirtualPointList, type ListSharedProps } from "./point-rows";
 import "./directory.css";
@@ -37,6 +37,11 @@ export type BangumiDetailViewProps = Readonly<{
    * the REAL work name, never the bare id. Absent on a broken-ingest wire —
    * the headline falls back to the id it already was. */
   workTitle?: string;
+  /** The localized work title the catalog knows (zh today, C2). */
+  workTitleCn?: string;
+  /** The interface language in force: zh headlines `workTitleCn`; ja/en keep
+   * the Japanese original. */
+  locale?: DirectoryLocale;
   /** Number of distinct regions the overview clusters into, for the
    * subtitle's region count. */
   regionCount?: number;
@@ -116,11 +121,24 @@ function DetailBody({ dataState, onRetry, ...listProps }: DetailBodyProps) {
  * subtitle counts the regions and spots the directory serves, and the hue
  * dot ties the headline to the accent strip the rows below carry. A wire
  * that omits the title falls back to the bare id the page always had. */
-function DetailTitle({ hueDegrees, title }: Readonly<{ hueDegrees: number; title: string }>) {
+type DetailHeading = Readonly<{ text: string; lang: "ja" | undefined; subtitle: string | undefined }>;
+
+/** The h1's identity: zh headlines the Chinese title (no `lang="ja"`) and
+ * demotes the distinct Japanese original to a subtitle; ja/en keep the
+ * Japanese original as the headline. */
+function headingOf(locale: DirectoryLocale, workTitle: string | undefined, workTitleCn: string | undefined, bangumiId: string): DetailHeading {
+  const zhTitle = locale === "zh" && workTitleCn !== undefined && workTitleCn !== "" ? workTitleCn : undefined;
+  if (zhTitle === undefined) return { text: workTitle ?? bangumiId, lang: "ja", subtitle: undefined };
+  return { text: zhTitle, lang: undefined, subtitle: workTitle === undefined || workTitle === zhTitle ? undefined : workTitle };
+}
+
+function DetailTitle({ hueDegrees, heading }: Readonly<{ hueDegrees: number; heading: DetailHeading }>) {
   return (
-    <span className="flex items-center gap-3">
-      <HueAccent hueDegrees={hueDegrees} variant="dot" />
-      <h1 lang="ja" className="text-prose font-semibold text-ink">{title}</h1>
+    <span className="flex items-center gap-3"><HueAccent hueDegrees={hueDegrees} variant="dot" />
+      <span className="flex min-w-0 flex-col gap-0.5">
+        <h1 lang={heading.lang} className="text-prose font-semibold text-ink">{heading.text}</h1>
+        {heading.subtitle === undefined ? null : <p lang="ja" className="text-caption text-ink-secondary">{heading.subtitle}</p>}
+      </span>
     </span>
   );
 }
@@ -129,13 +147,16 @@ function DetailTitle({ hueDegrees, title }: Readonly<{ hueDegrees: number; title
  * the section h2 below: the h1 names the work, the h2 names its point
  * directory, and the rows sit under it. The empty state's accessible
  * structure depends on that landmark (the a11y e2e pair pins it), and a
- * heading nested inside the subtitle paragraph would be no heading at all. */
-function DetailHeader({ hueDegrees, copy, count, bangumiId, workTitle, regionCount }: Readonly<{ hueDegrees: number; copy: DirectoryCopy; count: number; bangumiId: string; workTitle?: string; regionCount?: number }>) {
+ * heading nested inside the subtitle paragraph would be no heading at all.
+ * The counts sit under the TITLE text, indented by the hue dot's width plus
+ * the lockup gap (w-3 + gap-3 = 24px), matching the catalog rows (P3). */
+function DetailHeader({ hueDegrees, copy, count, bangumiId, workTitle, workTitleCn, locale, regionCount }: Readonly<{ hueDegrees: number; copy: DirectoryCopy; count: number; bangumiId: string; workTitle?: string; workTitleCn?: string; locale?: DirectoryLocale; regionCount?: number }>) {
   const regions = copy.regionsCountLabel(regionCount ?? 0);
   const subtitle = `${regions} · ${copy.pointsCountLabel(count)}`;
-  const counts = <p className="tabular-nums text-caption text-ink-secondary">{subtitle}</p>;
+  const heading = headingOf(locale ?? "ja", workTitle, workTitleCn, bangumiId);
+  const counts = <p className="tabular-nums ml-6 text-caption text-ink-secondary">{subtitle}</p>;
   const section = <h2 className="text-prose font-semibold text-ink">{copy.directoryHeading}</h2>;
-  return <header className="flex flex-col gap-1"><DetailTitle hueDegrees={hueDegrees} title={workTitle ?? bangumiId} />{counts}{section}</header>;
+  return <header className="flex flex-col gap-1"><DetailTitle hueDegrees={hueDegrees} heading={heading} />{counts}{section}</header>;
 }
 
 function startSelection(props: BangumiDetailViewProps): PointSelection {
@@ -169,7 +190,7 @@ function detailBodyProps(props: BangumiDetailViewProps, selected: ReadonlySet<st
 function DetailColumn(props: BangumiDetailViewProps & Readonly<{ selected: ReadonlySet<string>; onToggle: (pointId: string) => void }>) {
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
-      <DetailHeader hueDegrees={props.hueDegrees} copy={props.copy} count={props.rows.length} bangumiId={props.bangumiId} workTitle={props.workTitle} regionCount={props.regionCount} />
+      <DetailHeader hueDegrees={props.hueDegrees} copy={props.copy} count={props.rows.length} bangumiId={props.bangumiId} workTitle={props.workTitle} workTitleCn={props.workTitleCn} locale={props.locale} regionCount={props.regionCount} />
       <DetailBody {...detailBodyProps(props, props.selected, props.onToggle)} />
       <DetailFooter {...props} />
     </div>

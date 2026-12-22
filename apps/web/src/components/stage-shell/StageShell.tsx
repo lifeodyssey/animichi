@@ -40,17 +40,17 @@ const NAV_LINK = "ui-tap v4-focus-ring inline-flex items-center justify-center r
 interface NavItem {
   readonly to: string;
   readonly key: ShellCopyKey;
-  readonly exact?: boolean;
 }
 
 const NAV_ITEMS: readonly NavItem[] = [
   { to: "/chat", key: "navWorkbench" },
   { to: "/anime", key: "navBangumi" },
-  { to: "/routes", key: "navRoutes", exact: true },
+  { to: "/routes", key: "navRoutes" },
 ];
 
+/** A destination stays active on its child routes: `/routes/{id}` highlights
+ * `Routes`, `/anime/{id}` highlights `Anime` (P1). */
 function isActive(pathname: string, item: NavItem): boolean {
-  if (item.exact === true) return pathname === item.to;
   return pathname === item.to || pathname.startsWith(`${item.to}/`);
 }
 

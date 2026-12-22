@@ -77,6 +77,21 @@ describe("StageShell navigation", () => {
   });
 });
 
+describe("StageShell child-route active state (P1)", () => {
+  it.each([
+    { at: "/routes/11111111-1111-4111-8111-111111111111", nav: copy.navRoutes },
+    { at: "/anime/12345", nav: copy.navBangumi },
+  ])("keeps the parent destination active on $at", ({ at, nav }) => {
+    render(
+      <PinnedRouterContext at={at}>
+        <StageShell copy={copy} onOpenSettings={vi.fn()}><div>content</div></StageShell>
+      </PinnedRouterContext>,
+    );
+    const links = screen.getAllByRole("link");
+    expect(links.find((link) => link.textContent === nav)?.getAttribute("aria-current")).toBe("page");
+  });
+});
+
 describe("StageShell persistent canvas slot", () => {
   it("re-parents the exact canvas element instance the host provided", () => {
     const element = <div data-testid="canvas-node">map</div>;

@@ -4,9 +4,8 @@ import type { Dict } from "../../../i18n/dictionaries";
 import { useLocale } from "../../../i18n/LocaleProvider";
 import { nextDestination, nextStepCopyKey, stageCopyKey } from "../lib/route-stage";
 
-/* The page's pill in local classes over the `--color-*` ramp (the retired
- * package's class layer is gone): same press shadow, same 44px floor. */
-const CTA = "inline-flex min-h-[44px] items-center justify-center rounded-full border-2 border-primary bg-primary px-5 py-2 text-base font-bold text-primary-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 [line-height:1.35] hover:-translate-y-0.5 active:translate-y-1 active:shadow-none motion-reduce:transition-none motion-reduce:transform-none";
+/* Flat v4 primary pill: solid inari ground, zero offset shadow, 44px floor. */
+const CTA = "ui-tap v4-focus-ring inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full bg-inari px-5 text-body font-medium text-on-inari no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-inari-pressed active:bg-inari-pressed";
 
 /** `ml-auto shrink-0` rides here because this span is the flex item. */
 const CTA_GROUND = "ml-auto shrink-0";
@@ -15,8 +14,8 @@ const CTA_GROUND = "ml-auto shrink-0";
  * inari paper, ready to go is the interaction teal, a walked route is green. */
 const STAGE_TINT = {
   draft: "bg-inari-soft text-inari",
-  saved: "bg-primary-soft text-primary-strong",
-  completed: "bg-walk-bg text-walk-fg",
+  saved: "bg-surface-subtle text-ink-secondary",
+  completed: "bg-surface-subtle text-ink",
 } as const satisfies Record<SavedRouteStatus, string>;
 
 const TAG = "rounded-full px-2 py-0.5 text-xs font-bold";
@@ -28,7 +27,7 @@ const TAG = "rounded-full px-2 py-0.5 text-xs font-bold";
  *
  * Exported because the read-in-flight placeholder is this card's silhouette:
  * both draw the same frame, so the list does not reflow when the read lands. */
-export const ROUTE_CARD_FRAME = "flex gap-3 rounded-2xl bg-card px-4 py-3 [flex-direction:column] [align-items:flex-start] sm:[flex-direction:row] sm:[align-items:center]";
+export const ROUTE_CARD_FRAME = "flex gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3 [flex-direction:column] [align-items:flex-start] sm:[flex-direction:row] sm:[align-items:center]";
 
 function StageTag({ status, home }: { readonly status: SavedRouteStatus; readonly home: Dict["home"] }) {
   return <span className={`${TAG} ${STAGE_TINT[status]}`}>{home[stageCopyKey(status)]}</span>;
@@ -39,7 +38,7 @@ function StageTag({ status, home }: { readonly status: SavedRouteStatus; readonl
 function RouteMeta({ route, home }: { readonly route: SavedRoute; readonly home: Dict["home"] }) {
   const points = `${String(route.point_ids.length)} ${home.route_points}`;
   return (
-    <p className="mt-0.5 mb-0 flex flex-wrap items-center gap-1.5 text-sm text-muted-fg">
+    <p className="mt-0.5 mb-0 flex flex-wrap items-center gap-1.5 text-caption text-ink-secondary">
       <span>{points}</span>
       <StageTag home={home} status={route.status} />
     </p>
@@ -49,7 +48,7 @@ function RouteMeta({ route, home }: { readonly route: SavedRoute; readonly home:
 function RouteSummary({ route, home }: { readonly route: SavedRoute; readonly home: Dict["home"] }) {
   return (
     <div className="min-w-0">
-      <h3 className="m-0 text-base font-bold text-fg">{route.title}</h3>
+      <h3 className="m-0 text-body font-bold text-ink">{route.title}</h3>
       <RouteMeta home={home} route={route} />
     </div>
   );

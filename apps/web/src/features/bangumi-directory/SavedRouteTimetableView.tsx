@@ -83,12 +83,20 @@ function StopHeading({ stop, copy }: Readonly<{ stop: TimetableStop; copy: Direc
   );
 }
 
-function TimetableStopRow({ stop, copy }: Readonly<{ stop: TimetableStop; copy: DirectoryCopy }>) {
+/** A stop only repeats its work chip when the route has more than one work:
+ * a single-work route already names that work once in the header. */
+function stopTitlesOf(stop: TimetableStop, sharedTitle: string | undefined): readonly string[] {
+  if (sharedTitle === undefined) return stop.bangumiTitles;
+  return stop.bangumiTitles.filter((title) => title !== sharedTitle);
+}
+
+function TimetableStopRow({ stop, copy, sharedTitle }: Readonly<{ stop: TimetableStop; copy: DirectoryCopy; sharedTitle: string | undefined }>) {
+  const titles = stopTitlesOf(stop, sharedTitle);
   return (
     <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
       {stop.inboundLeg === undefined ? null : <LegStrip leg={stop.inboundLeg} copy={copy} />}
       <StopHeading stop={stop} copy={copy} />
-      {stop.bangumiTitles.length === 0 ? null : <StopBangumiBadges titles={stop.bangumiTitles} />}
+      {titles.length === 0 ? null : <StopBangumiBadges titles={titles} />}
     </li>
   );
 }
@@ -159,18 +167,19 @@ function TimetableStates({ state, copy, onRetry }: Readonly<{ state: "loading" |
   return <StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={onRetry} />;
 }
 
-function TimetableStopList({ stops, copy }: Readonly<{ stops: SavedRouteTimetableData["stops"]; copy: DirectoryCopy }>) {
+function TimetableStopList({ stops, copy, sharedTitle }: Readonly<{ stops: SavedRouteTimetableData["stops"]; copy: DirectoryCopy; sharedTitle: string | undefined }>) {
   return (
     <ol aria-label={copy.timetableHeading} className="flex flex-col divide-y divide-hairline">
-      {stops.map((stop) => <TimetableStopRow key={stop.clusterId} stop={stop} copy={copy} />)}
+      {stops.map((stop) => <TimetableStopRow key={stop.clusterId} stop={stop} copy={copy} sharedTitle={sharedTitle} />)}
     </ol>
   );
 }
 
 function TimetableContent({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  const sharedTitle = data.bangumiTitles.length === 1 ? data.bangumiTitles[0] : undefined;
   return (
     <>
-      <TimetableStopList stops={data.stops} copy={copy} />
+      <TimetableStopList stops={data.stops} copy={copy} sharedTitle={sharedTitle} />
       <TimetableTotals data={data} copy={copy} />
     </>
   );
