@@ -112,7 +112,7 @@ catalog:
   "miniflare": "^4.20260730.0"
   "neonctl": "^9.5.2"
   "pg": "^8.23.1"
-  "prisma": "8.0.0-rc.34"
+  "prisma": "8.0.0-rc.43"
   "smol-toml": "^1.9.1"
   "testcontainers": "^12.2.1"
   "tsx": "^4.23.15"
