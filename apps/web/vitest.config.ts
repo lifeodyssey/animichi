@@ -36,16 +36,6 @@ export default defineConfig({
          * so stories can compose states, exactly like the stories they serve. */
         "src/components/workbench/stories-fixtures.ts",
         "src/components/workbench/stories-helpers.tsx",
-        // Bubble-map WebGL basemap glue: instantiates maplibre-gl (real GL context + dynamic
-        // imports), unrunnable under jsdom. Its pure inputs (bubble-geometry) are unit-covered and
-        // the interactive bubble overlay/sheet are DOM-covered; the live mount is an S5.2 browser AC
-        // (Tester). Per campaign plan §0.6 exclude ledger.
-        "src/features/bubble-map/bubble-map-controller.ts",
-        // BubbleMap entry only owns the ref + effect that mounts the basemap (attachBubbleMap ->
-        // bubble-map-controller above); it cannot render under jsdom for the same GL reason. The
-        // testable state/overlay/sheet live in BubbleMapPanel. Same §0.6 exclude-ledger rationale
-        // as bubble-map-controller.ts.
-        "src/features/bubble-map/BubbleMap.tsx",
         // Shared MapLibre adapter owns the browser-only WebGL lifecycle. Its state machine is
         // exercised by the browser canary and adapter unit tests with a deterministic module stub.
         "src/features/maplibre/maplibre-adapter.ts",

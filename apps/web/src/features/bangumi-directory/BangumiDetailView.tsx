@@ -33,6 +33,13 @@ import "./directory.css";
 
 export type BangumiDetailViewProps = Readonly<{
   bangumiId: string;
+  /** The work's own title as the catalog serves it (B5): the page's h1 is
+   * the REAL work name, never the bare id. Absent on a broken-ingest wire —
+   * the headline falls back to the id it already was. */
+  workTitle?: string;
+  /** Number of distinct regions the overview clusters into, for the
+   * subtitle's region count. */
+  regionCount?: number;
   hueDegrees: number;
   rows: readonly import("./lib/types").DirectoryPointRow[];
   selectedPointIds: readonly string[];
@@ -102,15 +109,33 @@ function DetailBody({ dataState, onRetry, ...listProps }: DetailBodyProps) {
   );
 }
 
-/** The directory heading block: the hue strip is decorative; the heading is text. */
-function DetailHeader({ hueDegrees, copy, count }: Readonly<{ hueDegrees: number; copy: DirectoryCopy; count: number }>) {
+/* B5 (Pixel QA r1): the detail page carried no identity of its own — the
+ * visitor landing on `/anime/<id>` read a bare point table under the shell
+ * and could not tell WHICH work they were looking at. The h1 is the work's
+ * real title (data, so `lang="ja"` like every Japanese proper noun), the
+ * subtitle counts the regions and spots the directory serves, and the hue
+ * dot ties the headline to the accent strip the rows below carry. A wire
+ * that omits the title falls back to the bare id the page always had. */
+function DetailTitle({ hueDegrees, title }: Readonly<{ hueDegrees: number; title: string }>) {
   return (
-    <div className="flex items-center gap-3">
-      <HueAccent hueDegrees={hueDegrees} variant="strip" className="h-8" />
-      <h2 className="text-prose font-semibold text-ink">{copy.directoryHeading}</h2>
-      <span className="tabular-nums text-caption text-ink-secondary">{copy.pointsCountLabel(count)}</span>
-    </div>
+    <span className="flex items-center gap-3">
+      <HueAccent hueDegrees={hueDegrees} variant="dot" />
+      <h1 lang="ja" className="text-prose font-semibold text-ink">{title}</h1>
+    </span>
   );
+}
+
+/* The subtitle carries the counts only — the directory's NAME belongs to
+ * the section h2 below: the h1 names the work, the h2 names its point
+ * directory, and the rows sit under it. The empty state's accessible
+ * structure depends on that landmark (the a11y e2e pair pins it), and a
+ * heading nested inside the subtitle paragraph would be no heading at all. */
+function DetailHeader({ hueDegrees, copy, count, bangumiId, workTitle, regionCount }: Readonly<{ hueDegrees: number; copy: DirectoryCopy; count: number; bangumiId: string; workTitle?: string; regionCount?: number }>) {
+  const regions = copy.regionsCountLabel(regionCount ?? 0);
+  const subtitle = `${regions} · ${copy.pointsCountLabel(count)}`;
+  const counts = <p className="tabular-nums text-caption text-ink-secondary">{subtitle}</p>;
+  const section = <h2 className="text-prose font-semibold text-ink">{copy.directoryHeading}</h2>;
+  return <header className="flex flex-col gap-1"><DetailTitle hueDegrees={hueDegrees} title={workTitle ?? bangumiId} />{counts}{section}</header>;
 }
 
 function startSelection(props: BangumiDetailViewProps): PointSelection {
@@ -144,7 +169,7 @@ function detailBodyProps(props: BangumiDetailViewProps, selected: ReadonlySet<st
 function DetailColumn(props: BangumiDetailViewProps & Readonly<{ selected: ReadonlySet<string>; onToggle: (pointId: string) => void }>) {
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
-      <DetailHeader hueDegrees={props.hueDegrees} copy={props.copy} count={props.rows.length} />
+      <DetailHeader hueDegrees={props.hueDegrees} copy={props.copy} count={props.rows.length} bangumiId={props.bangumiId} workTitle={props.workTitle} regionCount={props.regionCount} />
       <DetailBody {...detailBodyProps(props, props.selected, props.onToggle)} />
       <DetailFooter {...props} />
     </div>

@@ -12,6 +12,7 @@
 
 import { useEffect, useRef } from "react";
 import { StateNotice } from "../../components/ui/StateNotice";
+import { MAP_ATTRIBUTION } from "../../lib/map/map-style";
 import { cn } from "../../lib/utils";
 import type { MapSurfacePort, MapSurfaceStatus } from "../../platform/ports";
 import type { Point } from "@animichi/contract";
@@ -171,10 +172,18 @@ function canvasNoticeOf(props: PointMapCanvasProps, pointCount: number): "error"
   return props.loading === true ? "loading" : "empty";
 }
 
+/* B4 (Pixel QA r1): the empty map carries NO announcement card — the
+ * itinerary pane already owns the "no points yet" explanation, and a second
+ * copy floating over the map shell read as a broken duplicate. What remains
+ * is the quiet canvas with the same attribution chip a mounted basemap
+ * would paint, so the pane reads as an intentional map surface. */
+function EmptyMapAttribution() {
+  return <p className="absolute bottom-2 right-2 rounded-full bg-surface/80 px-3 py-1 text-caption text-ink-secondary">{MAP_ATTRIBUTION}</p>;
+}
+
 function canvasNoticeBody(props: PointMapCanvasProps, notice: string) {
   const { labels, onRetry } = props;
   if (notice === "error") return <StateNotice state="error" title={labels.errorTitle} hint={labels.errorHint} retryLabel={labels.retryLabel} onRetry={onRetry} className="m-4" />;
-  if (notice === "empty") return <StateNotice state="empty" title={labels.emptyTitle} hint={labels.emptyHint} className="m-4" />;
   return <StateNotice state="loading" label={labels.loadingLabel} rows={2} className="m-4" />;
 }
 
@@ -184,6 +193,7 @@ function canvasNoticeBody(props: PointMapCanvasProps, notice: string) {
 function CanvasNotice({ props, pointCount }: Readonly<{ props: PointMapCanvasProps; pointCount: number }>) {
   const notice = canvasNoticeOf(props, pointCount);
   if (notice === undefined) return null;
+  if (notice === "empty") return <EmptyMapAttribution />;
   return <div className="relative z-10 flex w-full items-center justify-center">{canvasNoticeBody(props, notice)}</div>;
 }
 

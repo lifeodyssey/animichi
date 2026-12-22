@@ -32,6 +32,23 @@ function baseProps(rows: DirectoryPointRow[], selected: readonly string[] = []) 
   };
 }
 
+describe("BangumiDetailView — the work identity header (B5)", () => {
+  it("headlines the real work title in an h1 with the region and spot counts", () => {
+    render(<BangumiDetailView {...baseProps(rowsOf(5))} workTitle="響け！ユーフォニアム" regionCount={2} />);
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading.textContent).toBe("響け！ユーフォニアム");
+    expect(heading.getAttribute("lang")).toBe("ja");
+    const header = heading.closest("header");
+    expect(header?.textContent).toContain("2 地域");
+    expect(header?.textContent).toContain("5 箇所");
+  });
+
+  it("falls back to the bare id headline when the wire omits the title", () => {
+    render(<BangumiDetailView {...baseProps(rowsOf(5))} />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("12345");
+  });
+});
+
 describe("BangumiDetailView — virtualization above 30 rows", () => {
   it("renders only a window of rows for a long directory, not the whole list", () => {
     const { container } = render(<BangumiDetailView {...baseProps(rowsOf(200))} />);

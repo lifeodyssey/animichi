@@ -93,6 +93,8 @@ export interface DirectoryCopy {
   readonly searchPlaceholder: string;
   readonly searchLabel: string;
   readonly pointsCountLabel: (count: number) => string;
+  /** The region count in the detail page's subtitle ("3 地域" / "3 个地区" / "3 regions"). */
+  readonly regionsCountLabel: (count: number) => string;
   readonly regionUnknownLabel: string;
   readonly emptyCatalogTitle: string;
   readonly emptyCatalogHint: string;

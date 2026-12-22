@@ -32,8 +32,14 @@ export type ButtonProps = Readonly<
  * (unlayered hook — see the comment there for why a utility cannot win),
  * plus the v4 double focus ring, enter-token press feedback and no motion
  * under `prefers-reduced-motion`. */
+/* A disabled control is quiet paper, never a washed-out version of the
+ * accent: the FE-T4 QA measured the opacity-50 vermilion at a washed pink
+ * (#DC9491) that failed both the palette law and its own contrast. The
+ * disabled grounds fold into the SAME state layer Tailwind orders after
+ * hover/active, so a hovered disabled button can never light up — every
+ * variant reads hairline + subtle paper + secondary ink (6.06:1). */
 const CONTROL_BASE =
-  "ui-tap inline-flex items-center justify-center gap-2 rounded-full px-5 py-2 text-body font-medium transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none v4-focus-ring select-none disabled:cursor-not-allowed disabled:opacity-50";
+  "ui-tap inline-flex items-center justify-center gap-2 rounded-full border border-transparent px-5 py-2 text-body font-medium transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none v4-focus-ring select-none disabled:cursor-not-allowed disabled:border-hairline disabled:bg-surface-subtle disabled:text-ink-secondary";
 
 /* Flat washi controls have no third accent step: hover and press share the
  * `*-pressed` ground, and the press itself reads through the same frame —

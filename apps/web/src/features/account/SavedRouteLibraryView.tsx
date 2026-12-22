@@ -78,7 +78,7 @@ function DraftActions({ row, copy, resumeDraftEnabled }: Readonly<{ row: SavedRo
 }
 
 function FiledActions({ row, copy, walkEnabled }: Readonly<{ row: SavedRouteRow; copy: Copy; walkEnabled: boolean }>) {
-  const walk = walkEnabled ? <a href={`/walk/${row.id}`} className={cn(ACTION, "border-hairline bg-washi text-ink hover:bg-surface-subtle")}>{copy.openFieldMode}</a> : null;
+  const walk = walkEnabled ? <a href={`/walk/${encodeURIComponent(row.id)}`} className={cn(ACTION, "border-hairline bg-washi text-ink hover:bg-surface-subtle")}>{copy.openFieldMode}</a> : null;
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Link to="/routes/$routeId" params={{ routeId: row.id }} className={cn(ACTION, "border-transparent bg-inari text-on-inari hover:bg-inari-pressed")}>{copy.openTimetable}</Link>

@@ -15,12 +15,12 @@ import { LoginModal } from "../auth/ui/LoginModal";
  *   The draggable anime/photo comparison is the product proof; the search pill
  *   is the only action that matters.
  * OWN-WORLD: leaf-green ground + leaf tile, ink text on green (AA), cream
- *   washi-taped tilted frame, teal accents, gold CTA, nook pastel chips,
+ *   washi-taped tilted frame, teal accents, the inari CTA, quiet paper chips,
  *   the directory card pattern for route evidence.
  * STORY: "an anime scene → a route you can walk today". The slider proves it
  *   before any copy is parsed.
  * FIRST VIEWPORT: top bar (torii lockup + login) → left column: eyebrow chip,
- *   rounded headline with gold sticker accent, lead, search, pastel chips →
+ *   rounded headline with an inari highlight accent, lead, search, example chips →
  *   right column: tilted comparison frame. The hero owns the whole first
  *   screen (main is grid-rows-[auto_1fr_auto]); the output-sample row was cut
  *   2026-08-30 as premature — the comparison alone is the proof for now.
@@ -38,7 +38,8 @@ const COMPARE = {
   anime: "/images/landing/compare/anime.jpg",
   real: "/images/landing/compare/real.jpg",
 } as const;
-const CHIP_COLORS = ["bg-nook-yellow", "bg-nook-teal", "bg-nook-pink"] as const;
+/* Example chips share one quiet v4 paper treatment — the wash subtle
+ * ground with the hairline frame; the text is the page ink. */
 
 /** Two-tone lockup: ink first half, teal chip on the second. */
 function BrandLockup({ landing }: Readonly<{ landing: Dict["landing"] }>) {
@@ -68,26 +69,26 @@ function TopBar({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   );
 }
 
-/** Rounded gothic sell line; the em is a gold sticker, box-cloned across lines.
+/** Rounded gothic sell line; the em is an inari highlight sticker, box-cloned across lines.
  * The sticker is taller than the line, so the words are positioned: that paints
  * every word after every line's sticker, and none is covered. */
 function HeroCopy({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
     <div className="grid justify-items-start gap-6 text-left">
       <span className="rounded-full bg-primary px-4 py-2 text-base font-black tracking-[0.12em] text-primary-ink">{landing.eyebrow}</span>
-      <h1 className="m-0 max-w-[15ch] font-body text-[clamp(3rem,5.4vw,5.5rem)] font-black leading-[1.1] text-ground-ink"><span className="relative">{landing.headline_pre}</span><em className="not-italic"><span className="box-decoration-clone inline rounded-xl bg-gold-soft px-2 text-ground-ink"><span className="relative">{landing.headline_em}</span></span></em></h1>
+      <h1 className="m-0 max-w-[15ch] font-body text-[clamp(3rem,5.4vw,5.5rem)] font-black leading-[1.1] text-ground-ink"><span className="relative">{landing.headline_pre}</span><em className="not-italic"><span className="box-decoration-clone inline rounded-xl bg-inari-soft px-2 text-inari"><span className="relative">{landing.headline_em}</span></span></em></h1>
       <p className="m-0 max-w-[34rem] text-xl leading-9 text-ground-ink">{landing.lead}</p>
     </div>
   );
 }
 
 /* The pill family the doorway presses used to rent from the retired package:
- * 44px+ tap floors, the page's own teal/gold grounds, the press shadow read
+ * 44px+ tap floors, the page's teal and inari grounds, the press shadow read
  * from `--shadow-press` like every 3rd-gen control on the page. Local classes
  * over the same `--color-*` ramp — the visual direction is unchanged. */
 const PILL_BASE = "inline-flex min-h-[52px] items-center justify-center rounded-full border-2 px-6 py-2 text-lg font-bold no-underline shadow-[var(--shadow-press)] transition-transform duration-100 [line-height:1.35] hover:-translate-y-0.5 active:translate-y-1 active:shadow-none motion-reduce:transition-none motion-reduce:transform-none";
 const LOGIN_BUTTON = `${PILL_BASE} border-primary bg-primary text-primary-ink`;
-const SEARCH_BUTTON = `${PILL_BASE} w-full border-gold-deep bg-gold text-gold-ink sm:w-auto`;
+const SEARCH_BUTTON = `${PILL_BASE} w-full border-inari bg-inari text-on-inari sm:w-auto`;
 const SEARCH_INPUT = "min-h-[52px] w-full flex-1 rounded-full border-2 border-primary bg-paper px-5 text-lg text-fg outline-none placeholder:text-muted-fg focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-ground-ink";
 
 function HomeSearch({ home }: Readonly<{ home: Dict["home"] }>) {
@@ -102,14 +103,14 @@ function HomeSearch({ home }: Readonly<{ home: Dict["home"] }>) {
 /** Document load on purpose, like the app bar's new-conversation anchor
  * (`ChatAppBar.tsx:53`): `?q=` opens a NEW conversation, and only a cold start
  * can guarantee that — a client navigation cannot reset a live scope. */
-function ChipLink({ query, color }: Readonly<{ query: string; color: string }>) {
-  return <a href={`/chat?q=${encodeURIComponent(query)}`} className={`rounded-full px-6 py-3 text-lg font-bold text-nook-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-1 active:shadow-none ${color}`}>{query}</a>;
+function ChipLink({ query }: Readonly<{ query: string }>) {
+  return <a href={`/chat?q=${encodeURIComponent(query)}`} className="rounded-full border border-hairline bg-surface-subtle px-6 py-3 text-lg font-bold text-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-1 active:shadow-none">{query}</a>;
 }
 
 function ExampleChips({ examples }: Readonly<{ examples: readonly string[] }>) {
   return (
     <div className="flex flex-wrap gap-3">
-      {examples.map((q, i) => <ChipLink key={q} query={q} color={CHIP_COLORS[i % CHIP_COLORS.length] ?? CHIP_COLORS[0]} />)}
+      {examples.map((q) => <ChipLink key={q} query={q} />)}
     </div>
   );
 }

@@ -11,10 +11,10 @@ const CTA = "inline-flex min-h-[44px] items-center justify-center rounded-full b
 /** `ml-auto shrink-0` rides here because this span is the flex item. */
 const CTA_GROUND = "ml-auto shrink-0";
 
-/** The three stages in the semantic tints the page already carries: a draft is
- * gold paper, ready to go is the interaction teal, a walked route is green. */
+/** The three stages in the semantic tints the surfaces already carry: a draft is
+ * inari paper, ready to go is the interaction teal, a walked route is green. */
 const STAGE_TINT = {
-  draft: "bg-gold-soft text-gold-fg",
+  draft: "bg-inari-soft text-inari",
   saved: "bg-primary-soft text-primary-strong",
   completed: "bg-walk-bg text-walk-fg",
 } as const satisfies Record<SavedRouteStatus, string>;

@@ -81,7 +81,9 @@ describe("map badge and row edges", () => {
       fitBounds: () => { fitted += 1; },
     };
     render(<PointMapCanvas clusters={[]} labels={mapCanvasLabels("en")} mapSurface={surface} />);
-    await waitFor(() => { expect(screen.getByText("No pilgrimage points yet")).toBeTruthy(); });
+    /* B4 (Pixel QA r1): the empty map is the quiet attribution shell — the
+     * announcement card only ever lived in the itinerary pane. */
+    await waitFor(() => { expect(screen.getByText("© OpenStreetMap contributors, Protomaps")).toBeTruthy(); });
     await act(async () => { await Promise.resolve(); });
     expect(fitted).toBe(0);
   });

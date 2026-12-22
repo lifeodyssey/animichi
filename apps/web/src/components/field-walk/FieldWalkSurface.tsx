@@ -112,6 +112,9 @@ function StopButton({ cluster, active, onSelect, stamped }: Readonly<{ cluster: 
   );
 }
 
+/* B6 (Pixel QA r1): an empty walk renders NO switcher at all — the strip of
+ * zero stops was a dead bottom bar framing a surface that already explains
+ * itself through the hero's empty notice. */
 function stopButtonOf(view: ItinerarySessionView, walk: WalkSurfaceState, handlers: WalkSurfaceHandlers, cluster: PointClusterView) {
   const active = selectedCluster(view, walk.selection)?.groupId === cluster.groupId;
   return (
@@ -211,18 +214,28 @@ function SurfaceMain(props: FieldWalkSurfaceProps) {
   );
 }
 
+function stopSwitcherOf(props: FieldWalkSurfaceProps): ReactNode {
+  if (props.view.clusters.length === 0) return null;
+  return <StopSwitcher view={props.view} walk={props.walk} handlers={props.handlers} locale={props.locale} />;
+}
+
 function surfaceContent(props: FieldWalkSurfaceProps): ReactNode {
   return (
     <>
       <WalkBar view={props.view} walk={props.walk} locale={props.locale} />
       <SurfaceMain {...props} />
-      <StopSwitcher view={props.view} walk={props.walk} handlers={props.handlers} locale={props.locale} />
+      {stopSwitcherOf(props)}
       <PhotoInput inputRef={props.photoInputRef} handlers={props.handlers} />
     </>
   );
 }
 
 export function FieldWalkSurface(props: FieldWalkSurfaceProps) {
-  const frame = cn("flex min-h-[100dvh] w-full flex-col bg-washi text-ink", props.className);
+  /* The walk posture is a one-hand field companion, so on a desktop fold it
+   * keeps the same reading measure every other v4 editorial surface uses
+   * rather than stretching a phone layout across the whole window — the
+   * compare slider, the pills and the stop strip stay in one centred column
+   * (B6, Pixel QA r1). */
+  const frame = cn("mx-auto flex min-h-[100dvh] w-full max-w-3xl flex-col border-x border-hairline bg-washi text-ink", props.className);
   return <div className={frame}>{surfaceContent(props)}</div>;
 }

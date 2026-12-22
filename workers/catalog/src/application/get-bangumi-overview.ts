@@ -25,10 +25,17 @@ export interface OverviewPointRow {
   time_seconds: number | null;
 }
 
+/** The work's own catalog identity row, as the SQL builder keys it, when
+ * the work exists at all. */
+export interface OverviewWorkIdentity {
+  title: string;
+  title_cn: string | null;
+}
+
 /** The two outbound reads the use case depends on. */
 export interface OverviewPointsReader {
   pointsForWork(bangumiId: string): Promise<OverviewPointRow[]>;
-  workExists(bangumiId: string): Promise<boolean>;
+  workIdentity(bangumiId: string): Promise<OverviewWorkIdentity | null>;
 }
 
 const SCENE_LIMIT = 20;
@@ -59,17 +66,19 @@ export async function getBangumiOverview(
   reader: OverviewPointsReader,
   input: { bangumi_id: string },
 ): Promise<ProjectedAnimeOverview> {
-  const rows = await loadRows(reader, input.bangumi_id);
-  return toOverview(input.bangumi_id, rows);
+  /* The identity read joins the points read rather than trailing it: a work
+   * that HAS points still needs its title, so the old existence probe was
+   * never the right read for the headlined page (FE-T4 r2, B5). */
+  const [rows, identity] = await Promise.all([reader.pointsForWork(input.bangumi_id), reader.workIdentity(input.bangumi_id)]);
+  if (rows.length === 0 && identity === null) throw new AnimeOverviewNotFoundError(input.bangumi_id);
+  return toOverview(input.bangumi_id, rows, identity);
 }
 
-async function loadRows(reader: OverviewPointsReader, bangumiId: string): Promise<OverviewPointRow[]> {
-  const rows = await reader.pointsForWork(bangumiId);
-  if (rows.length > 0 || await reader.workExists(bangumiId)) return rows;
-  throw new AnimeOverviewNotFoundError(bangumiId);
-}
-
-function toOverview(bangumiId: string, rows: OverviewPointRow[]): ProjectedAnimeOverview {
+function toOverview(bangumiId: string, rows: OverviewPointRow[], identity: OverviewWorkIdentity | null): ProjectedAnimeOverview {
+  /* A work with points but no row in the bangumi table is a broken ingest
+   * rather than a missing title: the wire stays honest and simply carries
+   * no identity — the page falls back to the id headline it already had. */
+  const title = identity === null ? {} : { title: identity.title, ...(identity.title_cn === null ? {} : { title_cn: identity.title_cn }) };
   return {
     bangumi_id: bangumiId,
     points_length: rows.length,
@@ -77,6 +86,7 @@ function toOverview(bangumiId: string, rows: OverviewPointRow[]): ProjectedAnime
     scenes: buildScenes(rows),
     sample_itineraries: buildSampleItineraries(rows),
     points: buildDirectoryPoints(rows),
+    ...title,
   };
 }
 

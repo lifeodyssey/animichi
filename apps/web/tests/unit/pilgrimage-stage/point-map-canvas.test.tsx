@@ -170,9 +170,14 @@ describe("PointMapCanvas states", () => {
     expect(onSelectPoint).toHaveBeenCalledWith(BYODOIN.id);
   });
 
-  it("empty renders the empty notice and no list", () => {
+  it("empty renders the quiet attribution shell and no announcement card", () => {
+    /* B4 (Pixel QA r1): the itinerary pane owns the "no points yet"
+     * explanation; the map pane's copy of it was a red-lit duplicate. The
+     * empty map now reads as a quiet canvas carrying only the attribution a
+     * live basemap would paint. */
     render(<PointMapCanvas {...propsOf({ clusters: [] })} />);
-    expect(screen.getByText("No pilgrimage points yet")).toBeTruthy();
+    expect(screen.queryByText("No pilgrimage points yet")).toBeNull();
+    expect(screen.getByText("© OpenStreetMap contributors, Protomaps")).toBeTruthy();
     expect(screen.queryByRole("navigation")).toBeNull();
   });
 

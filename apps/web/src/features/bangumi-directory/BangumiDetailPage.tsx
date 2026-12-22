@@ -10,7 +10,7 @@
  */
 
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { useBangumiDirectory } from "../../api/hooks/use-bangumi-directory";
 import { useLocale } from "../../i18n/LocaleProvider";
 import { BangumiDetailView } from "./BangumiDetailView";
@@ -53,8 +53,10 @@ function selectionProps(rows: ReturnType<typeof projectDirectoryRows>, rawSelect
   return { selectedPointIds: pruneSelection(rawSelection, rows), onSelectionChange: setSelection, onStartItinerary };
 }
 
-function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: HueDerivation, rows: ReturnType<typeof projectDirectoryRows>, rawSelection: readonly string[], setSelection: (ids: readonly string[]) => void, onStartItinerary: (selection: PointSelection) => void, scroll: ReturnType<typeof useScrollMemory>) {
-  const identity = { bangumiId, hueDegrees: hueFor(bangumiId), rows, copy: directoryCopyFor(locale), dataState: "ready" as const };
+function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: HueDerivation, overview: ReturnType<typeof useBangumiDirectory>, rawSelection: readonly string[], setSelection: (ids: readonly string[]) => void, onStartItinerary: (selection: PointSelection) => void, scroll: ReturnType<typeof useScrollMemory>) {
+  const rows = projectDirectoryRows(overview);
+  const work = { workTitle: overview.title, regionCount: overview.circles.length };
+  const identity = { bangumiId, hueDegrees: hueFor(bangumiId), rows, copy: directoryCopyFor(locale), dataState: "ready" as const, ...work };
   return { ...identity, ...selectionProps(rows, rawSelection, setSelection, onStartItinerary), ...scroll };
 }
 
@@ -63,9 +65,8 @@ function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: Hue
 export function BangumiDetailPage({ bangumiId, hueFor }: BangumiDetailPageProps) {
   const locale = useLocale();
   const overview = useBangumiDirectory(bangumiId);
-  const rows = useMemo(() => projectDirectoryRows(overview), [overview]);
   const [rawSelection, setSelection] = useState<readonly string[]>([]);
   const onStartItinerary = useChatHandoff();
   const scroll = useScrollMemory(bangumiId);
-  return <BangumiDetailView {...detailViewProps(bangumiId, locale, hueFor, rows, rawSelection, setSelection, onStartItinerary, scroll)} />;
+  return <BangumiDetailView {...detailViewProps(bangumiId, locale, hueFor, overview, rawSelection, setSelection, onStartItinerary, scroll)} />;
 }

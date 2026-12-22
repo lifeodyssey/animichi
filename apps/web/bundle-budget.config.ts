@@ -26,11 +26,7 @@
  * The number keeps the margin the 380,000 carried over the ambient entry at that
  * point — 380,000 / 359,140 = 1.05808 — applied to the measured first load:
  * 601,941 × 1.05808 = 636,904, rounded to 637,000 (36,073 B of headroom on the
- * vite 8.3 build). FE-T4 measured 643,341 after the legacy retirement re-cut the
- * chunk graph (retiring the 3rd-gen chat modules reshuffled what rolldown groups
- * with the entry) — the same modules-to-visitors exchange the chat budget above
- * documents in the other direction. Keeping the documented margin over the FE-T4
- * measurement gives 643,341 × 1.05808 = 680,702, rounded to 681,000.
+ * vite 8.3 build).
  *
  * A budget over the summed JS of every chunk was rejected: that number moved
  * 78,725 B in the direction opposite to these budgets' subject, and it names no
@@ -46,7 +42,7 @@
  */
 export const routeBudgets = {
   /** The landing route (`/`): the root route's preload graph, i.e. the app shell plus its vendors. */
-  "landing": 681_000,
+  "landing": 637_000,
 } as const;
 
 export const bundleBudgets = {
@@ -56,7 +52,7 @@ export const bundleBudgets = {
    * entry to ~301,788 bytes in FE-T3C no longer exist at all — so the 260,000
    * budget the FE-T3C inflation suspended is restored here. The measured
    * FE-T4 entry is reported in the FE-T4 card alongside this restoration. */
-"chat": 260_000,
+  "chat": 260_000,
   /** MapLibre GL vendor bundle (maplibre-gl-*.js), loaded only on map routes. */
   "maplibre-gl": 1_150_000,
 } as const;

@@ -29,9 +29,10 @@ function row(id: string, lat: number, lng: number, city: string | null, image: s
   return { id, name: id.toUpperCase(), image, latitude: lat, longitude: lng, city, episode: null, time_seconds: null };
 }
 
-/** A known work with no points: the points read answers empty, the probe finds it. */
+/** A known work with no points: the points read answers empty, the identity
+ * read finds its title row. */
 function knownEmptyReader(): ReturnType<typeof fakeCatalogPrisma> {
-  return fakeCatalogPrisma([], [{ id: "999" }]);
+  return fakeCatalogPrisma([], [{ title: "Empty Work", title_cn: null }]);
 }
 
 // Two Kamakura points co-located (< 50m → one cluster of 2 shots) + one lone Hakone point.
@@ -103,7 +104,23 @@ describe("getBangumiOverview empty and missing work behavior", () => {
       scenes: [],
       sample_itineraries: [],
       points: [],
+      title: "Empty Work",
     });
+  });
+
+  it("carries the work's real title and zh title onto the overview (B5)", async () => {
+    /* The directory page headlines this title instead of the bare id, so the
+     * wire must carry it even for a work WITH points — the read the probe
+     * used to gate. */
+    const result = await getBangumiOverview(overviewPointsDb(fakeCatalogPrisma(SPREAD, [{ title: "ちはやふる", title_cn: "花牌情缘" }])), { bangumi_id: "100" });
+    expect(result.title).toBe("ちはやふる");
+    expect(result.title_cn).toBe("花牌情缘");
+  });
+
+  it("omits the title pair for a work whose points exist without a catalog row", async () => {
+    const result = await getBangumiOverview(overviewPointsDb(fakeCatalogPrisma(SPREAD)), { bangumi_id: "100" });
+    expect(result.title).toBeUndefined();
+    expect(result.title_cn).toBeUndefined();
   });
 
   it("throws a typed domain miss when the anime does not exist", async () => {

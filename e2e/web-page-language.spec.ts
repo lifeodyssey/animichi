@@ -13,7 +13,10 @@ test.use({
   serviceWorkers: "block",
 });
 
-const BRANDS = /Animichi|Anitabi|Google/giu;
+/* Brands are languageless: the Latin lockups, and the kana wordmark
+ * `あにみち` the shell carries in its own `lang="ja"` span — a proper noun
+ * pronounced the same in every language, exactly like the Latin entries. */
+const BRANDS = /Animichi|Anitabi|Google|あにみち/giu;
 const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u;
 const HAN = /\p{Script=Han}/u;
 const LATIN_WORD = /[A-Za-z]{3,}/u;

@@ -1,7 +1,8 @@
 /**
  * The shared basemap style: the one MapLibre style every basemap in the app
  * paints with. Extracted from the retired map-spike demo (issue #842's
- * `src/lib/map/` home) because the live bubble-map basemap consumes it.
+ * `src/lib/map/` home); the bubble-map consumer retired with the 3rd-gen
+ * surface (FE-T4), and the v4 `PointMapCanvas` is the live mount.
  *
  * MapLibre's style spec takes no CSS variables, so the palette literals live
  * here in one import-free module family (`map-colors.ts` holds the ground
@@ -19,7 +20,11 @@ import {
   type TileSourceMode,
 } from "./tile-endpoints";
 
-const ATTRIBUTION = "© OpenStreetMap contributors, Protomaps";
+/** The attribution line every basemap in the app carries — exported so the
+ * quiet empty map shell can echo the exact credit a live basemap would
+ * render (FE-T4 r2 B4), never a re-typed copy. */
+export const MAP_ATTRIBUTION = "© OpenStreetMap contributors, Protomaps";
+const ATTRIBUTION = MAP_ATTRIBUTION;
 const SOURCE_ID = "protomaps";
 
 const workerSource = () => {

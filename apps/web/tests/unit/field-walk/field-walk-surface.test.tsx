@@ -132,6 +132,27 @@ describe("FieldWalkSurface hero states", () => {
 
 });
 
+describe("FieldWalkSurface layout contract (B6)", () => {
+  it("renders no stop switcher for a walk with zero clusters", () => {
+    /* Pixel QA r1: the empty strip was a dead bottom bar under a surface
+     * whose hero already explains the empty state. */
+    render(<FieldWalkSurface {...propsOf({ view: sessionViewOf({ clusters: [] }) })} />);
+    expect(screen.queryByRole("navigation", { name: "立ち寄り場所" })).toBeNull();
+  });
+
+  it("keeps the stop switcher for a walk with stops", () => {
+    render(<FieldWalkSurface {...propsOf()} />);
+    expect(screen.getByRole("navigation", { name: "立ち寄り場所" })).toBeTruthy();
+  });
+
+  it("centers the frame at the editorial reading measure on desktop", () => {
+    const { container } = render(<FieldWalkSurface {...propsOf()} />);
+    const frame = container.firstElementChild;
+    expect(frame?.className).toContain("mx-auto");
+    expect(frame?.className).toContain("max-w-3xl");
+  });
+});
+
 describe("FieldWalkSurface photo wiring", () => {
   it("renders no photo-capture button when the walk has no selected stop", () => {
     render(<FieldWalkSurface {...propsOf({ view: sessionViewOf({ clusters: [] }), walk: walkOf({ selection: undefined }) })} />);

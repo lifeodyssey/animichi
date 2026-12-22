@@ -181,6 +181,10 @@ async function handleChat({ request }: { request: Request }): Promise<HttpRespon
   return sseResponse(chatSse(stream, resolved, envelope), { "x-operation-id": stream.operationId, "x-session-id": stream.sessionId });
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
 const adoptHandler = (): HttpResponse<JsonBodyType> => HttpResponse.json({ adopted: 1, noop_class: null }, { headers: jsonHeaders });
 const probeHandler = (): HttpResponse<JsonBodyType> => HttpResponse.json(ByokProbeResponse.parse({ vision: true, reachable: true, error_code: null }), { headers: jsonHeaders });
 const turnstileHandler = (): HttpResponse<JsonBodyType> => HttpResponse.json({ ok: true }, { headers: jsonHeaders });
@@ -204,6 +208,30 @@ function v2ReplayStream(): HttpResponse<string> {
   return new HttpResponse(frame, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
 }
 
+/* The lane the agent-turn pump posts the fox's chosen Points into: without
+ * this handler a `/v1/chat` turn that CARRIES an itinerary 404s mid-plan
+ * and the draft pane hangs in its loading skeleton forever (r2 capture
+ * evidence). The mock answers the one frame the lane grammar needs — the
+ * curated draft over the requested points — then closes. */
+function mockCuratedStops(pointIds: readonly string[]): { stops: unknown[]; totalPointCount: number } {
+  const itinerary = buildMockItinerary(pointIds);
+  const stops = itinerary.ordered_points.map((point) => ({
+    group: { groupId: `group-${point.id}`, anchorPointId: point.id, points: [point], swapCandidates: [] },
+    duration: { transitMinutes: 0, walkMinutes: 15, dwellMinutes: 20 },
+  }));
+  return { stops, totalPointCount: itinerary.ordered_points.length };
+}
+
+async function v2LanePlanStream({ request }: { request: Request }): Promise<HttpResponse<string>> {
+  const body: unknown = await request.json().catch(() => ({}));
+  const requested = isRecord(body) && isRecord(body.request) && Array.isArray(body.request.pointIds) ? body.request.pointIds.filter((id): id is string => typeof id === "string") : [];
+  const pointIds = requested.length > 0 ? requested : DEFAULT_POINT_IDS;
+  const curated = mockCuratedStops(pointIds);
+  const draft = { type: "itinerary_draft", draftId: `draft-${globalThis.crypto.randomUUID()}`, stops: curated.stops, duration: { transitMinutes: 0, walkMinutes: 15, dwellMinutes: 20 }, totalPointCount: curated.totalPointCount };
+  const frames = [draft, { type: "fox_stage", stage: "curating" }].map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("");
+  return new HttpResponse(frames, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
+}
+
 function v2AuthStatus(): HttpResponse<JsonBodyType> {
   return HttpResponse.json({ status: "signed_out" }, { headers: jsonHeaders });
 }
@@ -222,6 +250,7 @@ export function chatResourceHandlers(origin: string) {
   return [
     ...v1ConversationHandlers(origin),
     http.get(`${origin}/v1/v2/sessions/:sessionId/stream`, v2ReplayStream),
+    http.post(`${origin}/v1/v2/sessions/:sessionId/stream`, v2LanePlanStream),
     http.get(`${origin}/v1/v2/auth/status`, v2AuthStatus),
     ...sessionResourceHandlers(origin),
   ];

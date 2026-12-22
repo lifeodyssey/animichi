@@ -61,7 +61,7 @@
   --color-map-pin-green: #4caf50;
   --color-map-pin-orange: #ff9800;
   --color-map-pin-brand: #c1440e;
-        --shadow-3d: #bdaea0;
+  --shadow-3d: #bdaea0;
   --shadow-press: 0 5px 0 0 var(--shadow-3d);
   /* The press-ledge family, sized by surface: the big cream cards (shell
    * panel, sidebar) press harder than the composer pill and the entry doors.
@@ -69,12 +69,6 @@
    * registered in the `--shadow-*` utility namespace. */
   --shadow-press-sm: 0 4px 0 0 var(--shadow-3d);
   --shadow-press-lg: 0 6px 0 0 var(--shadow-3d);
-
-  /* Nook pastel chips: brand surfaces, theme-
-   * invariant, each paired with the fixed warm-brown ink below. The ink is the
-   * AA pair for all three pastels (#5c4813 on yellow 5.8:1, teal 5.1:1, pink
-   * 4.6:1) — the body ink #725d42 the chips shipped with read 3.3–4.1:1 and
-   * failed the axe gate (2026-08-30). */
 
   /* Direction E (user-approved 2026-08-29, faithful to upstream
    * the retired 3rd-gen UI): the leaf-green ground is the brand field, not an accent
@@ -126,10 +120,6 @@
   --color-primary: var(--color-primary);
   --color-ground: var(--color-ground);
   --color-ground-ink: var(--color-ground-ink);
-  --color-nook-yellow: var(--color-nook-yellow);
-  --color-nook-teal: var(--color-nook-teal);
-  --color-nook-pink: var(--color-nook-pink);
-  --color-nook-ink: var(--color-nook-ink);
   --color-primary-hover: var(--color-primary-hover);
   --color-primary-active: var(--color-primary-active);
   --color-primary-soft: var(--color-primary-soft);
@@ -160,13 +150,6 @@
   --color-map-pin-green: var(--color-map-pin-green);
   --color-map-pin-orange: var(--color-map-pin-orange);
   --color-map-pin-brand: var(--color-map-pin-brand);
-  --color-switch-off: var(--color-switch-off);
-  --color-switch-off-border: var(--color-switch-off-border);
-  --color-switch-on: var(--color-switch-on);
-  --color-switch-handle: var(--color-switch-handle);
-  --color-success-deep: var(--color-success-deep);
-  --color-menu: var(--color-menu);
-  --color-menu-marker: var(--color-menu-marker);
   --font-display: var(--app-font-display);
   --font-body: var(--app-font-body);
 }
@@ -459,13 +442,6 @@ button, input, select, textarea, [role="button"] {
   --color-ground: #1f3d2b;
   --color-ground-ink: #f2e6cf;
   --leaf-tile-image: url("/images/leaf-tile-night.png");
-  /* An OFF switch track is a surface, so it follows the palette; its line
-   * reuses the night soft-line value (3.03:1 on the night paper), which is the
-   * 1.4.11 floor for the boundary of an operable control. The ON ground, the
-   * knob and the yellow menu are brand parts and stay put. */
-  --color-switch-off: #4c4132;
-  --color-switch-off-border: #7d6d52;
-  --shadow-switch-off: inset 0 2px 4px rgb(0 0 0 / 35%);
 }
 
 [data-theme="night"] body {
@@ -515,16 +491,6 @@ button, input, select, textarea, [role="button"] {
   height: auto;
   padding: 12px 20px;
   clip-path: none;
-}
-
-/* Design spec `cardPop`: a card lands slightly under size and settles. ONE
- * definition for every card family — `.anime-card`, `.route-card`,
- * `.shiori-card` and `.chat-card` all enter on it. Each family keeps its own
- * `animation` shorthand (their fill modes differ) and its own
- * `prefers-reduced-motion` switch-off; only the frames are shared. */
-@keyframes card-pop {
-  from { opacity: 0; transform: translateY(10px) scale(0.985); }
-  to { opacity: 1; transform: none; }
 }
 
 /* Home hero fox: one authored entrance, then still (emil: rare, first-time

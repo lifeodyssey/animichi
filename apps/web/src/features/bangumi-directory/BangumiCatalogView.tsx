@@ -42,9 +42,12 @@ function CityFact({ city, unknownLabel }: Readonly<{ city: string | undefined; u
   return <span lang={placeLang(city)}>{city}</span>;
 }
 
+/* The meta line indents by exactly the hue dot's width plus the title row's
+ * gap (w-3 + gap-3 = 24px), so the count reads under the TITLE text rather
+ * than drifting left of the whole lockup (Pixel QA r1). */
 function CatalogEntryMeta({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy }>) {
   return (
-    <span className="flex items-center gap-2 text-caption text-ink-secondary">
+    <span className="ml-6 flex items-center gap-2 text-caption text-ink-secondary">
       <span className="tabular-nums">{copy.pointsCountLabel(entry.pointsCount)}</span>
       <span aria-hidden="true">·</span>
       <CityFact city={entry.city} unknownLabel={copy.regionUnknownLabel} />

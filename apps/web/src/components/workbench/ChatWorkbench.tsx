@@ -193,7 +193,12 @@ function PaneRegion({ pane, props }: Readonly<{ pane: WorkbenchPane; props: Chat
 }
 
 function WorkbenchPanes({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  const grid = "max-lg:flex max-lg:flex-col lg:grid min-h-0 grow lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]";
+  /* The conversation column carries a 308px floor at lg — at a bare 1024px
+   * laptop the even fraction split measured 256px for the conversation and
+   * Pixel QA red-lit the column as unreadably narrow. The floor breaks the
+   * tie in the conversation's favor while the lg fold lasts; at xl the pane
+   * family returns to the authored 2/3/3 proportion. */
+  const grid = "max-lg:flex max-lg:flex-col lg:grid min-h-0 grow lg:grid-cols-[minmax(308px,1.15fr)_minmax(0,1fr)_minmax(0,1.15fr)] xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]";
   return <div className={grid}>{WORKBENCH_PANES.map((pane) => <PaneRegion key={pane} pane={pane} props={props} />)}</div>;
 }
 

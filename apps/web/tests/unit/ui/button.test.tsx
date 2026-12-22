@@ -50,6 +50,18 @@ describe("Button blocking", () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it("a disabled control reads as quiet paper, never washed-out accent", () => {
+    /* B4 (Pixel QA r1): the opacity-50 vermilion measured as a washed pink
+     * (#DC9491) that failed its own contrast. Disabled now folds every
+     * variant into the hairline + subtle-paper + secondary-ink treatment. */
+    render(<Button disabled>はじめる</Button>);
+    const classes = screen.getByRole("button").className;
+    expect(classes).toContain("disabled:bg-surface-subtle");
+    expect(classes).toContain("disabled:border-hairline");
+    expect(classes).toContain("disabled:text-ink-secondary");
+    expect(classes).not.toContain("disabled:opacity");
+  });
+
   it("loading blocks activation and reports aria-busy", async () => {
     const onClick = vi.fn();
     render(<Button loading onClick={onClick}>保存</Button>);

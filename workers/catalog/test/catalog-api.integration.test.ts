@@ -121,7 +121,9 @@ async function assertOverviewEmpty(): Promise<void> {
 }
 
 function emptyOverviewBody() {
-  return { bangumi_id: "999998", points_length: 0, circles: [], scenes: [], sample_itineraries: [], points: [] };
+  /* The seeded work's own title rides the overview since FE-T4 r2 (B5) —
+   * the identity read answers for every existing work, empty or not. */
+  return { bangumi_id: "999998", points_length: 0, circles: [], scenes: [], sample_itineraries: [], points: [], title: "Empty Overview Work" };
 }
 
 async function assertOverview404(): Promise<void> {

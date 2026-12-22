@@ -14,7 +14,7 @@
 
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
 import "./ui.css";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 
@@ -58,9 +58,20 @@ const BACKDROP_CLASSES =
  * against the footer. When nothing overflows there is neither padding nor
  * fade — a dialog that fits renders every pixel at full opacity, and the
  * padding itself can never tip a fitting dialog into overflow. */
+/* The desktop posture caps at 780px even on a taller viewport: the settings
+ * dialog composes four sections plus the legal footer, and a taller cap lets
+ * the sheet balloon past the fold (Pixel QA measured 842px at 1440×900 and
+ * red-lit it). The scrollport inside owns whatever does not fit. `outline-none`
+ * is safe here because the popup is ONLY programmatically focused as the
+ * dialog's initial focus target (B1) — keyboard focus then moves strictly
+ * inside it, where every interactive control carries `v4-focus-ring`. */
 const POPUP_BASE =
-  "fixed bottom-0 inset-x-0 z-50 flex max-h-[92dvh] flex-col border border-hairline bg-surface p-5 text-ink md:p-4 rounded-t-2xl shadow-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
-const SCROLLPORT_FADE = "[mask-image:linear-gradient(to_bottom,black_calc(100%-3rem),transparent)]";
+  "fixed bottom-0 inset-x-0 z-50 flex max-h-[92dvh] flex-col border border-hairline bg-surface p-5 text-ink md:p-4 rounded-t-2xl shadow-none outline-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:max-h-[min(92dvh,780px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
+/* The dissolve zone is deep enough that a control passing the pinned footer's
+ * fold can never render as a crisp mid-control slice: whatever crosses the
+ * edge visibly dissolves over 4.5rem of its own height, and the scrollport's
+ * matching padding tail means the slice only ever happens INSIDE the fade. */
+const SCROLLPORT_FADE = "[mask-image:linear-gradient(to_bottom,black_calc(100%-4.5rem),transparent)]";
 
 export function DialogClose({ children, className }: DialogCloseProps) {
   return <BaseDialog.Close className={className}>{children}</BaseDialog.Close>;
@@ -118,7 +129,7 @@ function useOverflowRef(cleanup: React.RefObject<(() => void) | null>, setOverfl
 }
 
 function scrollportClassOf(overflowing: boolean): string {
-  if (overflowing) return cn("mt-1 min-h-0 overflow-y-auto pb-12", SCROLLPORT_FADE);
+  if (overflowing) return cn("mt-1 min-h-0 overflow-y-auto pb-18", SCROLLPORT_FADE);
   return "mt-1 min-h-0 overflow-y-auto";
 }
 
@@ -127,14 +138,45 @@ function PinnedHeader({ title, description, closeLabel }: Readonly<{ title: stri
   return <div className="shrink-0">{heading}<Description>{description}</Description><CloseButton label={closeLabel} /></div>;
 }
 
+const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;
+
 function PopupBody({ title, description, closeLabel, className, footer, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; footer?: ReactNode; children: ReactNode }>) {
   const footerRow = footer === undefined ? null : <div className="mt-2 shrink-0 border-t border-hairline pt-2">{footer}</div>;
   const scrollport = useOverflowing();
+  /* B1: the dialog opens with focus inside the panel, never the × — Base
+   * UI's default resolution lands on the first focusable control, painting
+   * the heavy double focus ring around the close button on every open
+   * (Pixel QA r1), and programmatic focus DOES match `:focus-visible` in
+   * Chromium so there is no CSS-only way out. `initialFocus={false}`
+   * retires Base UI's initial-resolution effect wholesale (the trap,
+   * Escape and return-focus are untouched — they do not read it) and the
+   * iso-layout effect below focuses the SCROLLPORT synchronously before
+   * first paint, so no ring ever appears. The scrollport, not the popup
+   * element itself: focusing the popup — Base UI's floatingFocusElement —
+   * feeds a focusout/restore focus ping-pong under jsdom whose promise
+   * reactions starve the event loop at 100% CPU (the FE-T4 r2 vitest
+   * hang); a child inside it escapes the floating-element self-focus
+   * resonance with the identical user-facing outcome. The scrollport's
+   * `tabIndex={-1}` keeps it out of the tab order, and every interactive
+   * control inside keeps its `:focus-visible` ring. */
+  const popupRef = useRef<HTMLDivElement>(null);
   return (
-    <BaseDialog.Popup className={cn(POPUP_BASE, className)}>
-      <PinnedHeader title={title} description={description} closeLabel={closeLabel} /><div ref={scrollport.ref} className={scrollportClassOf(scrollport.overflowing)}>{children}</div>{footerRow}
+    <BaseDialog.Popup ref={popupRef} initialFocus={false} tabIndex={-1} className={cn(POPUP_BASE, className)}>
+      <PinnedHeader title={title} description={description} closeLabel={closeLabel} /><ScrollViewport scrollport={scrollport}>{children}</ScrollViewport>{footerRow}
     </BaseDialog.Popup>
   );
+}
+
+/** The merged ref the scrollport needs: the overflow observer's probe and
+ * the initial-focus target are the same element. */
+function mergeScrollRef(scrollport: ReturnType<typeof useOverflowing>, scrollRef: React.RefObject<HTMLDivElement | null>): (node: HTMLDivElement | null) => void {
+  return (node) => { scrollport.ref(node); scrollRef.current = node; };
+}
+
+function ScrollViewport({ scrollport, children }: Readonly<{ scrollport: ReturnType<typeof useOverflowing>; children: ReactNode }>) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  useIsoLayoutEffect(() => { scrollRef.current?.focus({ preventScroll: true }); }, []);
+  return <div ref={mergeScrollRef(scrollport, scrollRef)} tabIndex={-1} className={scrollportClassOf(scrollport.overflowing)}>{children}</div>;
 }
 
 export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, footer, children }: DialogProps) {

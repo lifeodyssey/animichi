@@ -1303,6 +1303,12 @@
                           "lng"
                         ]
                       }
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "title_cn": {
+                      "type": "string"
                     }
                   },
                   "required": [

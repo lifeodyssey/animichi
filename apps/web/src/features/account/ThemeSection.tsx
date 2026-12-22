@@ -60,9 +60,14 @@ function Pill<Value extends string>({ spec, selected, onSelect, copy }: Readonly
   return <button type="button" aria-pressed={selected} onClick={select} className={cn(PILL_BASE, selected ? PILL_ACTIVE : PILL_IDLE)}>{label}</button>;
 }
 
+/* Both rows carry exactly three pills, so a balanced 3-column grid is the
+ * whole layout: no wrap can ever orphan one pill on a 320px fold the way the
+ * flex row did (Pixel QA r1), and a wider fold stretches the same columns
+ * instead of re-wrapping. Long localized labels wrap inside their own pill
+ * rather than breaking the columns. */
 function PillRow<Value extends string>({ label, specs, selected, onSelect, copy }: Readonly<{ label: string; specs: readonly PillSpec<Value>[]; selected: Value; onSelect: (value: Value) => void; copy: Copy }>) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+    <div role="group" aria-label={label} className="grid grid-cols-3 gap-2">
       {specs.map((spec) => <Pill key={spec.value} spec={spec} selected={spec.value === selected} onSelect={onSelect} copy={copy} />)}
     </div>
   );

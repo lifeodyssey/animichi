@@ -90,6 +90,7 @@ export const MOCK_POINT_IDS_BY_BANGUMI: Readonly<Record<string, readonly string[
 export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
   "12345": {
     bangumi_id: "12345", points_length: 5,
+    title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号",
     circles: [{ region: "宇治", count: 5, lat: 34.8913, lng: 135.8076 }],
     scenes: [
       { id: "uji-bridge", name: "宇治橋の夕景", screenshot_url: `${IMG}/landing/route-uji.webp`, shot_count: 8, lat: 34.8913, lng: 135.8076, city: "宇治" },
@@ -108,7 +109,7 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
     ],
   },
   "1001": {
-    bangumi_id: "1001", points_length: 3,
+    bangumi_id: "1001", title: "君の名は。", title_cn: "你的名字。", points_length: 3,
     circles: [
       { region: "飛騨", count: 2, lat: 36.2385, lng: 137.1862 },
       { region: "東京", count: 1, lat: 35.6852, lng: 139.7195 },
@@ -125,7 +126,7 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
     ],
   },
   "1002": {
-    bangumi_id: "1002", points_length: 2,
+    bangumi_id: "1002", title: "すずめの戸締まり", title_cn: "铃芽之旅", points_length: 2,
     circles: [
       { region: "鹿児島", count: 1, lat: 31.5966, lng: 130.5571 },
       { region: "福岡", count: 1, lat: 33.8307, lng: 130.5146 },
@@ -138,7 +139,7 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
     ],
   },
   "1003": {
-    bangumi_id: "1003", points_length: 2,
+    bangumi_id: "1003", title: "けいおん！", title_cn: "轻音少女", points_length: 2,
     circles: [
       { region: "滋賀", count: 1, lat: 35.2267, lng: 136.2422 },
       { region: "京都", count: 1, lat: 35.0047, lng: 135.7709 },
