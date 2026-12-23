@@ -114,7 +114,7 @@ describe("SavedRouteTimetablePage — the composed timetable", () => {
   it("renders the live walk CTA whose href is this route's exact /walk/<encodedId> link (FE-T4: /walk/$id is on main)", async () => {
     server.use(usersSavedRoutesAllStagesHandler, routePlanningItineraryHandler);
     renderHome(<Pinned locale="ja"><SavedRouteTimetablePage routeId={savedRoute.id} /></Pinned>);
-    const cta = await screen.findByRole("link", { name: "歩くモードで開く" });
+    const cta = await screen.findByRole("link", { name: "現地モードで歩く" });
     expect(cta.getAttribute("href")).toBe(`/walk/${encodeURIComponent(savedRoute.id)}`);
     /* The href must resolve to the live `/walk/$id` route pattern, not a 404
      * surface: the id is a wire-validated UUID, so encoding never escapes it. */

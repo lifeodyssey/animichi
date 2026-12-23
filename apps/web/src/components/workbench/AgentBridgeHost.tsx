@@ -43,6 +43,8 @@ export type AgentBridgeHostProps = Readonly<{
    * conversation's first user bubble, so the answer the fox streams back
    * anchors right after the question instead of floating anchorless. */
   initialUserMessage?: string;
+  /** Dev-mock field photos keyed by Point id (empty in production). */
+  fieldPhotoUrls?: Readonly<Record<string, string>>;
 }>;
 
 export type { WorkbenchAgentBridge } from "./bridge-module";
@@ -209,7 +211,7 @@ function workbenchProps(props: AgentBridgeHostProps, view: ItinerarySessionView,
     copy: props.copy, view, messages,
     guidance: guidanceOf(view, ui.drawerOpen), activePane: ui.activePane, selectedPointId: ui.selectedPointId ?? undefined,
     errorDetail: errorDetailOf(view, props.copy),
-    busy: hostBusy(view), mapSurface: props.ports.mapSurface, className: props.className, ...callbacks,
+    busy: hostBusy(view), mapSurface: props.ports.mapSurface, fieldPhotoUrls: props.fieldPhotoUrls, className: props.className, ...callbacks,
   };
 }
 

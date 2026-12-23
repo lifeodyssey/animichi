@@ -15,6 +15,7 @@ import { Fragment, useEffect } from "react";
 import type { CSSProperties, ReactNode, UIEvent } from "react";
 import { cn } from "../../lib/utils";
 import { VIRTUAL_ROW_HEIGHT_PX } from "./lib/constants";
+import { hueStyle } from "./HueAccent";
 import { placeLang } from "../../lib/text-script";
 import type { DirectoryCopy, DirectoryPointRow } from "./lib/types";
 import { useVirtualRows } from "./use-virtual-rows";
@@ -74,19 +75,27 @@ function PointRowText({ row, copy }: Readonly<{ row: DirectoryPointRow; copy: Di
   );
 }
 
-function PointRowContent({ row, copy, selected }: Readonly<{ row: DirectoryPointRow; copy: DirectoryCopy; selected: boolean }>) {
+function PointThumb({ row, hueDegrees }: Readonly<{ row: DirectoryPointRow; hueDegrees?: number }>) {
+  if (row.screenshotUrl !== undefined && row.screenshotUrl !== "") {
+    return <span className="photo-frame block h-[34px] w-12 shrink-0 rounded-[4px] bg-surface-subtle"><img src={row.screenshotUrl} alt="" className="block size-full object-cover" /></span>;
+  }
+  return <span aria-hidden="true" style={hueDegrees === undefined ? undefined : hueStyle(hueDegrees)} className="photo-frame block h-[34px] w-12 shrink-0 rounded-[4px] bg-bangumi opacity-75" />;
+}
+
+function PointRowContent({ row, copy, selected, hueDegrees }: Readonly<{ row: DirectoryPointRow; copy: DirectoryCopy; selected: boolean; hueDegrees?: number }>) {
   return (
     <span className="flex min-w-0 flex-1 items-center gap-3">
       <span aria-hidden="true" className={selectionDotClass(selected)}>{selected ? <SelectionCheck /> : null}</span>
+      <PointThumb row={row} hueDegrees={hueDegrees} />
       <PointRowText row={row} copy={copy} />
     </span>
   );
 }
 
-function PointRowButton(props: Readonly<{ row: DirectoryPointRow; copy: DirectoryCopy; selected: boolean; disabled: boolean; onToggle: () => void }>) {
+function PointRowButton(props: Readonly<{ row: DirectoryPointRow; copy: DirectoryCopy; selected: boolean; disabled: boolean; hueDegrees?: number; onToggle: () => void }>) {
   return (
     <button type="button" aria-pressed={props.selected} disabled={props.disabled} onClick={props.onToggle} className={rowButtonClass(props.selected)}>
-      <PointRowContent row={props.row} copy={props.copy} selected={props.selected} />
+      <PointRowContent row={props.row} copy={props.copy} selected={props.selected} hueDegrees={props.hueDegrees} />
     </button>
   );
 }
@@ -99,6 +108,7 @@ interface RowShellProps {
   readonly selected: ReadonlySet<string>;
   readonly full: boolean;
   readonly virtual: boolean;
+  readonly hueDegrees?: number;
   readonly onToggle: (pointId: string) => void;
 }
 
@@ -109,11 +119,11 @@ function shellFrame(virtual: boolean, position: number): { className?: string; s
 
 /** One directory row with identical semantics in both list modes: the shell
  * carries the listitem role and position facts, the button the interaction. */
-function RowShell({ row, copy, totalRows, position, selected, full, virtual, onToggle }: RowShellProps) {
+function RowShell({ row, copy, totalRows, position, selected, full, virtual, hueDegrees, onToggle }: RowShellProps) {
   const frame = shellFrame(virtual, position);
   return (
     <div role="listitem" aria-setsize={totalRows} aria-posinset={position} className={frame.className} style={frame.style}>
-      <PointRowButton row={row} copy={copy} selected={selected.has(row.pointId)} disabled={!selected.has(row.pointId) && full} onToggle={() => { onToggle(row.pointId); }} />
+      <PointRowButton row={row} copy={copy} selected={selected.has(row.pointId)} disabled={!selected.has(row.pointId) && full} hueDegrees={hueDegrees} onToggle={() => { onToggle(row.pointId); }} />
     </div>
   );
 }
@@ -123,14 +133,15 @@ export interface ListSharedProps {
   readonly copy: DirectoryCopy;
   readonly selected: ReadonlySet<string>;
   readonly full: boolean;
+  readonly hueDegrees?: number;
   readonly onToggle: (pointId: string) => void;
 }
 
-export function FlatPointList({ rows, copy, selected, full, onToggle }: ListSharedProps) {
+export function FlatPointList({ rows, copy, selected, full, hueDegrees, onToggle }: ListSharedProps) {
   return (
     <div role="list" aria-label={copy.directoryHeading} className="flex w-full flex-col divide-y divide-hairline" data-testid="point-directory-scroll">
       {rows.map((row, index) => (
-        <RowShell key={row.pointId} row={row} copy={copy} totalRows={rows.length} position={index + 1} selected={selected} full={full} virtual={false} onToggle={onToggle} />
+        <RowShell key={row.pointId} row={row} copy={copy} totalRows={rows.length} position={index + 1} selected={selected} full={full} virtual={false} hueDegrees={hueDegrees} onToggle={onToggle} />
       ))}
     </div>
   );
@@ -156,11 +167,11 @@ function useRestoredScroll(binding: ReturnType<typeof useVirtualRows>, initialSc
   }, [containerRef, onScroll, initialScrollTopPx]);
 }
 
-function WindowRows({ rows, copy, selected, full, onToggle, window }: ListSharedProps & Readonly<{ window: { startIndex: number; endIndex: number } }>) {
+function WindowRows({ rows, copy, selected, full, hueDegrees, onToggle, window }: ListSharedProps & Readonly<{ window: { startIndex: number; endIndex: number } }>) {
   return (
     <>
       {rows.slice(window.startIndex, window.endIndex).map((row, index) => (
-        <RowShell key={row.pointId} row={row} copy={copy} totalRows={rows.length} position={window.startIndex + index + 1} selected={selected} full={full} virtual onToggle={onToggle} />
+        <RowShell key={row.pointId} row={row} copy={copy} totalRows={rows.length} position={window.startIndex + index + 1} selected={selected} full={full} virtual hueDegrees={hueDegrees} onToggle={onToggle} />
       ))}
     </>
   );

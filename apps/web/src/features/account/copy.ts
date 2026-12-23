@@ -64,11 +64,11 @@ export const ACCOUNT_COPY = {
   signInLabel: { ja: "ログイン", zh: "登录", en: "Sign in" },
   guestHint: { ja: "ログインすると端末をまたいで開けます。", zh: "登录后可跨设备打开。", en: "Sign in to open your routes across devices." },
   checkingAuth: { ja: "確認中…", zh: "确认中…", en: "Checking…" },
-  routesTitle: { ja: "保存したルート", zh: "已保存的路线", en: "Saved routes" },
-  openTimetable: { ja: "時刻表を開く", zh: "打开时刻表", en: "Open the timetable" },
-  openFieldMode: { ja: "フィールドモード", zh: "实地模式", en: "Field mode" },
+  routesTitle: { ja: "マイしおり", zh: "我的行程", en: "My routes" },
+  openTimetable: { ja: "しおりを開く", zh: "打开行程", en: "Open the itinerary" },
+  openFieldMode: { ja: "現地モード", zh: "实地模式", en: "Field mode" },
   resumeDraft: { ja: "下書きをつづける", zh: "继续草稿", en: "Resume the draft" },
-  stopsUnit: { ja: "停", zh: "站", en: "stops" },
+  stopsUnit: { ja: "駅", zh: "站", en: "stops" },
   transitLabel: { ja: "乗り物", zh: "乘车", en: "transit" },
   walkLabel: { ja: "徒歩", zh: "步行", en: "walk" },
   minutesUnit: { ja: "分", zh: "分钟", en: "min" },
@@ -89,6 +89,8 @@ export const ACCOUNT_COPY = {
   stageDraft: { ja: "下書き", zh: "草稿", en: "Draft" },
   stageSaved: { ja: "保存済", zh: "已保存", en: "Saved" },
   stageCompleted: { ja: "巡礼済", zh: "已巡礼", en: "Completed" },
+  newRouteCta: { ja: "＋ 新規相談", zh: "＋ 新建咨询", en: "New route" },
+  routeListLabel: { ja: "保存したしおり一覧", zh: "已保存行程列表", en: "Saved routes list" },
 } as const satisfies Record<string, Record<Locale, string>>;
 
 export function accountCopy(key: AccountCopyKey, locale: Locale): string {

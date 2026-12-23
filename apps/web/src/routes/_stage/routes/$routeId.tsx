@@ -6,6 +6,7 @@ import { isRouteSignedInAndOwned } from "../../../features/bangumi-directory/rou
 import { SavedRouteSignInRequired } from "../../../features/bangumi-directory/SavedRouteSignInRequired";
 import { SavedRouteTimetablePage } from "../../../features/bangumi-directory/SavedRouteTimetablePage";
 import { directoryCopyFor } from "../../../features/bangumi-directory/copy";
+import { bangumiHueFor } from "../../../features/itinerary-session/bangumi-hue";
 import { DEFAULT_LOCALE, LOCALES, type Locale } from "../../../i18n/locales";
 import { StateNotice } from "../../../components/ui";
 import { StateShell } from "../../../features/bangumi-directory/StateShell";
@@ -39,7 +40,7 @@ function TimetableRoute() {
   const { signedIn, hl } = Route.useLoaderData();
   const { routeId } = Route.useParams();
   if (!signedIn) return <SavedRouteSignInRequired routeId={routeId} hl={hl} />;
-  return <SavedRouteTimetablePage routeId={routeId} />;
+  return <SavedRouteTimetablePage routeId={routeId} hueFor={bangumiHueFor} />;
 }
 
 /** What the timetable shows when a read fails. A refusal for want of a

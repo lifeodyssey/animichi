@@ -79,7 +79,8 @@ function ControllerBoundWalk({ routeId, locale, controller: instance }: Readonly
   const snapshot = useControllerSnapshot(instance);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const view = sessionViewOf(snapshot, routeId);
-  return <FieldWalkSurface view={view} walk={surfaceStateOf(snapshot, locale)} locale={locale} handlers={handlersOf(instance)} photoInputRef={photoInputRef} />;
+  const backHref = `/routes/${encodeURIComponent(routeId)}`;
+  return <FieldWalkSurface view={view} walk={surfaceStateOf(snapshot, locale)} locale={locale} handlers={handlersOf(instance)} photoInputRef={photoInputRef} backHref={backHref} />;
 }
 
 /** The composition root `/walk/$id` mounts. `key={routeId}` is load-bearing:

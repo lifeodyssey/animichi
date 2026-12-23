@@ -18,6 +18,8 @@ export interface BangumiCatalogEntry {
   readonly localizedTitle: string | undefined;
   readonly city: string | undefined;
   readonly pointsCount: number;
+  /** Cover artwork the catalog carries, when present. */
+  readonly coverUrl?: string | undefined;
   /** Deterministic hue (degrees) from `bangumiHueFor` — data, not a token. */
   readonly hueDegrees: number;
 }
@@ -31,6 +33,8 @@ export interface DirectoryPointRow {
   readonly city: string | undefined;
   readonly latitude: number;
   readonly longitude: number;
+  /** Representative anime still for the directory thumb, when present. */
+  readonly screenshotUrl?: string | undefined;
 }
 
 /** The multi-select handoff payload: the visitor's chosen Points of one Bangumi. */
@@ -74,6 +78,10 @@ export interface TimetableStop {
   readonly depart?: string;
   /** The travel leg that leads INTO this stop; absent on the first stop. */
   readonly inboundLeg: TimetableLeg | undefined;
+  /** Episode the stop appears in, when the point carries one. */
+  readonly episode?: number | undefined;
+  /** Representative anime still for the share card / thumb. */
+  readonly screenshotUrl?: string | undefined;
 }
 
 /** The `/routes/$savedRouteId` timetable view model. */
@@ -85,6 +93,12 @@ export interface SavedRouteTimetableData {
   readonly totalTransitMinutes: number;
   readonly totalWalkMinutes: number;
   readonly totalDwellMinutes: number;
+  /** The saving lifecycle, when known (drives the per-stop status labels). */
+  readonly status?: "draft" | "saved" | "completed" | undefined;
+  /** Primary Bangumi id — the route container's dynamic theme key. */
+  readonly bangumiId?: string | undefined;
+  /** Hero photo for the 9:16 share card preview. */
+  readonly coverPhotoUrl?: string | undefined;
 }
 
 /** The localized chrome of one directory surface, assembled once in `copy.ts`
@@ -120,6 +134,24 @@ export interface DirectoryCopy {
   readonly dwellLabel: string;
   readonly totalLabel: string;
   readonly openWalkLabel: string;
+  readonly walkNowLabel: string;
+  readonly catalogTitle: string;
+  readonly catalogSubtitle: string;
+  readonly allRegionsLabel: string;
+  readonly clearFiltersLabel: string;
+  readonly regionFilterLabel: string;
+  readonly timetableRouteTheme: string;
+  readonly statusVisited: string;
+  readonly statusNext: string;
+  readonly statusPlanned: string;
+  readonly exportShareLabel: string;
+  readonly exportShortLabel: string;
+  readonly exportingShareLabel: string;
+  readonly exportedShareLabel: string;
+  readonly exifStrippedLabel: string;
+  readonly shareCardHanko: string;
+  readonly mapStripLabel: string;
+  readonly sharePreviewLabel: string;
   readonly signInTitle: string;
   readonly signInBody: string;
   readonly signInCta: string;

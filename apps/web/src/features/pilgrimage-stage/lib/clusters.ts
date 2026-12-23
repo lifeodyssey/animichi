@@ -76,13 +76,21 @@ export function bangumiHueOf(bangumiId: string): number {
 /** Fraction of the pane the schematic keeps as margin so markers never clip the rounded frame. */
 const SCHEMATIC_MARGIN_RATIO = 0.1;
 
-function schematicCellOf(point: Point, bounds: NonNullable<ReturnType<typeof boundsOfPoints>>): readonly [x: number, y: number] {
-  const width = Math.max(bounds.east - bounds.west, MIN_BOUNDS_HALF_SPAN_DEGREES);
-  const height = Math.max(bounds.north - bounds.south, MIN_BOUNDS_HALF_SPAN_DEGREES);
-  const x = (point.longitude - bounds.west) / width;
-  const y = 1 - (point.latitude - bounds.south) / height;
-  const usable = 1 - SCHEMATIC_MARGIN_RATIO * 2;
-  return [SCHEMATIC_MARGIN_RATIO + usable * x, SCHEMATIC_MARGIN_RATIO + usable * y];
+/** Asymmetric reserved fractions for a floating overlay (the Act 2 postcard):
+ * pins stay in the upper-left visible zone, never behind the card. */
+export interface SchematicInset {
+  readonly left?: number;
+  readonly top?: number;
+  readonly right?: number;
+  readonly bottom?: number;
+}
+
+function schematicCellOf(point: Point, bounds: NonNullable<ReturnType<typeof boundsOfPoints>>, inset: SchematicInset | undefined): readonly [x: number, y: number] {
+  const margins = { left: SCHEMATIC_MARGIN_RATIO, top: SCHEMATIC_MARGIN_RATIO, right: SCHEMATIC_MARGIN_RATIO, bottom: SCHEMATIC_MARGIN_RATIO, ...inset };
+  const width = Math.max(bounds.east - bounds.west, MIN_BOUNDS_HALF_SPAN_DEGREES), height = Math.max(bounds.north - bounds.south, MIN_BOUNDS_HALF_SPAN_DEGREES);
+  const x = (point.longitude - bounds.west) / width, y = 1 - (point.latitude - bounds.south) / height;
+  const usableW = Math.max(0.05, 1 - margins.left - margins.right), usableH = Math.max(0.05, 1 - margins.top - margins.bottom);
+  return [margins.left + usableW * x, margins.top + usableH * y];
 }
 
 /** Normalized center distance under which two schematic markers would visually overlap. */
@@ -197,19 +205,19 @@ function schematicMarkerOf(group: SchematicGroup): SchematicMarkerView {
  * into one badge carrying their honest stop runs; isolated pins keep their
  * own stop number. The padding matches the map bounds, so a marker can never
  * escape the pane. */
-function groupedSchematicMarkers(plotted: readonly Point[], bounds: NonNullable<ReturnType<typeof boundsOfPoints>>): SchematicGroup[] {
+function groupedSchematicMarkers(plotted: readonly Point[], bounds: NonNullable<ReturnType<typeof boundsOfPoints>>, inset: SchematicInset | undefined): SchematicGroup[] {
   const groups: SchematicGroup[] = [];
   plotted.forEach((point, index) => {
-    const [x, y] = schematicCellOf(point, bounds);
+    const [x, y] = schematicCellOf(point, bounds, inset);
     assignSchematicGroup(groups, x, y, index + 1);
   });
   convergeSchematicGroups(groups);
   return groups;
 }
 
-export function schematicMarkersOf(points: readonly Point[]): readonly SchematicMarkerView[] {
+export function schematicMarkersOf(points: readonly Point[], inset?: SchematicInset): readonly SchematicMarkerView[] {
   const plotted = points.slice(0, CURATED_STOP_LIMIT);
   const bounds = boundsOfPoints(plotted);
   if (bounds === undefined) return [];
-  return groupedSchematicMarkers(plotted, bounds).map(schematicMarkerOf);
+  return groupedSchematicMarkers(plotted, bounds, inset).map(schematicMarkerOf);
 }

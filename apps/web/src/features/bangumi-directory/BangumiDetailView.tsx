@@ -74,13 +74,17 @@ function SelectionCount({ count, full, copy }: Readonly<{ count: number; full: b
  * stays untouched. */
 const DISABLED_CTA = "disabled:opacity-100 disabled:border disabled:border-hairline disabled:bg-washi disabled:text-ink-secondary";
 
+function SelectionActions({ copy, disabled, onClear, onStart }: Readonly<{ copy: DirectoryCopy; disabled: boolean; onClear: () => void; onStart: () => void }>) {
+  return (
+    <><Button variant="ghost" className="px-3.5" disabled={disabled} onClick={onClear}>{copy.clearSelectionLabel}</Button>
+      <Button variant="primary" className={cn(DISABLED_CTA, "gap-1.5 px-3.5")} disabled={disabled} onClick={onStart}><span>{copy.startItineraryLabel}</span><span aria-hidden="true">→</span></Button></>
+  );
+}
+
 function SelectionBar({ count, full, copy, onClear, onStart }: Readonly<{ count: number; full: boolean; copy: DirectoryCopy; onClear: () => void; onStart: () => void }>) {
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-hairline pt-3">
-      <SelectionCount count={count} full={full} copy={copy} />
-      <span className="flex-1" />
-      <Button variant="ghost" disabled={count === 0} onClick={onClear}>{copy.clearSelectionLabel}</Button>
-      <Button variant="primary" className={DISABLED_CTA} disabled={count === 0} onClick={onStart}>{copy.startItineraryLabel}</Button>
+    <div className="sticky bottom-[calc(var(--size-capsule)+0.5rem)] z-[var(--z-panel)] -mx-4 flex flex-wrap items-center gap-2.5 border-t-[length:var(--hairline)] border-separator bg-washi px-4 py-3 sm:-mx-6 sm:px-6 md:bottom-0">
+      <SelectionCount count={count} full={full} copy={copy} /><span className="flex-1" /><SelectionActions copy={copy} disabled={count === 0} onClear={onClear} onStart={onStart} />
     </div>
   );
 }
@@ -138,7 +142,7 @@ function DetailTitle({ hueDegrees, heading }: Readonly<{ hueDegrees: number; hea
   return (
     <span className="flex items-center gap-3"><HueAccent hueDegrees={hueDegrees} variant="dot" />
       <span className="flex min-w-0 flex-col gap-0.5">
-        <h1 lang={heading.lang} className="text-prose font-semibold text-ink">{heading.text}</h1>
+        <h1 lang={heading.lang} className="m-0 font-display text-[1.5rem] font-semibold leading-tight text-ink">{heading.text}</h1>
         {heading.subtitle === undefined ? null : <p lang="ja" className="text-caption text-ink-secondary">{heading.subtitle}</p>}
       </span>
     </span>
@@ -157,7 +161,7 @@ function DetailHeader({ hueDegrees, copy, count, bangumiId, workTitle, workTitle
   const subtitle = `${regions} · ${copy.pointsCountLabel(count)}`;
   const heading = headingOf(locale ?? "ja", workTitle, workTitleCn, bangumiId);
   const counts = <p className="tabular-nums ml-6 text-caption text-ink-secondary">{subtitle}</p>;
-  const section = <h2 className="text-prose font-semibold text-ink">{copy.directoryHeading}</h2>;
+  const section = <h2 className="m-0 font-display text-[1.0625rem] font-semibold text-ink">{copy.directoryHeading}</h2>;
   return <header className="flex flex-col gap-1"><DetailTitle hueDegrees={hueDegrees} heading={heading} />{counts}{section}</header>;
 }
 
@@ -185,7 +189,7 @@ function useToggleSelection(selectedPointIds: readonly string[], onSelectionChan
 
 function detailBodyProps(props: BangumiDetailViewProps, selected: ReadonlySet<string>, onToggle: (pointId: string) => void): DetailBodyProps {
   const scroll = { initialScrollTopPx: props.initialScrollTopPx, onScrollChange: props.onScrollChange };
-  const list = { rows: props.rows, copy: props.copy, selected, full: selectionIsFull(props.selectedPointIds), onToggle };
+  const list = { rows: props.rows, copy: props.copy, selected, full: selectionIsFull(props.selectedPointIds), hueDegrees: props.hueDegrees, onToggle };
   return { dataState: props.dataState ?? "ready", onRetry: props.onRetry, ...scroll, ...list };
 }
 
@@ -201,7 +205,7 @@ function DetailColumn(props: BangumiDetailViewProps & Readonly<{ selected: Reado
 
 function DetailSurface(props: BangumiDetailViewProps & Readonly<{ selected: ReadonlySet<string>; onToggle: (pointId: string) => void }>) {
   return (
-    <div style={hueStyle(props.hueDegrees)} className={cn("bangumi-hue-surface flex min-h-full w-full flex-col bg-washi text-ink", props.className)}>
+    <div data-anime={props.bangumiId} style={hueStyle(props.hueDegrees)} className={cn("bangumi-hue-surface flex min-h-full w-full flex-col bg-washi text-ink", props.className)}>
       <DetailColumn {...props} />
     </div>
   );

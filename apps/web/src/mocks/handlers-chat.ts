@@ -9,6 +9,7 @@ import type { JsonBodyType } from "msw";
 import {
   MOCK_CONVERSATION_ID,
   buildMockItinerary,
+  mockPoints,
 } from "./data";
 import type { StoredChatMessage, StoredChatSession } from "./chat-store";
 import { mockChatMessages, mockChatSessions, saveMockChatTurn, validHistory } from "./chat-store";
@@ -213,11 +214,15 @@ function v2ReplayStream(): HttpResponse<string> {
  * and the draft pane hangs in its loading skeleton forever (r2 capture
  * evidence). The mock answers the one frame the lane grammar needs — the
  * curated draft over the requested points — then closes. */
+const CURATED_WALK_MINUTES = [12, 9, 8, 18] as const;
+const CURATED_DWELL_MINUTES = 15;
+
 function mockCuratedStops(pointIds: readonly string[]): { stops: unknown[]; totalPointCount: number } {
   const itinerary = buildMockItinerary(pointIds);
-  const stops = itinerary.ordered_points.map((point) => ({
-    group: { groupId: `group-${point.id}`, anchorPointId: point.id, points: [point], swapCandidates: [] },
-    duration: { transitMinutes: 0, walkMinutes: 15, dwellMinutes: 20 },
+  const stops = itinerary.ordered_points.map((point, index) => ({
+    group: { groupId: `group-${point.id}`, anchorPointId: point.id, points: [point],
+      swapCandidates: mockPoints.filter((candidate) => candidate.bangumi_id === point.bangumi_id && candidate.id !== point.id).slice(0, 3) },
+    duration: { transitMinutes: 0, walkMinutes: CURATED_WALK_MINUTES[index % CURATED_WALK_MINUTES.length] ?? 12, dwellMinutes: CURATED_DWELL_MINUTES },
   }));
   return { stops, totalPointCount: itinerary.ordered_points.length };
 }
@@ -227,7 +232,7 @@ async function v2LanePlanStream({ request }: { request: Request }): Promise<Http
   const requested = isRecord(body) && isRecord(body.request) && Array.isArray(body.request.pointIds) ? body.request.pointIds.filter((id): id is string => typeof id === "string") : [];
   const pointIds = requested.length > 0 ? requested : DEFAULT_POINT_IDS;
   const curated = mockCuratedStops(pointIds);
-  const draft = { type: "itinerary_draft", draftId: `draft-${globalThis.crypto.randomUUID()}`, stops: curated.stops, duration: { transitMinutes: 0, walkMinutes: 15, dwellMinutes: 20 }, totalPointCount: curated.totalPointCount };
+  const draft = { type: "itinerary_draft", draftId: `draft-${globalThis.crypto.randomUUID()}`, stops: curated.stops, duration: { transitMinutes: 0, walkMinutes: 47, dwellMinutes: 60 }, totalPointCount: curated.totalPointCount };
   const frames = [draft, { type: "fox_stage", stage: "curating" }].map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("");
   return new HttpResponse(frames, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
 }

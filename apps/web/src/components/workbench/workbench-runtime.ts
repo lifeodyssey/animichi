@@ -23,11 +23,11 @@ import type { MapFocusTarget, MapBoundsTarget, MapSurfacePort, V4RuntimePorts } 
  * awaiting these chunks here would stall session attachment behind a
  * network waterfall the composer never needed. */
 async function loadMapSurface(): Promise<MapSurfacePort> {
-  const [{ createMapLibreSurfaceAdapter }, { createMapStyle }] = await Promise.all([
+  const [{ createMapLibreSurfaceAdapter }, { createMapStyleInput }] = await Promise.all([
     import("../../platform/map-surface/maplibre"),
     import("../../lib/map/map-style"),
   ]);
-  return createMapLibreSurfaceAdapter({ style: createMapStyle("pmtiles") });
+  return createMapLibreSurfaceAdapter({ style: createMapStyleInput("pmtiles") });
 }
 
 type QueuedCall = (surface: MapSurfacePort) => void;
@@ -126,7 +126,7 @@ type Points = Parameters<MapSurfacePort["syncPoints"]>[0];
 
 function lazyHandlers(cell: LazyCell) {
   return {
-    syncPoints: (points: Points, firstSymbolId: string | undefined) => { forwardLazy(cell, (surface) => { surface.syncPoints(points, firstSymbolId); }); },
+    syncPoints: (points: Points, firstSymbolId: string | undefined, selectedPointId?: string) => { forwardLazy(cell, (surface) => { surface.syncPoints(points, firstSymbolId, selectedPointId); }); },
     focus: (target: MapFocusTarget) => { forwardLazy(cell, (surface) => { surface.focus(target); }); },
     fitBounds: (bounds: MapBoundsTarget) => { forwardLazy(cell, (surface) => { surface.fitBounds(bounds); }); },
   };

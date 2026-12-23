@@ -41,7 +41,7 @@ function PreviewPin({ marker, active }: Readonly<{ marker: SchematicMarkerView; 
 
 function PreviewButton({ markers, selectedIdx, copy, onOpenMap }: Readonly<{ markers: readonly SchematicMarkerView[]; selectedIdx: number; copy: WorkbenchCopy; onOpenMap: () => void }>) {
   return (
-    <button type="button" onClick={onOpenMap} aria-label={`${copy.openMapButton} · ${copy.mapPreviewTapHint}`} className="photo-frame v4-focus-ring relative block h-[132px] w-full shrink-0 rounded-[12px] border-0 bg-surface-subtle p-0 text-left md:hidden">
+    <button type="button" onClick={onOpenMap} aria-label={`${copy.openMapButton} · ${copy.mapPreviewTapHint}`} className="photo-frame v4-focus-ring relative block h-[112px] w-full shrink-0 rounded-[12px] border-0 bg-surface-subtle p-0 text-left md:hidden">
       <PreviewMapSvg markers={markers} />{markers.map((marker, index) => <PreviewPin key={marker.label} marker={marker} active={index === selectedIdx || (selectedIdx === -1 && index === 0)} />)}
       <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-surface/95 px-2.5 py-1 text-caption font-semibold text-ink shadow-bar">{copy.openMapButton}</span>
     </button>

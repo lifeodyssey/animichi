@@ -16,8 +16,8 @@ function optionalText(value: string | null): string | undefined {
   return value === null || value === "" ? undefined : value;
 }
 
-function catalogIdentity(row: PopularBangumi, hueFor: HueDerivation): Pick<BangumiCatalogEntry, "bangumiId" | "title" | "hueDegrees"> {
-  return { bangumiId: row.bangumi_id, title: row.title, hueDegrees: hueFor(row.bangumi_id) };
+function catalogIdentity(row: PopularBangumi, hueFor: HueDerivation): Pick<BangumiCatalogEntry, "bangumiId" | "title" | "hueDegrees" | "coverUrl"> {
+  return { bangumiId: row.bangumi_id, title: row.title, hueDegrees: hueFor(row.bangumi_id), coverUrl: optionalText(row.cover_url) };
 }
 
 /** Project one popular-ranking row into a catalog entry. */
@@ -38,7 +38,7 @@ function optionalCount(value: number | null): number | undefined {
 
 /** Project one wire directory point into a directory row. */
 export function projectDirectoryRow(point: BangumiDirectoryPoint): DirectoryPointRow {
-  const identity = { pointId: point.id, name: point.name, latitude: point.lat, longitude: point.lng };
+  const identity = { pointId: point.id, name: point.name, latitude: point.lat, longitude: point.lng, screenshotUrl: optionalText(point.screenshot_url) };
   const facts = { episode: optionalCount(point.episode), timeSeconds: optionalCount(point.time_seconds), city: point.city };
   return { ...identity, ...facts };
 }

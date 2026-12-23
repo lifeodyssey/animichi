@@ -43,7 +43,7 @@ describe("the chat handoff navigation", () => {
     const button = row.closest("button");
     if (button === null) throw new Error("row button missing");
     fireEvent.click(button);
-    fireEvent.click(await screen.findByText("旅程をつくる"));
+    fireEvent.click(await screen.findByText("順路を組む"));
     expect(navigate).toHaveBeenCalledWith(expect.objectContaining({
       to: "/chat",
       search: { bangumiId: fullOverviewFixture.bangumi_id, pointIds: "p4" },

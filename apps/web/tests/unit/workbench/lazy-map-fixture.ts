@@ -24,7 +24,7 @@ export async function lazyPorts() {
   vi.doMock("../../../src/platform/map-surface/maplibre", () => ({
     createMapLibreSurfaceAdapter: () => { loads.push(1); return surface; },
   }));
-  vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyle: () => ({}) }));
+  vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyleInput: () => ({}) }));
   vi.resetModules();
   const runtime = await import("../../../src/components/workbench/workbench-runtime");
   return { ports: runtime.createBrowserWorkbenchPorts(), calls, loads };
@@ -32,7 +32,7 @@ export async function lazyPorts() {
 
 export function mockLazyFailure(): void {
   vi.doMock("../../../src/platform/map-surface/maplibre", () => { throw new Error("chunk offline"); });
-  vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyle: () => ({}) }));
+  vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyleInput: () => ({}) }));
   vi.resetModules();
 }
 

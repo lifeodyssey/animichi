@@ -32,6 +32,10 @@ const CF_INSIGHTS_SCRIPT_ORIGIN = "https://static.cloudflareinsights.com";
 /** Where that beacon POSTs its measurements to. */
 const CF_INSIGHTS_CONNECT_ORIGIN = "https://cloudflareinsights.com";
 
+/** The keyless public vector basemap the map falls back to when the
+ * self-hosted tile archive is unavailable (OpenFreeMap Liberty). */
+const MAP_TILE_ORIGIN = "https://tiles.openfreemap.org";
+
 /** Base64url without padding, the alphabet CSP's `nonce-source` accepts. */
 function toBase64Url(bytes: Uint8Array): string {
   return btoa(String.fromCharCode(...bytes)).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
@@ -72,7 +76,7 @@ function documentSources(nonce: string): readonly (readonly [string, string])[] 
     // failure mode that gets a CSP reverted. Inline style cannot execute
     // script, so it costs nothing against T11.
     ["style-src", "'self' 'unsafe-inline'"],
-    ["img-src", "'self' data: blob:"],
+    ["img-src", `'self' data: blob: ${MAP_TILE_ORIGIN}`],
     ["font-src", "'self'"],
   ];
 }
@@ -80,7 +84,7 @@ function documentSources(nonce: string): readonly (readonly [string, string])[] 
 /** Where the page may reach, beyond its own origin. */
 function connectionSources(connect: readonly string[]): readonly (readonly [string, string])[] {
   return [
-    ["connect-src", ["'self'", CF_INSIGHTS_CONNECT_ORIGIN, ...connect].join(" ")],
+    ["connect-src", ["'self'", CF_INSIGHTS_CONNECT_ORIGIN, MAP_TILE_ORIGIN, ...connect].join(" ")],
     ["frame-src", TURNSTILE_ORIGIN],
     // MapLibre runs its workers from blob URLs.
     ["worker-src", "'self' blob:"],

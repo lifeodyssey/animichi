@@ -48,7 +48,7 @@ function useSettingsAfterClose(setOpen: (open: boolean) => void, onOpenSettings:
   const settle = useCallback((open: boolean) => {
     if (open || !pending.current) return;
     pending.current = false;
-    onOpenSettings();
+    setTimeout(onOpenSettings, 0);
   }, [onOpenSettings]);
   return { request, settle };
 }

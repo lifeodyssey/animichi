@@ -45,9 +45,16 @@ export function legsByArrivalStop(stops: readonly TimedStop[], legs: readonly Tr
   return grouped;
 }
 
-function stopBangumiTitles(stop: TimedStop, points: readonly Point[]): readonly string[] {
-  const point = points.find((candidate) => candidate.id === stop.cluster_id);
+function stopBangumiTitles(point: Point | undefined): readonly string[] {
   return point?.title !== undefined && point.title !== "" ? [point.title] : [];
+}
+
+function stopMedia(point: Point | undefined): Pick<TimetableStop, "episode" | "screenshotUrl"> {
+  return { episode: point?.episode, screenshotUrl: optionalText(point?.screenshot_url) };
+}
+
+function optionalText(value: string | undefined): string | undefined {
+  return value === undefined || value === "" ? undefined : value;
 }
 
 /** Collect the distinct Bangumi titles the whole route touches, first-seen order. */
@@ -64,8 +71,8 @@ function inboundLegOf(stop: TimedStop, index: number, legs: ReadonlyMap<string, 
   return folded === undefined ? undefined : { ...folded, legIndex: index - 1 };
 }
 
-function stopIdentity(stop: TimedStop, index: number, points: readonly Point[]): Pick<TimetableStop, "stopIndex" | "clusterId" | "name" | "bangumiTitles"> {
-  return { stopIndex: index, clusterId: stop.cluster_id, name: stop.name, bangumiTitles: stopBangumiTitles(stop, points) };
+function stopIdentity(stop: TimedStop, index: number, point: Point | undefined): Pick<TimetableStop, "stopIndex" | "clusterId" | "name" | "bangumiTitles" | "episode" | "screenshotUrl"> {
+  return { stopIndex: index, clusterId: stop.cluster_id, name: stop.name, bangumiTitles: stopBangumiTitles(point), ...stopMedia(point) };
 }
 
 /** The stop's clock window, present only when the planner timed it — the wire
@@ -75,7 +82,8 @@ function stopClock(stop: TimedStop): Pick<TimetableStop, "dwellMinutes" | "arriv
 }
 
 function toStop(stop: TimedStop, index: number, legs: ReadonlyMap<string, readonly TransitLeg[]>, points: readonly Point[]): TimetableStop {
-  return { ...stopIdentity(stop, index, points), ...stopClock(stop), inboundLeg: inboundLegOf(stop, index, legs) };
+  const point = points.find((candidate) => candidate.id === stop.cluster_id);
+  return { ...stopIdentity(stop, index, point), ...stopClock(stop), inboundLeg: inboundLegOf(stop, index, legs) };
 }
 
 function sumMinutes(stops: readonly TimetableStop[], read: (leg: TimetableLeg) => number): number {
@@ -102,10 +110,12 @@ function timetableTotals(stops: readonly TimetableStop[]): Pick<SavedRouteTimeta
 }
 
 export function projectTimetable(
-  route: { readonly id: string; readonly title: string; readonly status: string },
+  route: { readonly id: string; readonly title: string; readonly status: "draft" | "saved" | "completed" },
   itinerary: Itinerary,
 ): SavedRouteTimetableData {
   const stops = projectStops(itinerary);
-  const identity = { routeId: route.id, title: route.title };
-  return { ...identity, bangumiTitles: routeBangumiTitles(itinerary.ordered_points), stops, ...timetableTotals(stops) };
+  const first = itinerary.ordered_points[0];
+  const identity = { routeId: route.id, title: route.title, status: route.status };
+  const visuals = { bangumiId: first?.bangumi_id, coverPhotoUrl: optionalText(first?.screenshot_url) };
+  return { ...identity, ...visuals, bangumiTitles: routeBangumiTitles(itinerary.ordered_points), stops, ...timetableTotals(stops) };
 }

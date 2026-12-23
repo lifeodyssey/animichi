@@ -125,7 +125,7 @@ describe("SavedRouteLibraryView row facts", () => {
   it("renders the tabular stop count and the separate minute split", () => {
     const { container } = renderLibrary({ kind: "ready", rows: [ROW] });
     expect(container.querySelector(".tabular-nums")).not.toBeNull();
-    expect(screen.getByText(/6 停/u)).toBeTruthy();
+    expect(screen.getByText(/6 駅/u)).toBeTruthy();
     expect(screen.getByText(new RegExp(`${copy.transitLabel} 38`, "u"))).toBeTruthy();
     expect(screen.getByText(new RegExp(`${copy.walkLabel} 74`, "u"))).toBeTruthy();
   });

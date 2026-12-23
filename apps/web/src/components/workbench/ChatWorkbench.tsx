@@ -59,6 +59,9 @@ export type ChatWorkbenchProps = Readonly<{
   mapSurface?: MapSurfacePort;
   mapStatus?: MapSurfaceStatus;
   mapSlot?: ReactNode;
+  /** Dev-mock field photos keyed by Point id; production leaves this empty
+   * and the postcard renders the single reference still. */
+  fieldPhotoUrls?: Readonly<Record<string, string>>;
   className?: string;
 }>;
 
@@ -75,13 +78,26 @@ function headerMetaText(props: ChatWorkbenchProps): string | null {
   return scenes > stopCount ? `${String(scenes)} → ${countText}` : countText;
 }
 
-function ColumnHeader({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
-  const meta = headerMetaText(props);
+function HeaderMapButton({ copy, visible, onOpenMap }: Readonly<{ copy: WorkbenchCopy; visible: boolean; onOpenMap: () => void }>) {
+  if (!visible) return null;
   return (
-    <header className="flex shrink-0 items-baseline justify-between gap-3 border-b-[length:var(--hairline)] border-separator px-4 py-3 lg:px-5">
-      <h1 lang="ja" className="m-0 min-w-0 truncate font-display text-lg font-semibold text-ink">{title}</h1>
-      {meta === null ? null : <span className="shrink-0 text-caption tabular-nums text-ink-secondary">{meta}</span>}
+    <button type="button" onClick={onOpenMap} className="v4-focus-ring inline-flex h-11 shrink-0 items-center rounded-full border-0 bg-transparent px-0.5 lg:hidden">
+      <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 text-caption font-semibold text-ink shadow-bar hover:bg-surface-subtle">
+        <span aria-hidden="true">◎</span><span>{copy.openMapButton}</span>
+      </span>
+    </button>
+  );
+}
+
+function HeaderRight({ props, meta, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; meta: string | null; onOpenMap: () => void }>) {
+  return <div className="flex shrink-0 items-center gap-2">{meta === null ? null : <span className="hidden text-caption tabular-nums text-ink-secondary lg:inline">{meta}</span>}<HeaderMapButton copy={props.copy} visible={props.view.clusters.length > 0} onOpenMap={onOpenMap} /></div>;
+}
+
+function ColumnHeader({ props, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onOpenMap: () => void }>) {
+  const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
+  return (
+    <header className="hidden shrink-0 items-center justify-between gap-3 border-b-[length:var(--hairline)] border-separator px-5 py-2.5 md:flex">
+      <h1 lang="ja" className="m-0 min-w-0 truncate font-display text-lg font-semibold text-ink">{title}</h1><HeaderRight props={props} meta={headerMetaText(props)} onOpenMap={onOpenMap} />
     </header>
   );
 }
@@ -131,9 +147,21 @@ function transcriptPropsOf(props: ChatWorkbenchProps) {
   };
 }
 
+function MobileRouteSummary({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
+  const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
+  const meta = headerMetaText(props);
+  return (
+    <div className="flex shrink-0 items-baseline justify-between gap-3 border-b-[length:var(--hairline)] border-separator pb-2 md:hidden">
+      <span lang="ja" className="min-w-0 truncate font-display text-[1.0625rem] font-semibold text-ink">{title}</span>
+      {meta === null ? null : <span className="shrink-0 text-caption tabular-nums text-ink-secondary">{meta}</span>}
+    </div>
+  );
+}
+
 function StreamFeed({ props, onSelectPoint, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onSelectPoint: (pointId: string) => void; onOpenMap: () => void }>) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 lg:px-5">
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-2.5 lg:gap-3 lg:px-5 lg:py-3">
+      <MobileRouteSummary props={props} />
       <StreamGuidance props={props} /><ChatTranscript {...transcriptPropsOf(props)} /><TransitSummaryLine props={props} />
       <InlineMapPreview clusters={props.view.clusters} selectedPointId={props.selectedPointId} copy={props.copy} onOpenMap={onOpenMap} />
       <StreamDraftBlock props={props} onSelectPoint={onSelectPoint} />
@@ -145,14 +173,14 @@ function StreamDock({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
   const onSave = () => { props.onCommand({ type: "save_route", title }); };
   return (
-    <WorkbenchComposer copy={props.copy} variant="dock" busy={props.busy === true} disabled={props.composerDisabled === true} draftCount={props.view.clusters.length} onSaveDraft={onSave} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 border-t-[length:var(--hairline)] border-separator bg-washi px-4 py-2.5" />
+    <WorkbenchComposer copy={props.copy} variant="dock" busy={props.busy === true} disabled={props.composerDisabled === true} draftCount={props.view.clusters.length} onSaveDraft={onSave} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 border-t-[length:var(--hairline)] border-separator bg-washi px-3 pb-2 pt-1.5" />
   );
 }
 
 function StreamColumn({ props, onSelectPoint, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onSelectPoint: (pointId: string) => void; onOpenMap: () => void }>) {
   return (
     <section id="workbench-pane-conversation" aria-label={props.copy.conversationTab} className="flex h-full min-h-0 w-full flex-col bg-washi lg:w-[clamp(400px,38%,472px)] lg:shrink-0 lg:border-r-[length:var(--hairline)] lg:border-separator">
-      <ColumnHeader props={props} /><StreamFeed props={props} onSelectPoint={onSelectPoint} onOpenMap={onOpenMap} /><StreamDock props={props} />
+      <ColumnHeader props={props} onOpenMap={onOpenMap} /><StreamFeed props={props} onSelectPoint={onSelectPoint} onOpenMap={onOpenMap} /><StreamDock props={props} />
     </section>
   );
 }
@@ -162,33 +190,25 @@ function MapTopHud({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   if (count === 0) return null;
   const area = primaryWorkTitleOf(props.view.clusters, props.copy.mapDrawerTitle);
   return (
-    <div className="pointer-events-none absolute left-4 top-4 z-[var(--z-panel)] inline-flex max-w-[calc(100%-32px)] items-center gap-2 rounded-full bg-surface px-3.5 py-2 text-caption font-semibold text-ink shadow-bar">
+    <div className="pointer-events-none absolute left-4 top-4 z-[var(--z-panel)] inline-flex max-w-[calc(100%-310px)] items-center gap-2 rounded-full bg-surface px-3.5 py-2 text-caption font-semibold text-ink shadow-bar">
       <span lang="ja" className="truncate">{area}</span><span aria-hidden="true" className="text-ink-secondary">·</span><span className="shrink-0 tabular-nums text-ink-secondary">{props.copy.mapHudCount.replace("{count}", String(count))}</span>
     </div>
   );
 }
 
-function MapSurfaceBody({ props, onSelectPoint }: Readonly<{ props: ChatWorkbenchProps; onSelectPoint: (pointId: string) => void }>) {
+function MapSurfaceBody({ props, postcardOpen, onSelectPoint }: Readonly<{ props: ChatWorkbenchProps; postcardOpen: boolean; onSelectPoint: (pointId: string) => void }>) {
   if (props.mapSlot !== undefined && props.mapSlot !== null) return <div className="relative h-full w-full">{props.mapSlot}</div>;
-  return <PointMapCanvas clusters={props.view.clusters} selectedPointId={props.selectedPointId} mapSurface={props.mapSurface} mapStatus={props.mapStatus} onSelectPoint={onSelectPoint} visuallyHiddenList labels={mapCanvasLabels(props.copy.locale)} className={MAP_FULL_BLEED} />;
+  return <PointMapCanvas clusters={props.view.clusters} selectedPointId={props.selectedPointId} mapSurface={props.mapSurface} mapStatus={props.mapStatus} postcardOpen={postcardOpen} onSelectPoint={onSelectPoint} visuallyHiddenList labels={mapCanvasLabels(props.copy.locale)} className={MAP_FULL_BLEED} />;
 }
 
 function LiveMapStage({ props, postcardOpen, onClosePostcard, onSelectPoint }: Readonly<{ props: ChatWorkbenchProps; postcardOpen: boolean; onClosePostcard: () => void; onSelectPoint: (pointId: string) => void }>) {
   const activePoint = postcardOpen ? activePostcardPointOf(props.view.clusters, props.selectedPointId) : undefined;
+  const fieldPhotoUrl = activePoint === undefined ? undefined : props.fieldPhotoUrls?.[activePoint.id];
   return (
     <div id="workbench-pane-map" aria-label={props.copy.mapTab} className="relative h-full min-h-0 w-full flex-1 overflow-hidden bg-surface-subtle">
-      <MapSurfaceBody props={props} onSelectPoint={onSelectPoint} /><MapTopHud props={props} />
-      {activePoint === undefined ? null : <SpotPostcardOverlay point={activePoint} copy={props.copy} onClose={onClosePostcard} />}
+      <MapSurfaceBody props={props} postcardOpen={postcardOpen} onSelectPoint={onSelectPoint} /><MapTopHud props={props} />
+      {activePoint === undefined ? null : <SpotPostcardOverlay point={activePoint} fieldPhotoUrl={fieldPhotoUrl} copy={props.copy} onClose={onClosePostcard} />}
     </div>
-  );
-}
-
-function TabletMapTrigger({ copy, visible, onOpen }: Readonly<{ copy: WorkbenchCopy; visible: boolean; onOpen: () => void }>) {
-  if (!visible) return null;
-  return (
-    <button type="button" onClick={onOpen} className="ui-tap v4-focus-ring fixed bottom-28 right-5 z-[var(--z-controls)] hidden items-center gap-1.5 rounded-full border border-hairline bg-surface px-4 text-caption font-semibold text-ink shadow-bar hover:bg-surface-subtle md:inline-flex lg:hidden">
-      <span aria-hidden="true">◎</span><span>{copy.openMapButton}</span>
-    </button>
   );
 }
 
@@ -213,7 +233,7 @@ function ActiveCanvasStage({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   const mapArm = isDesktop
     ? <LiveMapStage props={props} postcardOpen={s.postcardOpen} onClosePostcard={s.closePostcard} onSelectPoint={s.selectPoint} />
     : <MapSheetArm props={props} open={s.mapDrawerOpen} postcardOpen={s.postcardOpen} onClose={s.closeMap} onClosePostcard={s.closePostcard} onSelectPoint={s.selectPoint} />;
-  return <div className="relative flex min-h-0 flex-1 overflow-hidden"><StreamColumn props={props} onSelectPoint={s.selectPoint} onOpenMap={s.openMap} />{mapArm}<TabletMapTrigger copy={props.copy} visible={!isDesktop && props.view.clusters.length > 0 && !s.mapDrawerOpen} onOpen={s.openMap} /></div>;
+  return <div className="relative flex min-h-0 flex-1 overflow-hidden"><StreamColumn props={props} onSelectPoint={s.selectPoint} onOpenMap={s.openMap} />{mapArm}</div>;
 }
 
 export function ChatWorkbench(props: ChatWorkbenchProps) {

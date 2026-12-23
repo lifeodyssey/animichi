@@ -13,32 +13,47 @@ export const MOCK_CONVERSATION_ID = "s-uji";
 export const MOCK_AUTH_STORAGE_KEY = "animichi.mock-auth";
 
 const IMG = "/images";
+const UJI = `${IMG}/uji`;
+
+/** Dev-mock field (reality) photos keyed by Point id — the walk compare and
+ * the Act 2 postcard split-curtain read this only in dev-mock mode. */
+export const MOCK_FIELD_PHOTO_URLS: Readonly<Record<string, string>> = {
+  "uji-bridge": `${UJI}/uji-bridge-reality.jpg`,
+};
+
+const UJI_SHOTS: Readonly<Record<string, string>> = {
+  "uji-bridge": `${UJI}/uji-bridge.jpg`,
+  "uji-keihan": `${UJI}/uji-station.jpg`,
+  "uji-shrine": `${UJI}/uji-agata-shrine.jpg`,
+  "uji-daikichiyama": `${UJI}/uji-daikichiyama.jpg`,
+  "uji-byodoin": `${UJI}/r3-sora.jpg`,
+};
 
 /** A coherent offline dataset across four anime pilgrimage cities. */
 export const mockPoints: readonly Point[] = [
   {
     id: "uji-bridge", name: "宇治橋", name_cn: "宇治桥", bangumi_id: "12345", episode: 1,
-    screenshot_url: `${IMG}/landing/route-uji.webp`, latitude: 34.8913, longitude: 135.8076,
+    screenshot_url: UJI_SHOTS["uji-bridge"] ?? "", latitude: 34.8913, longitude: 135.8076,
     title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号", city: "宇治",
   },
   {
     id: "uji-keihan", name: "京阪宇治駅", name_cn: "京阪宇治站", bangumi_id: "12345", episode: 1,
-    screenshot_url: `${IMG}/landing/suga-shrine-anime-source.webp`, latitude: 34.8906, longitude: 135.8076,
+    screenshot_url: UJI_SHOTS["uji-keihan"] ?? "", latitude: 34.8906, longitude: 135.8076,
     title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号", city: "宇治",
   },
   {
     id: "uji-shrine", name: "宇治神社", name_cn: "宇治神社", bangumi_id: "12345", episode: 2,
-    screenshot_url: `${IMG}/compare/anime.jpg`, latitude: 34.8933, longitude: 135.8081,
+    screenshot_url: UJI_SHOTS["uji-shrine"] ?? "", latitude: 34.8933, longitude: 135.8081,
     title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号", city: "宇治",
   },
   {
     id: "uji-daikichiyama", name: "大吉山展望台", name_cn: "大吉山展望台", bangumi_id: "12345", episode: 5,
-    screenshot_url: `${IMG}/compare/real.jpg`, latitude: 34.8895, longitude: 135.8072,
+    screenshot_url: UJI_SHOTS["uji-daikichiyama"] ?? "", latitude: 34.8895, longitude: 135.8072,
     title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号", city: "宇治",
   },
   {
     id: "uji-byodoin", name: "平等院鳳凰堂", name_cn: "平等院凤凰堂", bangumi_id: "12345", episode: 8,
-    screenshot_url: `${IMG}/landing/torii.svg`, latitude: 34.8894, longitude: 135.8079,
+    screenshot_url: UJI_SHOTS["uji-byodoin"] ?? "", latitude: 34.8894, longitude: 135.8079,
     title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号", city: "宇治",
   },
   {
@@ -93,19 +108,19 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
     title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号",
     circles: [{ region: "宇治", count: 5, lat: 34.8913, lng: 135.8076 }],
     scenes: [
-      { id: "uji-bridge", name: "宇治橋の夕景", screenshot_url: `${IMG}/landing/route-uji.webp`, shot_count: 8, lat: 34.8913, lng: 135.8076, city: "宇治" },
-      { id: "uji-byodoin", name: "平等院鳳凰堂の参道", screenshot_url: `${IMG}/landing/route-suga.webp`, shot_count: 6, lat: 34.8894, lng: 135.8077, city: "宇治" },
-      { id: "uji-daikichiyama", name: "大吉山の夜景", screenshot_url: `${IMG}/compare/real.jpg`, shot_count: 5, lat: 34.8895, lng: 135.8072, city: "宇治" },
-      { id: "uji-shrine", name: "宇治神社の参道", screenshot_url: `${IMG}/landing/suga-shrine-anime-source.webp`, shot_count: 4, lat: 34.8909, lng: 135.8073, city: "宇治" },
-      { id: "uji-keihan", name: "京阪宇治駅のホーム", screenshot_url: `${IMG}/landing/route-sangubashi.webp`, shot_count: 3, lat: 34.8917, lng: 135.8076, city: "宇治" },
+      { id: "uji-bridge", name: "宇治橋の夕景", screenshot_url: UJI_SHOTS["uji-bridge"] ?? "", shot_count: 8, lat: 34.8913, lng: 135.8076, city: "宇治" },
+      { id: "uji-byodoin", name: "平等院鳳凰堂の参道", screenshot_url: UJI_SHOTS["uji-byodoin"] ?? "", shot_count: 6, lat: 34.8894, lng: 135.8077, city: "宇治" },
+      { id: "uji-daikichiyama", name: "大吉山の夜景", screenshot_url: UJI_SHOTS["uji-daikichiyama"] ?? "", shot_count: 5, lat: 34.8895, lng: 135.8072, city: "宇治" },
+      { id: "uji-shrine", name: "宇治神社の参道", screenshot_url: UJI_SHOTS["uji-shrine"] ?? "", shot_count: 4, lat: 34.8909, lng: 135.8073, city: "宇治" },
+      { id: "uji-keihan", name: "京阪宇治駅のホーム", screenshot_url: UJI_SHOTS["uji-keihan"] ?? "", shot_count: 3, lat: 34.8917, lng: 135.8076, city: "宇治" },
     ],
-    sample_itineraries: [{ region: "宇治", point_ids: ["uji-keihan", "uji-bridge", "uji-shrine", "uji-daikichiyama"] }],
+    sample_itineraries: [{ region: "宇治", point_ids: ["uji-bridge", "uji-keihan", "uji-shrine", "uji-daikichiyama"] }],
     points: [
-      { id: "uji-keihan", name: "京阪宇治駅のホーム", screenshot_url: `${IMG}/landing/route-sangubashi.webp`, episode: 1, time_seconds: 120, lat: 34.8917, lng: 135.8076, city: "宇治" },
-      { id: "uji-bridge", name: "宇治橋の夕景", screenshot_url: `${IMG}/landing/route-uji.webp`, episode: 1, time_seconds: 480, lat: 34.8913, lng: 135.8076, city: "宇治" },
-      { id: "uji-byodoin", name: "平等院鳳凰堂の参道", screenshot_url: `${IMG}/landing/route-suga.webp`, episode: 2, time_seconds: 200, lat: 34.8894, lng: 135.8077, city: "宇治" },
-      { id: "uji-shrine", name: "宇治神社の参道", screenshot_url: `${IMG}/landing/suga-shrine-anime-source.webp`, episode: 2, time_seconds: 620, lat: 34.8909, lng: 135.8073, city: "宇治" },
-      { id: "uji-daikichiyama", name: "大吉山の夜景", screenshot_url: `${IMG}/compare/real.jpg`, episode: 3, time_seconds: 90, lat: 34.8895, lng: 135.8072, city: "宇治" },
+      { id: "uji-keihan", name: "京阪宇治駅のホーム", screenshot_url: UJI_SHOTS["uji-keihan"] ?? "", episode: 1, time_seconds: 120, lat: 34.8917, lng: 135.8076, city: "宇治" },
+      { id: "uji-bridge", name: "宇治橋の夕景", screenshot_url: UJI_SHOTS["uji-bridge"] ?? "", episode: 1, time_seconds: 480, lat: 34.8913, lng: 135.8076, city: "宇治" },
+      { id: "uji-byodoin", name: "平等院鳳凰堂の参道", screenshot_url: UJI_SHOTS["uji-byodoin"] ?? "", episode: 2, time_seconds: 200, lat: 34.8894, lng: 135.8077, city: "宇治" },
+      { id: "uji-shrine", name: "宇治神社の参道", screenshot_url: UJI_SHOTS["uji-shrine"] ?? "", episode: 2, time_seconds: 620, lat: 34.8909, lng: 135.8073, city: "宇治" },
+      { id: "uji-daikichiyama", name: "大吉山の夜景", screenshot_url: UJI_SHOTS["uji-daikichiyama"] ?? "", episode: 3, time_seconds: 90, lat: 34.8895, lng: 135.8072, city: "宇治" },
     ],
   },
   "1001": {
@@ -154,7 +169,7 @@ export const mockAnimeOverviews: Readonly<Record<string, AnimeOverview>> = {
 };
 
 export const mockPopular: readonly PopularBangumi[] = [
-  { bangumi_id: "12345", title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号", cover_url: `${IMG}/landing/route-uji.webp`, city: "宇治", points_count: 5, rating: 8.6 },
+  { bangumi_id: "12345", title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号", cover_url: UJI_SHOTS["uji-bridge"] ?? "", city: "宇治", points_count: 5, rating: 8.6 },
   { bangumi_id: "1001", title: "君の名は。", title_cn: "你的名字。", cover_url: `${IMG}/landing/route-suga.webp`, city: "飛騨", points_count: 3, rating: 8.4 },
   { bangumi_id: "1002", title: "すずめの戸締まり", title_cn: "铃芽之旅", cover_url: `${IMG}/landing/route-sangubashi.webp`, city: "鹿児島", points_count: 2, rating: 8.1 },
   { bangumi_id: "1003", title: "けいおん！", title_cn: "轻音少女", cover_url: `${IMG}/compare/anime.jpg`, city: "滋賀", points_count: 2, rating: 8.3 },
@@ -162,7 +177,7 @@ export const mockPopular: readonly PopularBangumi[] = [
 
 export const mockSavedRoutes: SavedRoute[] = [
   {
-    id: "11111111-1111-4111-8111-111111111111", title: "宇治・川沿いの聖地巡礼",
+    id: "11111111-1111-4111-8111-111111111111", title: "宇治・黄檗 夕景半日しおり",
     point_ids: ["uji-keihan", "uji-bridge", "uji-shrine", "uji-daikichiyama"],
     status: "saved", saved_at: "2026-10-04T08:30:00.000Z", updated_at: "2026-10-04T08:30:00.000Z",
   },

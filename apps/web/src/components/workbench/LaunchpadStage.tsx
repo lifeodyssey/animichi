@@ -47,7 +47,7 @@ function LaunchpadHeader({ copy }: Readonly<{ copy: WorkbenchCopy }>) {
 function StarterRow({ starter, disabled, onSelect }: Readonly<{ starter: StarterRowSpec; disabled: boolean; onSelect: (query: string) => void }>) {
   return (
     <button type="button" disabled={disabled} onClick={() => { onSelect(starter.query); }} className="ui-tap v4-focus-ring flex min-h-[46px] w-full items-center justify-between gap-3 border-b-[length:var(--hairline)] border-separator bg-transparent px-1.5 py-2.5 text-left text-caption font-medium text-ink transition-colors hover:bg-surface-subtle/60 disabled:cursor-not-allowed disabled:opacity-50">
-      <span className="min-w-0 flex-1 truncate">{starter.label}</span><span aria-hidden="true" className="shrink-0 text-ink-secondary">→</span>
+      <span className="min-w-0 flex-1 text-[13px] leading-snug">{starter.label}</span><span aria-hidden="true" className="shrink-0 text-ink-secondary">→</span>
     </button>
   );
 }

@@ -137,3 +137,15 @@ function styledSpec(mode: TileSourceMode, tilePath: string): StyleSpecification 
 export const createMapStyle = (mode: TileSourceMode, tilePath: string = TILE_PMTILES_URL): StyleSpecification => {
   return __ANIMICHI_DEV_MOCK__ ? createOfflineMapStyle() : styledSpec(mode, tilePath);
 };
+
+/** Keyless public vector basemap used when no self-hosted tile archive is
+ * reachable (dev-mock captures, local review): OpenFreeMap Liberty carries
+ * Japanese roads, rail lines, rivers and station labels with no API key. */
+export const OPENFREEMAP_STYLE_URL = "https://tiles.openfreemap.org/styles/liberty";
+
+/** The style a live canvas mounts: the self-hosted Protomaps archive in
+ * production, the keyless OpenFreeMap Liberty basemap in dev-mock mode. */
+export function createMapStyleInput(mode: TileSourceMode, tilePath: string = TILE_PMTILES_URL): StyleSpecification | string {
+  if (__ANIMICHI_DEV_MOCK__) return OPENFREEMAP_STYLE_URL;
+  return styledSpec(mode, tilePath);
+}

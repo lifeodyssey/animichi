@@ -1,15 +1,11 @@
 /**
- * `FieldWalkSurface` — the `/walk/$id` field posture: a calm Kyoto washi
- * companion the walker holds in one hand. The compact walk bar carries the
- * route title, the tabular 巡礼済 progress, the honest connectivity pill and
- * the geo proximity badge; the hero is the field-posture compare postcard
- * with its 44px slider, the 巡礼済 hanko and the offline-queued badge; the
- * stop switcher steps through every curated stop on 44px targets inside a
- * strip that scrolls horizontally without ever overflowing the page.
- *
- * Pure-props composition layer: connectivity, outbox replay, geo fixes,
- * object URLs and EXIF stripping are all host duties — nothing here touches
- * the network, storage, navigator, or a timer.
+ * `FieldWalkSurface` — the `/walk/$id` field posture rebuilt 1:1 on the Ryugi
+ * `m-flow-4-walk-hanko` artboard: a full-bleed anime ↔ reality split stage
+ * with a floating glass bar, then a Kyoto Washi field sheet carrying the
+ * green offline-ready status, the 24px Kyoto Mincho stop title, the rotated
+ * vermilion `巡礼済` hanko stamp, the shooting-angle guide, the emerald
+ * `ここに来た` arrival CTA, the next-stop / photo / 9:16 share actions and
+ * the horizontal stop switcher — all fitting above the fold.
  */
 
 import type { ChangeEvent, ReactNode, RefObject } from "react";
@@ -18,10 +14,10 @@ import { Badge } from "../ui/Badge";
 import { StateNotice } from "../ui/StateNotice";
 import type { ItinerarySessionView, PointClusterView } from "../../features/itinerary-session/contract";
 import type { PointPostcardCompareLabels } from "../../features/pilgrimage-stage/PointPostcardCompare";
-import { PointPostcardCompare } from "../../features/pilgrimage-stage/PointPostcardCompare";
 import { compareLabels } from "../../features/pilgrimage-stage/stories-copy";
 import { cn } from "../../lib/utils";
 import "./walk-frame.css";
+import { WalkHero } from "./WalkHero";
 import type { WalkConnectivity, WalkGeo, WalkSurfaceState } from "./lib/walk-state";
 import { clusterDistanceMeters, connectivityOffline, pointStamp, selectedCluster, walkProgress, withinArrival } from "./lib/walk-state";
 import type { WalkLocale } from "./lib/walk-copy";
@@ -41,6 +37,7 @@ export interface FieldWalkSurfaceProps {
   readonly locale: WalkLocale;
   readonly handlers: WalkSurfaceHandlers;
   readonly photoInputRef: RefObject<HTMLInputElement | null>;
+  readonly backHref?: string;
   readonly className?: string;
 }
 
@@ -64,79 +61,122 @@ function ProximityBadge({ geo, cluster, locale }: Readonly<{ geo: WalkGeo; clust
   return <Badge tone={withinArrival(distance) ? "positive" : "neutral"}>{text}</Badge>;
 }
 
-function WalkBarTitleRow({ walk, progress, locale }: Readonly<{ walk: WalkSurfaceState; progress: { checkedIn: number; total: number }; locale: WalkLocale }>) {
+function StatusStrip({ walk, cluster, locale, offlineQueued, queueLabel }: Readonly<{ walk: WalkSurfaceState; cluster: PointClusterView | undefined; locale: WalkLocale; offlineQueued: boolean; queueLabel: string }>) {
   return (
-    <div className="flex items-center gap-2">
-      <span className="min-w-0 flex-1 truncate text-body font-semibold text-ink">{walk.title}</span>
-      <span className="tabular-nums shrink-0 text-caption text-ink-secondary">{walkProgressText(progress.checkedIn, progress.total, locale)}</span>
-    </div>
-  );
-}
-
-function WalkBarPillRow({ walk, cluster, locale }: Readonly<{ walk: WalkSurfaceState; cluster: PointClusterView | undefined; locale: WalkLocale }>) {
-  return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
       <ConnectivityPill connectivity={walk.connectivity} locale={locale} />
       <ProximityBadge geo={walk.geo} cluster={cluster} locale={locale} />
+      <span className="inline-flex items-center gap-1.5 text-caption font-semibold text-positive"><span aria-hidden="true" className="size-2 rounded-full bg-positive" />{walkCopy("offlineReadyHint", locale)}</span>
+      {offlineQueued ? <Badge tone="warning">{queueLabel}</Badge> : null}
     </div>
   );
 }
 
-/* The compact walk bar: title row, then the pill row — never squeezed into
- * one line at 320px because the pills wrap under the title. */
-function WalkBar({ view, walk, locale }: Readonly<{ view: ItinerarySessionView; walk: WalkSurfaceState; locale: WalkLocale }>) {
-  const cluster = selectedCluster(view, walk.selection);
+function episodeLine(point: Point, locale: WalkLocale): string | undefined {
+  const title = point.title?.trim() ?? "";
+  const episode = point.episode === undefined ? "" : walkCopy("episodePrefix", locale).replace("{ep}", String(point.episode));
+  const line = [title, episode].filter((part) => part !== "").join(" ");
+  return line === "" ? undefined : line;
+}
+
+function StopTitle({ point, locale }: Readonly<{ point: Point; locale: WalkLocale }>) {
+  const episode = episodeLine(point, locale);
   return (
-    <header aria-label={walkCopy("walkBarLabel", locale)} className="flex flex-col gap-1.5 border-b border-hairline bg-washi px-4 py-2">
-      <WalkBarTitleRow walk={walk} progress={walkProgress(view, walk.checkIns)} locale={locale} />
-      <WalkBarPillRow walk={walk} cluster={cluster} locale={locale} />
-    </header>
+    <div className="min-w-0 max-w-[calc(100%-92px)]">
+      <h1 lang="ja" className="m-0 font-display text-2xl font-semibold leading-[1.28] text-ink">{point.name}</h1>
+      {episode === undefined ? null : <p className="m-0 mt-1 text-caption leading-relaxed text-ink-secondary">{episode}</p>}
+    </div>
   );
 }
 
-function stopStopClass(active: boolean): string {
-  return cn("walk-stop-tap v4-focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-caption font-medium", active ? "border-inari bg-inari-soft text-ink" : "border-hairline bg-surface text-ink-secondary");
+function stampDateText(): string {
+  const now = new Date();
+  return `${String(now.getMonth() + 1).padStart(2, "0")}.${String(now.getDate()).padStart(2, "0")}`;
 }
 
-function StopHanko({ stamped }: Readonly<{ stamped: "synced" | "queued" | "none" }>) {
-  if (stamped === "none") return null;
-  return <span aria-hidden="true" className={cn("inline-flex h-2 w-2 rounded-full", stamped === "queued" ? "bg-fox" : "bg-hanko")} />;
-}
-
-function StopButton({ cluster, active, onSelect, stamped }: Readonly<{ cluster: PointClusterView; active: boolean; onSelect: () => void; stamped: "synced" | "queued" | "none" }>) {
+function HankoBox({ checkedIn, label }: Readonly<{ checkedIn: boolean; label: string }>) {
+  if (!checkedIn) return <span aria-hidden="true" className="block size-[78px] shrink-0 -rotate-7 rounded-[10px] border-2 border-dashed border-hairline" />;
   return (
-    <button type="button" aria-pressed={active} onClick={onSelect} className={stopStopClass(active)}>
-      <span lang="ja" className="max-w-28 truncate">{cluster.anchorPoint.name}</span>
-      <StopHanko stamped={stamped} />
+    <span role="img" aria-label={label} className="flex size-[78px] shrink-0 -rotate-7 flex-col items-center justify-center rounded-[10px] border-[2.2px] border-hanko font-display text-hanko mix-blend-multiply">
+      <span lang="ja" className="text-caption font-semibold leading-[1.15]">あにみち</span>
+      <strong lang="ja" className="my-0.5 border-y border-current py-0.5 text-body leading-tight">巡礼済</strong>
+      <span className="text-caption font-semibold tabular-nums leading-[1.15]">{stampDateText()}</span>
+    </span>
+  );
+}
+
+function ShootingGuide({ text }: Readonly<{ text: string }>) {
+  return <p className="m-0 mt-3 max-w-[34rem] border-t-[length:var(--hairline)] border-separator pt-3 text-base leading-[1.6] text-ink">{text}</p>;
+}
+
+function ArrivePrimary({ point, handler, label, arriveLabel }: Readonly<{ point: Point; handler: (pointId: string) => void; label: string; arriveLabel: string }>) {
+  return (
+    <button type="button" aria-label={label} onClick={() => { handler(point.id); }} className="ui-tap v4-focus-ring inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] border-0 bg-positive px-3 text-caption font-semibold text-on-positive transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none">
+      <span aria-hidden="true">✓</span><span>{arriveLabel}</span>
     </button>
   );
 }
 
-/* B6 (Pixel QA r1): an empty walk renders NO switcher at all — the strip of
- * zero stops was a dead bottom bar framing a surface that already explains
- * itself through the hero's empty notice. */
+function ArriveDone({ text }: Readonly<{ text: string }>) {
+  return <span className="inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] bg-positive px-3 text-caption font-semibold text-on-positive"><span aria-hidden="true">✓</span>{text}</span>;
+}
+
+function NextStopButton({ next, onSelect }: Readonly<{ next: PointClusterView; onSelect: (pointId: string) => void }>) {
+  return (
+    <button type="button" onClick={() => { onSelect(next.anchorPoint.id); }} className="ui-tap v4-focus-ring inline-flex h-11 min-w-[120px] flex-1 items-center justify-center gap-1.5 rounded-[11px] border border-hairline bg-surface-subtle px-3 text-caption font-semibold text-ink hover:bg-fill">
+      <span lang="ja" className="max-w-24 truncate">{next.anchorPoint.name}</span><span aria-hidden="true">→</span>
+    </button>
+  );
+}
+
+function PhotoButton({ locale, inputRef, hasPhoto }: Readonly<{ locale: WalkLocale; inputRef: RefObject<HTMLInputElement | null>; hasPhoto: boolean }>) {
+  const label = hasPhoto ? walkCopy("replaceFieldPhotoLabel", locale) : walkCopy("addFieldPhotoLabel", locale);
+  return <button type="button" onClick={() => { inputRef.current?.click(); }} className="ui-tap v4-focus-ring inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[11px] border border-hairline bg-washi px-3 text-caption font-semibold text-ink hover:bg-surface-subtle">{label}</button>;
+}
+
+function ShareButton({ sharing, label, shareLabel, onShare }: Readonly<{ sharing: boolean; label: string; shareLabel: string; onShare: () => void }>) {
+  return (
+    <button type="button" aria-label={label} disabled={sharing} onClick={onShare} className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-[11px] border border-hairline bg-washi px-3.5 text-caption font-semibold text-ink hover:bg-surface-subtle disabled:opacity-50">
+      <span aria-hidden="true" className="tabular-nums">{shareLabel}</span>
+    </button>
+  );
+}
+
+function ArrivalRow({ point, checkedIn, labels, arriveLabel, arrivedLabel, onCheckIn, nextCluster, onSelectStop }: Readonly<{ point: Point; checkedIn: boolean; labels: PointPostcardCompareLabels; arriveLabel: string; arrivedLabel: string; onCheckIn: (pointId: string) => void; nextCluster: PointClusterView | undefined; onSelectStop: (pointId: string) => void }>) {
+  const primary = checkedIn ? <ArriveDone text={arrivedLabel} /> : <ArrivePrimary point={point} handler={onCheckIn} label={labels.checkInLabel} arriveLabel={arriveLabel} />;
+  return <div className="flex flex-wrap items-center gap-2.5">{primary}{nextCluster === undefined ? null : <NextStopButton next={nextCluster} onSelect={onSelectStop} />}</div>;
+}
+
+function UtilityRow({ locale, labels, sharing, inputRef, hasPhoto, onShare, pointId }: Readonly<{ locale: WalkLocale; labels: PointPostcardCompareLabels; sharing: boolean; inputRef: RefObject<HTMLInputElement | null>; hasPhoto: boolean; onShare: (pointId: string) => void; pointId: string }>) {
+  return (
+    <div className="flex items-center gap-2.5">
+      <PhotoButton locale={locale} inputRef={inputRef} hasPhoto={hasPhoto} />
+      <ShareButton sharing={sharing} label={labels.shareLabel} shareLabel={walkCopy("shareShortLabel", locale)} onShare={() => { onShare(pointId); }} />
+    </div>
+  );
+}
+
 function stopButtonOf(view: ItinerarySessionView, walk: WalkSurfaceState, handlers: WalkSurfaceHandlers, cluster: PointClusterView) {
   const active = selectedCluster(view, walk.selection)?.groupId === cluster.groupId;
+  return <StopButton key={cluster.groupId} cluster={cluster} stamped={pointStamp(cluster.anchorPoint.id, walk.checkIns)} active={active} onSelect={() => { handlers.onSelectStop(cluster.anchorPoint.id); }} />;
+}
+
+function StopButton({ cluster, active, onSelect, stamped }: Readonly<{ cluster: PointClusterView; active: boolean; onSelect: () => void; stamped: "synced" | "queued" | "none" }>) {
+  const tone = active ? "border-inari bg-inari-soft text-ink" : "border-hairline bg-surface text-ink-secondary";
   return (
-    <StopButton key={cluster.groupId} cluster={cluster} stamped={pointStamp(cluster.anchorPoint.id, walk.checkIns)}
-      active={active} onSelect={() => { handlers.onSelectStop(cluster.anchorPoint.id); }} />
+    <button type="button" aria-pressed={active} onClick={onSelect} className={cn("walk-stop-tap v4-focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-caption font-medium", tone)}>
+      <span lang="ja" className="max-w-28 truncate">{cluster.anchorPoint.name}</span>
+      {stamped === "none" ? null : <span aria-hidden="true" className={cn("inline-flex h-2 w-2 rounded-full", stamped === "queued" ? "bg-fox" : "bg-hanko")} />}
+    </button>
   );
 }
 
 function StopSwitcher({ view, walk, handlers, locale }: Readonly<{ view: ItinerarySessionView; walk: WalkSurfaceState; handlers: WalkSurfaceHandlers; locale: WalkLocale }>) {
   return (
-    <nav aria-label={walkCopy("stopSwitcherLabel", locale)} className="walk-stop-strip sticky bottom-0 overflow-x-auto border-t border-hairline bg-surface">
-      <div className="flex w-max min-w-full items-center gap-2 px-3 py-2">
-        {view.clusters.map((cluster) => stopButtonOf(view, walk, handlers, cluster))}
-      </div>
+    <nav aria-label={walkCopy("stopSwitcherLabel", locale)} className="walk-stop-strip -mx-1 overflow-x-auto py-0.5">
+      <div className="flex w-max min-w-full items-center gap-2 px-1">{view.clusters.map((cluster) => stopButtonOf(view, walk, handlers, cluster))}</div>
     </nav>
   );
-}
-
-function PhotoPickButton({ locale, inputRef, hasPhoto }: Readonly<{ locale: WalkLocale; inputRef: RefObject<HTMLInputElement | null>; hasPhoto: boolean }>) {
-  const label = hasPhoto ? walkCopy("replaceFieldPhotoLabel", locale) : walkCopy("addFieldPhotoLabel", locale);
-  const openPicker = (): void => inputRef.current?.click();
-  return <button type="button" onClick={openPicker} className="ui-tap v4-focus-ring inline-flex items-center gap-1.5 rounded-full border border-hairline bg-washi px-3 text-caption font-medium text-ink active:bg-surface-subtle">{label}</button>;
 }
 
 function PhotoInput({ inputRef, handlers }: Readonly<{ inputRef: RefObject<HTMLInputElement | null>; handlers: WalkSurfaceHandlers }>) {
@@ -148,94 +188,71 @@ function PhotoInput({ inputRef, handlers }: Readonly<{ inputRef: RefObject<HTMLI
   return <input ref={inputRef} type="file" accept="image/*" capture="environment" onChange={onChange} className="sr-only min-h-11 min-w-11" aria-hidden="true" tabIndex={-1} />;
 }
 
-function heroBodyState(view: ItinerarySessionView, hydrating: boolean): { loading: boolean; error: string | undefined } {
-  const loading = hydrating && view.error === undefined;
-  return { loading, error: view.error };
+function nextClusterOf(view: ItinerarySessionView, current: PointClusterView): PointClusterView | undefined {
+  const index = view.clusters.findIndex((cluster) => cluster.groupId === current.groupId);
+  return index < 0 ? undefined : view.clusters[index + 1];
 }
 
-function HeroPostcard({ view, walk, locale, handlers }: Readonly<{ view: ItinerarySessionView; walk: WalkSurfaceState; locale: WalkLocale; handlers: WalkSurfaceHandlers }>) {
-  const cluster = selectedCluster(view, walk.selection);
-  if (cluster === undefined) return <HeroEmpty view={view} walk={walk} locale={locale} handlers={handlers} />;
-  return <ComparePostcard cluster={cluster} view={view} walk={walk} locale={locale} handlers={handlers} />;
+type SheetProps = FieldWalkSurfaceProps & Readonly<{ cluster: PointClusterView; labels: PointPostcardCompareLabels }>;
+
+function FieldSheetTop({ cluster, walk, locale, labels, checkedIn }: SheetProps & Readonly<{ checkedIn: boolean }>) {
+  const point = cluster.anchorPoint;
+  return (
+    <div className="flex flex-col">
+      <StatusStrip walk={walk} cluster={cluster} locale={locale} offlineQueued={pointStamp(point.id, walk.checkIns) === "queued"} queueLabel={labels.offlineQueuedLabel} />
+      <div className="mt-2.5 flex items-start justify-between gap-3"><StopTitle point={point} locale={locale} /><HankoBox checkedIn={checkedIn} label={labels.checkedInLabel} /></div>
+      <ShootingGuide text={walkCopy("shootingGuide", locale)} />
+    </div>
+  );
+}
+
+function FieldSheetActions({ cluster, view, walk, locale, handlers, photoInputRef, labels, checkedIn }: SheetProps & Readonly<{ checkedIn: boolean }>) {
+  const point = cluster.anchorPoint;
+  const arrival = { point, checkedIn, labels, arriveLabel: walkCopy("arriveLabel", locale), arrivedLabel: walkCopy("arrivedLabel", locale), onCheckIn: handlers.onCheckIn, nextCluster: nextClusterOf(view, cluster), onSelectStop: handlers.onSelectStop };
+  const utility = { locale, labels, sharing: walk.sharing, inputRef: photoInputRef, hasPhoto: walk.fieldPhotoUrls[point.id] !== undefined, onShare: handlers.onShare, pointId: point.id };
+  return <div data-walk-actions="" className="flex flex-col gap-2.5"><ArrivalRow {...arrival} /><UtilityRow {...utility} /><StopSwitcher view={view} walk={walk} handlers={handlers} locale={locale} /></div>;
+}
+
+function FieldSheet(props: SheetProps) {
+  const stamp = pointStamp(props.cluster.anchorPoint.id, props.walk.checkIns);
+  const checkedIn = stamp !== "none";
+  return (
+    <section className="relative flex min-h-0 flex-1 flex-col justify-between gap-4 overflow-y-auto px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4">
+      <FieldSheetTop {...props} checkedIn={checkedIn} /><FieldSheetActions {...props} checkedIn={checkedIn} />
+    </section>
+  );
+}
+
+function emptyProgress(view: ItinerarySessionView, walk: WalkSurfaceState, locale: WalkLocale): string {
+  const progress = walkProgress(view, walk.checkIns);
+  return walkProgressText(progress.checkedIn, progress.total, locale);
 }
 
 function HeroEmpty({ view, walk, locale, handlers }: Readonly<{ view: ItinerarySessionView; walk: WalkSurfaceState; locale: WalkLocale; handlers: WalkSurfaceHandlers }>) {
   const labels = compareLabelsFor(locale);
-  const state = heroBodyState(view, walk.hydrating ?? false);
-  if (state.loading) return <StateNotice state="loading" label={labels.loadingLabel} rows={4} className="m-3" />;
-  if (state.error !== undefined) return <StateNotice state="error" title={labels.errorTitle} hint={labels.errorHint} retryLabel={labels.retryLabel} onRetry={handlers.onRetry} className="m-3" />;
-  return <StateNotice state="empty" title={labels.emptyTitle} hint={labels.emptyHint} className="m-3" />;
+  const loading = (walk.hydrating ?? false) && view.error === undefined;
+  if (loading) return <section className="flex min-h-[260px] w-full items-center justify-center px-4"><StateNotice state="loading" label={labels.loadingLabel} rows={4} /><span className="sr-only">{emptyProgress(view, walk, locale)}</span></section>;
+  if (view.error !== undefined) return <section className="flex min-h-[260px] w-full items-center justify-center px-4"><StateNotice state="error" title={labels.errorTitle} hint={labels.errorHint} retryLabel={labels.retryLabel} onRetry={handlers.onRetry} /><span className="sr-only">{emptyProgress(view, walk, locale)}</span></section>;
+  return <section className="flex min-h-[260px] w-full items-center justify-center px-4"><StateNotice state="empty" title={labels.emptyTitle} hint={labels.emptyHint} /><span className="sr-only">{emptyProgress(view, walk, locale)}</span></section>;
 }
 
-function stampFlagsOf(pointId: string, walk: WalkSurfaceState): { checkedIn: boolean; offlineQueued: boolean } {
-  const stamp = pointStamp(pointId, walk.checkIns);
-  return { checkedIn: stamp !== "none", offlineQueued: stamp === "queued" };
-}
-
-function photoUrlOf(point: Point, walk: WalkSurfaceState): string | undefined {
-  return walk.fieldPhotoUrls[point.id];
-}
-
-/* `walk-field-compare shrink-0` is load-bearing layout, not decoration: the
- * field surface must never compress the postcard inside the scrolling main,
- * or overflow-hidden would clip the hanko action row. */
-function postcardCompareNode(point: Point, walk: WalkSurfaceState, view: ItinerarySessionView, locale: WalkLocale, handlers: WalkSurfaceHandlers, stamps: Readonly<{ checkedIn: boolean; offlineQueued: boolean }>): ReactNode {
-  return (
-    <PointPostcardCompare point={point} fieldPhotoUrl={photoUrlOf(point, walk)} labels={compareLabelsFor(locale)}
-      className="walk-field-compare shrink-0"
-      checkedIn={stamps.checkedIn} offlineQueued={stamps.offlineQueued} sharing={walk.sharing}
-      loading={heroBodyState(view, walk.hydrating ?? false).loading} error={view.error}
-      onCheckIn={handlers.onCheckIn} onShare={handlers.onShare} onRetry={handlers.onRetry} />
-  );
-}
-
-function ComparePostcard({ cluster, view, walk, locale, handlers }: Readonly<{ cluster: PointClusterView; view: ItinerarySessionView; walk: WalkSurfaceState; locale: WalkLocale; handlers: WalkSurfaceHandlers }>) {
+function heroRegion(props: FieldWalkSurfaceProps): ReactNode {
+  const cluster = selectedCluster(props.view, props.walk.selection);
+  if (cluster === undefined) return <HeroEmpty view={props.view} walk={props.walk} locale={props.locale} handlers={props.handlers} />;
   const point = cluster.anchorPoint;
-  return postcardCompareNode(point, walk, view, locale, handlers, stampFlagsOf(point.id, walk));
-}
-
-/* The capture button belongs to ONE selected stop: an empty walk has no
- * stop to file the photo under, and a photo taken on stop 1 must never
- * relabel stop 2's button — `hasPhoto` is the selected point's own URL. */
-function mainRowOf(view: ItinerarySessionView, locale: WalkLocale, walk: WalkSurfaceState, inputRef: RefObject<HTMLInputElement | null>): ReactNode {
-  const cluster = selectedCluster(view, walk.selection);
-  if (cluster === undefined) return null;
-  const hasPhoto = walk.fieldPhotoUrls[cluster.anchorPoint.id] !== undefined;
-  return <div className="flex items-center justify-end px-1 pt-1"><PhotoPickButton locale={locale} inputRef={inputRef} hasPhoto={hasPhoto} /></div>;
-}
-
-function SurfaceMain(props: FieldWalkSurfaceProps) {
-  const { view, walk, locale, handlers, photoInputRef } = props;
-  return (
-    <main className="flex min-h-0 flex-1 flex-col gap-1 px-3 py-2">
-      <HeroPostcard view={view} walk={walk} locale={locale} handlers={handlers} />
-      {mainRowOf(view, locale, walk, photoInputRef)}
-    </main>
-  );
-}
-
-function stopSwitcherOf(props: FieldWalkSurfaceProps): ReactNode {
-  if (props.view.clusters.length === 0) return null;
-  return <StopSwitcher view={props.view} walk={props.walk} handlers={props.handlers} locale={props.locale} />;
+  const animeUrl = point.screenshot_url.trim();
+  const fieldPhotoUrl = props.walk.fieldPhotoUrls[point.id];
+  if (animeUrl === "" && (fieldPhotoUrl === undefined || fieldPhotoUrl === "")) return <HeroEmpty view={props.view} walk={props.walk} locale={props.locale} handlers={props.handlers} />;
+  return <WalkHero point={point} animeUrl={animeUrl === "" ? undefined : animeUrl} fieldPhotoUrl={fieldPhotoUrl} labels={compareLabelsFor(props.locale)} locale={props.locale} backHref={props.backHref ?? "/routes"} progressText={walkProgressText(walkProgress(props.view, props.walk.checkIns).checkedIn, walkProgress(props.view, props.walk.checkIns).total, props.locale)} />;
 }
 
 function surfaceContent(props: FieldWalkSurfaceProps): ReactNode {
-  return (
-    <>
-      <WalkBar view={props.view} walk={props.walk} locale={props.locale} />
-      <SurfaceMain {...props} />
-      {stopSwitcherOf(props)}
-      <PhotoInput inputRef={props.photoInputRef} handlers={props.handlers} />
-    </>
-  );
+  const cluster = selectedCluster(props.view, props.walk.selection);
+  const sheet = cluster === undefined ? null : <FieldSheet {...props} cluster={cluster} labels={compareLabelsFor(props.locale)} />;
+  return <main className="flex min-h-0 flex-1 flex-col">{heroRegion(props)}{sheet}<PhotoInput inputRef={props.photoInputRef} handlers={props.handlers} /></main>;
 }
 
 export function FieldWalkSurface(props: FieldWalkSurfaceProps) {
-  /* The walk posture is a one-hand field companion, so on a desktop fold it
-   * keeps the same reading measure every other v4 editorial surface uses
-   * rather than stretching a phone layout across the whole window — the
-   * compare slider, the pills and the stop strip stay in one centred column
-   * (B6, Pixel QA r1). */
-  const frame = cn("mx-auto flex min-h-[100dvh] w-full max-w-3xl flex-col border-x border-hairline bg-washi text-ink", props.className);
-  return <div className={frame}>{surfaceContent(props)}</div>;
+  const frame = cn("mx-auto flex min-h-[100dvh] w-full max-w-3xl flex-col border-x border-hairline bg-washi text-ink md:max-w-[960px]", props.className);
+  return <div data-walk-surface="" className={frame}><span className="sr-only">{props.walk.title}</span>{surfaceContent(props)}</div>;
 }

@@ -34,6 +34,8 @@ export type ItineraryDraftListLabels = Readonly<{
   colocatedLabel: string;
   pointsUnit: string;
   swapAction: string;
+  swapShortAction: string;
+  pinnedLabel: string;
   swapListLabel: string;
   saveLabel: string;
   saveTitle: string;
@@ -204,7 +206,7 @@ function CompactThumb({ point }: Readonly<{ point: Point }>) {
   const src = point.screenshot_url.trim();
   return (
     <span className="photo-frame block h-[34px] w-12 shrink-0 rounded-[4px] bg-surface-subtle">
-      {src !== "" ? <img src={src} alt="" className="block size-full object-cover" /> : <span className="grid size-full place-items-center text-caption text-ink-secondary">⛩</span>}
+      {src !== "" ? <img src={src} alt="" className="block size-full object-cover" /> : <img src="/brand/torii.svg" alt="" width={18} height={18} className="mx-auto block size-[18px] opacity-55" />}
     </span>
   );
 }
@@ -218,10 +220,10 @@ function compactSubtitleOf(cluster: PointClusterView, labels: ItineraryDraftList
 }
 
 function CompactActionCell({ hasSwaps, swapOpen, disabled, labels, onToggleSwap }: Readonly<{ hasSwaps: boolean; swapOpen: boolean; disabled: boolean; labels: ItineraryDraftListLabels; onToggleSwap: () => void }>) {
-  if (!hasSwaps) return null;
+  if (!hasSwaps) return <span className="inline-flex h-8 shrink-0 items-center rounded-[8px] bg-fox-soft px-2.5 text-caption font-semibold text-fox-ink">{labels.pinnedLabel}</span>;
   return (
-    <button type="button" disabled={disabled} aria-expanded={swapOpen} onClick={onToggleSwap} className="v4-focus-ring group grid h-11 shrink-0 place-items-center rounded-[10px] border-0 bg-transparent px-0.5 disabled:opacity-50">
-      <span className={cn("inline-flex h-8 items-center rounded-[8px] px-2.5 text-caption font-semibold", swapOpen ? "bg-fox-soft text-fox-ink" : "bg-surface-subtle text-ink group-hover:bg-fill")}>{labels.swapAction}</span>
+    <button type="button" disabled={disabled} aria-expanded={swapOpen} onClick={onToggleSwap} className="ui-tap v4-focus-ring group inline-flex h-11 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent px-0.5 disabled:opacity-50">
+      <span className={cn("inline-flex h-8 items-center rounded-[8px] px-2.5 text-caption font-semibold", swapOpen ? "bg-fox-soft text-fox-ink" : "bg-surface-subtle text-ink group-hover:bg-fill")}>{labels.swapShortAction}</span>
     </button>
   );
 }
@@ -254,7 +256,7 @@ function CompactSwapDrawer({ visible, cluster, props }: Readonly<{ visible: bool
 }
 
 function CompactStopRow({ cluster, index, stops, swapOpen, onToggleSwap, props }: Readonly<{ cluster: PointClusterView; index: number; stops: readonly PointClusterView[]; swapOpen: boolean; onToggleSwap: () => void; props: ItineraryDraftListProps }>) {
-  const selected = cluster.anchorPoint.id === props.selectedPointId;
+  const selected = cluster.anchorPoint.id === (props.selectedPointId ?? stops[0]?.anchorPoint.id);
   const hasSwaps = swapCandidatesOf(cluster).length > 0;
   return (
     <li className={cn("flex flex-col py-1.5", compactRowTone(selected))}>

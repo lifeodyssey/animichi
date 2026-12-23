@@ -40,11 +40,6 @@ function episodeTagText(point: Point, copy: WorkbenchCopy): string {
   return `${copy.animeTag} · ${copy.episodePrefix.replace("{ep}", String(point.episode))}`;
 }
 
-function spotSubtitle(point: Point): string {
-  const parts = [point.city, point.title].filter((part): part is string => typeof part === "string" && part.trim() !== "");
-  return parts.join(" · ");
-}
-
 function PlaceholderPhoto({ point }: Readonly<{ point: Point }>) {
   return (
     <div className="flex size-full flex-col items-center justify-center gap-1 bg-surface-subtle text-ink-secondary">
@@ -99,7 +94,7 @@ function SplitSliderKnob({ pct, setPct, label, dragging, move }: Readonly<{ pct:
 
 function SplitFrameBody({ frameRef, dragging, move, pct, setPct, animeUrl, fieldUrl, point, copy }: Readonly<{ frameRef: React.RefObject<HTMLDivElement | null>; dragging: { current: boolean }; move: (x: number) => void; pct: number; setPct: (n: number) => void; animeUrl: string; fieldUrl: string; point: Point; copy: WorkbenchCopy }>) {
   return (
-    <div ref={frameRef} className="photo-frame relative h-[208px] w-full touch-pan-y rounded-[4px] bg-surface-subtle">
+    <div ref={frameRef} className="photo-frame relative h-[180px] w-full touch-pan-y rounded-[4px] bg-surface-subtle xl:h-[208px]">
       <SplitPhotosLayer animeUrl={animeUrl} fieldUrl={fieldUrl} alt={point.name} pct={pct} />
       <SplitSliderKnob pct={pct} setPct={setPct} label={copy.postcardAriaLabel} dragging={dragging} move={move} />
       <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-[6px] bg-surface px-2 py-0.5 text-caption font-semibold text-ink">{episodeTagText(point, copy)}</span>
@@ -110,9 +105,8 @@ function SplitFrameBody({ frameRef, dragging, move, pct, setPct, animeUrl, field
 
 function SingleReferencePhoto({ animeUrl, point, copy }: Readonly<{ animeUrl: string; point: Point; copy: WorkbenchCopy }>) {
   return (
-    <div className="photo-frame relative h-[208px] w-full rounded-[4px] bg-surface-subtle">
-      {animeUrl !== "" ? <img src={animeUrl} alt={point.name} className="block size-full object-cover" /> : <PlaceholderPhoto point={point} />}
-      <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-[6px] bg-surface px-2 py-0.5 text-caption font-semibold text-ink">{episodeTagText(point, copy)}</span>
+    <div className="photo-frame relative h-[180px] w-full rounded-[4px] bg-surface-subtle xl:h-[208px]">
+      {animeUrl !== "" ? <><img src={animeUrl} alt={point.name} className="block size-full object-cover" /><span className="pointer-events-none absolute left-2.5 top-2.5 rounded-[6px] bg-surface px-2 py-0.5 text-caption font-semibold text-ink">{episodeTagText(point, copy)}</span></> : <PlaceholderPhoto point={point} />}
     </div>
   );
 }
@@ -132,27 +126,27 @@ function HankoStamp({ checkedIn, copy }: Readonly<{ checkedIn: boolean; copy: Wo
 
 function PostcardCloseButton({ label, onClose }: Readonly<{ label: string; onClose: () => void }>) {
   return (
-    <button type="button" onClick={onClose} aria-label={label} className="ui-tap-icon v4-focus-ring absolute right-1 top-1 z-20 grid size-11 place-items-center rounded-full border-0 bg-transparent p-0">
-      <span aria-hidden="true" className="grid size-8 place-items-center rounded-full bg-surface/90 text-body font-semibold text-ink shadow-bar hover:bg-surface">×</span>
+    <button type="button" onClick={onClose} aria-label={label} className="ui-tap-icon v4-focus-ring grid size-11 shrink-0 place-items-center rounded-full border-0 bg-transparent p-0">
+      <span aria-hidden="true" className="grid size-7 place-items-center rounded-full bg-surface-subtle text-caption font-semibold text-ink-secondary hover:bg-fill hover:text-ink">×</span>
     </button>
   );
 }
 
-function PostcardFooter({ point, checkedIn, copy }: Readonly<{ point: Point; checkedIn: boolean; copy: WorkbenchCopy }>) {
-  const subtitle = spotSubtitle(point);
+function PostcardFooter({ point, checkedIn, copy, onClose }: Readonly<{ point: Point; checkedIn: boolean; copy: WorkbenchCopy; onClose: () => void }>) {
+  const note = [point.title, point.episode === undefined ? undefined : copy.episodePrefix.replace("{ep}", String(point.episode))].filter(Boolean).join(" · ");
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="min-w-0"><strong lang="ja" className="block truncate font-display text-lg font-semibold text-ink">{point.name}</strong>{subtitle === "" ? null : <span className="block truncate text-caption text-ink-secondary">{subtitle}</span>}</div>
-      <HankoStamp checkedIn={checkedIn} copy={copy} />
+    <div className="flex items-center justify-between gap-2">
+      <div className="min-w-0 flex-1"><strong lang="ja" className="block truncate font-display text-[1.0625rem] font-semibold leading-snug text-ink">{point.name}</strong>{note === "" ? null : <span className="block truncate text-caption text-ink-secondary">{note}</span>}</div>
+      <HankoStamp checkedIn={checkedIn} copy={copy} /><PostcardCloseButton label={copy.closePostcardLabel} onClose={onClose} />
     </div>
   );
 }
 
 export function SpotPostcardOverlay({ point, fieldPhotoUrl, checkedIn = false, copy, onClose }: SpotPostcardOverlayProps) {
   return (
-    <article data-gallery-postcard="" aria-label={`${copy.postcardAriaLabel}: ${point.name}`} className="pointer-events-auto absolute bottom-5 right-5 z-[var(--z-postcard)] flex w-[min(456px,calc(100%-40px))] flex-col gap-2.5 rounded-[16px] bg-surface p-3.5 text-ink shadow-postcard">
-      <div className="relative"><PostcardPhoto point={point} fieldPhotoUrl={fieldPhotoUrl} copy={copy} /><PostcardCloseButton label={copy.closePostcardLabel} onClose={onClose} /></div>
-      <PostcardFooter point={point} checkedIn={checkedIn} copy={copy} />
+    <article data-gallery-postcard="" aria-label={`${copy.postcardAriaLabel}: ${point.name}`} className="pointer-events-auto absolute bottom-4 right-4 z-[var(--z-postcard)] flex w-[min(392px,calc(100%-32px))] flex-col gap-2.5 rounded-[16px] bg-surface p-3 text-ink shadow-postcard xl:bottom-5 xl:right-5 xl:w-[448px]">
+      <PostcardPhoto point={point} fieldPhotoUrl={fieldPhotoUrl} copy={copy} />
+      <PostcardFooter point={point} checkedIn={checkedIn} copy={copy} onClose={onClose} />
     </article>
   );
 }
