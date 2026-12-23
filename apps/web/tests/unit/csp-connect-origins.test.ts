@@ -108,7 +108,7 @@ describe("a runtime config the policy must neither widen nor break on", () => {
 
   it("still serves a policy when the runtime config binding is unusable", async () => {
     vi.stubGlobal("__env__", { RUNTIME_CONFIG: "{ not json" });
-    expect(await connectSources()).toEqual(["'self'", "https://cloudflareinsights.com", "https://tiles.openfreemap.org"]);
+    expect(await connectSources()).toEqual(["'self'", "https://cloudflareinsights.com"]);
   });
 
   it("turns a deployment URL into an origin, and a junk one into nothing", () => {

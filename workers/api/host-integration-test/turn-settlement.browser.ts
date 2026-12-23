@@ -128,8 +128,16 @@ void test("the directory handoff's immediate swap succeeds with zero intervening
   await expect(page.getByText("宇治橋").first()).toBeVisible({ timeout: 45_000 });
   assert.equal(traffic.chatPosts.length, 0);
 
+  /* The compact Act 2 rows keep swap candidates inside a closed-by-default
+   * drawer: open the first stop's toggle, then click the visible candidate
+   * chip inside the draft pane (the map's hidden nav list is never the target). */
+  const draft = page.locator("#workbench-pane-draft");
+  const firstRow = draft.locator("li").filter({ hasText: "宇治橋" }).first();
+  await firstRow.locator("button[aria-expanded]").click();
+  const swapChip = draft.getByRole("button", { name: /宇治上神社/ }).first();
+  await expect(swapChip).toBeVisible({ timeout: 15_000 });
   const swap = page.waitForResponse((response) => response.url().endsWith("/v1/v2/itinerary/swap") && response.status() === 200);
-  await page.getByRole("button", { name: /宇治上神社/ }).first().click();
+  await swapChip.click();
   const swapResponse = await swap;
   /* HTTP 200 is not the proof — the v2 swap door answers 200 for a typed
    * ROLLBACK too (the pre-r9 bug this case guards). The body must carry the

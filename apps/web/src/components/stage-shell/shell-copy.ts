@@ -19,6 +19,7 @@ export const SHELL_COPY = {
   railLabel: { ja: "折りたたみナビゲーション", zh: "收起的导航栏", en: "Collapsed navigation" },
   navChat: { ja: "AI巡礼相談", zh: "AI 巡礼咨询", en: "Pilgrimage chat" },
   navRoutes: { ja: "マイしおり", zh: "我的行程", en: "My routes" },
+  routesBack: { ja: "旅のしおり", zh: "旅行行程", en: "Trip itinerary" },
   navWorks: { ja: "作品・聖地名鑑", zh: "作品与圣地图鉴", en: "Works & spots" },
   newChat: { ja: "新しい巡礼を相談", zh: "开始新的巡礼咨询", en: "Start a new pilgrimage chat" },
   newChatShort: { ja: "新規", zh: "新建", en: "New" },

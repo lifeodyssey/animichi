@@ -13,20 +13,27 @@ export const MOCK_CONVERSATION_ID = "s-uji";
 export const MOCK_AUTH_STORAGE_KEY = "animichi.mock-auth";
 
 const IMG = "/images";
-const UJI = `${IMG}/uji`;
+/* Every committed dev-mock Uji URL resolves to the real shipped Uji route
+ * asset; the `?shot=` tag lets the showcase capture proxy substitute the
+ * richer artboard JPEGs without committing any binary to the repo. */
+const UJI = `${IMG}/landing/route-uji.webp`;
+
+function ujiShot(shot: string): string {
+  return `${UJI}?shot=${shot}`;
+}
 
 /** Dev-mock field (reality) photos keyed by Point id — the walk compare and
  * the Act 2 postcard split-curtain read this only in dev-mock mode. */
 export const MOCK_FIELD_PHOTO_URLS: Readonly<Record<string, string>> = {
-  "uji-bridge": `${UJI}/uji-bridge-reality.jpg`,
+  "uji-bridge": ujiShot("bridge-reality"),
 };
 
 const UJI_SHOTS: Readonly<Record<string, string>> = {
-  "uji-bridge": `${UJI}/uji-bridge.jpg`,
-  "uji-keihan": `${UJI}/uji-station.jpg`,
-  "uji-shrine": `${UJI}/uji-agata-shrine.jpg`,
-  "uji-daikichiyama": `${UJI}/uji-daikichiyama.jpg`,
-  "uji-byodoin": `${UJI}/r3-sora.jpg`,
+  "uji-bridge": ujiShot("bridge"),
+  "uji-keihan": ujiShot("station"),
+  "uji-shrine": ujiShot("shrine"),
+  "uji-daikichiyama": ujiShot("daikichiyama"),
+  "uji-byodoin": ujiShot("byodoin"),
 };
 
 /** A coherent offline dataset across four anime pilgrimage cities. */

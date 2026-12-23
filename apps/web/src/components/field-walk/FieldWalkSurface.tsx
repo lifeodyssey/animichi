@@ -61,13 +61,15 @@ function ProximityBadge({ geo, cluster, locale }: Readonly<{ geo: WalkGeo; clust
   return <Badge tone={withinArrival(distance) ? "positive" : "neutral"}>{text}</Badge>;
 }
 
+function ReadyHint({ locale }: Readonly<{ locale: WalkLocale }>) {
+  return <span className="inline-flex min-w-0 items-center gap-1.5 text-caption font-semibold text-positive"><span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-positive" /><span className="truncate">{walkCopy("offlineReadyHint", locale)}</span></span>;
+}
+
 function StatusStrip({ walk, cluster, locale, offlineQueued, queueLabel }: Readonly<{ walk: WalkSurfaceState; cluster: PointClusterView | undefined; locale: WalkLocale; offlineQueued: boolean; queueLabel: string }>) {
   return (
-    <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-      <ConnectivityPill connectivity={walk.connectivity} locale={locale} />
-      <ProximityBadge geo={walk.geo} cluster={cluster} locale={locale} />
-      <span className="inline-flex items-center gap-1.5 text-caption font-semibold text-positive"><span aria-hidden="true" className="size-2 rounded-full bg-positive" />{walkCopy("offlineReadyHint", locale)}</span>
-      {offlineQueued ? <Badge tone="warning">{queueLabel}</Badge> : null}
+    <div data-walk-status="" className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap">
+      <ConnectivityPill connectivity={walk.connectivity} locale={locale} /><ProximityBadge geo={walk.geo} cluster={cluster} locale={locale} />
+      {offlineQueued ? <span className="sr-only">{queueLabel}</span> : <ReadyHint locale={locale} />}
     </div>
   );
 }
@@ -106,24 +108,24 @@ function HankoBox({ checkedIn, label }: Readonly<{ checkedIn: boolean; label: st
 }
 
 function ShootingGuide({ text }: Readonly<{ text: string }>) {
-  return <p className="m-0 mt-3 max-w-[34rem] border-t-[length:var(--hairline)] border-separator pt-3 text-base leading-[1.6] text-ink">{text}</p>;
+  return <p className="m-0 mt-3 max-w-[34rem] border-t-[length:var(--hairline)] border-separator pt-3 text-base leading-[1.6] text-ink max-[359px]:mt-2 max-[359px]:pt-2 max-[359px]:text-sm">{text}</p>;
 }
 
 function ArrivePrimary({ point, handler, label, arriveLabel }: Readonly<{ point: Point; handler: (pointId: string) => void; label: string; arriveLabel: string }>) {
   return (
-    <button type="button" aria-label={label} onClick={() => { handler(point.id); }} className="ui-tap v4-focus-ring inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] border-0 bg-positive px-3 text-caption font-semibold text-on-positive transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none">
+    <button type="button" aria-label={label} onClick={() => { handler(point.id); }} data-walk-arrive="ready" className="ui-tap v4-focus-ring inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] border-0 bg-positive px-3 text-caption font-semibold text-on-positive transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none max-[359px]:min-w-[132px]">
       <span aria-hidden="true">✓</span><span>{arriveLabel}</span>
     </button>
   );
 }
 
 function ArriveDone({ text }: Readonly<{ text: string }>) {
-  return <span className="inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] bg-positive px-3 text-caption font-semibold text-on-positive"><span aria-hidden="true">✓</span>{text}</span>;
+  return <span data-walk-arrive="done" className="inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] bg-positive px-3 text-caption font-semibold text-on-positive max-[359px]:min-w-[132px]"><span aria-hidden="true">✓</span>{text}</span>;
 }
 
 function NextStopButton({ next, onSelect }: Readonly<{ next: PointClusterView; onSelect: (pointId: string) => void }>) {
   return (
-    <button type="button" onClick={() => { onSelect(next.anchorPoint.id); }} className="ui-tap v4-focus-ring inline-flex h-11 min-w-[120px] flex-1 items-center justify-center gap-1.5 rounded-[11px] border border-hairline bg-surface-subtle px-3 text-caption font-semibold text-ink hover:bg-fill">
+    <button type="button" onClick={() => { onSelect(next.anchorPoint.id); }} className="ui-tap v4-focus-ring inline-flex h-11 min-w-[120px] flex-1 items-center justify-center gap-1.5 rounded-[11px] border border-hairline bg-surface-subtle px-3 text-caption font-semibold text-ink hover:bg-fill max-[359px]:min-w-[92px] max-[359px]:px-2">
       <span lang="ja" className="max-w-24 truncate">{next.anchorPoint.name}</span><span aria-hidden="true">→</span>
     </button>
   );
@@ -144,7 +146,7 @@ function ShareButton({ sharing, label, shareLabel, onShare }: Readonly<{ sharing
 
 function ArrivalRow({ point, checkedIn, labels, arriveLabel, arrivedLabel, onCheckIn, nextCluster, onSelectStop }: Readonly<{ point: Point; checkedIn: boolean; labels: PointPostcardCompareLabels; arriveLabel: string; arrivedLabel: string; onCheckIn: (pointId: string) => void; nextCluster: PointClusterView | undefined; onSelectStop: (pointId: string) => void }>) {
   const primary = checkedIn ? <ArriveDone text={arrivedLabel} /> : <ArrivePrimary point={point} handler={onCheckIn} label={labels.checkInLabel} arriveLabel={arriveLabel} />;
-  return <div className="flex flex-wrap items-center gap-2.5">{primary}{nextCluster === undefined ? null : <NextStopButton next={nextCluster} onSelect={onSelectStop} />}</div>;
+  return <div className="flex flex-wrap items-center gap-2.5 max-[359px]:gap-2">{primary}{nextCluster === undefined ? null : <NextStopButton next={nextCluster} onSelect={onSelectStop} />}</div>;
 }
 
 function UtilityRow({ locale, labels, sharing, inputRef, hasPhoto, onShare, pointId }: Readonly<{ locale: WalkLocale; labels: PointPostcardCompareLabels; sharing: boolean; inputRef: RefObject<HTMLInputElement | null>; hasPhoto: boolean; onShare: (pointId: string) => void; pointId: string }>) {
@@ -210,14 +212,14 @@ function FieldSheetActions({ cluster, view, walk, locale, handlers, photoInputRe
   const point = cluster.anchorPoint;
   const arrival = { point, checkedIn, labels, arriveLabel: walkCopy("arriveLabel", locale), arrivedLabel: walkCopy("arrivedLabel", locale), onCheckIn: handlers.onCheckIn, nextCluster: nextClusterOf(view, cluster), onSelectStop: handlers.onSelectStop };
   const utility = { locale, labels, sharing: walk.sharing, inputRef: photoInputRef, hasPhoto: walk.fieldPhotoUrls[point.id] !== undefined, onShare: handlers.onShare, pointId: point.id };
-  return <div data-walk-actions="" className="flex flex-col gap-2.5"><ArrivalRow {...arrival} /><UtilityRow {...utility} /><StopSwitcher view={view} walk={walk} handlers={handlers} locale={locale} /></div>;
+  return <div data-walk-actions="" className="flex flex-col gap-2.5 max-[359px]:gap-2"><ArrivalRow {...arrival} /><UtilityRow {...utility} /><StopSwitcher view={view} walk={walk} handlers={handlers} locale={locale} /></div>;
 }
 
 function FieldSheet(props: SheetProps) {
   const stamp = pointStamp(props.cluster.anchorPoint.id, props.walk.checkIns);
   const checkedIn = stamp !== "none";
   return (
-    <section className="relative flex min-h-0 flex-1 flex-col justify-between gap-4 overflow-y-auto px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4">
+    <section className="relative flex min-h-0 flex-1 flex-col justify-between gap-4 overflow-y-auto px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 max-[359px]:gap-2 max-[359px]:px-3.5 max-[359px]:pb-[max(10px,env(safe-area-inset-bottom))] max-[359px]:pt-2.5">
       <FieldSheetTop {...props} checkedIn={checkedIn} /><FieldSheetActions {...props} checkedIn={checkedIn} />
     </section>
   );

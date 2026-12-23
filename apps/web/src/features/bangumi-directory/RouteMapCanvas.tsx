@@ -25,7 +25,7 @@ async function loadSurface(): Promise<MapSurfacePort> {
 }
 
 function paddingFor(width: number): MapPadding {
-  return width >= 1024 ? { top: 48, left: 28, right: 420, bottom: 28 } : { top: 18, left: 18, right: 18, bottom: 18 };
+  return width >= 1024 ? { top: 48, left: 28, right: 420, bottom: 28 } : { top: 10, left: 10, right: 10, bottom: 10 };
 }
 
 function boundsFor(points: readonly Point[]): MapBoundsTarget {
@@ -33,8 +33,8 @@ function boundsFor(points: readonly Point[]): MapBoundsTarget {
   const lngs = points.map((point) => point.longitude);
   const centerLat = (Math.min(...lats) + Math.max(...lats)) / 2;
   const centerLng = (Math.min(...lngs) + Math.max(...lngs)) / 2;
-  const halfLat = Math.max((Math.max(...lats) - Math.min(...lats)) * 0.7, 0.0012);
-  const halfLng = Math.max((Math.max(...lngs) - Math.min(...lngs)) * 0.7, 0.0016);
+  const halfLat = Math.max((Math.max(...lats) - Math.min(...lats)) * 0.53, 0.0012);
+  const halfLng = Math.max((Math.max(...lngs) - Math.min(...lngs)) * 0.53, 0.0016);
   return { west: centerLng - halfLng, south: centerLat - halfLat, east: centerLng + halfLng, north: centerLat + halfLat };
 }
 

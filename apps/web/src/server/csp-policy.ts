@@ -32,9 +32,8 @@ const CF_INSIGHTS_SCRIPT_ORIGIN = "https://static.cloudflareinsights.com";
 /** Where that beacon POSTs its measurements to. */
 const CF_INSIGHTS_CONNECT_ORIGIN = "https://cloudflareinsights.com";
 
-/** The keyless public vector basemap the map falls back to when the
- * self-hosted tile archive is unavailable (OpenFreeMap Liberty). */
-const MAP_TILE_ORIGIN = "https://tiles.openfreemap.org";
+/** Dev-mock showcase basemap origin; production never names it. */
+const DEV_MOCK_TILE_ORIGIN = "https://tiles.openfreemap.org";
 
 /** Base64url without padding, the alphabet CSP's `nonce-source` accepts. */
 function toBase64Url(bytes: Uint8Array): string {
@@ -59,12 +58,16 @@ function scriptSrc(nonce: string): string {
 }
 
 /** One directive per entry, in the order the header lists them. */
-function directives(nonce: string, connect: readonly string[]): readonly (readonly [string, string])[] {
-  return [...documentSources(nonce), ...connectionSources(connect), ...RESTRICTIONS];
+function directives(nonce: string, connect: readonly string[], tileOrigin: string | undefined): readonly (readonly [string, string])[] {
+  return [...documentSources(nonce, tileOrigin), ...connectionSources(connect, tileOrigin), ...RESTRICTIONS];
+}
+
+function imageSources(tileOrigin: string | undefined): string {
+  return tileOrigin === undefined ? "'self' data: blob:" : `'self' data: blob: ${tileOrigin}`;
 }
 
 /** Sources every rendered document needs, from its own origin or a nonce. */
-function documentSources(nonce: string): readonly (readonly [string, string])[] {
+function documentSources(nonce: string, tileOrigin: string | undefined): readonly (readonly [string, string])[] {
   return [
     ["default-src", "'self'"],
     ["script-src", scriptSrc(nonce)],
@@ -76,15 +79,16 @@ function documentSources(nonce: string): readonly (readonly [string, string])[] 
     // failure mode that gets a CSP reverted. Inline style cannot execute
     // script, so it costs nothing against T11.
     ["style-src", "'self' 'unsafe-inline'"],
-    ["img-src", `'self' data: blob: ${MAP_TILE_ORIGIN}`],
+    ["img-src", imageSources(tileOrigin)],
     ["font-src", "'self'"],
   ];
 }
 
 /** Where the page may reach, beyond its own origin. */
-function connectionSources(connect: readonly string[]): readonly (readonly [string, string])[] {
+function connectionSources(connect: readonly string[], tileOrigin: string | undefined): readonly (readonly [string, string])[] {
+  const tile = tileOrigin === undefined ? [] : [tileOrigin];
   return [
-    ["connect-src", ["'self'", CF_INSIGHTS_CONNECT_ORIGIN, MAP_TILE_ORIGIN, ...connect].join(" ")],
+    ["connect-src", ["'self'", CF_INSIGHTS_CONNECT_ORIGIN, ...tile, ...connect].join(" ")],
     ["frame-src", TURNSTILE_ORIGIN],
     // MapLibre runs its workers from blob URLs.
     ["worker-src", "'self' blob:"],
@@ -100,9 +104,12 @@ const RESTRICTIONS: readonly (readonly [string, string])[] = [
   ["manifest-src", "'self'"],
 ];
 
-/** The header value for one response: every directive, in one string. */
-export function contentSecurityPolicy(nonce: string, connect: readonly string[]): string {
-  return directives(nonce, connect).map(([name, value]) => `${name} ${value}`).join("; ");
+/** The header value for one response: every directive, in one string. The
+ * OpenFreeMap dev-mock basemap origin is admitted only when the dev-mock flag
+ * is on; production stays strictly self-hosted pmtiles. */
+export function contentSecurityPolicy(nonce: string, connect: readonly string[], devMock = false): string {
+  const tileOrigin = devMock ? DEV_MOCK_TILE_ORIGIN : undefined;
+  return directives(nonce, connect, tileOrigin).map(([name, value]) => `${name} ${value}`).join("; ");
 }
 
 /**

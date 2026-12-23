@@ -92,9 +92,13 @@ function sumMinutes(stops: readonly TimetableStop[], read: (leg: TimetableLeg) =
 
 /** Project the wire itinerary plus its owning route into the immutable
  * timetable view model. Stop order is the itinerary's walking order. */
-function projectStops(itinerary: Itinerary): readonly TimetableStop[] {
+function projectStops(itinerary: Itinerary, visitedPointIds: readonly string[]): readonly TimetableStop[] {
   const legs = legsByArrivalStop(itinerary.timed_itinerary.stops, itinerary.timed_itinerary.legs);
-  return itinerary.timed_itinerary.stops.map((stop, index) => toStop(stop, index, legs, itinerary.ordered_points));
+  const visited = new Set(visitedPointIds);
+  return itinerary.timed_itinerary.stops.map((stop, index) => {
+    const projected = toStop(stop, index, legs, itinerary.ordered_points);
+    return visited.has(stop.cluster_id) ? { ...projected, visited: true } : projected;
+  });
 }
 
 function totalDwellOf(stops: readonly TimetableStop[]): number {
@@ -109,11 +113,10 @@ function timetableTotals(stops: readonly TimetableStop[]): Pick<SavedRouteTimeta
   };
 }
 
-export function projectTimetable(
-  route: { readonly id: string; readonly title: string; readonly status: "draft" | "saved" | "completed" },
-  itinerary: Itinerary,
-): SavedRouteTimetableData {
-  const stops = projectStops(itinerary);
+type TimetableRoute = Readonly<{ id: string; title: string; status: "draft" | "saved" | "completed" }>;
+
+export function projectTimetable(route: TimetableRoute, itinerary: Itinerary, visitedPointIds: readonly string[] = []): SavedRouteTimetableData {
+  const stops = projectStops(itinerary, visitedPointIds);
   const first = itinerary.ordered_points[0];
   const identity = { routeId: route.id, title: route.title, status: route.status };
   const visuals = { bangumiId: first?.bangumi_id, coverPhotoUrl: optionalText(first?.screenshot_url) };

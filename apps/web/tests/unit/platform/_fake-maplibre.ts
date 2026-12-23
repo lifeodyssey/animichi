@@ -13,7 +13,9 @@ export interface FakeMapRecord {
   readonly sources: Map<string, FakeSource>;
   readonly layers: Map<string, unknown>;
   readonly flyToCalls: unknown[];
-  readonly fitBoundsCalls: unknown[];
+  readonly fitBoundsCalls: { readonly bounds: unknown; readonly options: unknown }[];
+  resizeCalls: number;
+  zoom: number;
   removed: number;
   emit(type: string): void;
 }
@@ -26,7 +28,9 @@ class FakeMap implements FakeMapRecord {
   readonly sources = new Map<string, FakeSource>();
   readonly layers = new Map<string, unknown>();
   readonly flyToCalls: unknown[] = [];
-  readonly fitBoundsCalls: unknown[] = [];
+  readonly fitBoundsCalls: { readonly bounds: unknown; readonly options: unknown }[] = [];
+  resizeCalls = 0;
+  zoom = 0;
   removed = 0;
   private readonly listeners = new Map<string, Listener[]>();
 
@@ -82,14 +86,31 @@ class FakeMap implements FakeMapRecord {
     this.flyToCalls.push(options);
   }
 
-  fitBounds(bounds: unknown): void {
-    this.fitBoundsCalls.push(bounds);
+  fitBounds(bounds: unknown, options?: unknown): void {
+    this.fitBoundsCalls.push({ bounds, options });
+  }
+
+  resize(): void {
+    this.resizeCalls += 1;
+  }
+
+  getZoom(): number {
+    return this.zoom;
   }
 }
 
-export const maplibreModule = { Map: FakeMap };
+class FakeMarker {
+  readonly element: HTMLElement;
+  constructor(options: { element: HTMLElement }) { this.element = options.element; }
+  setLngLat(): this { return this; }
+  addTo(): this { document.body.appendChild(this.element); return this; }
+  remove(): void { this.element.remove(); }
+}
+
+export const maplibreModule = { Map: FakeMap, Marker: FakeMarker };
 
 export function resetFakeMaps(): void {
   fakeMapState.instances.length = 0;
   fakeMapState.throwOnConstruct = false;
+  for (const marker of document.querySelectorAll("[data-map-pin]")) marker.remove();
 }

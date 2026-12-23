@@ -130,7 +130,7 @@ function DraftTray({ copy, draftCount, disabled, onSaveDraft }: Readonly<{ copy:
   return (
     <div className="flex items-center justify-between gap-2 border-b-[length:var(--hairline)] border-separator px-3 py-1.5">
       <span className="min-w-0 truncate text-caption font-semibold tabular-nums text-positive">✓ {status}</span>
-      <button type="button" disabled={disabled} onClick={onSaveDraft} className="ui-tap v4-focus-ring relative -my-1.5 inline-flex h-11 shrink-0 items-center rounded-[11px] px-0.5"><span className="inline-flex h-8 items-center rounded-[8px] bg-surface-subtle px-3 text-caption font-semibold text-ink hover:bg-fill">{copy.saveDraftShort}</span></button>
+      <button type="button" disabled={disabled} onClick={onSaveDraft} className="ui-tap v4-focus-ring relative -my-1.5 inline-flex h-11 shrink-0 items-center rounded-[11px] px-0.5"><span className="inline-flex h-8 items-center rounded-[8px] bg-inari px-3 text-caption font-semibold text-on-inari transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] hover:bg-inari-pressed motion-reduce:transition-none">{copy.saveDraftShort}</span></button>
     </div>
   );
 }

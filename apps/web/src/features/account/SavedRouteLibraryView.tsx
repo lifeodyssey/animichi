@@ -153,7 +153,7 @@ function LibraryBody({ state, copy, locale, walkEnabled, resumeDraftEnabled }: R
 function LibraryHead({ copy }: Readonly<{ copy: Copy }>) {
   return (
     <header className="flex items-center justify-between gap-3">
-      <h1 id="saved-routes-heading" className="m-0 font-display text-[1.5rem] font-semibold leading-tight text-ink">{copy.routesTitle}</h1>
+      <h1 id="saved-routes-heading" className="sr-only m-0 font-display text-[1.5rem] font-semibold leading-tight text-ink md:not-sr-only">{copy.routesTitle}</h1>
       <Link to="/chat" className={cn(ACTION, "h-11", QUIET_CTA)}>{copy.newRouteCta}</Link>
     </header>
   );

@@ -137,7 +137,7 @@ function SearchRow({ copy, query, onQueryChange }: Readonly<{ copy: DirectoryCop
 function CatalogHeader({ copy }: Readonly<{ copy: DirectoryCopy }>) {
   return (
     <header className="flex flex-col gap-1">
-      <h1 className="m-0 font-display text-[1.5rem] font-semibold leading-tight text-ink">{copy.catalogTitle}</h1>
+      <h1 className="sr-only m-0 font-display text-[1.5rem] font-semibold leading-tight text-ink md:not-sr-only">{copy.catalogTitle}</h1>
       <p className="m-0 text-caption text-ink-secondary">{copy.catalogSubtitle}</p>
     </header>
   );

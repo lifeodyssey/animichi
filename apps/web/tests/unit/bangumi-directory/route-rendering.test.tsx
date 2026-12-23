@@ -63,7 +63,7 @@ describe("/routes/$routeId through the router", () => {
     const router = getRouter();
     await router.navigate({ to: "/routes/$routeId", params: { routeId: savedRoute.id } });
     render(<RouterProvider router={router} />);
-    expect(await screen.findByText(savedRoute.title)).toBeTruthy();
+    expect((await screen.findAllByText(savedRoute.title)).length).toBeGreaterThan(0);
   });
 
   it("a visitor with no session meets the wall inside the route component", async () => {

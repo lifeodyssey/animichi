@@ -11,6 +11,7 @@
  */
 
 import { useEffect, useMemo, useRef } from "react";
+import { SchematicCartography } from "../../components/ui/SchematicCartography";
 import { StateNotice } from "../../components/ui/StateNotice";
 import { MAP_ATTRIBUTION } from "../../lib/map/map-style";
 import { cn } from "../../lib/utils";
@@ -150,10 +151,10 @@ function cleanupMapArm(mapSurface: MapSurfacePort, arm: { disposed: boolean; res
 /* Points sync + the one initial bounds fit: the fit happens exactly once
  * per mount, on the first sync that carries points; an explicit selection
  * focus after that is the visitor's own command and always wins. */
-function useMapSync(mapSurface: MapSurfacePort | undefined, pointsSignature: string, firstSymbolId: string | undefined, refs: MapRefs, bookkeeping: { current: MountBookkeeping }): void {
+function useMapSync(mapSurface: MapSurfacePort | undefined, pointsSignature: string, selectedPointId: string | undefined, firstSymbolId: string | undefined, refs: MapRefs, bookkeeping: { current: MountBookkeeping }): void {
   useEffect(() => {
     syncMapPoints(mapSurface, firstSymbolId, refs, bookkeeping);
-  }, [mapSurface, pointsSignature, firstSymbolId, refs, bookkeeping]);
+  }, [mapSurface, pointsSignature, selectedPointId, firstSymbolId, refs, bookkeeping]);
 }
 
 /* An unknown or stale selection is NO selection for positioning: only a
@@ -256,72 +257,7 @@ function useMapWiring(props: PointMapCanvasProps, points: readonly Point[], canv
   const postcardOpenRef = useLatestRef(props.postcardOpen === true);
   const refs = useMemo<MapRefs>(() => ({ pointsRef, firstSymbolIdRef, selectedPointIdRef, canvasRef, postcardOpenRef }), [pointsRef, firstSymbolIdRef, selectedPointIdRef, canvasRef, postcardOpenRef]);
   useMapMount(canvasRef, props.mapSurface, bookkeeping, genRef, pointsRef, firstSymbolIdRef, selectedPointIdRef, postcardOpenRef);
-  useMapSync(props.mapSurface, signatureOf(points), props.firstSymbolId, refs, bookkeeping); useSelectionFocus(props.mapSurface, props.selectedPointId, signatureOf(points), refs, bookkeeping);
-}
-
-function schematicRoutePath(markers: readonly SchematicMarkerView[]): string {
-  if (markers.length < 2) return "";
-  return markers.map((marker, index) => `${index === 0 ? "M" : "L"} ${String(Math.round(marker.x * 1000))} ${String(Math.round(marker.y * 600))}`).join(" ");
-}
-
-function MapLabel({ x, y, children }: Readonly<{ x: number; y: number; children: string }>) {
-  return <text x={x} y={y} className="fill-ink text-[13px] font-bold" style={{ paintOrder: "stroke fill", stroke: "rgba(255,255,255,0.88)", strokeWidth: 3, strokeLinejoin: "round" }}>{children}</text>;
-}
-
-function SchematicGround() {
-  return (
-    <>
-      <rect width="1000" height="600" fill="var(--color-surface-subtle)" />
-      <path d="M 720 24 Q 930 40 996 180 L 956 316 Q 812 264 706 322 Z" fill="var(--color-positive-soft)" />
-      <path d="M 24 368 Q 176 300 322 372 L 292 512 Q 154 478 6 520 Z" fill="var(--color-positive-soft)" />
-    </>
-  );
-}
-
-function SchematicWater() {
-  return (
-    <>
-      <path d="M -20 90 Q 238 190 454 304 T 1020 512" fill="none" stroke="var(--color-info-soft)" strokeWidth="78" strokeLinecap="round" />
-      <path d="M -20 90 Q 238 190 454 304 T 1020 512" fill="none" stroke="var(--color-info)" strokeOpacity="0.22" strokeWidth="46" strokeLinecap="round" />
-      <path d="M 382 0 Q 468 110 590 164 T 832 300" fill="none" stroke="var(--color-info-soft)" strokeWidth="26" />
-    </>
-  );
-}
-
-function SchematicStreets() {
-  return (
-    <>
-      <path d="M 140 0 L 286 600 M 620 0 L 748 600 M 0 198 L 1000 172 M 0 468 L 1000 426 M 0 322 L 1000 348" fill="none" stroke="var(--color-surface)" strokeWidth="9" strokeLinecap="round" />
-      <path d="M 48 280 L 360 88 L 560 180 M 512 452 L 808 372 L 990 210" fill="none" stroke="var(--color-surface)" strokeWidth="6" strokeLinecap="round" />
-      <path d="M 0 198 L 1000 172" fill="none" stroke="var(--color-warning-soft)" strokeWidth="10" strokeLinecap="round" />
-      <path d="M 140 0 L 286 600" fill="none" stroke="var(--color-warning-soft)" strokeWidth="8" strokeLinecap="round" />
-    </>
-  );
-}
-
-function SchematicRail() {
-  return (
-    <>
-      <path d="M 84 0 L 210 600" fill="none" stroke="var(--color-text-secondary)" strokeOpacity="0.5" strokeWidth="3.5" strokeDasharray="11 7" />
-      <path d="M 876 0 Q 792 246 690 600" fill="none" stroke="var(--color-text-secondary)" strokeOpacity="0.45" strokeWidth="3.5" strokeDasharray="11 7" />
-      <circle cx="218" cy="286" r="7" fill="var(--color-surface)" stroke="var(--color-text-secondary)" strokeWidth="2.5" />
-      <circle cx="782" cy="330" r="7" fill="var(--color-surface)" stroke="var(--color-text-secondary)" strokeWidth="2.5" />
-    </>
-  );
-}
-
-function SchematicLabels() {
-  return <><MapLabel x={486} y={322}>宇治川</MapLabel><MapLabel x={228} y={264}>京阪宇治線</MapLabel><MapLabel x={706} y={292}>JR奈良線</MapLabel><MapLabel x={112} y={132}>宇治市役所</MapLabel><MapLabel x={706} y={148}>大吉山</MapLabel><MapLabel x={310} y={170}>宇治駅</MapLabel></>;
-}
-
-function SchematicCartography({ markers }: Readonly<{ markers: readonly SchematicMarkerView[] }>) {
-  const route = schematicRoutePath(markers);
-  return (
-    <svg aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none" className="absolute inset-0 size-full">
-      <SchematicGround /><SchematicWater /><SchematicStreets /><SchematicRail /><SchematicLabels />
-      {route === "" ? null : <path d={route} fill="none" stroke="var(--color-accent)" strokeWidth="5" strokeDasharray="12 8" strokeLinecap="round" />}
-    </svg>
-  );
+  useMapSync(props.mapSurface, signatureOf(points), props.selectedPointId, props.firstSymbolId, refs, bookkeeping); useSelectionFocus(props.mapSurface, props.selectedPointId, signatureOf(points), refs, bookkeeping);
 }
 
 function SchematicPreview({ points, selectedPointId, postcardOpen }: Readonly<{ points: readonly Point[]; selectedPointId: string | undefined; postcardOpen: boolean }>) {

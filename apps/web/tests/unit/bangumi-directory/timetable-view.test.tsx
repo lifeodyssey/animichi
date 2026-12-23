@@ -147,3 +147,22 @@ describe("SavedRouteTimetableView — remaining branches", () => {
     expect(container.textContent).toContain("7");
   });
 });
+
+describe("SavedRouteTimetableView — visited stamps and share card honesty", () => {
+  it("marks visited stops and the first unvisited stop as next", () => {
+    const partial = data({
+      stops: data().stops.map((stop, index) => (index === 0 ? { ...stop, visited: true } : stop)),
+    });
+    render(<SavedRouteTimetableView {...baseProps()} data={partial} />);
+    expect(screen.getAllByText(copy.statusVisited).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(copy.statusNext).length).toBeGreaterThan(0);
+  });
+
+  it("withholds the 巡礼済 hanko until a stop is visited or the route is completed", () => {
+    const { rerender } = render(<SavedRouteTimetableView {...baseProps()} data={data({ stops: data().stops.map((stop) => ({ ...stop, visited: undefined })) })} />);
+    expect(screen.queryByText(copy.shareCardHanko, { selector: "span" })).toBeNull();
+    const visited = data({ stops: data().stops.map((stop, index) => (index === 0 ? { ...stop, visited: true } : stop)) });
+    rerender(<SavedRouteTimetableView {...baseProps()} data={visited} />);
+    expect(screen.getAllByText(copy.shareCardHanko).length).toBeGreaterThan(0);
+  });
+});

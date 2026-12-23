@@ -94,6 +94,13 @@ describe("the hollow-centre top bar", () => {
     expect(within(screen.getByRole("banner")).getByText(copy.navWorks)).toBeTruthy();
   });
 
+  it("offers a back-to-itinerary affordance on a route detail top bar", () => {
+    renderAt("/routes/11111111-1111-4111-8111-111111111111");
+    const bar = within(screen.getByRole("banner"));
+    const back = bar.getByRole("link", { name: copy.routesBack });
+    expect(back.getAttribute("href")).toBe("/routes");
+  });
+
   it("offers the menu and a new pilgrimage, both labelled", () => {
     renderAt("/routes");
     const bar = within(screen.getByRole("banner"));

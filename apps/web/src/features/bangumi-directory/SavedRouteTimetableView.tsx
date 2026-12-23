@@ -14,6 +14,8 @@
 
 import type { ReactNode } from "react";
 import { Badge, StateNotice } from "../../components/ui/index";
+import { SchematicCartography } from "../../components/ui/SchematicCartography";
+import "./directory.css";
 import { cn } from "../../lib/utils";
 import { HueAccent, hueStyle } from "./HueAccent";
 import { minutesText } from "./copy";
@@ -79,9 +81,18 @@ function stopClockText(stop: TimetableStop): string {
   return stop.arrive ?? "--:--";
 }
 
+function firstUnvisitedIndex(data: SavedRouteTimetableData): number {
+  return data.stops.findIndex((stop) => stop.visited !== true);
+}
+
 function statusOfStop(stop: TimetableStop, index: number, data: SavedRouteTimetableData): "visited" | "next" | "planned" {
-  if (data.status === "completed") return "visited";
-  return index === 0 && data.status !== "draft" ? "next" : "planned";
+  if (data.status === "completed" || stop.visited === true) return "visited";
+  if (data.status === "draft") return "planned";
+  return index === firstUnvisitedIndex(data) ? "next" : "planned";
+}
+
+function hasVisitedStop(data: SavedRouteTimetableData): boolean {
+  return data.status === "completed" || data.stops.some((stop) => stop.visited === true);
 }
 
 function statusTextOf(status: "visited" | "next" | "planned", copy: DirectoryCopy): string {
@@ -262,10 +273,11 @@ function ShareDateLine({ data, copy }: Readonly<{ data: SavedRouteTimetableData;
 }
 
 function ShareHead({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  const visited = hasVisitedStop(data);
   return (
     <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0"><h2 className="m-0 font-display text-lg font-semibold leading-snug text-ink">{`${data.title} · ${copy.shareCardHanko}`}</h2><ShareDateLine data={data} copy={copy} /></div>
-      <ShareHanko copy={copy} />
+      <div className="min-w-0"><h2 className="m-0 text-balance break-keep font-display text-lg font-semibold leading-snug text-ink">{data.title}</h2><ShareDateLine data={data} copy={copy} /></div>
+      {visited ? <ShareHanko copy={copy} /> : null}
     </div>
   );
 }
@@ -296,28 +308,36 @@ function ShareCardPreview(props: SavedRouteTimetableViewProps) {
   );
 }
 
-function StaticMapSvg() {
+const STATIC_ROUTE_MARKERS = [
+  { x: 0.18, y: 0.72, label: "1" },
+  { x: 0.58, y: 0.48, label: "2" },
+  { x: 0.86, y: 0.28, label: "3" },
+] as const;
+
+function StaticRoutePin({ marker, active }: Readonly<{ marker: (typeof STATIC_ROUTE_MARKERS)[number]; active: boolean }>) {
   return (
-    <svg viewBox="0 0 800 600" preserveAspectRatio="none" className="size-full">
-      <rect width="800" height="600" fill="var(--color-surface-subtle)" />
-      <path d="M -20 140 Q 220 210 430 320 T 820 520" fill="none" stroke="var(--color-info-soft)" strokeWidth="64" strokeLinecap="round" /><path d="M 120 0 L 250 600 M 560 0 L 670 600 M 0 230 L 800 200" fill="none" stroke="var(--color-surface)" strokeWidth="8" />
-      <path d="M 150 420 Q 320 260 470 290 T 690 160" fill="none" stroke="var(--color-accent)" strokeWidth="5" strokeDasharray="12 8" strokeLinecap="round" />
-      <circle cx="150" cy="420" r="11" fill="var(--color-surface)" stroke="var(--color-text)" strokeWidth="3" /><circle cx="470" cy="290" r="11" fill="var(--color-inari)" stroke="var(--color-surface)" strokeWidth="3" /><circle cx="690" cy="160" r="11" fill="var(--color-surface)" stroke="var(--color-text)" strokeWidth="3" />
-    </svg>
+    <span style={{ left: `${String(marker.x * 100)}%`, top: `${String(marker.y * 100)}%` }} className={cn("absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-caption font-bold tabular-nums shadow-[var(--map-contact-shadow)]", active ? "border-surface bg-inari text-on-inari" : "border-ink bg-surface text-ink")}>
+      {marker.label}
+    </span>
   );
+}
+
+function StaticRoutePins() {
+  return <>{STATIC_ROUTE_MARKERS.map((marker, index) => <StaticRoutePin key={marker.label} marker={marker} active={index === 1} />)}</>;
 }
 
 function StaticRouteMap({ copy }: Readonly<{ copy: DirectoryCopy }>) {
   return (
-    <div aria-hidden="true" className="absolute inset-0 bg-surface-subtle">
-      <StaticMapSvg /><span className="absolute left-3 top-3 rounded-full bg-surface/90 px-2.5 py-1 text-caption font-semibold text-ink shadow-bar">{copy.mapStripLabel}</span>
+    <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-surface-subtle">
+      <SchematicCartography markers={STATIC_ROUTE_MARKERS} labelSize={22} /><StaticRoutePins />
+      <span className="absolute left-3 top-3 rounded-full bg-surface/90 px-2.5 py-1 text-caption font-semibold text-ink shadow-bar">{copy.mapStripLabel}</span>
     </div>
   );
 }
 
 function RouteMapStage(props: SavedRouteTimetableViewProps) {
   return (
-    <div className="relative mx-4 h-[112px] shrink-0 overflow-hidden rounded-[12px] photo-frame bg-surface-subtle lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mx-0 lg:h-auto lg:min-h-0 lg:rounded-none">
+    <div className="relative mx-4 h-[172px] shrink-0 overflow-hidden rounded-[12px] photo-frame bg-surface-subtle lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mx-0 lg:h-auto lg:min-h-0 lg:rounded-none">
       {props.mapSlot ?? <StaticRouteMap copy={props.copy} />}
       <ShareCardPreview {...props} />
     </div>

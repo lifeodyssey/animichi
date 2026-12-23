@@ -28,7 +28,7 @@ function useCatalogNavigation(): (bangumiId: string) => void {
 
 function catalogViewProps(locale: DirectoryLocale, hueFor: HueDerivation, popular: ReturnType<typeof usePopularCatalog>, query: string, onQueryChange: (q: string) => void, onOpenBangumi: (id: string) => void) {
   return {
-    entries: projectCatalogEntries(popular, hueFor),
+    entries: projectCatalogEntries(popular, hueFor, locale),
     copy: directoryCopyFor(locale),
     query,
     onQueryChange,

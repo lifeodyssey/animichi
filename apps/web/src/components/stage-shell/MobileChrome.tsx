@@ -17,12 +17,22 @@ import type { ShellNavItem } from "./shell-nav";
 
 type Copy = Record<ShellCopyKey, string>;
 
-export function MobileTopBar({ copy, pathname, menu }: Readonly<{ copy: Copy; pathname: string; menu: ReactNode }>) {
+function isRouteDetail(pathname: string): boolean {
+  return pathname.startsWith("/routes/") && pathname !== "/routes";
+}
+
+function TopBarCentre({ copy, pathname }: Readonly<{ copy: Copy; pathname: string }>) {
+  if (isRouteDetail(pathname)) {
+    return <Link to="/routes" className="v4-focus-ring inline-flex h-11 min-w-0 items-center gap-1 rounded-full px-2 text-caption font-semibold text-ink no-underline"><span aria-hidden="true">‹</span><span className="truncate">{copy.routesBack}</span></Link>;
+  }
   const titleKey = topBarTitleKey(pathname);
+  return <p className="min-w-0 truncate font-display text-lg font-semibold text-ink">{titleKey === null ? null : copy[titleKey]}</p>;
+}
+
+export function MobileTopBar({ copy, pathname, menu }: Readonly<{ copy: Copy; pathname: string; menu: ReactNode }>) {
   return (
     <header className="flex shrink-0 items-center justify-between gap-2 bg-washi px-3.5 pt-[env(safe-area-inset-top)] md:hidden">
-      <div className="flex h-11 items-center">{menu}</div>
-      <p className="min-w-0 truncate font-display text-lg font-semibold text-ink">{titleKey === null ? null : copy[titleKey]}</p>
+      <div className="flex h-11 items-center">{menu}</div><TopBarCentre copy={copy} pathname={pathname} />
       <NewChatLink pathname={pathname} label={copy.newChat} className={ROUND_ICON}><ShellIcon name="plus" /></NewChatLink>
     </header>
   );

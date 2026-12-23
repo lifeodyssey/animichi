@@ -82,6 +82,8 @@ export interface TimetableStop {
   readonly episode?: number | undefined;
   /** Representative anime still for the share card / thumb. */
   readonly screenshotUrl?: string | undefined;
+  /** Whether a field-walk check-in already stamped this stop. */
+  readonly visited?: boolean | undefined;
 }
 
 /** The `/routes/$savedRouteId` timetable view model. */

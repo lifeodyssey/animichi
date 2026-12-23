@@ -85,9 +85,11 @@ function OwnedRoutesHome() {
 }
 
 export function HomeRoute() {
+  const search = Route.useSearch({ shouldThrow: false });
+  const welcomeParam = search?.welcome === undefined ? undefined : String(search.welcome);
   return (
     <LocaleProvider>
-      <HomeView />
+      <HomeView welcomeParam={welcomeParam} />
     </LocaleProvider>
   );
 }

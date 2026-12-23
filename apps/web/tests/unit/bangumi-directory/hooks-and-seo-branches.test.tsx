@@ -108,7 +108,7 @@ describe("SavedRouteTimetablePage — the composed timetable", () => {
   it("renders the route's stops through the two reads", async () => {
     server.use(usersSavedRoutesAllStagesHandler, routePlanningItineraryHandler);
     renderHome(<Pinned locale="ja"><SavedRouteTimetablePage routeId={savedRoute.id} /></Pinned>);
-    expect(await screen.findByText(savedRoute.title)).toBeTruthy();
+    expect((await screen.findAllByText(savedRoute.title)).length).toBeGreaterThan(0);
   });
 
   it("renders the live walk CTA whose href is this route's exact /walk/<encodedId> link (FE-T4: /walk/$id is on main)", async () => {

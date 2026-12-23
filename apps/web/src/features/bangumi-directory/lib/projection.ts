@@ -7,7 +7,7 @@
  */
 
 import type { AnimeOverview, BangumiDirectoryPoint, PopularBangumi } from "@animichi/contract";
-import type { BangumiCatalogEntry, DirectoryPointRow } from "./types";
+import type { BangumiCatalogEntry, DirectoryPointRow, DirectoryLocale } from "./types";
 
 /** The hue derivation signature: deterministic degrees for one Bangumi id. */
 export type HueDerivation = (bangumiId: string) => number;
@@ -20,16 +20,18 @@ function catalogIdentity(row: PopularBangumi, hueFor: HueDerivation): Pick<Bangu
   return { bangumiId: row.bangumi_id, title: row.title, hueDegrees: hueFor(row.bangumi_id), coverUrl: optionalText(row.cover_url) };
 }
 
-/** Project one popular-ranking row into a catalog entry. */
-export function projectCatalogEntry(row: PopularBangumi, hueFor: HueDerivation): BangumiCatalogEntry {
-  const display = { localizedTitle: optionalText(row.title_cn), city: optionalText(row.city) };
+/** Project one popular-ranking row into a catalog entry. `title_cn` is only
+ * surfaced on the zh locale — the ja catalog never leaks a Chinese subtitle. */
+export function projectCatalogEntry(row: PopularBangumi, hueFor: HueDerivation, locale: DirectoryLocale = "ja"): BangumiCatalogEntry {
+  const localizedTitle = locale === "zh" ? optionalText(row.title_cn) : undefined;
+  const display = { localizedTitle, city: optionalText(row.city) };
   const facts = { pointsCount: row.points_count };
   return { ...catalogIdentity(row, hueFor), ...display, ...facts };
 }
 
 /** Project the whole ranking, preserving the wire order. */
-export function projectCatalogEntries(rows: readonly PopularBangumi[], hueFor: HueDerivation): readonly BangumiCatalogEntry[] {
-  return rows.map((row) => projectCatalogEntry(row, hueFor));
+export function projectCatalogEntries(rows: readonly PopularBangumi[], hueFor: HueDerivation, locale: DirectoryLocale = "ja"): readonly BangumiCatalogEntry[] {
+  return rows.map((row) => projectCatalogEntry(row, hueFor, locale));
 }
 
 function optionalCount(value: number | null): number | undefined {

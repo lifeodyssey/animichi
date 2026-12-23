@@ -8,8 +8,9 @@
 
 import { useSuspenseQuery } from "@tanstack/react-query";
 import type { SavedRoute } from "@animichi/contract";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { listSavedRoutesOptions, planTimetableOptions } from "../../api/hooks/use-bangumi-directory";
+import { createIndexedDbGuestStore } from "../../platform/guest-store/indexeddb";
 import { useLocale } from "../../i18n/LocaleProvider";
 import { SavedRouteTimetableView } from "./SavedRouteTimetableView";
 import { RouteMapCanvas } from "./RouteMapCanvas";
@@ -51,10 +52,29 @@ function useShareExport(route: SavedRoute, data: SavedRouteTimetableData) {
   return { exportState, onExportShare };
 }
 
+/* Offline field-walk stamps live in the browser guest outbox keyed by route;
+ * once the walker stamped a stop, the timetable shows it as visited. */
+async function readVisited(routeId: string): Promise<readonly string[]> {
+  const entries = await createIndexedDbGuestStore().readCheckInOutbox();
+  return entries.filter((entry) => entry.routeId === routeId).map((entry) => entry.pointId);
+}
+
+function useVisitedPointIds(routeId: string): readonly string[] {
+  const [ids, setIds] = useState<readonly string[]>([]);
+  useEffect(() => {
+    if (typeof indexedDB === "undefined") return undefined;
+    let cancelled = false;
+    void readVisited(routeId).then((next) => { if (!cancelled) setIds(next); }).catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [routeId]);
+  return ids;
+}
+
 function useTimetableState(route: SavedRoute, hueFor: (bangumiId: string) => number) {
   const locale = useLocale();
   const { data: itinerary } = useSuspenseQuery(planTimetableOptions(route.point_ids));
-  const data = useMemo(() => projectTimetable(route, itinerary), [route, itinerary]);
+  const visitedPointIds = useVisitedPointIds(route.id);
+  const data = useMemo(() => projectTimetable(route, itinerary, visitedPointIds), [route, itinerary, visitedPointIds]);
   const points = useMemo(() => itinerary.ordered_points, [itinerary]);
   const share = useShareExport(route, data);
   return { data, points, copy: directoryCopyFor(locale), hueDegrees: data.bangumiId === undefined ? undefined : hueFor(data.bangumiId), share };

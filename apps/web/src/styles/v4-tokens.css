@@ -426,8 +426,14 @@ html {
   --color-hairline: var(--color-separator);
   --color-separator: var(--color-separator);
   --color-positive: var(--color-positive);
+  --color-positive-soft: var(--color-positive-soft);
+  --color-on-positive: var(--color-on-positive);
   --color-warning-ink: var(--color-warning-ink);
   --color-negative: var(--color-negative);
+  --color-negative-soft: var(--color-negative-soft);
+  --color-on-negative: var(--color-on-negative);
+  --color-shrine: var(--color-shrine);
+  --color-on-shrine: var(--color-on-shrine);
   --color-info: var(--color-info);
   --text-prose: var(--v4-text-prose);
   --text-body: var(--v4-text-body);

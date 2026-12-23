@@ -63,10 +63,10 @@ function onSliderKey(event: KeyboardEvent<HTMLButtonElement>, pct: number, setPc
 
 function BaseFieldLayer({ fieldPhotoUrl, labels }: Readonly<{ fieldPhotoUrl?: string; labels: PointPostcardCompareLabels }>) {
   if (fieldPhotoUrl !== undefined && fieldPhotoUrl !== "") {
-    return <img src={fieldPhotoUrl} alt={labels.fieldPhotoAlt} className="absolute inset-0 size-full object-cover" draggable={false} />;
+    return <img src={fieldPhotoUrl} alt={labels.fieldPhotoAlt} className="absolute inset-0 h-full w-full object-cover" draggable={false} />;
   }
   return (
-    <div className="absolute inset-y-0 left-1/2 right-0 flex items-center justify-center bg-surface-subtle pl-5 pr-2">
+    <div className="absolute inset-y-0 left-1/2 right-0 flex items-center justify-center bg-surface-subtle pl-8 pr-3">
       <span className="text-center text-caption text-ink-secondary">{labels.fieldPlaceholder}</span>
     </div>
   );
@@ -74,10 +74,10 @@ function BaseFieldLayer({ fieldPhotoUrl, labels }: Readonly<{ fieldPhotoUrl?: st
 
 function TopAnimeLayer({ animeUrl, labels, pct }: Readonly<{ animeUrl?: string; labels: PointPostcardCompareLabels; pct: number }>) {
   if (animeUrl !== undefined && animeUrl !== "") {
-    return <img src={animeUrl} alt={labels.animeFrameAlt} className="absolute inset-0 size-full object-cover" style={{ clipPath: `inset(0 ${String(100 - pct)}% 0 0)` }} draggable={false} />;
+    return <img src={animeUrl} alt={labels.animeFrameAlt} className="absolute inset-0 h-full w-full object-cover" style={{ clipPath: `inset(0 ${String(100 - pct)}% 0 0)` }} draggable={false} />;
   }
   return (
-    <div className="absolute inset-y-0 left-0 right-1/2 flex items-center justify-center bg-surface-subtle pl-2 pr-5">
+    <div className="absolute inset-y-0 left-0 right-1/2 flex items-center justify-center bg-surface-subtle pl-3 pr-8">
       <span className="text-center text-caption text-ink-secondary">{labels.animePlaceholder}</span>
     </div>
   );
@@ -116,7 +116,7 @@ function HeroDivider({ pct }: Readonly<{ pct: number }>) {
 }
 
 function HeroStage({ label, frameRef, children }: Readonly<{ label: string; frameRef: RefObject<HTMLDivElement | null>; children: ReactNode }>) {
-  return <section aria-label={label} className="relative h-[42dvh] min-h-[260px] max-h-[380px] w-full shrink-0 overflow-hidden bg-surface-subtle"><div ref={frameRef} className="absolute inset-0">{children}</div></section>;
+  return <section aria-label={label} className="relative h-[42dvh] min-h-[260px] max-h-[380px] w-full shrink-0 overflow-hidden bg-surface-subtle max-[359px]:h-[210px] max-[359px]:min-h-[210px]"><div ref={frameRef} className="absolute inset-0">{children}</div></section>;
 }
 
 export function WalkHero({ point, animeUrl, fieldPhotoUrl, labels, locale, backHref, progressText }: WalkHeroProps) {
