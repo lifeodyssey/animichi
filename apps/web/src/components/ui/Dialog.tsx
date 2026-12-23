@@ -67,12 +67,7 @@ const BACKDROP_CLASSES =
  * dialog's initial focus target (B1) — keyboard focus then moves strictly
  * inside it, where every interactive control carries `v4-focus-ring`. */
 const POPUP_BASE =
-  "fixed bottom-0 inset-x-0 z-50 flex max-h-[92dvh] flex-col bg-surface p-5 text-ink md:p-4 rounded-t-2xl shadow-postcard outline-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:max-h-[min(calc(100dvh-2rem),840px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
-/* The dissolve zone is deep enough that a control passing the pinned footer's
- * fold can never render as a crisp mid-control slice: whatever crosses the
- * edge visibly dissolves over 4.5rem of its own height, and the scrollport's
- * matching padding tail means the slice only ever happens INSIDE the fade. */
-const SCROLLPORT_FADE = "[mask-image:linear-gradient(to_bottom,black_calc(100%-4.5rem),transparent)]";
+  "fixed bottom-0 inset-x-0 z-50 flex max-h-[92dvh] flex-col bg-surface p-5 text-ink md:p-5 rounded-t-2xl shadow-postcard outline-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:max-h-[min(calc(100dvh-2rem),840px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
 
 export function DialogClose({ children, className }: DialogCloseProps) {
   return <BaseDialog.Close className={className}>{children}</BaseDialog.Close>;
@@ -152,16 +147,16 @@ function useOverflowRef(cleanup: React.RefObject<(() => void) | null>, setFade: 
 /* `outline-none`: the scrollport is focused only programmatically, as the
  * dialog's initial focus target, and sits outside the tab order — a default
  * browser outline on the whole body would be noise, never a keyboard cue. */
-const SCROLLPORT_BASE = "mt-1 min-h-0 overflow-y-auto outline-none focus:outline-none";
+const SCROLLPORT_BASE = "mt-2 min-h-0 overflow-y-auto outline-none focus:outline-none";
 
 function scrollportClassOf(fade: ScrollFade): string {
   if (!fade.overflowing) return SCROLLPORT_BASE;
-  return cn(SCROLLPORT_BASE, "pb-18", !fade.atBottom && SCROLLPORT_FADE);
+  return cn(SCROLLPORT_BASE, "pb-3");
 }
 
 function PinnedHeader({ title, description, closeLabel }: Readonly<{ title: string; description?: ReactNode; closeLabel: string }>) {
   const heading = <BaseDialog.Title className="font-display text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
-  return <div className="shrink-0">{heading}<Description>{description}</Description><CloseButton label={closeLabel} /></div>;
+  return <div className="shrink-0 pb-1">{heading}<Description>{description}</Description><CloseButton label={closeLabel} /></div>;
 }
 
 const useIsoLayoutEffect = typeof window === "undefined" ? useEffect : useLayoutEffect;

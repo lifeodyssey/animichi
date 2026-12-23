@@ -74,14 +74,10 @@ export const Mobile375: Story = {
   args: baseArgs(),
   globals: { viewport: { value: "375iphone" } },
   render: renderWithState,
-  play: async ({ canvasElement, args, globals }) => {
+  play: async ({ canvasElement, globals }) => {
     const copy = workbenchCopyFor(workbenchLocaleOf(globals));
-    /* The composer proof comes first: once the draft tab is selected the
-     * conversation pane is display:none in a real browser, so asserting the
-     * enabled composer after the switch would contradict the layout. */
     const input = firstOf(within(canvasElement).getAllByRole("textbox", { name: copy.promptLabel }));
     await expect(input).toBeEnabled();
-    await userEvent.click(await within(canvasElement).findByRole("tab", { name: copy.draftTab }));
-    await expect(args.onPaneChange).toHaveBeenCalledWith("draft", expect.anything());
+    await expect(within(canvasElement).queryByRole("tablist")).toBeNull();
   },
 };

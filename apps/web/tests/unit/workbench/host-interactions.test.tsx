@@ -29,13 +29,11 @@ function mustPointButton(pane: HTMLElement | null, name: string): HTMLElement {
   return hit;
 }
 
-describe("cross-pane selection and the mobile switcher", () => {
+describe("cross-pane selection and progressive canvas", () => {
   it("selecting a Point in the map list marks it current in the map AND pressed in the draft row", async () => {
     const { session } = renderHost();
     await flush();
     const mapPane = document.getElementById("workbench-pane-map");
-    /* Point A is the cluster anchor: the draft row presses exactly for the
-     * anchor selection, while the map list marks the same point current. */
     await userEvent.click(mustPointButton(mapPane, "Point A"));
     expect(document.querySelectorAll("[aria-current='location']").length).toBeGreaterThan(0);
     const draftPane = document.getElementById("workbench-pane-draft");
@@ -44,23 +42,11 @@ describe("cross-pane selection and the mobile switcher", () => {
     session.dispose();
   });
 
-  it("the Draft tab switches the mobile pane inside the live host", async () => {
+  it("renders zero stacked text tab strip on populated Act 2 canvas", async () => {
     const { session } = renderHost();
     await flush();
-    await userEvent.click(firstOf(screen.getAllByRole("tab", { name: "Draft" })));
-    const mobileDraft = document.getElementById("workbench-pane-draft");
-    expect(mobileDraft?.classList.contains("max-lg:flex")).toBe(true);
-    session.dispose();
-  });
-
-  it("tabs expose real aria-controls wiring to their panes", async () => {
-    const { session } = renderHost();
-    await flush();
-    const draftTab = firstOf(screen.getAllByRole("tab", { name: "Draft" }));
-    expect(draftTab.getAttribute("aria-controls")).toBe("workbench-pane-draft");
-    const pane = document.getElementById("workbench-pane-draft");
-    expect(pane?.getAttribute("role")).toBe("tabpanel");
-    expect(pane?.getAttribute("aria-labelledby")).toBe(draftTab.id);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(document.querySelector("[data-workbench-act='canvas']")).not.toBeNull();
     session.dispose();
   });
 

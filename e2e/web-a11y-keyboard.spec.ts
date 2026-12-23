@@ -73,16 +73,21 @@ test.describe("AC2 keyboard navigation", () => {
     await page.keyboard.press("Enter");
     await expect.poll(() => bodies.length).toBe(1);
   });
+});
 
-  test("the pane tabs are arrow-key operable without a pointer", async ({ page, workbenchVisitor }) => {
+test.describe("AC2 mobile map sheet keyboard dismissal", () => {
+  test("the mobile map preview opens the map sheet and closes on Escape", async ({ page, workbenchVisitor }) => {
     await page.setViewportSize({ width: 390, height: 844 });
+    await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
     await anonymousWorkbench(page, workbenchVisitor);
-    await page.getByRole("tab", { name: "下書き" }).focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("tabpanel", { name: "下書き" })).toBeVisible();
-    await page.getByRole("tab", { name: "地図" }).focus();
-    await page.keyboard.press("Enter");
-    await expect(page.getByRole("tabpanel", { name: "地図" })).toBeVisible();
+    const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
+    await input.fill("ユーフォ");
+    await input.press("Enter");
+    await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
+    await page.getByRole("button", { name: /地図を見る/u }).click();
+    await expect(page.getByRole("dialog", { name: "聖地マップ" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog", { name: "聖地マップ" })).toHaveCount(0);
   });
 });
 
@@ -93,7 +98,7 @@ test.describe("AC2 deferred-save drawer focus management", () => {
     const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
     await input.fill("ユーフォ");
     await input.press("Enter");
-    await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+    await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
     await page.getByRole("button", { name: "旅程を保存する" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
   }

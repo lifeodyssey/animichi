@@ -47,6 +47,9 @@ export type PointMapCanvasProps = Readonly<{
   error?: string;
   onSelectPoint?: (pointId: string) => void;
   onRetry?: () => void;
+  /** Keep the synchronized accessible point list visually hidden until
+   * keyboard-focused (full-bleed desktop canvas posture). */
+  visuallyHiddenList?: boolean;
   labels: PointMapCanvasLabels;
   className?: string;
 }>;
@@ -223,19 +226,36 @@ function useMapWiring(props: PointMapCanvasProps, points: readonly Point[], canv
   useSelectionFocus(props.mapSurface, props.selectedPointId, signatureOf(points), pointsRef, bookkeeping);
 }
 
-function SchematicPreview({ points }: Readonly<{ points: readonly Point[] }>) {
+function schematicRoutePath(markers: readonly SchematicMarkerView[]): string {
+  if (markers.length < 2) return "";
+  return markers.map((marker, index) => `${index === 0 ? "M" : "L"} ${String(Math.round(marker.x * 1000))} ${String(Math.round(marker.y * 600))}`).join(" ");
+}
+
+function SchematicCartography({ markers }: Readonly<{ markers: readonly SchematicMarkerView[] }>) {
+  const route = schematicRoutePath(markers);
+  return (
+    <svg aria-hidden="true" viewBox="0 0 1000 600" preserveAspectRatio="none" className="absolute inset-0 size-full">
+      <rect width="1000" height="600" fill="var(--color-surface-subtle)" /><path d="M -20 420 Q 240 310 520 340 T 1020 210" fill="none" stroke="var(--color-info-soft)" strokeWidth="62" />
+      <path d="M 140 0 L 290 600 M 640 0 L 760 600 M 0 190 L 1000 165 M 0 470 L 1000 430" fill="none" stroke="var(--color-surface)" strokeWidth="8" />
+      {route === "" ? null : <path d={route} fill="none" stroke="var(--color-accent)" strokeWidth="5" strokeDasharray="12 8" strokeLinecap="round" />}
+    </svg>
+  );
+}
+
+function SchematicPreview({ points, selectedPointId }: Readonly<{ points: readonly Point[]; selectedPointId: string | undefined }>) {
   const markers = schematicMarkersOf(points);
   return (
-    <div aria-hidden="true" className="absolute inset-2 grid grid-cols-4 grid-rows-4 rounded-xl border border-hairline bg-washi/60">
-      {markers.map((marker) => <SchematicMarker key={marker.label} marker={marker} />)}
-      {Array.from({ length: 16 }, (_, cell) => <span key={`cell-${String(cell)}`} className="border-[0.5px] border-hairline/50" />)}
+    <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-surface-subtle">
+      <SchematicCartography markers={markers} />
+      {markers.map((marker, index) => <SchematicMarker key={marker.label} marker={marker} active={points[index]?.id === selectedPointId || (selectedPointId === undefined && index === 0)} />)}
     </div>
   );
 }
 
-function SchematicMarker({ marker }: Readonly<{ marker: SchematicMarkerView }>) {
+function SchematicMarker({ marker, active }: Readonly<{ marker: SchematicMarkerView; active: boolean }>) {
   const style = { left: `${String(marker.x * 100)}%`, top: `${String(marker.y * 100)}%` };
-  return <span className="absolute flex h-6 min-w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-inari px-1 text-caption font-semibold tabular-nums text-on-inari" style={style}>{marker.label}</span>;
+  const tone = active ? "bg-inari text-on-inari border-surface size-8" : "bg-surface text-ink border-ink size-7";
+  return <span style={style} className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 text-caption font-bold tabular-nums shadow-[var(--map-contact-shadow)]", tone)}>{marker.label}</span>;
 }
 
 /* The schematic preview carries the numbered stop pins + route order on a
@@ -245,11 +265,11 @@ function SchematicMarker({ marker }: Readonly<{ marker: SchematicMarkerView }>) 
 function schematicOf(props: PointMapCanvasProps, points: readonly Point[]) {
   if (points.length === 0) return null;
   const fallback = props.mapSurface === undefined || __ANIMICHI_DEV_MOCK__ || props.mapStatus === "failed";
-  return fallback ? <SchematicPreview points={points} /> : null;
+  return fallback ? <SchematicPreview points={points} selectedPointId={props.selectedPointId} /> : null;
 }
 
 function SchematicAttribution() {
-  return <p className="absolute bottom-2 right-2 rounded-full bg-surface/80 px-3 py-1 text-caption text-ink-secondary">{MAP_ATTRIBUTION}</p>;
+  return <p className="absolute bottom-2 left-3 rounded-full bg-surface/85 px-3 py-1 text-caption text-ink-secondary">{MAP_ATTRIBUTION}</p>;
 }
 
 function SchematicLayer({ props, points }: Readonly<{ props: PointMapCanvasProps; points: readonly Point[] }>) {
@@ -271,7 +291,7 @@ function CanvasRegion({ props, points, canvasRef }: Readonly<{ props: PointMapCa
 
 function pointListOf(props: PointMapCanvasProps, points: readonly Point[]) {
   if (points.length === 0) return null;
-  return <AccessiblePointList points={points} selectedPointId={props.selectedPointId} onSelectPoint={props.onSelectPoint} listLabel={props.labels.listLabel} />;
+  return <AccessiblePointList points={points} selectedPointId={props.selectedPointId} onSelectPoint={props.onSelectPoint} listLabel={props.labels.listLabel} visuallyHidden={props.visuallyHiddenList === true} />;
 }
 
 function pointMapCanvasBody(props: PointMapCanvasProps, points: readonly Point[], canvasRef: Readonly<{ current: HTMLDivElement | null }>) {

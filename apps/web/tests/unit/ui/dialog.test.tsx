@@ -107,20 +107,15 @@ function WashiButtonTriggeredDialog() {
 }
 
 describe("Dialog overflow-gated scrollport affordance", () => {
-  it("a fitting body keeps the scrollport free of the fade padding and mask", async () => {
-    /* jsdom reports zero heights, so a fitting body is the ambient posture —
-     * the contract is that nothing is gated on unless content overflows. */
+  it("a fitting body keeps the scrollport free of extra tail padding and washout masks", async () => {
     const view = render(<ControlledDialog initialOpen />);
     await screen.findByRole("dialog");
     const port = view.container.ownerDocument.querySelector(".overflow-y-auto");
-    expect(port?.className.includes("pb-18")).toBe(false);
+    expect(port?.className.includes("pb-3")).toBe(false);
     expect(port?.className.includes("mask-image")).toBe(false);
   });
 
-  it("an overflowing body gains the padding tail and the mask fade", async () => {
-    /* The observer fires its measure synchronously on observe in the hermetic
-     * stub; pinning the metrics before mount makes the overflow branch the
-     * one under test. */
+  it("an overflowing body gains clean scroll padding without washing out live inputs", async () => {
     const realScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
     const realClient = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return 1000; } });
@@ -129,12 +124,9 @@ describe("Dialog overflow-gated scrollport affordance", () => {
       const view = render(<ControlledDialog initialOpen />);
       await screen.findByRole("dialog");
       const port = view.container.ownerDocument.querySelector(".overflow-y-auto");
-      await waitFor(() => { expect(port?.className.includes("pb-18")).toBe(true); });
-      expect(port?.className.includes("mask-image")).toBe(true);
+      await waitFor(() => { expect(port?.className.includes("pb-3")).toBe(true); });
+      expect(port?.className.includes("mask-image")).toBe(false);
     } finally {
-      /* Restore both descriptors exactly as found — jsdom defines them on
-       * Element.prototype, so a missing restore would corrupt every later
-       * measurement in this worker. */
       if (realScroll) Object.defineProperty(HTMLElement.prototype, "scrollHeight", realScroll);
       if (realClient) Object.defineProperty(HTMLElement.prototype, "clientHeight", realClient);
     }

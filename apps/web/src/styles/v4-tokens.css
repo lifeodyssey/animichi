@@ -361,6 +361,47 @@ html {
   box-shadow: var(--shadow-focus-ring);
 }
 
+/* 0.9s Senbon Torii perspective convergence entrance on `/` welcome stage. */
+@keyframes torii-converge {
+  from {
+    opacity: 0;
+    transform: scale(0.88) translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.torii-arch-far {
+  transform-origin: center 58%;
+  animation: torii-converge 900ms var(--ease-out) both;
+}
+
+.torii-arch-mid {
+  transform-origin: center 58%;
+  animation: torii-converge 720ms var(--ease-out) 120ms both;
+}
+
+.torii-arch-near {
+  transform-origin: center 58%;
+  animation: torii-converge 560ms var(--ease-out) 240ms both;
+}
+
+.photo-frame {
+  position: relative;
+  overflow: hidden;
+}
+
+.photo-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--img-outline);
+  pointer-events: none;
+}
+
 @theme inline {
   --color-washi: var(--color-bg);
   --color-surface: var(--color-surface);

@@ -56,13 +56,13 @@ export function Wordmark({ copy, onNavigate }: Readonly<{ copy: Copy; onNavigate
   );
 }
 
-const CHIP_BOX = "v4-focus-ring group grid h-11 shrink-0 place-items-center rounded-[10px] no-underline";
-const CHIP_PAINT = "inline-flex h-8 items-center gap-1 rounded-[8px] bg-surface-subtle px-[11px] text-sm font-semibold text-ink group-hover:bg-fill";
+const NEW_CHAT_BOX = "v4-focus-ring group mt-2 flex h-11 w-full items-center rounded-[10px] no-underline";
+const NEW_CHAT_PAINT = "inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-[8px] border border-hairline bg-surface px-3 text-sm font-semibold text-ink transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] group-hover:bg-surface-subtle motion-reduce:transition-none";
 
-function NewChatChip({ copy, pathname }: Readonly<{ copy: Copy; pathname: string }>) {
+function NewChatButton({ copy, pathname }: Readonly<{ copy: Copy; pathname: string }>) {
   return (
-    <NewChatLink pathname={pathname} label={`${copy.newChatShort} · ${copy.newChat}`} className={CHIP_BOX}>
-      <span className={CHIP_PAINT}><ShellIcon name="plus" size={14} />{copy.newChatShort}</span>
+    <NewChatLink pathname={pathname} label={copy.newChat} className={NEW_CHAT_BOX}>
+      <span className={NEW_CHAT_PAINT}><ShellIcon name="plus" size={15} />{copy.newChat}</span>
     </NewChatLink>
   );
 }
@@ -77,8 +77,9 @@ function CollapseButton({ copy, onCollapse }: Readonly<{ copy: Copy; onCollapse:
 
 function SidebarBrand({ copy, pathname, onCollapse }: Readonly<{ copy: Copy; pathname: string; onCollapse: () => void }>) {
   return (
-    <div className={cn("flex items-center justify-between pb-1.5", HAIRLINE_BOTTOM)}>
-      <Wordmark copy={copy} /><div className="flex items-center"><NewChatChip copy={copy} pathname={pathname} /><CollapseButton copy={copy} onCollapse={onCollapse} /></div>
+    <div className={cn("pb-2.5", HAIRLINE_BOTTOM)}>
+      <div className="flex items-center justify-between px-1"><Wordmark copy={copy} /><CollapseButton copy={copy} onCollapse={onCollapse} /></div>
+      <NewChatButton copy={copy} pathname={pathname} />
     </div>
   );
 }
@@ -95,11 +96,11 @@ export function AccountTrigger({ label, onOpenSettings }: Readonly<{ label: stri
 
 /** The quiet hint the 進行中のしおり section shows until a route is saved. */
 export function EmptyRecent({ copy }: Readonly<{ copy: Copy }>) {
-  return <p className="px-2.5 text-sm leading-snug text-ink-muted">{copy.inProgressEmpty}</p>;
+  return <p className="px-2.5 text-sm leading-snug text-ink-secondary">{copy.inProgressEmpty}</p>;
 }
 
 export function InProgressSection({ copy, recent }: Readonly<{ copy: Copy; recent: ReactNode }>) {
-  return <section aria-label={copy.inProgressLabel}><h2 className="mb-1.5 mt-[18px] px-2.5 text-sm font-semibold text-ink-muted">{copy.inProgressLabel}</h2>{recent}</section>;
+  return <section aria-label={copy.inProgressLabel}><h2 className="mb-1.5 mt-[18px] px-2.5 text-sm font-semibold text-ink-secondary">{copy.inProgressLabel}</h2>{recent}</section>;
 }
 
 export function StageSidebar(props: ShellNavProps & Readonly<{ onCollapse: () => void }>) {

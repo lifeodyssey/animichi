@@ -66,11 +66,9 @@ async function expectNoSeriousOrCritical(page: Page, label: string, scope?: stri
 
 test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
   test("doorway (`/`)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?welcome=1");
     await expect(page.locator(".app-splash")).toBeHidden();
-    // The postcard landing (2026-08-30) dropped the `.doorway` wrapper; the
-    // search pill is its one action, so the boxed input is the ready signal.
-    await expect(page.locator('form[action="/chat"] input[name="q"]')).toBeVisible();
+    await expect(page.getByRole("slider", { name: /比較スライダー/u })).toBeVisible();
     await expectNoSeriousOrCritical(page, "doorway");
   });
 
@@ -82,7 +80,7 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
     await input.fill("ユーフォ");
     await input.press("Enter");
-    await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+    await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
     await page.getByRole("button", { name: "旅程を保存する" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expectNoSeriousOrCritical(page, "deferred-save drawer");
@@ -123,7 +121,7 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
     await input.fill("ユーフォ");
     await input.press("Enter");
-    await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+    await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
     await expectNoSeriousOrCritical(page, "chat workbench settled draft");
   });
 });

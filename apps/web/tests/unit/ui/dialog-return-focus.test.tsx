@@ -114,14 +114,14 @@ describe("Dialog scroll observer", () => {
   });
 });
 
-describe("Dialog scroll fade", () => {
-  it("an overflowing body scrolled to its bottom drops the fade mask but keeps the tail", async () => {
+describe("Dialog scroll padding", () => {
+  it("an overflowing body scrolled to its bottom keeps clean scroll padding with no fade washout", async () => {
     const restores = [pinMetric("scrollHeight", 1000), pinMetric("clientHeight", 100), pinMetric("scrollTop", 900)];
     try {
       render(<Dialog open onOpenChange={() => undefined} title="設定">本文</Dialog>);
       await screen.findByRole("dialog");
       const port = document.querySelector(".overflow-y-auto");
-      await waitFor(() => { expect(port?.className.includes("pb-18")).toBe(true); });
+      await waitFor(() => { expect(port?.className.includes("pb-3")).toBe(true); });
       expect(port?.className.includes("mask-image")).toBe(false);
     } finally {
       for (const restore of restores) restore();

@@ -50,12 +50,19 @@ function patchByok(props: SettingsDialogProps, patch: Partial<SettingsDialogProp
   return { ...props, byok: { ...props.byok, ...patch } };
 }
 
+async function expandByok(): Promise<void> {
+  await userEvent.click(screen.getByRole("button", { name: new RegExp(copy.byokEditLabel, "u") }));
+}
+
 describe("SettingsDialog sections", () => {
-  it("renders the named dialog with all four sections when open", () => {
+  it("renders the named dialog with BYOK collapsed behind a 1-line summary when unconfigured", async () => {
     render(<AppRouterContext><SettingsDialog {...makeProps()} /></AppRouterContext>);
     expect(screen.getByRole("dialog", { name: copy.settingsTitle })).toBeTruthy();
     expect(screen.getByRole("group", { name: copy.paletteGroupLabel })).toBeTruthy();
     expect(screen.getByRole("group", { name: copy.languageGroupLabel })).toBeTruthy();
+    expect(screen.getByRole("region", { name: copy.accountSection })).toBeTruthy();
+    expect(screen.queryByRole("group", { name: copy.byokProviderLabel })).toBeNull();
+    await expandByok();
     expect(screen.getByRole("group", { name: copy.byokProviderLabel })).toBeTruthy();
   });
 
@@ -96,6 +103,7 @@ describe("SettingsDialog control reporting", () => {
   it("save and clear report upward; clear is untabbable with no key", async () => {
     const props = makeProps();
     render(<AppRouterContext><SettingsDialog {...props} /></AppRouterContext>);
+    await expandByok();
     await userEvent.click(screen.getByRole("button", { name: copy.saveKeyLabel }));
     expect(props.byok.onSave).toHaveBeenCalledTimes(1);
     expect(screen.getByRole("button", { name: copy.clearKeyLabel, hidden: true }).tabIndex).toBe(-1);
@@ -104,6 +112,7 @@ describe("SettingsDialog control reporting", () => {
   it("the visibility toggle reports upward and the input type follows showKey", async () => {
     const props = makeProps();
     const { rerender } = render(<AppRouterContext><SettingsDialog {...props} /></AppRouterContext>);
+    await expandByok();
     const input = screen.getByLabelText<HTMLInputElement>(copy.apiKeyLabel);
     expect(input.type).toBe("password");
     await userEvent.click(screen.getByRole("button", { name: copy.showKeyLabel }));
@@ -115,6 +124,7 @@ describe("SettingsDialog control reporting", () => {
   it("edits report through the field callbacks", async () => {
     const props = makeProps();
     render(<AppRouterContext><SettingsDialog {...props} /></AppRouterContext>);
+    await expandByok();
     await userEvent.type(screen.getByLabelText(copy.apiKeyLabel), "k");
     expect(props.byok.onApiKey).toHaveBeenCalledWith("k");
     await userEvent.type(screen.getByLabelText(copy.modelLabel), "m");
@@ -123,17 +133,19 @@ describe("SettingsDialog control reporting", () => {
 });
 
 describe("SettingsDialog zero-jump structure", () => {
-  it("the base-URL field never unmounts: it collapses in place outside openai-compatible", () => {
+  it("the base-URL field never unmounts: it collapses in place outside openai-compatible", async () => {
     const props = patchByok(makeProps(), { form: { provider: "anthropic", apiKey: "", model: "", baseUrl: "" } });
     render(<AppRouterContext><SettingsDialog {...props} /></AppRouterContext>);
+    await expandByok();
     const field = document.querySelector("#byok-base-url-input");
     expect(field).not.toBeNull();
     expect((field as HTMLInputElement).closest("[aria-hidden]")?.getAttribute("aria-hidden")).toBe("true");
     expect((field as HTMLInputElement).tabIndex).toBe(-1);
   });
 
-  it("the status slot is always reserved with a live region", () => {
+  it("the status slot is always reserved with a live region", async () => {
     render(<AppRouterContext><SettingsDialog {...makeProps()} /></AppRouterContext>);
+    await expandByok();
     const slot = document.querySelector("#byok-status-slot");
     expect(slot).not.toBeNull();
     expect(slot?.getAttribute("aria-live")).toBe("polite");

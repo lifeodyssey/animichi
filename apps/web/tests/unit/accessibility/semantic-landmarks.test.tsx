@@ -4,7 +4,6 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { DoorwaySummary } from "../../../src/features/seo/DoorwaySummary";
-import { dictFor } from "../../../src/i18n/dictionaries";
 import { LocaleProvider } from "../../../src/i18n/LocaleProvider";
 import { AppRouterContext } from "../_router";
 
@@ -39,7 +38,6 @@ describe("semantic landmarks: the `/` doorway", () => {
 
   it("leads with a level-one heading crawlers can read", () => {
     renderDoorway();
-    const landing = dictFor("en").landing;
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(landing.headline_pre + landing.headline_em);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("あにみち");
   });
 });

@@ -28,6 +28,8 @@ export const ACCOUNT_COPY = {
   languageSection: { ja: "ことば", zh: "语言", en: "Language" },
   languageGroupLabel: { ja: "表示言語", zh: "界面语言", en: "Interface language" },
   byokSection: { ja: "APIキー (BYOK)", zh: "API 密钥 (BYOK)", en: "API key (BYOK)" },
+  byokEditLabel: { ja: "設定", zh: "编辑", en: "Configure" },
+  byokCollapseLabel: { ja: "閉じる", zh: "收起", en: "Hide" },
   byokProviderLabel: { ja: "プロバイダー", zh: "服务商", en: "Provider" },
   providerOpenaiCompatible: { ja: "OpenAI互換", zh: "OpenAI 兼容", en: "OpenAI-compatible" },
   providerAnthropic: { ja: "Anthropic", zh: "Anthropic", en: "Anthropic" },

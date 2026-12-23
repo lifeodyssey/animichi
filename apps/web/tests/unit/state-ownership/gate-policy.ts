@@ -45,5 +45,6 @@ export const STORAGE_ADAPTERS: readonly string[] = [
   "lib/draft-lanes/draft-lane-storage.ts",
   "lib/turnstile/pass-warrant.ts",
   "lib/walk/walk-snapshot-storage.ts",
+  "lib/welcome-storage.ts",
   "components/theme-bootstrap.ts",
 ];

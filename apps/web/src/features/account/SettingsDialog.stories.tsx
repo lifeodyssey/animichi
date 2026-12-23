@@ -192,9 +192,9 @@ export const ThemeSwitchZeroShift: Story = {
 };
 
 function measureBoxes(dialog: HTMLElement, copy: ReturnType<typeof copyRecord>, root: ReturnType<typeof dialogBody>): unknown {
-  const save = root.getByRole("button", { name: copy.saveKeyLabel });
+  const byok = root.getByRole("button", { name: new RegExp(copy.byokEditLabel, "u") });
   const paletteRow = root.getByRole("group", { name: copy.paletteGroupLabel });
-  return { dialog: rectOf(dialog), save: rectOf(save), paletteRow: rectOf(paletteRow) };
+  return { dialog: rectOf(dialog), byok: rectOf(byok), paletteRow: rectOf(paletteRow) };
 }
 
 /** THE BYOK zero-jump proof: toggling key visibility swaps only the input's
@@ -248,6 +248,10 @@ async function assertBoxesHold(root: ReturnType<typeof dialogBody>, toggleLabel:
   await expect(keyInput.getBoundingClientRect().width).toBe(before.keyWidth);
 }
 
+async function expandByokStory(root: ReturnType<typeof dialogBody>, copy: ReturnType<typeof copyRecord>): Promise<void> {
+  await userEvent.click(await root.findByRole("button", { name: new RegExp(copy.byokEditLabel, "u") }));
+}
+
 /** Provider switching never moves the slot either — the base-URL field
  * collapses in place. */
 export const ProviderSwitchZeroJump: Story = {
@@ -256,12 +260,10 @@ export const ProviderSwitchZeroJump: Story = {
   play: async ({ canvasElement, globals }) => {
     const copy = copyRecord(storyLocaleOf(globals));
     const root = dialogBody(canvasElement);
+    await expandByokStory(root, copy);
     const save = await root.findByRole("button", { name: copy.saveKeyLabel });
     const beforeY = save.getBoundingClientRect().y;
-    await userEvent.click(root.getByRole("button", { name: copy.providerAnthropic }));
-    await expect(save.getBoundingClientRect().y).toBe(beforeY);
-    await userEvent.click(root.getByRole("button", { name: copy.providerGemini }));
-    await expect(save.getBoundingClientRect().y).toBe(beforeY);
+    for (const label of [copy.providerAnthropic, copy.providerGemini]) { await userEvent.click(root.getByRole("button", { name: label })); await expect(save.getBoundingClientRect().y).toBe(beforeY); }
   },
 };
 
@@ -271,10 +273,10 @@ export const SaveFlowFillsStatus: Story = {
   play: async ({ canvasElement, globals }) => {
     const copy = copyRecord(storyLocaleOf(globals));
     const root = dialogBody(canvasElement);
+    await expandByokStory(root, copy);
     await userEvent.click(await root.findByRole("button", { name: copy.saveKeyLabel }));
     await expect(root.getByRole("alert")).toBeVisible();
-    const input = root.getByLabelText(copy.apiKeyLabel);
-    await userEvent.type(input, "sk-test-key-1234");
+    await userEvent.type(root.getByLabelText(copy.apiKeyLabel), "sk-test-key-1234");
     await userEvent.click(root.getByRole("button", { name: copy.saveKeyLabel }));
     await expect(await root.findByText(copy.keyStoredUntested)).toBeVisible();
   },

@@ -21,7 +21,7 @@ test("a dead transport surfaces the error guidance with dismiss, and the echo su
   await workbenchVisitor.enterWorkbench();
   await sendWorkbenchMessage(page, "ユーフォ");
   await expect(page.getByText(GENERIC_ERROR)).toBeVisible();
-  await expect(page.getByRole("tabpanel", { name: "会話" }).getByText("ユーフォ")).toBeVisible();
+  await expect(page.locator("#workbench-pane-conversation").getByText("ユーフォ")).toBeVisible();
   await expect(page.getByRole("button", { name: "エラーを閉じる" })).toBeVisible();
   await page.getByRole("button", { name: "エラーを閉じる" }).click();
   await expect(page.getByText(GENERIC_ERROR)).toHaveCount(0);

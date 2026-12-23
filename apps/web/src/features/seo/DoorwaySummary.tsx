@@ -1,239 +1,163 @@
+/**
+ * `DoorwaySummary` — the `/` Welcome Curtain rebuilt 1:1 to the approved
+ * Ryugi `m-flow-1-welcome.html` artboard and `DESIGN.md` §3–4:
+ *
+ * 1. Exact 0.9s Senbon Torii Perspective Convergence SVG (`64×54px`, 0 KB
+ *    video, respects `prefers-reduced-motion: reduce`), Kyoto Mincho wordmark
+ *    `あにみち`, and 1-line subtitle with vermilion dot.
+ * 2. Interactive Anime ↔ Reality Split Curtain (`photo-frame`, `rounded-[16px]`)
+ *    comparing Suga Shrine anime frame and real-life perspective behind a
+ *    `44×44px` accessible `role="slider"` handle (`touch-action: pan-y`).
+ * 3. Strictly ONE solid vermilion primary CTA (`登録せず聖地を相談する →`),
+ *    one quiet secondary CTA (`保存済みのしおりを開く`), returning-visitor
+ *    caption, and accessible legal footer links.
+ */
+
 import { Link } from "@tanstack/react-router";
-import { useState } from "react";
-import type { CSSProperties, ChangeEvent } from "react";
+import { useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
 import "../../components/ui/ui.css";
 import { useDict } from "../../i18n/LocaleProvider";
 import type { Dict } from "../../i18n/dictionaries";
-import { LoginModal } from "../auth/ui/LoginModal";
+import { markWelcomeSeen } from "../../lib/welcome-storage";
 
-/**
- * Direction contract (2026-08-30 from-zero round, owner-pinned keepers:
- * two columns, search box, image comparison, login; everything else free; no
- * mascot this round. FE-T4 note: the packaged class layer the original
- * contract pinned retired with the package — the pill shapes are now local
- * classes over the same `--color-*` token ramp, same visual direction).
- * THESIS: a postcard on the lawn — editorial cuteness, not a dashboard.
- *   The draggable anime/photo comparison is the product proof; the search pill
- *   is the only action that matters.
- * OWN-WORLD: leaf-green ground + leaf tile, ink text on green (AA), cream
- *   washi-taped tilted frame, teal accents, the inari CTA, quiet paper chips,
- *   the directory card pattern for route evidence.
- * STORY: "an anime scene → a route you can walk today". The slider proves it
- *   before any copy is parsed.
- * FIRST VIEWPORT: top bar (torii lockup + login) → left column: eyebrow chip,
- *   rounded headline with an inari highlight accent, lead, search, example chips →
- *   right column: tilted comparison frame. The hero owns the whole first
- *   screen (main is grid-rows-[auto_1fr_auto]); the output-sample row was cut
- *   2026-08-30 as premature — the comparison alone is the proof for now.
- *   Mascot stays shelved — the
- *   owner judged the current fox set mismatched with this world (2026-08-30).
- * FORM: free round, code-led. Cherry-crossing pair recovered from git history
- *   (compare/anime.jpg + real.jpg, deleted with the old landing in b68aca51c).
- * FINISH: unreviewed and undocumented is unfinished; this build ends with the
- *   finish review, the verdict, DESIGN.md, and every shipping raster carrying
- *   its provenance.
- */
+const ANIME_SRC = "/welcome/suga-shrine-anime-source.webp";
+const REAL_SRC = "/welcome/suga-shrine-reality-perspective-v2.webp";
+const INITIAL_SPLIT_PCT = 52;
+const KEY_STEP = 5;
+const SHIFT_KEY_STEP = 15;
 
-const REPO_URL = "https://github.com/lifeodyssey/animichi";
-const COMPARE = {
-  anime: "/images/landing/compare/anime.jpg",
-  real: "/images/landing/compare/real.jpg",
-} as const;
-/* Example chips share one quiet v4 paper treatment — the wash subtle
- * ground with the hairline frame; the text is the page ink. */
+function clampPercent(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
 
-/** Two-tone lockup: ink first half, inari chip on the second. */
-function BrandLockup({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+function pointerPercent(clientX: number, rect: DOMRect): number {
+  if (rect.width <= 0) return INITIAL_SPLIT_PCT;
+  return clampPercent(((clientX - rect.left) / rect.width) * 100);
+}
+
+function nextSliderPercent(key: string, current: number, shift: boolean): number | undefined {
+  const step = shift ? SHIFT_KEY_STEP : KEY_STEP;
+  if (key === "ArrowLeft" || key === "ArrowDown") return clampPercent(current - step);
+  if (key === "ArrowRight" || key === "ArrowUp") return clampPercent(current + step);
+  if (key === "Home") return 0;
+  if (key === "End") return 100;
+  return undefined;
+}
+
+/** Exact 0.9s Senbon Torii Perspective Convergence SVG (`m-flow-1-welcome.html`). */
+function SenbonToriiMark() {
   return (
-    <span className="flex items-center gap-2.5">
-      <img src="/images/landing/torii.svg" alt="" width={40} height={40} />
-      <span className="font-display text-2xl font-black text-ink">{landing.brand_pre}<span className="ml-1 rounded-lg bg-inari px-2 py-0.5 text-on-inari">{landing.brand_accent}</span></span>
-    </span>
-  );
-}
-
-function useLoginModal(): readonly [boolean, () => void, () => void] {
-  const [open, setOpen] = useState(false);
-  return [open, () => { setOpen(true); }, () => { setOpen(false); }] as const;
-}
-
-/** The login modal lives in the top bar next to its trigger; `position: fixed`
- * frees it from the header box. */
-function TopBar({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  const [loginOpen, showLogin, hideLogin] = useLoginModal();
-  return (
-    <header className="flex w-full max-w-7xl items-center justify-between py-6">
-      <BrandLockup landing={landing} />
-      <button type="button" onClick={showLogin} className={LOGIN_BUTTON}>{landing.login}</button>
-      <LoginModal open={loginOpen} onClose={hideLogin} returnTarget="/chat" />
-    </header>
-  );
-}
-
-/** Rounded gothic sell line; the em is an inari highlight sticker, box-cloned across lines.
- * The sticker is taller than the line, so the words are positioned: that paints
- * every word after every line's sticker, and none is covered. */
-function HeroCopy({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  return (
-    <div className="grid justify-items-start gap-6 text-left">
-      <span className="rounded-full border border-hairline bg-inari-soft px-4 py-2 text-caption font-semibold tracking-[0.12em] text-inari">{landing.eyebrow}</span>
-      <h1 className="m-0 max-w-[15ch] font-display text-[clamp(3rem,5.4vw,5.5rem)] font-black leading-[1.1] text-ink"><span className="relative">{landing.headline_pre}</span><em className="not-italic"><span className="box-decoration-clone inline rounded-xl bg-inari-soft px-2 text-inari"><span className="relative">{landing.headline_em}</span></span></em></h1>
-      <p className="m-0 max-w-[34rem] text-prose leading-relaxed text-ink-secondary">{landing.lead}</p>
-    </div>
-  );
-}
-
-/* Flat v4 pill family over the Kyoto washi × inari ramp: no offset shadows,
- * no teal. `whitespace-nowrap` keeps the CTA on one line at 320px (V1). */
-const PILL_BASE = "ui-tap v4-focus-ring inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full px-6 text-body font-medium no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
-const LOGIN_BUTTON = `${PILL_BASE} border border-hairline bg-surface text-ink hover:bg-surface-subtle active:bg-surface-subtle`;
-const SEARCH_BUTTON = `${PILL_BASE} w-full bg-inari text-on-inari hover:bg-inari-pressed active:bg-inari-pressed sm:w-auto`;
-const SEARCH_INPUT = "ui-tap-input v4-focus-ring min-h-11 w-full flex-1 rounded-xl border border-hairline bg-surface px-4 text-body text-ink outline-none placeholder:text-ink-secondary";
-
-function HomeSearch({ home }: Readonly<{ home: Dict["home"] }>) {
-  return (
-    <form action="/chat" method="get" className="flex w-full max-w-2xl flex-col items-stretch gap-2 sm:flex-row">
-      <input name="q" className={SEARCH_INPUT} placeholder={home.search_placeholder} aria-label={home.search_placeholder} />
-      <button type="submit" className={SEARCH_BUTTON}>{home.search_cta}</button>
-    </form>
-  );
-}
-
-/** Document load on purpose, like the app bar's new-conversation anchor
- * (`ChatAppBar.tsx:53`): `?q=` opens a NEW conversation, and only a cold start
- * can guarantee that — a client navigation cannot reset a live scope. */
-function ChipLink({ query }: Readonly<{ query: string }>) {
-  return <a href={`/chat?q=${encodeURIComponent(query)}`} className="ui-tap v4-focus-ring inline-flex min-h-11 items-center rounded-full border border-hairline bg-surface px-5 text-body font-medium text-ink no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-surface-subtle active:bg-surface-subtle">{query}</a>;
-}
-
-function ExampleChips({ examples }: Readonly<{ examples: readonly string[] }>) {
-  return (
-    <div className="flex flex-wrap gap-3">
-      {examples.map((q) => <ChipLink key={q} query={q} />)}
-    </div>
-  );
-}
-
-function useReveal(): readonly [number, (event: ChangeEvent<HTMLInputElement>) => void] {
-  const [reveal, setReveal] = useState(50);
-  const onChange = (event: ChangeEvent<HTMLInputElement>) => { setReveal(Number(event.target.value)); };
-  return [reveal, onChange] as const;
-}
-
-/** One half of the comparison; the clipped copy reveals the anime frame. */
-function ComparePane({ src, alt, label, clipped }: Readonly<{ src: string; alt: string; label: string; clipped: boolean }>) {
-  return (
-    <div className={clipped ? "absolute inset-0 [clip-path:inset(0_calc(100%_-_var(--reveal))_0_0)]" : "relative"}>
-      <img src={src} alt={alt} className="aspect-video h-full w-full object-cover" />
-      <span className={`absolute rounded-full bg-overlay px-2.5 py-1 text-caption font-semibold text-washi ${clipped ? "left-3 top-3" : "bottom-3 right-3"}`}>{label}</span>
-    </div>
-  );
-}
-
-function SeamArrows() {
-  return (
-    <svg viewBox="0 0 16 10" aria-hidden="true" className="size-4 fill-inari">
-      <path d="M5 1 1 5l4 4z" />
-      <path d="M11 1l4 4-4 4z" />
+    <svg className="h-[54px] w-16 shrink-0" viewBox="0 0 120 96" fill="none" aria-hidden="true">
+      <path className="torii-arch-far" d="M36 36 H84 M44 36 V78 M76 36 V78" stroke="var(--color-accent)" strokeOpacity="0.22" strokeWidth="3.5" strokeLinecap="round" />
+      <path className="torii-arch-mid" d="M26 27 H94 M36 27 V82 M84 27 V82" stroke="var(--color-accent)" strokeOpacity="0.44" strokeWidth="4.5" strokeLinecap="round" />
+      <g className="torii-arch-near"><path d="M12 16 C40 23 80 23 108 16" stroke="var(--color-accent)" strokeWidth="7" strokeLinecap="round" /><path d="M22 31 H98" stroke="var(--color-accent)" strokeWidth="5.5" strokeLinecap="round" /><path d="M32 21 L28 86 M88 21 L92 86" stroke="var(--color-accent)" strokeWidth="6.5" strokeLinecap="round" /></g>
     </svg>
   );
 }
 
-/** Draggable seam: an invisible range input spans the frame; the seam line and
- * knob ride the inherited `--reveal` so keyboard and touch both work. */
-function SeamHandle({ value, onChange, label }: Readonly<{ value: number; onChange: (event: ChangeEvent<HTMLInputElement>) => void; label: string }>) {
+function BrandOpening({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <>
-      <div className="pointer-events-none absolute inset-y-0 left-[var(--reveal)] w-0.5 -translate-x-1/2 bg-washi" />
-      <div className="pointer-events-none absolute top-1/2 left-[var(--reveal)] grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border border-hairline bg-surface"><SeamArrows /></div>
-      <input type="range" min={0} max={100} value={value} onChange={onChange} aria-label={label} className="absolute inset-0 size-full cursor-ew-resize opacity-0" />
+    <header className="flex flex-col items-center gap-2 text-center lg:items-start lg:text-left">
+      <SenbonToriiMark /><h1 lang="ja" className="m-0 pl-[0.12em] font-display text-[1.75rem] font-semibold leading-tight tracking-[0.12em] text-ink lg:pl-0 lg:text-[2.5rem]">あにみち</h1>
+      <p className="m-0 inline-flex items-center gap-1.5 text-caption text-ink-secondary"><span>{landing.welcome_subtitle}</span><span aria-hidden="true" className="inline-block size-[7px] shrink-0 rounded-full bg-inari" /></p>
+    </header>
+  );
+}
+
+function useSplitCurtainDrag(setPct: (next: number) => void) {
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const dragging = useRef(false);
+  const update = (clientX: number) => {
+    const node = frameRef.current;
+    if (node !== null) setPct(pointerPercent(clientX, node.getBoundingClientRect()));
+  };
+  return { frameRef, dragging, update };
+}
+
+function curtainPointerHandlers(dragging: { current: boolean }, update: (clientX: number) => void) {
+  return {
+    onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); update(event.clientX); },
+    onPointerMove: (event: PointerEvent<HTMLButtonElement>) => { if (dragging.current) update(event.clientX); },
+    onPointerUp: () => { dragging.current = false; },
+    onPointerCancel: () => { dragging.current = false; },
+  };
+}
+
+function handleKeyMove(event: KeyboardEvent<HTMLButtonElement>, pct: number, setPct: (next: number) => void): void {
+  const next = nextSliderPercent(event.key, pct, event.shiftKey);
+  if (next === undefined) return;
+  event.preventDefault();
+  setPct(next);
+}
+
+function CurtainHandle({ pct, label, setPct, dragging, update }: Readonly<{ pct: number; label: string; setPct: (next: number) => void; dragging: { current: boolean }; update: (clientX: number) => void }>) {
+  return (
+    <button type="button" role="slider" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} style={{ left: `${String(pct)}%` }} onKeyDown={(event) => { handleKeyMove(event, pct, setPct); }} {...curtainPointerHandlers(dragging, update)} className="ui-tap-icon v4-focus-ring absolute top-1/2 z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none place-items-center rounded-full border-0 bg-transparent p-0">
+      <span aria-hidden="true" className="grid size-[30px] place-items-center rounded-full bg-surface text-caption font-bold text-ink shadow-bar">‹›</span>
+    </button>
+  );
+}
+
+function CurtainImages({ pct, landing }: Readonly<{ pct: number; landing: Dict["landing"] }>) {
+  return (
+    <><img src={ANIME_SRC} alt={landing.comparison_anime_alt} draggable={false} className="absolute inset-0 block size-full object-cover" />
+      <div className="absolute inset-0" style={{ clipPath: `inset(0 0 0 ${String(pct)}%)` }}><img src={REAL_SRC} alt={landing.comparison_real_alt} draggable={false} className="absolute inset-0 block size-full object-cover" /></div>
+      <div aria-hidden="true" style={{ left: `${String(pct)}%` }} className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_6px_rgb(0_0_0/0.35)]" />
     </>
   );
 }
 
-function CompareSlider({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  const [reveal, onChange] = useReveal();
+const BADGE_CLASS = "pointer-events-none absolute top-3 rounded-[6px] bg-surface px-2.5 py-0.5 text-caption font-semibold text-ink";
+
+function CurtainLabels({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <div className="relative overflow-hidden rounded-lg" style={{ "--reveal": `${String(reveal)}%` } as CSSProperties}>
-      <ComparePane src={COMPARE.real} alt={landing.comparison_real_alt} label={landing.comparison_real} clipped={false} />
-      <ComparePane src={COMPARE.anime} alt={landing.comparison_anime_alt} label={landing.comparison_anime} clipped />
-      <SeamHandle value={reveal} onChange={onChange} label={landing.comparison_aria} />
-    </div>
+    <><span className={`${BADGE_CLASS} left-3`}>{landing.comparison_anime}</span><span className={`${BADGE_CLASS} right-3`}>{landing.comparison_real}</span>
+      <span className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-24px)] truncate rounded-[6px] bg-surface px-2.5 py-1 text-caption font-semibold text-ink">{landing.welcome_caption}</span>
+    </>
   );
 }
 
-/** The washi-taped tilted postcard frame around the comparison — flat paper,
- * hairline edge, inari-soft tape (no offset shadow, no legacy teal). */
-function CompareCard({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+function SplitCurtainHero({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+  const [pct, setPct] = useState(INITIAL_SPLIT_PCT);
+  const { frameRef, dragging, update } = useSplitCurtainDrag(setPct);
   return (
-    <div className="relative rotate-[2deg] rounded-2xl border border-hairline bg-surface p-2">
-      <span className="absolute -top-4 left-10 h-5 w-16 -rotate-6 rounded-sm bg-inari-soft/80" />
-      <span className="absolute -bottom-4 right-10 h-5 w-16 rotate-3 rounded-sm bg-inari-soft/80" />
-      <CompareSlider landing={landing} />
-    </div>
-  );
-}
-
-function FooterLinks({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  return (
-    <nav aria-label={landing.footer_nav} className="flex gap-5">
-      <Link to="/privacy" className="text-ink underline underline-offset-4">{landing.privacy}</Link>
-      <Link to="/terms" className="text-ink underline underline-offset-4">{landing.terms}</Link>
-      <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-ink underline underline-offset-4">{landing.github}</a>
-    </nav>
-  );
-}
-
-function LandingFooter({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  return (
-    <footer className="flex w-full max-w-7xl items-center justify-between pt-10 text-base font-bold">
-      <span className="text-ink">Animichi</span>
-      <FooterLinks landing={landing} />
-    </footer>
-  );
-}
-
-function HeroLeft({ dict }: Readonly<{ dict: Dict }>) {
-  return (
-    <div className="grid justify-items-start gap-7">
-      <HeroCopy landing={dict.landing} />
-      <HomeSearch home={dict.home} />
-      <ExampleChips examples={dict.landing.examples} />
-    </div>
-  );
-}
-
-function HeroGrid({ dict }: Readonly<{ dict: Dict }>) {
-  return (
-    <section className="grid w-full max-w-7xl items-center gap-16 py-6 lg:grid-cols-[5fr_6fr]">
-      <HeroLeft dict={dict} />
-      <CompareCard landing={dict.landing} />
+    <section ref={frameRef} aria-label={landing.comparison_aria} className="photo-frame relative h-[clamp(210px,45dvh,416px)] w-full shrink-0 touch-pan-y rounded-[16px] bg-surface-subtle md:h-[460px] lg:h-[clamp(480px,68dvh,600px)]">
+      <CurtainImages pct={pct} landing={landing} /><CurtainHandle pct={pct} label={landing.comparison_aria} setPct={setPct} dragging={dragging} update={update} /><CurtainLabels landing={landing} />
     </section>
   );
 }
 
-const MAIN_CLASS = "grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-center overflow-x-clip bg-washi px-6 pb-6 text-ink";
+const CTA_BASE = "ui-tap v4-focus-ring inline-flex h-11 w-full items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] px-4 text-caption font-semibold no-underline transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none";
 
-function LandingSections({ dict }: Readonly<{ dict: Dict }>) {
+function WelcomeCtaStack({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <>
-      <HeroGrid dict={dict} />
-      <LandingFooter landing={dict.landing} />
-    </>
+    <div className="flex w-full flex-col gap-2.5">
+      <Link to="/chat" onClick={markWelcomeSeen} className={`${CTA_BASE} bg-inari text-on-inari hover:bg-inari-pressed`}><span>{landing.welcome_cta_primary}</span><span aria-hidden="true">→</span></Link>
+      <Link to="/routes" className={`${CTA_BASE} bg-surface-subtle text-ink hover:bg-fill`}>{landing.welcome_cta_secondary}</Link>
+      <p className="m-0 text-center text-caption text-ink-secondary lg:text-left">{landing.welcome_return_hint}</p>
+    </div>
   );
 }
 
-/** The indexable body of `/` (owner 2026-08-23; from-zero direction-E round
- * 2026-08-30). Mobile hands off to /chat on the first effect; the search form
- * is a plain GET to /chat?q=… so it works before hydration. Log in opens the
- * magic-link modal in place — the visitor stays on the postcard, and the
- * mailed link carries them into /chat. */
-export function DoorwaySummary() {
-  const dict = useDict();
+const LEGAL_LINK = "ui-tap v4-focus-ring inline-flex min-h-11 items-center rounded-full px-2 text-caption text-ink-secondary underline underline-offset-4 hover:text-ink";
+
+function LegalFooter({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <main className={MAIN_CLASS}>
-      <TopBar landing={dict.landing} />
-      <LandingSections dict={dict} />
+    <footer className="flex justify-center lg:justify-start">
+      <nav aria-label={landing.footer_nav} className="flex items-center gap-2"><Link to="/terms" className={LEGAL_LINK}>{landing.terms}</Link><span aria-hidden="true" className="text-ink-secondary">·</span><Link to="/privacy" className={LEGAL_LINK}>{landing.privacy}</Link></nav>
+    </footer>
+  );
+}
+
+const STAGE_GRID =
+  "mx-auto grid min-h-[100dvh] w-full max-w-[402px] grid-cols-1 content-between gap-3 px-5 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] md:max-w-[560px] md:content-center md:gap-6 md:py-10 lg:max-w-[1040px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] lg:items-center lg:gap-x-12 lg:gap-y-6 lg:px-8";
+
+export function DoorwaySummary() {
+  const { landing } = useDict();
+  return (
+    <main className="tnum min-h-[100dvh] w-full overflow-x-clip bg-washi text-ink">
+      <div className={STAGE_GRID}><div className="lg:col-start-1 lg:row-start-1 lg:self-end"><BrandOpening landing={landing} /></div><div className="lg:col-start-2 lg:row-span-3 lg:row-start-1"><SplitCurtainHero landing={landing} /></div><div className="lg:col-start-1 lg:row-start-2"><WelcomeCtaStack landing={landing} /></div><div className="lg:col-start-1 lg:row-start-3 lg:self-start"><LegalFooter landing={landing} /></div></div>
     </main>
   );
 }

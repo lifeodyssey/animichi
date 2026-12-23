@@ -91,7 +91,7 @@ function LegalLinks({ copy }: Readonly<{ copy: Copy }>) {
 
 function Sections({ copy, byok, theme, language, account }: Readonly<Omit<SettingsDialogProps, "open" | "onOpenChange">>) {
   return (
-    <div className="flex flex-col [&>section+section]:mt-1 [&>section+section]:border-t-[length:var(--hairline)] [&>section+section]:border-separator [&>section+section]:pt-1">
+    <div className="flex flex-col [&>section+section]:mt-2 [&>section+section]:border-t-[length:var(--hairline)] [&>section+section]:border-separator [&>section+section]:pt-2 md:[&>section+section]:mt-3 md:[&>section+section]:pt-3">
       <ThemeSection palette={theme.palette} appearance={theme.appearance} onPalette={theme.onPalette} onAppearance={theme.onAppearance} copy={copy} />
       <LanguageSection locale={language.locale} onLocale={language.onLocale} copy={copy} />
       <ByokSection {...byok} copy={copy} />

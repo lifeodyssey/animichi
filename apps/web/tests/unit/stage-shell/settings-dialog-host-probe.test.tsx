@@ -38,6 +38,7 @@ afterEach(() => {
 });
 
 async function saveAsciiKey(): Promise<void> {
+  await userEvent.click(screen.getByRole("button", { name: new RegExp(copy.byokEditLabel, "u") }));
   await userEvent.type(screen.getByLabelText(copy.apiKeyLabel), "sk-live-key-1");
   await userEvent.type(screen.getByLabelText(copy.modelLabel), "gpt-test-1");
   await userEvent.click(screen.getByRole("button", { name: copy.saveKeyLabel }));

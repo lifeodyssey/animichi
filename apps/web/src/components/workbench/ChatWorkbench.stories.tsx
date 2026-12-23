@@ -31,7 +31,7 @@ export const Rest: Story = {
   args: baseArgs(),
   render: renderWorkbench,
   play: async ({ canvasElement }) => {
-    await expect((await within(canvasElement).findAllByRole("tabpanel")).length).toBe(3);
+    await expect(canvasElement.querySelector("[data-workbench-act='canvas']")).not.toBeNull();
     await within(canvasElement).findAllByRole("log");
   },
 };

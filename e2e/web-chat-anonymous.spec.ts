@@ -28,7 +28,7 @@ test("an anonymous visitor completes a full chat round-trip with no login prompt
     return route.fallback();
   });
   await sendWorkbenchMessage(page, "ユーフォ");
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
   expect(guestTokens.length).toBe(1);
   expect(guestTokens[0]).toBeTruthy();
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -37,7 +37,7 @@ test("an anonymous visitor completes a full chat round-trip with no login prompt
 test("the visitor turn echoes into the transcript immediately", async ({ page, workbenchVisitor }) => {
   await workbenchVisitor.enterWorkbench();
   await sendWorkbenchMessage(page, "宇治で半日");
-  await expect(page.getByRole("tabpanel", { name: "会話" }).getByText("宇治で半日")).toBeVisible();
+  await expect(page.locator("#workbench-pane-conversation").getByText("宇治で半日")).toBeVisible();
 });
 
 test("a failed turn surfaces the error guidance and the dismiss button clears it", async ({ page, workbenchVisitor }) => {

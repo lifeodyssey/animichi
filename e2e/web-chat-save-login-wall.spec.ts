@@ -17,7 +17,7 @@ test.use({
 async function buildDraft(page: Parameters<typeof sendWorkbenchMessage>[0], visitor: { enterWorkbench: () => Promise<void> }): Promise<void> {
   await visitor.enterWorkbench();
   await sendWorkbenchMessage(page, "ユーフォ");
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
 }
 
 /** Answer the save POST with a saved row and record the bodies. */
@@ -82,7 +82,7 @@ test("a signed-in save posts the route and claims the guest draft — no drawer"
   await page.goto("/chat");
   await mounted;
   await sendWorkbenchMessage(page, "ユーフォ");
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
   await page.getByRole("button", { name: "旅程を保存する" }).click();
   await expect.poll(() => saves.length).toBe(1);
   await expect.poll(() => claims.length).toBe(1);

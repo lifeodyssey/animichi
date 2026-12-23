@@ -47,6 +47,10 @@ function openHost() {
   renderWithLocale(<SettingsDialogHost open onOpenChange={() => undefined} />);
 }
 
+async function expandByok(): Promise<void> {
+  await userEvent.click(screen.getByRole("button", { name: new RegExp(copy.byokEditLabel, "u") }));
+}
+
 describe("SettingsDialogHost wiring", () => {
   it("renders the dialog with the locale copy and no key by default", async () => {
     openHost();
@@ -99,6 +103,7 @@ describe("SettingsDialogHost account and credential wiring", () => {
     mockStatus = "authenticated";
     openHost();
     await screen.findByRole("dialog");
+    await expandByok();
     await userEvent.click(screen.getByRole("button", { name: copy.saveKeyLabel }));
     expect((await screen.findAllByRole("alert")).length).toBeGreaterThan(0);
   });
@@ -106,6 +111,7 @@ describe("SettingsDialogHost account and credential wiring", () => {
   it("the visibility toggle flips the input type end to end", async () => {
     openHost();
     await screen.findByRole("dialog");
+    await expandByok();
     const input = screen.getByLabelText<HTMLInputElement>(copy.apiKeyLabel);
     expect(input.type).toBe("password");
     await userEvent.click(screen.getByRole("button", { name: copy.showKeyLabel }));
@@ -147,6 +153,7 @@ describe("SettingsDialogHost credential states", () => {
     mockStatus = "authenticated";
     openHost();
     await screen.findByRole("dialog");
+    await expandByok();
     await userEvent.type(screen.getByLabelText(copy.apiKeyLabel), "キー");
     await userEvent.click(screen.getByRole("button", { name: copy.saveKeyLabel }));
     expect((await screen.findAllByText(copy.errorKeyInvalid)).length).toBeGreaterThan(0);

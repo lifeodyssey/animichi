@@ -53,13 +53,13 @@ function PointRow(props: Readonly<{ point: Point; index: number; selected: boole
   );
 }
 
-export function AccessiblePointList({ points, selectedPointId, onSelectPoint, listLabel }: Readonly<{ points: readonly Point[]; selectedPointId: string | undefined; onSelectPoint: ((pointId: string) => void) | undefined; listLabel: string }>) {
+const HIDDEN_LIST =
+  "sr-only focus-within:not-sr-only focus-within:absolute focus-within:bottom-4 focus-within:left-4 focus-within:z-20 focus-within:max-h-52 focus-within:w-64 focus-within:overflow-y-auto focus-within:rounded-xl focus-within:bg-surface focus-within:shadow-bar";
+const VISIBLE_LIST = "min-h-0 overflow-y-auto border-t border-separator bg-surface sm:border-l sm:border-t-0";
+
+export function AccessiblePointList({ points, selectedPointId, onSelectPoint, listLabel, visuallyHidden = false }: Readonly<{ points: readonly Point[]; selectedPointId: string | undefined; onSelectPoint: ((pointId: string) => void) | undefined; listLabel: string; visuallyHidden?: boolean }>) {
   const rows = points.map((point, index) => (
     <PointRow key={point.id} point={point} index={index} selected={point.id === selectedPointId} onSelect={onSelectPoint} />
   ));
-  return (
-    <nav aria-label={listLabel} className="min-h-0 overflow-y-auto border-t border-separator bg-surface sm:border-l sm:border-t-0">
-      <ul className="divide-y divide-separator">{rows}</ul>
-    </nav>
-  );
+  return <nav aria-label={listLabel} className={visuallyHidden ? HIDDEN_LIST : VISIBLE_LIST}><ul className="divide-y divide-separator">{rows}</ul></nav>;
 }

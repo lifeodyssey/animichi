@@ -159,14 +159,8 @@ test.describe("desktop index entry", () => {
     await page.setViewportSize({ width: 600, height: 1000 });
     await expect(splash).toBeHidden();
     await expect(page).toHaveURL(/\/$/);
-    // The doorway has no plain /chat anchor: the top-bar login opens the modal
-    // in place (5a629e79a) and reaches chat only after the mailed link lands.
-    // The CTA a desktop visitor activates is the search form — a plain GET to
-    // /chat?q= that works before hydration (2026-08-30 postcard direction).
-    await page.locator('form[action="/chat"] input[name="q"]').fill("ハルヒ");
-    await page.locator('form[action="/chat"] button[type="submit"]').click();
-    // Decoded comparison: the address bar percent-encodes the query.
-    await page.waitForURL((url) => url.pathname === "/chat" && url.searchParams.get("q") === "ハルヒ");
+    await page.getByRole("link", { name: /登録せず聖地を相談する/u }).click();
+    await page.waitForURL((url) => url.pathname === "/chat");
     await expect(page.locator("[data-workbench]")).toBeVisible();
   });
 
