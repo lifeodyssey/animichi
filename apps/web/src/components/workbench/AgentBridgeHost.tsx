@@ -29,6 +29,7 @@ import { WorkbenchChallenge } from "./WorkbenchChallenge";
 import type { GuidanceKey, WorkbenchCopy } from "./workbench-copy";
 import type { WorkbenchMessage } from "./ChatTranscript";
 import type { WorkbenchAgentBridge } from "./bridge-module";
+import { useStageShellChromeRequest } from "../stage-shell/StageShellChrome";
 
 export type AgentBridgeHostProps = Readonly<{
   copy: WorkbenchCopy;
@@ -290,6 +291,9 @@ function hostBody(props: AgentBridgeHostProps, host: ReturnType<typeof useHostCo
 
 export function AgentBridgeHost(props: AgentBridgeHostProps) {
   const host = useHostComposition(props);
+  /* Once the draft has spots the stage needs its width: the shell folds the
+   * 232px sidebar to the 52px rail (Ryugi Option 1, Act 2). */
+  useStageShellChromeRequest({ railCollapsed: host.view.clusters.length > 0 });
   const drawer = <HostDrawer props={props} authStatus={host.authStatus} drawerOpen={host.state.drawerOpen} patch={host.patch} refreshAuth={host.refreshAuth} />;
   return <>{hostBody(props, host)}{drawer}</>;
 }

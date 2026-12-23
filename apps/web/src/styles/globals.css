@@ -17,9 +17,10 @@
   /* Text on the bright teal ground: white only reaches 2.10:1, this ink 5.62:1.
    * Teal is theme-invariant, so the ink needs no night override. */
   --color-primary-ink: #073f3a;
-  /* 動森 cream stack (design-sync --bg/--content/--paper): the page floor is
-   * the darkest, so cards and bubbles float above it as lighter paper. */
-  --color-bg: #f0e8d8;
+  /* 動森 cream paper for the retained legacy surfaces. The page floor
+   * itself (`--color-bg`), the operable border (`--color-border`) and the
+   * modal scrim (`--color-overlay`) are the v4 京都和紙 tokens now
+   * (`v4-tokens.css`) — one definition each, never shadowed here. */
   --color-paper: #f8f8f0;
   --color-fg: #725d42;
   /* The strongest warm-brown text tone, for copy that sits on `--color-muted`.
@@ -33,19 +34,10 @@
   --color-muted: #e8ddc8;
   /* Accessible secondary text; clears WCAG AA on cream (#6f6353 on card #f7f3df = 5.25:1). */
   --color-muted-fg: #6f6353;
-  /* The LOUD border — the boundary of anything the visitor can operate, so
-   * WCAG 1.4.11's 3:1 applies in full. #aaa69d (the package primitive) read
-   * 2.18:1 on card and failed that job; #8d8272 keeps the same warm gray one
-   * step darker: 3.38:1 on card, 3.10:1 on the cream floor, 3.53:1 on paper.
-   * It deliberately diverges from the retired
-   * package primitive, whose value failed WCAG 1.4.11 here. */
-  --color-border: #8d8272;
   /* The design-sync line colour — a hint of an edge, for surfaces that read as
    * content rather than as an operable control (WCAG 1.4.11 keeps the loud
    * border for anything the user can actually operate). */
   --color-border-soft: #e8e2d6;
-  /* Modal mask scrim (the login dialog). */
-  --color-overlay: rgb(0 0 0 / 45%);
   --color-focus: #ffcc00;
   --color-success-fg: #6fba2c;
   --color-warning-fg: #f5c31c;
@@ -89,17 +81,10 @@
    * arbitrary values (`gap-[var(--chat-gutter)]`), not `@theme`-registered. */
   --chat-gutter: 22px;
   --chat-rhythm: 18px;
-  --app-font-display: "Zen Maru Gothic", "Zen Maru Gothic fallback", "Nunito", "Nunito fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --app-font-body: "Nunito", "Nunito fallback", "Zen Maru Gothic", "Zen Maru Gothic fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --app-font-mono: "IBM Plex Mono", "SFMono-Regular", monospace;
-}
-
-/* zh pages put the SC system faces first: Zen Maru Gothic renders shared
- * kanji in Japanese forms, so on zh text it must lose per-glyph fallback to
- * PingFang/YaHei. ja originals (work titles) still resolve inside PingFang. */
-:root[lang="zh"] {
-  --app-font-display: "Nunito", "Nunito fallback", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Zen Maru Gothic", system-ui, sans-serif;
-  --app-font-body: "Nunito", "Nunito fallback", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Zen Maru Gothic", system-ui, sans-serif;
+  /* The app font stacks are the two v4 Kyoto families (`v4-tokens.css`:
+   * Hiragino Mincho display, Hiragino Sans body) — never a third face. */
+  --app-font-display: var(--font-display);
+  --app-font-body: var(--font-body);
 }
 
 /* Tailwind v4 theme registration (tailwindcss.com/docs/theme, "Referencing
@@ -111,11 +96,11 @@
  * frozen literal, so the night theme block re-points a utility exactly the way
  * it already re-points the hand-written CSS.
  *
- * Deliberately NOT registered: `--app-font-mono` (registering it as
- * `--font-mono` would replace Tailwind's own default and change preflight's
- * `code`/`pre` family), and `--shadow-3d` / `--shadow-press*` (the first is a
- * colour, not a shadow; the press family composes it — none belongs in the
- * `--shadow-*` utility namespace). */
+ * Deliberately NOT registered: `--shadow-3d` / `--shadow-press*` (the first
+ * is a colour, not a shadow; the press family composes it — none belongs in
+ * the `--shadow-*` utility namespace). `--color-bg` / `--color-border` /
+ * `--color-overlay` stay registered here for the legacy utilities, but their
+ * one definition is the v4 京都和紙 token in `v4-tokens.css`. */
 @theme inline {
   --color-primary: var(--color-primary);
   --color-ground: var(--color-ground);
@@ -161,18 +146,11 @@
 body {
   margin: 0;
   min-width: 320px;
-  /* Two overflowing top glows over the page floor, mirroring the design-sync
-   * chat body — the same authoring shape the retired landing used. The tints
-   * stay in the brand family: a soft leaf green that echoes the ground and a
-   * warm cream-gold, never the cold blue/pink of the first pass. The glows
-   * do not repeat: the canvas is taller than a short page's root box, and a
-   * tiled glow would draw its top edge again below the content. */
-  background:
-    radial-gradient(60% 38% at 84% -6%, #e0edd6 0%, rgb(224 237 214 / 0%) 60%) no-repeat,
-    radial-gradient(50% 34% at 10% -2%, #f7ecd2 0%, rgb(247 236 210 / 0%) 58%) no-repeat,
-    var(--color-bg);
-  color: var(--color-fg);
-  font-family: var(--app-font-body);
+  /* Flat 京都和紙 floor, no glows: the Kyoto washi ground is the stage, and
+   * every surface reads its paper and ink from the v4 tokens. */
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
 }
 
 /* Element defaults live in `@layer base` so a page's own Tailwind utilities can
@@ -231,6 +209,8 @@ button, input, select, textarea, [role="button"] {
   h1 {
     margin: 0;
     color: var(--color-fg);
+    /* Page H1s set in the Kyoto Mincho display face (owner-locked Ryugi). */
+    font-family: var(--font-display);
     font-size: 3.25rem;
     font-weight: 800;
     letter-spacing: 0;
@@ -410,7 +390,6 @@ button, input, select, textarea, [role="button"] {
 /* Night theme — semantic token overrides applied via <html data-theme="night">. */
 [data-theme="night"] {
   color-scheme: dark;
-  --color-bg: #201a12;
   --color-fg: #f3ece0;
   /* Night reads light-on-dark, so the strongest tone is the body tone: it already
    * carries 11.645:1 on night's `--color-muted` (#362c1e) and needs no lift. The
@@ -419,14 +398,7 @@ button, input, select, textarea, [role="button"] {
   --color-card: #2b2318;
   --color-muted: #362c1e;
   --color-muted-fg: #cbbfa8;
-  /* Night line stack. By day the composer pill is findable without its border:
-   * its drop shadow (--shadow-3d #bdaea0 on the #f0e8d8 floor) carries 1.77:1
-   * of halo. At night that same shadow (#120d07 on #201a12) carries 1.12:1 —
-   * the halo is gone, so the border becomes the ONLY boundary of an operable
-   * surface and 1.4.11's 3:1 applies to it in full. Measured against the night
-   * paper #2e2415: soft 3.03:1, loud 4.31:1 — the soft line stays the quieter
-   * of the two, as by day, but no longer below the operable floor. */
-  --color-border: #968763;
+  /* Night soft line, 3.03:1 on the night paper #2e2415. */
   --color-border-soft: #7d6d52;
   --color-paper: #2e2415;
   --color-primary-fg: #10201d;
@@ -444,12 +416,6 @@ button, input, select, textarea, [role="button"] {
   --leaf-tile-image: url("/images/leaf-tile-night.png");
 }
 
-[data-theme="night"] body {
-  background:
-    radial-gradient(60% 38% at 84% -6%, #2a3350 0%, rgb(42 51 80 / 0%) 60%),
-    radial-gradient(50% 34% at 10% -2%, #3c2536 0%, rgb(60 37 54 / 0%) 58%),
-    var(--color-bg);
-}
 /* Tailwind v4 custom variant for the night theme (`<html data-theme="night">`),
  * so page code writes `night:bg-…` utilities instead of hand-rolled selectors. */
 @custom-variant night ([data-theme="night"] &);

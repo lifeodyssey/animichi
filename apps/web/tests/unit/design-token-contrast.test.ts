@@ -6,10 +6,13 @@ const semanticTokens = parseTokens(globalsCss);
 const nightTokens = parseBlockTokens(globalsCss, '[data-theme="night"]');
 
 describe("accessible semantic colors", () => {
-  it("keeps muted text readable on the page background", () => {
+  /* The page floor itself is the v4 京都和紙 `--color-bg` now (v4-tokens.css);
+   * the legacy ramp's own lightest ground is the paper, so the legacy inks
+   * are held to AA against it and against the cream card. */
+  it("keeps muted text readable on the legacy paper and card", () => {
     const foreground = tokenValue(semanticTokens, "--color-muted-fg");
-    const background = tokenValue(semanticTokens, "--color-bg");
-    expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(foreground, tokenValue(semanticTokens, "--color-paper"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(foreground, tokenValue(semanticTokens, "--color-card"))).toBeGreaterThanOrEqual(4.5);
   });
 
   it("keeps white text readable on strong teal", () => {
@@ -18,9 +21,9 @@ describe("accessible semantic colors", () => {
     expect(contrastRatio(foreground, background)).toBeGreaterThanOrEqual(4.5);
   });
 
-  it("keeps body text readable on the darker page floor", () => {
+  it("keeps body text readable on the muted ground and the paper", () => {
     const foreground = tokenValue(semanticTokens, "--color-fg");
-    expect(contrastRatio(foreground, tokenValue(semanticTokens, "--color-bg"))).toBeGreaterThanOrEqual(4.5);
+    expect(contrastRatio(foreground, tokenValue(semanticTokens, "--color-muted"))).toBeGreaterThanOrEqual(4.5);
     expect(contrastRatio(foreground, tokenValue(semanticTokens, "--color-paper"))).toBeGreaterThanOrEqual(4.5);
   });
 

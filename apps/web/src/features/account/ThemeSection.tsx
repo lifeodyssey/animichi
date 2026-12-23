@@ -1,7 +1,7 @@
 /**
  * `ThemeSection` — the zero-FOWT 3-theme switcher inside the in-place
  * Settings dialog: the seasonal palette row (`torii` / `sora` / `shinryoku`)
- * and the appearance row (`system` / `light` / `dark`). Pure props only —
+ * and the appearance row (`light` / `dark` / `system`). Pure props only —
  * the host owns the state (`useThemeSwitcher`), this surface only renders it
  * and reports the visitor's choice.
  *
@@ -12,6 +12,7 @@
  * focus ring and `aria-pressed` carrying the selection.
  */
 
+import { useId } from "react";
 import "../../components/ui/ui.css";
 import type { ThemeAppearance, ThemePalette } from "../config/lib/theme-storage";
 import type { AccountCopyKey } from "./copy";
@@ -43,10 +44,11 @@ const PALETTE_PILLS: readonly PillSpec<ThemePalette>[] = [
   { value: "shinryoku", labelKey: "paletteShinryoku", langJa: true },
 ];
 
+/* 昼 / 夜 / 自動 — the artboard's reading order (Ryugi d-flow-1 settings). */
 const APPEARANCE_PILLS: readonly PillSpec<ThemeAppearance>[] = [
-  { value: "system", labelKey: "appearanceSystem" },
   { value: "light", labelKey: "appearanceLight" },
   { value: "dark", labelKey: "appearanceDark" },
+  { value: "system", labelKey: "appearanceSystem" },
 ];
 
 function pillLabel(copy: Copy, spec: PillSpec<string>): React.ReactNode {
@@ -64,11 +66,14 @@ function Pill<Value extends string>({ spec, selected, onSelect, copy }: Readonly
  * whole layout: no wrap can ever orphan one pill on a 320px fold the way the
  * flex row did (Pixel QA r1), and a wider fold stretches the same columns
  * instead of re-wrapping. Long localized labels wrap inside their own pill
- * rather than breaking the columns. */
+ * rather than breaking the columns. Each row names itself with a visible
+ * muted sub-label, so Appearance and Palette never read as one pill soup. */
 function PillRow<Value extends string>({ label, specs, selected, onSelect, copy }: Readonly<{ label: string; specs: readonly PillSpec<Value>[]; selected: Value; onSelect: (value: Value) => void; copy: Copy }>) {
+  const labelId = useId();
   return (
-    <div role="group" aria-label={label} className="grid grid-cols-3 gap-2">
-      {specs.map((spec) => <Pill key={spec.value} spec={spec} selected={spec.value === selected} onSelect={onSelect} copy={copy} />)}
+    <div className="flex flex-col gap-1 md:flex-row md:items-center md:gap-3">
+      <p id={labelId} className="text-caption text-ink-muted md:w-24 md:shrink-0">{label}</p>
+      <div role="group" aria-labelledby={labelId} className="grid flex-1 grid-cols-3 gap-2">{specs.map((spec) => <Pill key={spec.value} spec={spec} selected={spec.value === selected} onSelect={onSelect} copy={copy} />)}</div>
     </div>
   );
 }

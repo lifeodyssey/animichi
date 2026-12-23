@@ -66,7 +66,7 @@ export interface ByokSectionProps {
 export const PROVIDERS: readonly ByokProvider[] = ["openai-compatible", "anthropic", "gemini"];
 
 const PILL = "ui-tap v4-focus-ring inline-flex items-center justify-center rounded-full border px-4 text-caption font-medium transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
-const INPUT = "ui-tap-input v4-focus-ring block w-full rounded-xl border border-hairline bg-surface px-4 text-body text-ink placeholder:text-ink-secondary";
+const INPUT = "ui-tap-input v4-focus-ring block w-full rounded-control border border-border bg-washi px-4 text-body text-ink placeholder:text-ink-secondary";
 /* Field rows go horizontal at `md`: the label takes a fixed gutter beside
  * the control instead of its own line, the compaction that lets the whole
  * dialog rest unsliced inside `85dvh` on the desk. */

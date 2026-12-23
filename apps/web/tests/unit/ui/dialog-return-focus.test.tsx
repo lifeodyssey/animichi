@@ -11,7 +11,7 @@
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { useState } from "react";
+import { StrictMode, useState } from "react";
 import { Dialog } from "../../../src/components/ui/Dialog";
 
 afterEach(cleanup);
@@ -44,6 +44,19 @@ describe("Dialog without a trigger", () => {
 
   it("Escape returns focus to the external opener", async () => {
     const opener = await openFromExternalButton();
+    await userEvent.keyboard("{Escape}");
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+    await waitFor(() => { expect(document.activeElement).toBe(opener); });
+  });
+
+  /* StrictMode re-runs the capture effect after the scrollport already holds
+   * focus: the second run must not record the scrollport as the opener (the
+   * dev server returned focus to <body> from the shell's settings triggers). */
+  it("Escape returns focus to the opener under StrictMode's double effects", async () => {
+    render(<StrictMode><ExternallyOpenedDialog /></StrictMode>);
+    const opener = screen.getByRole("button", { name: "設定を開く" });
+    await userEvent.click(opener);
+    await screen.findByRole("dialog");
     await userEvent.keyboard("{Escape}");
     await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
     await waitFor(() => { expect(document.activeElement).toBe(opener); });

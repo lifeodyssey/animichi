@@ -1,149 +1,348 @@
 /**
  * 4th-generation design tokens — 稲荷朱紅 × 京都和紙 (Inari vermilion on
- * Kyoto washi paper). This file is the v4 token layer: it supersedes the
- * 3rd-gen Animal Island ramp as the design authority (owner-locked Step
- * 2/4A values; every OKLCH channel is exact). The legacy `--color-*` ramp
- * in `globals.css` stays alive only until Wave 4 retires the remaining
- * legacy pages; new v4 code consumes ONLY the semantic utilities this file
- * registers (`bg-washi`, `text-ink`, `bg-inari`, …).
+ * Kyoto washi paper). The canonical `--color-*` / `--font-*` / `--shadow-*`
+ * / motion names below are the owner-locked Ryugi artboard `tokens.css`
+ * (Step 2 · skill-audited) channel for channel; artboard-only selectors
+ * (`ryugi-ios-shell`, the 62px mock status bar) are left out because the
+ * product reads real `env(safe-area-inset-*)`.
  *
- * Shape: raw `--v4-*` custom properties live in `:root` / theme selectors;
- * the `@theme inline` block below only re-points Tailwind's utility
- * namespaces at them, so a `[data-appearance]` or `[data-palette]` flip
- * re-points every utility in the same frame.
+ * Shape: canonical tokens live in theme selectors; the `--v4-*` names are
+ * aliases the existing v4 surfaces read, RE-DECLARED on every selector whose
+ * inputs flip (a custom property inherits its computed value, so an alias
+ * resolved only at `:root` would freeze a dark or palette subtree); the
+ * Tailwind theme block at the end re-points the utility namespaces, so a
+ * `[data-appearance]` / `[data-palette]` flip re-paints every utility in the
+ * same frame. Per-Bangumi hue stays `--bangumi-hue` (formula
+ * `oklch(0.520 0.11 hue)` / dark `0.735`, see `.bg-bangumi`).
  */
 
 :root {
-  /* Light default — torii (稲荷朱紅 × 京都和紙). */
-  --v4-bg: oklch(0.988 0.004 82);
-  --v4-surface: oklch(1 0 0);
-  --v4-surface-subtle: oklch(0.956 0.004 82);
-  --v4-text: oklch(0.205 0.005 80);
-  --v4-text-secondary: oklch(0.468 0.006 80);
-  --v4-accent: oklch(0.52 0.18 28);
-  --v4-accent-pressed: oklch(0.468 0.165 28);
-  --v4-on-accent: oklch(0.995 0.002 85);
-  --v4-accent-soft: oklch(0.962 0.016 28);
-  --v4-accent-border: oklch(0.885 0.042 28);
-  --v4-hanko: oklch(0.52 0.18 25);
-  --v4-fox: oklch(0.755 0.145 72);
-  --v4-fox-ink: oklch(0.482 0.098 66);
-  --v4-fox-soft: oklch(0.964 0.02 74);
-  --v4-positive: oklch(0.52 0.111 156);
-  --v4-warning-ink: oklch(0.485 0.102 62);
-  --v4-negative: oklch(0.52 0.18 16);
-  --v4-info: oklch(0.52 0.13 250);
-
-  /* Hairline and separator lines derive from the ink, so they track every
-   * theme and palette flip without a re-declaration. */
-  --v4-hairline: color-mix(in oklch, var(--v4-text) 8%, transparent);
-  --v4-separator: color-mix(in oklch, var(--v4-text) 16%, transparent);
-
-  /* Double-ring high-contrast focus: an inner ring of the page ground and
-   * an outer ring of the ink, so focus reads on every surface. */
-  --v4-shadow-focus-ring: 0 0 0 2px var(--v4-bg), 0 0 0 4px var(--v4-text);
-
-  /* Two font families only — never a third mono face: tabular figures come
-   * from `font-variant-numeric: tabular-nums` on the body face. */
-  --v4-font-display: "Zen Maru Gothic", "Zen Maru Gothic fallback", "Nunito", "Nunito fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --v4-font-body: "Nunito", "Nunito fallback", "Zen Maru Gothic", "Zen Maru Gothic fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-
-  /* The 3-step rem body scale: prose, body, caption. */
-  --v4-text-prose: 1.125rem;
-  --v4-text-body: 1rem;
-  --v4-text-caption: 0.8125rem;
-
-  /* Prose leading: 1.55 by day; dark lifts it to 1.65 (owner-locked). */
-  --v4-leading-prose: 1.55;
-
-  /* Asymmetric motion: enter slower than exit, instant when motion must
-   * read as none. */
-  --v4-motion-enter: 240ms;
-  --v4-motion-exit: 170ms;
-  --v4-motion-instant: 0ms;
-
-  /* Per-Bangumi dynamic hue: a surface sets --bangumi-hue and the accent
-   * re-derives from it; dark mode lifts the lightness. */
+  --hairline: 1px;
+  --z-map: 1;
+  --z-pins: 10;
+  --z-panel: 20;
+  --z-postcard: 30;
+  --z-controls: 40;
   --bangumi-hue: 28;
 }
 
-/* Optional palette: sora (空, sky) — the whole accent family re-hues, not
- * just the ground: pressed, soft and border left on the torii hue would
- * read as vermilion fringe on a sky-blue control. */
+@media (min-resolution: 192dpi) {
+  :root {
+    --hairline: 0.5px;
+  }
+}
+
+/* DEFAULT THEME — light torii, warm Kyoto paper neutrals (H=80..82). */
+:root,
+[data-appearance="light"],
+[data-palette="torii"] {
+  --color-canvas: oklch(0.962 0.004 82);
+  --color-bg: oklch(0.988 0.004 82);
+  --color-surface: oklch(1 0 0);
+  --color-surface-subtle: oklch(0.956 0.004 82);
+  --color-fill: oklch(0.942 0.005 82);
+  --color-glass: oklch(1 0 0 / 0.84);
+  --color-glass-border: oklch(0.205 0.005 80 / 0.09);
+  --color-overlay: oklch(0.16 0.005 80 / 0.42);
+  --color-text: oklch(0.205 0.005 80);
+  --color-text-secondary: oklch(0.468 0.006 80);
+  --color-text-muted: oklch(0.506 0.006 80);
+  --color-text-tertiary: var(--color-text-muted);
+  --color-text-disabled: oklch(0.68 0.005 80);
+  --color-separator: oklch(0.205 0.005 80 / 0.085);
+  --color-border: oklch(0.205 0.005 80 / 0.11);
+  --img-outline: rgb(0 0 0 / 0.1);
+  --color-ring-offset: var(--color-bg);
+  --focus-ring: var(--color-text);
+  --shadow-focus-ring: 0 0 0 2px var(--color-ring-offset), 0 0 0 4px var(--focus-ring);
+  --color-accent: oklch(0.52 0.18 28);
+  --color-accent-pressed: oklch(0.468 0.165 28);
+  --color-on-accent: oklch(0.995 0.002 85);
+  --color-accent-soft: oklch(0.962 0.016 28);
+  --color-accent-border: oklch(0.885 0.042 28);
+  --color-shrine: oklch(0.52 0.18 28);
+  --color-on-shrine: oklch(0.995 0.002 85);
+  --color-shrine-soft: oklch(0.962 0.016 28);
+  --color-hanko: oklch(0.52 0.18 25);
+  --color-route-line: var(--color-accent);
+  --color-fox: oklch(0.755 0.145 72);
+  --color-fox-ink: oklch(0.482 0.098 66);
+  --color-fox-soft: oklch(0.964 0.02 74);
+  --color-theme-torii: oklch(0.52 0.18 28);
+  --color-theme-sora: oklch(0.52 0.13 250);
+  --color-theme-shinryoku: oklch(0.52 0.107 158);
+  --color-anime-eupho: oklch(0.52 0.078 202);
+  --color-anime-yuru: oklch(0.52 0.133 148);
+  --color-positive: oklch(0.52 0.111 156);
+  --color-on-positive: oklch(0.995 0.002 90);
+  --color-positive-soft: oklch(0.962 0.018 156);
+  --color-warning: oklch(0.74 0.148 68);
+  --color-warning-ink: oklch(0.485 0.102 62);
+  --color-warning-soft: oklch(0.964 0.02 70);
+  --color-negative: oklch(0.52 0.18 16);
+  --color-on-negative: oklch(0.995 0.002 85);
+  --color-negative-soft: oklch(0.962 0.016 16);
+  --color-info: oklch(0.52 0.13 250);
+  --color-info-soft: oklch(0.962 0.016 250);
+  --color-sky-bloom: none;
+  /* Two families only; tabular figures come from `tabular-nums` (`.tnum`). */
+  --font-display: "Hiragino Mincho ProN", "Shippori Mincho", "YuMincho", "Songti SC", Georgia, serif;
+  --font-body: "Hiragino Sans", "Noto Sans JP", "PingFang SC", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: var(--font-body);
+  --text-lg: 1.125rem;
+  --text-base: 1rem;
+  --text-sm: 0.8125rem;
+  --leading-prose: 1.6;
+  --type-display: 600 1.5rem/1.875rem var(--font-display);
+  --type-title: 600 1.125rem/1.5rem var(--font-display);
+  --type-figure: 600 1.25rem/1.5rem var(--font-body);
+  --type-input-mobile: 400 1rem/1.375rem var(--font-body);
+  --type-headline: 600 0.875rem/1.25rem var(--font-body);
+  --type-body: 400 1rem/1.6 var(--font-body);
+  --type-caption: 500 0.8125rem/1.2rem var(--font-body);
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --radius-photo: 4px;
+  --radius-chip: 8px;
+  --radius-sub: 10px;
+  --radius-control: 11px;
+  --radius-panel: 16px;
+  --radius-sheet: 18px;
+  --radius-pill: 999px;
+  --size-control-sm: 32px;
+  --size-control: 44px;
+  --size-capsule: 46px;
+  --size-row: 50px;
+  --shadow-bar: 0 0 0 1px rgb(0 0 0 / 0.06), 0 1px 2px -0.5px rgb(0 0 0 / 0.06), 0 8px 20px -6px rgb(0 0 0 / 0.11);
+  --shadow-postcard: 0 0 0 1px rgb(0 0 0 / 0.06), 0 2px 4px -1px rgb(0 0 0 / 0.06), 0 14px 28px -8px rgb(0 0 0 / 0.13);
+  --shadow-card: var(--shadow-bar);
+  --shadow-float: var(--shadow-postcard);
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-instant: 0ms;
+  --dur-press: 140ms;
+  --dur-enter: 240ms;
+  --dur-exit: 170ms;
+  --dur-ui: 200ms;
+  --dur-panel: 300ms;
+  --motion-instant: 0ms linear;
+  --motion-quick: 140ms cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-enter: 240ms cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-exit: 170ms cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-sheet: 300ms cubic-bezier(0.32, 0.72, 0, 1);
+  --map-halo-light: rgb(255 255 255 / 0.82);
+  --map-halo-dark: rgb(0 0 0 / 0.76);
+  --map-contact-shadow: 0 2px 4px rgb(0 0 0 / 0.26);
+}
+
+/* zh pages lead with the SC faces: the JP faces draw shared kanji in their
+ * Japanese forms, so on zh text they lose per-glyph fallback. */
+:root[lang="zh"] {
+  --font-display: "Songti SC", "Hiragino Mincho ProN", "Shippori Mincho", "YuMincho", Georgia, serif;
+  --font-body: "PingFang SC", "Hiragino Sans", "Noto Sans JP", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+}
+
+/* BUILT-IN THEME 2 · 晴空瑠璃 (cool cloud neutrals H=245). */
 [data-palette="sora"] {
-  --v4-accent: oklch(0.52 0.13 250);
-  --v4-accent-pressed: oklch(0.468 0.122 250);
-  --v4-accent-soft: oklch(0.962 0.016 250);
-  --v4-accent-border: oklch(0.885 0.042 250);
+  --color-bg: oklch(0.989 0.003 245);
+  --color-surface-subtle: oklch(0.957 0.005 245);
+  --color-fill: oklch(0.943 0.006 245);
+  --color-glass-border: oklch(0.205 0.008 245 / 0.09);
+  --color-text: oklch(0.205 0.008 245);
+  --color-text-secondary: oklch(0.468 0.01 245);
+  --color-text-muted: oklch(0.506 0.01 245);
+  --color-separator: oklch(0.205 0.008 245 / 0.085);
+  --color-border: oklch(0.205 0.008 245 / 0.11);
+  --color-accent: oklch(0.52 0.13 250);
+  --color-accent-pressed: oklch(0.468 0.122 250);
+  --color-on-accent: oklch(0.995 0.002 90);
+  --color-accent-soft: oklch(0.962 0.016 250);
+  --color-accent-border: oklch(0.885 0.042 250);
+  --color-ring-offset: var(--color-bg);
+  --focus-ring: var(--color-text);
 }
 
-/* Optional palette: shinryoku (深緑, deep green). */
+/* BUILT-IN THEME 3 · 新緑探索 (botanical neutrals H=158). */
 [data-palette="shinryoku"] {
-  --v4-accent: oklch(0.52 0.107 158);
-  --v4-accent-pressed: oklch(0.468 0.1 158);
-  --v4-accent-soft: oklch(0.962 0.018 158);
-  --v4-accent-border: oklch(0.885 0.042 158);
+  --color-bg: oklch(0.99 0.003 158);
+  --color-surface-subtle: oklch(0.957 0.005 158);
+  --color-fill: oklch(0.943 0.006 158);
+  --color-glass-border: oklch(0.205 0.008 158 / 0.09);
+  --color-text: oklch(0.205 0.008 158);
+  --color-text-secondary: oklch(0.468 0.01 158);
+  --color-text-muted: oklch(0.506 0.01 158);
+  --color-separator: oklch(0.205 0.008 158 / 0.085);
+  --color-border: oklch(0.205 0.008 158 / 0.11);
+  --color-accent: oklch(0.52 0.107 158);
+  --color-accent-pressed: oklch(0.468 0.1 158);
+  --color-on-accent: oklch(0.995 0.002 90);
+  --color-accent-soft: oklch(0.962 0.018 158);
+  --color-accent-border: oklch(0.885 0.042 158);
+  --color-ring-offset: var(--color-bg);
+  --focus-ring: var(--color-text);
 }
 
-/* Dark + palette compounds are two-attribute selectors — (0,2,0) strictly
- * beats either single-attribute block at any source order. They exist
- * because the plain dark block alone would otherwise overwrite every dark
- * palette back to torii vermilion. */
+/* DARK — equal perceptual L=0.735, solid dark tints, shadows collapse to a
+ * 1px low-alpha light ring. */
+[data-appearance="dark"] {
+  --color-canvas: oklch(0.13 0.004 80);
+  --color-bg: oklch(0.165 0.004 80);
+  --color-surface: oklch(0.208 0.005 80);
+  --color-surface-subtle: oklch(0.252 0.006 80);
+  --color-fill: oklch(0.285 0.006 80);
+  --color-glass: oklch(0.215 0.005 80 / 0.85);
+  --color-glass-border: oklch(0.96 0.004 85 / 0.13);
+  --color-overlay: oklch(0.08 0.004 80 / 0.65);
+  --color-text: oklch(0.955 0.004 85);
+  --color-text-secondary: oklch(0.765 0.006 82);
+  --color-text-muted: oklch(0.692 0.006 82);
+  --color-text-tertiary: var(--color-text-muted);
+  --color-text-disabled: oklch(0.46 0.005 80);
+  --color-separator: oklch(0.95 0.004 85 / 0.1);
+  --color-border: oklch(0.95 0.004 85 / 0.14);
+  --img-outline: rgb(255 255 250 / 0.1);
+  --color-ring-offset: var(--color-bg);
+  --focus-ring: var(--color-text);
+  --shadow-focus-ring: 0 0 0 2px var(--color-ring-offset), 0 0 0 4px var(--focus-ring);
+  --leading-prose: 1.65;
+  --color-accent: oklch(0.735 0.143 28);
+  --color-accent-pressed: oklch(0.775 0.135 28);
+  --color-on-accent: oklch(0.145 0.014 28);
+  --color-accent-soft: oklch(0.242 0.026 28);
+  --color-accent-border: oklch(0.355 0.055 28);
+  --color-shrine: oklch(0.735 0.143 28);
+  --color-on-shrine: oklch(0.145 0.014 28);
+  --color-shrine-soft: oklch(0.242 0.026 28);
+  --color-hanko: oklch(0.735 0.143 25);
+  --color-route-line: var(--color-accent);
+  --color-fox: oklch(0.8 0.136 74);
+  --color-fox-ink: oklch(0.8 0.132 74);
+  --color-fox-soft: oklch(0.242 0.028 74);
+  --color-theme-torii: oklch(0.735 0.143 28);
+  --color-theme-sora: oklch(0.735 0.127 248);
+  --color-theme-shinryoku: oklch(0.735 0.152 158);
+  --color-anime-eupho: oklch(0.735 0.11 202);
+  --color-anime-yuru: oklch(0.735 0.155 148);
+  --color-positive: oklch(0.735 0.155 156);
+  --color-on-positive: oklch(0.145 0.014 156);
+  --color-positive-soft: oklch(0.242 0.026 156);
+  --color-warning: oklch(0.79 0.135 68);
+  --color-warning-ink: oklch(0.79 0.132 68);
+  --color-warning-soft: oklch(0.242 0.028 68);
+  --color-negative: oklch(0.735 0.144 18);
+  --color-on-negative: oklch(0.145 0.014 18);
+  --color-negative-soft: oklch(0.242 0.026 18);
+  --color-info: oklch(0.735 0.127 248);
+  --color-info-soft: oklch(0.242 0.026 248);
+  --shadow-bar: 0 0 0 1px rgb(255 255 250 / 0.11), 0 2px 6px rgb(0 0 0 / 0.22);
+  --shadow-postcard: 0 0 0 1px rgb(255 255 250 / 0.11), 0 8px 20px rgb(0 0 0 / 0.3);
+  --shadow-card: var(--shadow-bar);
+  --shadow-float: var(--shadow-postcard);
+}
+
+/* Dark + palette compounds are (0,2,0): they beat either single-attribute
+ * block at any source order. */
 [data-appearance="dark"][data-palette="sora"] {
-  --v4-accent: oklch(0.735 0.127 248);
-  --v4-accent-pressed: oklch(0.775 0.12 248);
-  --v4-on-accent: oklch(0.145 0.014 248);
-  --v4-accent-soft: oklch(0.242 0.026 248);
-  --v4-accent-border: oklch(0.355 0.055 248);
+  --color-bg: oklch(0.165 0.006 245);
+  --color-surface: oklch(0.208 0.008 245);
+  --color-surface-subtle: oklch(0.252 0.01 245);
+  --color-fill: oklch(0.285 0.01 245);
+  --color-glass: oklch(0.215 0.008 245 / 0.85);
+  --color-text-secondary: oklch(0.768 0.01 245);
+  --color-text-muted: oklch(0.695 0.01 245);
+  --color-accent: oklch(0.735 0.127 248);
+  --color-on-accent: oklch(0.145 0.014 248);
+  --color-accent-soft: oklch(0.242 0.026 248);
+  --color-accent-border: oklch(0.355 0.055 248);
 }
 
 [data-appearance="dark"][data-palette="shinryoku"] {
-  --v4-accent: oklch(0.735 0.152 158);
-  --v4-accent-pressed: oklch(0.775 0.142 158);
-  --v4-on-accent: oklch(0.145 0.014 158);
-  --v4-accent-soft: oklch(0.242 0.026 158);
-  --v4-accent-border: oklch(0.355 0.055 158);
+  --color-bg: oklch(0.165 0.006 158);
+  --color-surface: oklch(0.208 0.008 158);
+  --color-surface-subtle: oklch(0.252 0.01 158);
+  --color-fill: oklch(0.285 0.01 158);
+  --color-glass: oklch(0.215 0.008 158 / 0.85);
+  --color-text-secondary: oklch(0.768 0.01 158);
+  --color-text-muted: oklch(0.695 0.01 158);
+  --color-accent: oklch(0.735 0.152 158);
+  --color-on-accent: oklch(0.145 0.014 158);
+  --color-accent-soft: oklch(0.242 0.026 158);
+  --color-accent-border: oklch(0.355 0.055 158);
 }
 
-/* Dark appearance. */
-[data-appearance="dark"] {
-  --v4-bg: oklch(0.165 0.004 80);
-  --v4-surface: oklch(0.208 0.005 80);
-  --v4-surface-subtle: oklch(0.252 0.006 80);
-  --v4-text: oklch(0.955 0.004 85);
-  --v4-text-secondary: oklch(0.735 0.008 82);
-  --v4-accent: oklch(0.735 0.143 28);
-  --v4-accent-pressed: oklch(0.795 0.128 28);
-  --v4-on-accent: oklch(0.145 0.014 28);
-  --v4-accent-soft: oklch(0.285 0.03 28);
-  --v4-accent-border: oklch(0.355 0.055 28);
-  --v4-hanko: oklch(0.735 0.143 25);
-  --v4-fox: oklch(0.795 0.135 72);
-  --v4-fox-ink: oklch(0.875 0.09 70);
-  --v4-fox-soft: oklch(0.295 0.035 70);
-  --v4-positive: oklch(0.735 0.125 156);
-  --v4-warning-ink: oklch(0.835 0.115 72);
-  --v4-negative: oklch(0.735 0.143 16);
-  --v4-info: oklch(0.735 0.115 250);
-  --v4-leading-prose: 1.65;
-  /* Derived lines and the focus ring mix against `--v4-text` / `--v4-bg`, and
-   * a custom property inherits its COMPUTED value: a dark-scoped subtree
-   * under a light root would otherwise keep the light-mixed line, so the
-   * derivation is restated where the inputs flip. */
-  --v4-hairline: color-mix(in oklch, var(--v4-text) 8%, transparent);
-  --v4-separator: color-mix(in oklch, var(--v4-text) 16%, transparent);
-  --v4-shadow-focus-ring: 0 0 0 2px var(--v4-bg), 0 0 0 4px var(--v4-text);
+/* The `--v4-*` aliases, restated wherever a canonical input flips. */
+:root,
+[data-appearance],
+[data-palette] {
+  --v4-bg: var(--color-bg);
+  --v4-surface: var(--color-surface);
+  --v4-surface-subtle: var(--color-surface-subtle);
+  --v4-text: var(--color-text);
+  --v4-text-secondary: var(--color-text-secondary);
+  --v4-accent: var(--color-accent);
+  --v4-accent-pressed: var(--color-accent-pressed);
+  --v4-on-accent: var(--color-on-accent);
+  --v4-accent-soft: var(--color-accent-soft);
+  --v4-accent-border: var(--color-accent-border);
+  --v4-hanko: var(--color-hanko);
+  --v4-fox: var(--color-fox);
+  --v4-fox-ink: var(--color-fox-ink);
+  --v4-fox-soft: var(--color-fox-soft);
+  --v4-positive: var(--color-positive);
+  --v4-warning-ink: var(--color-warning-ink);
+  --v4-negative: var(--color-negative);
+  --v4-info: var(--color-info);
+  --v4-hairline: var(--color-separator);
+  --v4-separator: var(--color-separator);
+  --v4-shadow-focus-ring: var(--shadow-focus-ring);
+  --v4-font-display: var(--font-display);
+  --v4-font-body: var(--font-body);
+  --v4-text-prose: 1.125rem;
+  --v4-text-body: 1rem;
+  --v4-text-caption: 0.8125rem;
+  --v4-leading-prose: var(--leading-prose);
+  --v4-motion-enter: var(--dur-enter);
+  --v4-motion-exit: var(--dur-exit);
+  --v4-motion-instant: var(--dur-instant);
 }
 
-/* zh pages put the SC system faces first, mirroring globals.css: the JP
- * faces render shared kanji in Japanese forms, so on zh text they must lose
- * per-glyph fallback to PingFang/YaHei. */
-:root[lang="zh"] {
-  --v4-font-display: "Nunito", "Nunito fallback", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Zen Maru Gothic", system-ui, sans-serif;
-  --v4-font-body: "Nunito", "Nunito fallback", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Zen Maru Gothic", system-ui, sans-serif;
+/* typeset: no synthetic CJK bold/italic anywhere; headings balance. */
+html {
+  font-synthesis: none;
 }
 
-/* Per-Bangumi dynamic accent: the hue rides `--bangumi-hue`; dark lifts L. */
+@layer base {
+  h1, h2, h3 {
+    text-wrap: balance;
+  }
+}
+
+.tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* A theme or appearance flip disables transitions for that frame so no
+ * component animates out of sync with its neighbours. */
+[data-theme-switching] *,
+[data-theme-switching] *::before,
+[data-theme-switching] *::after {
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 .bg-bangumi {
   background-color: oklch(0.52 0.11 var(--bangumi-hue));
 }
@@ -152,55 +351,50 @@
   background-color: oklch(0.735 0.11 var(--bangumi-hue));
 }
 
-/* The prose measure darkens its leading at night (owner-locked 1.65). */
 .prose-measure {
   line-height: var(--v4-leading-prose);
 }
 
-
-/* High-contrast double focus ring — the one ring every interactive v4
- * element uses. */
+/* The one double focus ring every interactive v4 element uses. */
 .v4-focus-ring:focus-visible {
   outline: none;
-  box-shadow: var(--v4-shadow-focus-ring);
+  box-shadow: var(--shadow-focus-ring);
 }
 
 @theme inline {
-  /* Grounds: washi paper floor, card surface, recessed surface. */
-  --color-washi: var(--v4-bg);
-  --color-surface: var(--v4-surface);
-  --color-surface-subtle: var(--v4-surface-subtle);
-
-  /* Inks. */
-  --color-ink: var(--v4-text);
-  --color-ink-secondary: var(--v4-text-secondary);
-
-  /* Inari vermilion accent family. */
+  --color-washi: var(--color-bg);
+  --color-surface: var(--color-surface);
+  --color-surface-subtle: var(--color-surface-subtle);
+  --color-fill: var(--color-fill);
+  --color-glass: var(--color-glass);
+  --color-glass-border: var(--color-glass-border);
+  --color-ink: var(--color-text);
+  --color-ink-secondary: var(--color-text-secondary);
+  --color-ink-muted: var(--color-text-muted);
+  /* The accent family reads the aliases: `.bangumi-hue-surface` re-derives
+   * `--v4-accent*` per element. */
   --color-inari: var(--v4-accent);
   --color-inari-pressed: var(--v4-accent-pressed);
   --color-on-inari: var(--v4-on-accent);
   --color-inari-soft: var(--v4-accent-soft);
-  --color-hanko: var(--v4-hanko);
-
-  /* The fox. */
-  --color-fox: var(--v4-fox);
-  --color-fox-ink: var(--v4-fox-ink);
-  --color-fox-soft: var(--v4-fox-soft);
-
-  /* Lines. */
-  --color-hairline: var(--v4-hairline);
-  --color-separator: var(--v4-separator);
-
-  /* Status family. */
-  --color-positive: var(--v4-positive);
-  --color-warning-ink: var(--v4-warning-ink);
-  --color-negative: var(--v4-negative);
-  --color-info: var(--v4-info);
-
-  /* Type + motion. */
+  --color-inari-border: var(--v4-accent-border);
+  --color-hanko: var(--color-hanko);
+  --color-fox: var(--color-fox);
+  --color-fox-ink: var(--color-fox-ink);
+  --color-fox-soft: var(--color-fox-soft);
+  --color-hairline: var(--color-separator);
+  --color-separator: var(--color-separator);
+  --color-positive: var(--color-positive);
+  --color-warning-ink: var(--color-warning-ink);
+  --color-negative: var(--color-negative);
+  --color-info: var(--color-info);
   --text-prose: var(--v4-text-prose);
   --text-body: var(--v4-text-body);
   --text-caption: var(--v4-text-caption);
-  /* Motion stays a custom-property read (`duration-[var(--v4-motion-enter)]`):
-   * a `--motion-*` theme registration generated dead utilities nothing used. */
+  --radius-control: var(--radius-control);
+  --radius-panel: var(--radius-panel);
+  --radius-sheet: var(--radius-sheet);
+  --shadow-bar: var(--shadow-bar);
+  --shadow-postcard: var(--shadow-postcard);
+  --font-sans: var(--font-body);
 }

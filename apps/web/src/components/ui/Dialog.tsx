@@ -67,7 +67,7 @@ const BACKDROP_CLASSES =
  * dialog's initial focus target (B1) — keyboard focus then moves strictly
  * inside it, where every interactive control carries `v4-focus-ring`. */
 const POPUP_BASE =
-  "fixed bottom-0 inset-x-0 z-50 flex max-h-[92dvh] flex-col border border-hairline bg-surface p-5 text-ink md:p-4 rounded-t-2xl shadow-none outline-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:max-h-[min(calc(100dvh-2rem),840px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
+  "fixed bottom-0 inset-x-0 z-50 flex max-h-[92dvh] flex-col bg-surface p-5 text-ink md:p-4 rounded-t-2xl shadow-postcard outline-none transition-opacity duration-[var(--v4-motion-enter)] data-[ending-style]:opacity-0 data-[starting-style]:opacity-0 motion-reduce:transition-none md:bottom-auto md:left-1/2 md:right-auto md:top-1/2 md:w-[min(32rem,calc(100vw-2rem))] md:max-h-[min(calc(100dvh-2rem),840px)] md:-translate-x-1/2 md:-translate-y-1/2 md:rounded-2xl";
 /* The dissolve zone is deep enough that a control passing the pinned footer's
  * fold can never render as a crisp mid-control slice: whatever crosses the
  * edge visibly dissolves over 4.5rem of its own height, and the scrollport's
@@ -160,7 +160,7 @@ function scrollportClassOf(fade: ScrollFade): string {
 }
 
 function PinnedHeader({ title, description, closeLabel }: Readonly<{ title: string; description?: ReactNode; closeLabel: string }>) {
-  const heading = <BaseDialog.Title className="text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
+  const heading = <BaseDialog.Title className="font-display text-prose font-semibold text-ink">{title}</BaseDialog.Title>;
   return <div className="shrink-0">{heading}<Description>{description}</Description><CloseButton label={closeLabel} /></div>;
 }
 
@@ -175,7 +175,7 @@ function useOpenerFocus(): Readonly<{ opener: React.RefObject<HTMLElement | null
 }
 
 function PopupBody({ title, description, closeLabel, className, footer, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; footer?: ReactNode; children: ReactNode }>) {
-  const footerRow = footer === undefined ? null : <div className="mt-2 shrink-0 border-t border-hairline pt-2">{footer}</div>;
+  const footerRow = footer === undefined ? null : <div className="mt-2 shrink-0 border-t-[length:var(--hairline)] border-hairline pt-2">{footer}</div>;
   const scrollport = useOverflowing();
   /* B1: the dialog opens with focus inside the panel, never the × — Base
    * UI's default resolution lands on the first focusable control, painting
@@ -219,6 +219,14 @@ function focusedOpenerOf(doc: Document): HTMLElement | null {
   return active instanceof HTMLElement && active !== doc.body ? active : null;
 }
 
+/** The opener to keep: a focus already inside the scrollport is the dialog's
+ * own (StrictMode re-runs the capture after the first run focused it), so it
+ * never replaces the real opener recorded before. */
+function openerOutside(node: HTMLElement, previous: HTMLElement | null): HTMLElement | null {
+  const active = focusedOpenerOf(node.ownerDocument);
+  return active === null || node.contains(active) ? previous : active;
+}
+
 type ScrollViewportProps = Readonly<{ scrollport: ReturnType<typeof useOverflowing>; opener: React.RefObject<HTMLElement | null>; children: ReactNode }>;
 
 /** One callback ref for the scrollport's lifetime: memoized over the stable
@@ -238,7 +246,7 @@ function ScrollViewport({ scrollport, opener, children }: ScrollViewportProps) {
   useIsoLayoutEffect(() => {
     const node = scrollRef.current;
     if (node === null) return;
-    opener.current = focusedOpenerOf(node.ownerDocument);
+    opener.current = openerOutside(node, opener.current);
     node.focus({ preventScroll: true });
   }, [opener, scrollRef]);
   return <div ref={attach} tabIndex={-1} className={scrollportClassOf(scrollport.fade)}>{children}</div>;
