@@ -81,7 +81,7 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     await input.fill("ユーフォ");
     await input.press("Enter");
     await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
-    await page.getByRole("button", { name: "旅程を保存する" }).click();
+    await page.getByRole("button", { name: "しおりを保存" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expectNoSeriousOrCritical(page, "deferred-save drawer");
   });

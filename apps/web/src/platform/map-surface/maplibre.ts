@@ -25,6 +25,8 @@ const ROUTE_INK = "#BA2C25";
 export interface MapLibreSurfaceOptions {
   /** Either a prebuilt style spec or a keyless style URL (OpenFreeMap). */
   readonly style: StyleSpecification | string;
+  /** Per-locale MapLibre UI strings (the canvas accessible name, control titles). */
+  readonly locale?: Record<string, string>;
 }
 
 interface PendingPoints {
@@ -115,7 +117,8 @@ class MapLibreSurfaceAdapter implements MapSurfacePort {
     await configureGl(gl, this.options.style);
     this.gl = gl;
     this.container = container;
-    this.attach(new gl.Map({ container, style: this.options.style, attributionControl: false }), container);
+    const localization = this.options.locale === undefined ? {} : { locale: this.options.locale };
+    this.attach(new gl.Map({ container, style: this.options.style, attributionControl: false, ...localization }), container);
   }
 
   unmount(): void {

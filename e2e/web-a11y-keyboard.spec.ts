@@ -1,9 +1,10 @@
 import type { Page } from "@playwright/test";
-import { expect, test, type WorkbenchVisitor, UJI_DRAFT } from "./fixtures/workbench";
+import { expect, sendWorkbenchMessage, test, type WorkbenchVisitor, UJI_DRAFT } from "./fixtures/workbench";
 import { focusLanding, focusPaintSettled, tabPath } from "./helpers/tab-order";
 
-/** The composer field — the typing-first control of the workbench. */
-const COMPOSER_FIELD = "[data-workbench] textarea";
+/** The composer field — the typing-first control of the workbench (the Act 1
+ * launchpad renders a textarea, the Act 2 dock a single-line text input). */
+const COMPOSER_FIELD = "[data-workbench] textarea, [data-workbench] input[type='text']";
 
 /**
  * Issue #1015 AC2 keyboard accessibility, re-pointed at the v4 `/chat`
@@ -40,13 +41,16 @@ test.describe("AC2 keyboard navigation", () => {
   });
 
   test("tab order stays within interactive controls and exposes a visible focus indicator", async ({ page, workbenchVisitor }) => {
+    await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
     await anonymousWorkbench(page, workbenchVisitor);
-    /* The walk must be computed against the STABLE document: the MapLibre
-     * canvas joins the tab order only once the map engine mounts, so wait
-     * for the attribution control before enumerating the stops — otherwise
-     * the insertion shifts the order mid-walk and the spec fails on its own
-     * sampling, not on the product. */
-    await expect(page.locator(".maplibregl-ctrl-attrib-button")).toBeAttached();
+    /* The walk must be computed against the STABLE document: the Act 1
+     * launchpad carries no map, and the MapLibre canvas joins the tab order
+     * only once Act 2 mounts the map engine. Settle a draft first, then wait
+     * for the canvas — otherwise the insertion shifts the order mid-walk and
+     * the spec fails on its own sampling, not on the product. */
+    await sendWorkbenchMessage(page, "ユーフォ");
+    await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
+    await expect(page.locator(".maplibregl-canvas")).toBeAttached();
     await focusPaintSettled(page);
     const skip = page.getByRole("link", { name: /スキップ|コンテンツへ|skip|content/iu });
     await skip.press("Enter");
@@ -99,7 +103,7 @@ test.describe("AC2 deferred-save drawer focus management", () => {
     await input.fill("ユーフォ");
     await input.press("Enter");
     await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
-    await page.getByRole("button", { name: "旅程を保存する" }).click();
+    await page.getByRole("button", { name: "しおりを保存" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
   }
 
@@ -128,6 +132,6 @@ test.describe("AC2 deferred-save drawer focus management", () => {
     await openDrawer(page, workbenchVisitor);
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "旅程を保存する" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "しおりを保存" })).toBeVisible();
   });
 });

@@ -20,6 +20,7 @@ const COLD_START_ROUTE = "/privacy";
 test.use({
   baseURL: process.env.E2E_WEB_BASE_URL ?? "http://localhost:3000",
   colorScheme: "light",
+  locale: "ja-JP",
   serviceWorkers: "block",
   viewport: { width: 390, height: 844 },
   deviceScaleFactor: 2,

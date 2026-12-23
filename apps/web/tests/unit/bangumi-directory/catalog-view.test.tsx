@@ -87,6 +87,22 @@ describe("BangumiCatalogView — the visitor-facing filter", () => {
     render(<BangumiCatalogView {...baseProps([entry("1", "Kimi no Na wa")])} query="zzz" />);
     expect(screen.getByText(copy.emptyFilterTitle)).toBeTruthy();
   });
+
+  it("clicking a region chip narrows to that region and the all chip restores every entry", () => {
+    render(<BangumiCatalogView {...baseProps([entry("1", "Kimi no Na wa", { city: "宇治" }), entry("2", "Euphonium", { city: "京都" })])} />);
+    fireEvent.click(screen.getByRole("button", { name: "宇治 (1)" }));
+    expect(screen.queryByText("Euphonium")).toBeNull();
+    expect(screen.getByText("Kimi no Na wa")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: copy.allRegionsLabel }));
+    expect(screen.getByText("Euphonium")).toBeTruthy();
+  });
+
+  it("the clear button reports an empty query", () => {
+    const onQueryChange = vi.fn();
+    render(<BangumiCatalogView {...baseProps([entry("1", "Kimi no Na wa")])} query="kimi" onQueryChange={onQueryChange} />);
+    fireEvent.click(screen.getByRole("button", { name: copy.clearFiltersLabel }));
+    expect(onQueryChange).toHaveBeenCalledExactlyOnceWith("");
+  });
 });
 
 describe("BangumiCatalogView — data states", () => {

@@ -73,4 +73,47 @@ describe("root route dual state", () => {
     renderHome(<HomeRoute />);
     expect(screen.getByRole("link", { name: "プライバシーポリシー" })).toBeTruthy();
   });
+
+});
+
+describe("Welcome Curtain split slider interaction", () => {
+  it("honors home/end/shift keys and ignores unrelated keys", () => {
+    mockStatus = "anonymous";
+    renderHome(<HomeView />);
+    const slider = screen.getByRole("slider", { name: "アニメと実景の比較スライダー" });
+    fireEvent.keyDown(slider, { key: "Home" });
+    expect(slider.getAttribute("aria-valuenow")).toBe("0");
+    fireEvent.keyDown(slider, { key: "End" });
+    expect(slider.getAttribute("aria-valuenow")).toBe("100");
+    fireEvent.keyDown(slider, { key: "ArrowLeft", shiftKey: true });
+    expect(slider.getAttribute("aria-valuenow")).toBe("85");
+    fireEvent.keyDown(slider, { key: "x" });
+    expect(slider.getAttribute("aria-valuenow")).toBe("85");
+  });
+
+  it("drags by pointer percentage and falls back to the initial split on zero width", () => {
+    mockStatus = "anonymous";
+    renderHome(<HomeView />);
+    const slider = screen.getByRole("slider", { name: "アニメと実景の比較スライダー" });
+    const frame = slider.closest("section");
+    if (frame === null) throw new Error("curtain frame missing");
+    const rectOf = (width: number): DOMRect => ({ left: 0, top: 0, width, height: 300, right: width, bottom: 300, x: 0, y: 0, toJSON: () => ({}) });
+    const rect = vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(rectOf(200));
+    Element.prototype.setPointerCapture = () => undefined;
+    fireEvent.pointerDown(slider, { clientX: 50, pointerId: 1 });
+    expect(slider.getAttribute("aria-valuenow")).toBe("25");
+    fireEvent.pointerMove(slider, { clientX: 150, pointerId: 1 });
+    expect(slider.getAttribute("aria-valuenow")).toBe("75");
+    fireEvent.pointerUp(slider, { pointerId: 1 });
+    fireEvent.pointerMove(slider, { clientX: 190, pointerId: 1 });
+    expect(slider.getAttribute("aria-valuenow")).toBe("75");
+    fireEvent.pointerDown(slider, { clientX: 20, pointerId: 1 });
+    expect(slider.getAttribute("aria-valuenow")).toBe("10");
+    fireEvent.pointerCancel(slider, { pointerId: 1 });
+    fireEvent.pointerMove(slider, { clientX: 190, pointerId: 1 });
+    expect(slider.getAttribute("aria-valuenow")).toBe("10");
+    rect.mockReturnValue(rectOf(0));
+    fireEvent.pointerDown(slider, { clientX: 190, pointerId: 1 });
+    expect(slider.getAttribute("aria-valuenow")).toBe("52");
+  });
 });

@@ -77,12 +77,12 @@ function useTimetableState(route: SavedRoute, hueFor: (bangumiId: string) => num
   const data = useMemo(() => projectTimetable(route, itinerary, visitedPointIds), [route, itinerary, visitedPointIds]);
   const points = useMemo(() => itinerary.ordered_points, [itinerary]);
   const share = useShareExport(route, data);
-  return { data, points, copy: directoryCopyFor(locale), hueDegrees: data.bangumiId === undefined ? undefined : hueFor(data.bangumiId), share };
+  return { data, points, copy: directoryCopyFor(locale), locale, hueDegrees: data.bangumiId === undefined ? undefined : hueFor(data.bangumiId), share };
 }
 
 function OwnedTimetable({ route, hueFor }: Readonly<{ route: SavedRoute; hueFor: (bangumiId: string) => number }>) {
   const state = useTimetableState(route, hueFor);
-  const mapSlot = <RouteMapCanvas points={state.points} label={state.copy.mapStripLabel} />;
+  const mapSlot = <RouteMapCanvas points={state.points} label={state.copy.mapStripLabel} locale={state.locale} />;
   const view = { data: state.data, copy: state.copy, walkHref: `/walk/${encodeURIComponent(route.id)}`, dataState: "ready" as const, hueDegrees: state.hueDegrees, mapSlot, ...state.share };
   return <SavedRouteTimetableView {...view} />;
 }

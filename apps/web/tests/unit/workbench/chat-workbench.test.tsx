@@ -130,6 +130,13 @@ describe("cross-pane selection sync", () => {
     render(<ChatWorkbench {...propsOf({ mapSlot: <div data-hoisted="">hoisted</div> })} />);
     expect(document.querySelectorAll("[data-hoisted]").length).toBe(1);
   });
+
+  it("an unknown selected point falls back to the first stop's postcard", () => {
+    const firstAnchor = sessionViewOf().clusters[0]?.anchorPoint;
+    if (firstAnchor === undefined) throw new Error("fixture has no first stop");
+    render(<ChatWorkbench {...propsOf({ selectedPointId: "not-in-draft" })} />);
+    expect(document.querySelector("[data-gallery-postcard]")?.textContent ?? "").toContain(firstAnchor.name);
+  });
 });
 
 describe("guidance and composer wiring", () => {

@@ -42,7 +42,7 @@ const JA_COPY: DirectoryCopy = {
   exportShortLabel: "書き出す",
   exportingShareLabel: "書き出し中…",
   exportedShareLabel: "書き出しました ✓",
-  exifStrippedLabel: "EXIF 位置情報を自動除去 ✓",
+  exifStrippedLabel: "位置情報を自動除去 ✓",
   shareCardHanko: "巡礼済",
   mapStripLabel: "順路マップ",
   sharePreviewLabel: "9:16 しおり共有カード",

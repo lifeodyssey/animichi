@@ -9,19 +9,22 @@
 import { useEffect, useRef } from "react";
 import type { RefObject } from "react";
 import type { Point } from "@animichi/contract";
+import type { Locale } from "../../i18n/locales";
+import { mapUiLocale } from "../../lib/map/map-locale";
 import type { MapBoundsTarget, MapPadding, MapSurfacePort } from "../../platform/ports";
 
 export type RouteMapCanvasProps = Readonly<{
   points: readonly Point[];
   label: string;
+  locale: Locale;
 }>;
 
-async function loadSurface(): Promise<MapSurfacePort> {
+async function loadSurface(locale: Locale): Promise<MapSurfacePort> {
   const [{ createMapLibreSurfaceAdapter }, { createMapStyleInput }] = await Promise.all([
     import("../../platform/map-surface/maplibre"),
     import("../../lib/map/map-style"),
   ]);
-  return createMapLibreSurfaceAdapter({ style: createMapStyleInput("pmtiles") });
+  return createMapLibreSurfaceAdapter({ style: createMapStyleInput("pmtiles"), locale: mapUiLocale(locale) });
 }
 
 function paddingFor(width: number): MapPadding {
@@ -55,8 +58,8 @@ interface MapRun {
   surface?: MapSurfacePort;
 }
 
-function startRouteMap(container: HTMLDivElement, points: readonly Point[], run: MapRun): void {
-  void loadSurface().then(async (surface) => {
+function startRouteMap(container: HTMLDivElement, points: readonly Point[], locale: Locale, run: MapRun): void {
+  void loadSurface(locale).then(async (surface) => {
     run.surface = surface;
     await surface.mount(container);
     if (!run.live) { surface.unmount(); return; }
@@ -70,16 +73,16 @@ function stopRouteMap(run: MapRun): void {
   if (run.mounted) run.surface?.unmount();
 }
 
-function routeMapEffect(hostRef: RefObject<HTMLDivElement | null>, points: readonly Point[]): (() => void) | undefined {
+function routeMapEffect(hostRef: RefObject<HTMLDivElement | null>, points: readonly Point[], locale: Locale): (() => void) | undefined {
   const container = hostRef.current;
   if (container === null || points.length === 0 || !canUseWebgl()) return undefined;
   const run: MapRun = { live: true, mounted: false };
-  startRouteMap(container, points, run);
+  startRouteMap(container, points, locale, run);
   return () => { stopRouteMap(run); };
 }
 
-export function RouteMapCanvas({ points, label }: RouteMapCanvasProps) {
+export function RouteMapCanvas({ points, label, locale }: RouteMapCanvasProps) {
   const hostRef = useRef<HTMLDivElement | null>(null);
-  useEffect(() => routeMapEffect(hostRef, points), [points]);
+  useEffect(() => routeMapEffect(hostRef, points, locale), [points, locale]);
   return <div ref={hostRef} role="img" aria-label={label} style={{ position: "absolute", inset: 0, width: "100%", height: "100%" }} className="absolute inset-0" />;
 }
