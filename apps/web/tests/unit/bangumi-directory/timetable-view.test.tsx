@@ -40,6 +40,35 @@ function baseProps(overrides: Partial<SavedRouteTimetableData> = {}) {
   return { data: data(overrides), copy, dataState: "ready" as const };
 }
 
+describe("SavedRouteTimetableView — edge postures", () => {
+  it("a transit-only leg renders no walk figure", () => {
+    const rows = { ...data() };
+    rows.stops = [rows.stops[0] as never, { ...(rows.stops[1] as object), inboundLeg: { transitMinutes: 20, walkMinutes: 0, legIndex: 0 } } as never];
+    render(<SavedRouteTimetableView {...baseProps(rows)} />);
+    /* the walk figure appears only in the totals row, not beside the leg */
+    expect(screen.queryAllByText(copy.walkUnit).length).toBeLessThanOrEqual(1);
+  });
+
+  it("a draft route badged as planned rather than walked", () => {
+    render(<SavedRouteTimetableView {...baseProps({ status: "draft" as never })} />);
+    expect(screen.getAllByText(copy.statusPlanned).length).toBeGreaterThan(0);
+  });
+
+  it("stops without an episode number render no episode label", () => {
+    const rows = { ...data() };
+    rows.stops = rows.stops.map((stop) => ({ ...stop, episode: undefined }) as never);
+    render(<SavedRouteTimetableView {...baseProps(rows)} />);
+    expect(screen.queryByText(/第.+話/u)).toBeNull();
+  });
+
+  it("stops without clock projections fall back to dashes", () => {
+    const rows = { ...data() };
+    rows.stops = rows.stops.map((stop) => ({ ...stop, arrive: undefined, depart: undefined }) as never);
+    render(<SavedRouteTimetableView {...baseProps(rows)} />);
+    expect(screen.getAllByText("--:--").length).toBeGreaterThan(0);
+  });
+});
+
 describe("SavedRouteTimetableView — per-leg segments", () => {
   it("renders the stops in order with their dwell times", () => {
     render(<SavedRouteTimetableView {...baseProps()} />);

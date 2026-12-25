@@ -47,14 +47,10 @@ function styleUsesPmtiles(style: StyleSpecification | string): boolean {
 }
 
 async function configureGl(gl: MapLibreGl, style: StyleSpecification | string): Promise<void> {
-  try {
-    if (typeof gl.setWorkerUrl === "function") gl.setWorkerUrl(bundledWorkerUrl);
-    if (!styleUsesPmtiles(style) || typeof gl.addProtocol !== "function") return;
-    const { Protocol } = await import("pmtiles");
-    gl.addProtocol("pmtiles", new Protocol({ metadata: true }).tile);
-  } catch {
-    /* Partial test doubles expose neither worker URL nor protocol hooks. */
-  }
+  gl.setWorkerUrl(bundledWorkerUrl);
+  if (!styleUsesPmtiles(style)) return;
+  const { Protocol } = await import("pmtiles");
+  gl.addProtocol("pmtiles", new Protocol({ metadata: true }).tile);
 }
 
 /** Keep requested padding inside the live canvas budget so a tiny/short
@@ -76,8 +72,8 @@ function fitOptions(padding: MapPadding | undefined, width: number, height: numb
   return { maxZoom: FIT_MAX_ZOOM, animate: false, absolutePadding: true, ...(clamped === undefined ? {} : { padding: clamped }) };
 }
 
-function focusOptions(target: MapFocusTarget, width?: number, height?: number) {
-  const padding = target.padding === undefined || width === undefined || height === undefined ? target.padding : clampPadding(target.padding, width, height);
+function focusOptions(target: MapFocusTarget, width: number, height: number) {
+  const padding = target.padding === undefined ? undefined : clampPadding(target.padding, width, height);
   return {
     center: { lng: target.center[0], lat: target.center[1] },
     zoom: target.zoom,
@@ -197,18 +193,17 @@ class MapLibreSurfaceAdapter implements MapSurfacePort {
 
   private applyFocus(target: MapFocusTarget): void {
     const container = this.container;
-    this.map?.flyTo(focusOptions(target, container?.clientWidth, container?.clientHeight));
+    if (container === undefined) return;
+    this.map?.flyTo(focusOptions(target, container.clientWidth, container.clientHeight));
   }
 
   private applyFit(bounds: MapBoundsTarget): void {
     const map = this.map;
     const container = this.container;
+    /* Every caller is hasSize()-gated, so the container is present and sized. */
     if (map === undefined || container === undefined) return;
-    const width = container.clientWidth;
-    const height = container.clientHeight;
-    if (width <= 0 || height <= 0) return;
     const corners: [[number, number], [number, number]] = [[bounds.west, bounds.south], [bounds.east, bounds.north]];
-    map.fitBounds(corners, fitOptions(bounds.padding, width, height));
+    map.fitBounds(corners, fitOptions(bounds.padding, container.clientWidth, container.clientHeight));
   }
 
   private replayPendingFit(): void {
@@ -238,9 +233,8 @@ class MapLibreSurfaceAdapter implements MapSurfacePort {
     const map = this.map;
     const container = this.container;
     if (map === undefined || container === undefined) return;
-    const reader = map as { getZoom?: () => number };
-    const zoom = typeof reader.getZoom === "function" ? reader.getZoom() : undefined;
-    if (typeof zoom === "number" && Number.isFinite(zoom)) container.dataset.mapZoom = zoom.toFixed(2);
+    const zoom = map.getZoom();
+    if (Number.isFinite(zoom)) container.dataset.mapZoom = zoom.toFixed(2);
   };
 
   private clearMarkers(): void {
@@ -291,22 +285,13 @@ function markerElement(point: Point, label: number, active: boolean): HTMLElemen
   return element;
 }
 
-function markerCtor(gl: MapLibreGl): MapLibreGl["Marker"] | undefined {
-  try {
-    return typeof gl.Marker === "function" ? gl.Marker : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
 function placeMarker(map: MapLibreMap, Marker: MapLibreGl["Marker"], point: Point, index: number, activeId: string | undefined, markers: Map<string, MapLibreMarker>): void {
   const element = markerElement(point, index + 1, point.id === activeId);
   markers.set(point.id, new Marker({ element, anchor: "center" }).setLngLat([point.longitude, point.latitude]).addTo(map));
 }
 
 function syncMarkers(map: MapLibreMap, gl: MapLibreGl, pending: PendingPoints, markers: Map<string, MapLibreMarker>): void {
-  const Marker = markerCtor(gl);
-  if (Marker === undefined) return;
+  const Marker = gl.Marker;
   for (const marker of markers.values()) marker.remove();
   markers.clear();
   const activeId = pending.selectedPointId ?? pending.points[0]?.id;
@@ -314,7 +299,6 @@ function syncMarkers(map: MapLibreMap, gl: MapLibreGl, pending: PendingPoints, m
 }
 
 function firstSymbolLayerId(map: MapLibreMap): string | undefined {
-  if (typeof map.getStyle !== "function") return undefined;
   return map.getStyle().layers.find((layer) => layer.type === "symbol")?.id;
 }
 
@@ -328,7 +312,7 @@ function syncLineSource(map: MapLibreMap, points: readonly Point[]): void {
 function syncLineLayer(map: MapLibreMap, color: string, beforeId: string | undefined): void {
   if (map.getLayer(ITINERARY_LINE_LAYER_ID) === undefined) {
     map.addLayer(lineLayer(color), beforeId ?? firstSymbolLayerId(map));
-  } else if (typeof map.setPaintProperty === "function") {
+  } else {
     map.setPaintProperty(ITINERARY_LINE_LAYER_ID, "line-color", color);
   }
 }

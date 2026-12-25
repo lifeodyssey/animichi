@@ -12,9 +12,13 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { FieldWalkRouteView } from "../../../src/components/field-walk/FieldWalkRouteView";
+import { setDevFieldPhotoSeed } from "../../../src/components/field-walk/dev-field-photo-seed";
 import { flushAsync, makeWalkDeps, UJI_BRIDGE, UJI_SHRINE, WALK_ROUTE_ID } from "./walk-fixtures";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  setDevFieldPhotoSeed(undefined);
+});
 
 async function settle(): Promise<void> {
   await act(async () => { await flushAsync(); });
@@ -100,6 +104,37 @@ describe("FieldWalkRouteView hydration failure recovery", () => {
     await settle();
     await waitFor(() => { expect(screen.queryByRole("alert")).toBeNull(); });
     expect(screen.getByText("0 / 3 巡礼済")).toBeTruthy();
+  });
+});
+
+describe("FieldWalkRouteView dev-mock photo seed", () => {
+  it("renders no field photo in the default unseeded posture", async () => {
+    const rig = makeWalkDeps();
+    render(<FieldWalkRouteView routeId={WALK_ROUTE_ID} deps={rig.deps} />);
+    await settle();
+    expect(screen.queryByAltText("現地で撮った写真")).toBeNull();
+  });
+
+  it("renders the seeded reality photo in the compare frame when the bootstrap registers one", async () => {
+    setDevFieldPhotoSeed({ [UJI_BRIDGE.id]: "/images/landing/route-uji.webp?shot=bridge-reality" });
+    const rig = makeWalkDeps();
+    render(<FieldWalkRouteView routeId={WALK_ROUTE_ID} deps={rig.deps} />);
+    await settle();
+    await selectStop(1);
+    const img = screen.getByAltText("現地で撮った写真");
+    expect(img.getAttribute("src")).toBe("/images/landing/route-uji.webp?shot=bridge-reality");
+  });
+
+  it("a visitor capture overrides the seed for the same stop", async () => {
+    setDevFieldPhotoSeed({ [UJI_BRIDGE.id]: "/images/landing/route-uji.webp?shot=bridge-reality" });
+    const rig = makeWalkDeps();
+    const { container } = render(<FieldWalkRouteView routeId={WALK_ROUTE_ID} deps={rig.deps} />);
+    await settle();
+    const input = container.querySelector("input[type='file']");
+    if (!(input instanceof HTMLInputElement)) throw new Error("photo input missing");
+    await userEvent.upload(input, new File(["field"], "field.jpg", { type: "image/jpeg" }));
+    await settle();
+    expect(container.querySelector("img[src^='blob:fake-photo']")).toBeTruthy();
   });
 });
 

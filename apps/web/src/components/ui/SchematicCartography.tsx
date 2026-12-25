@@ -33,44 +33,65 @@ export type SchematicCartographyProps = Readonly<{
 
 const VIEWBOX_HEIGHT = 600;
 const FALLBACK_WIDTH = 1000;
-const PIN_RADIUS = 26;
-const PIN_FONT_SINGLE = 32;
-const PIN_FONT_RUN = 20;
+/* Pins read at a constant CSS size regardless of pane height: a 24px circle,
+ * 12px single-digit text and 9.75px merged-run text — converted into user
+ * units per pane so a 112px mobile strip and a 600px desktop canvas render
+ * the same legible pin. */
+const PIN_RADIUS_CSS_PX = 12;
+const PIN_FONT_SINGLE_CSS_PX = 12;
+const PIN_FONT_RUN_CSS_PX = 9.75;
+const PIN_MIN_CSS_HEIGHT = 112;
+const PIN_MAX_CSS_HEIGHT = 600;
+const BADGE_CHAR_WIDTH_RATIO = 0.6;
+const BADGE_PADDING_CSS_PX = 8;
 
-function pinFontSize(label: string): number {
-  return label.length <= 1 ? PIN_FONT_SINGLE : PIN_FONT_RUN;
+function unitsPerCssPx(cssHeight: number): number {
+  return VIEWBOX_HEIGHT / Math.min(PIN_MAX_CSS_HEIGHT, Math.max(PIN_MIN_CSS_HEIGHT, cssHeight));
 }
 
-function paneWidthOf(entry: ResizeObserverEntry | undefined): number | undefined {
+function pinFontCssPx(label: string): number {
+  return label.length <= 1 ? PIN_FONT_SINGLE_CSS_PX : PIN_FONT_RUN_CSS_PX;
+}
+
+interface PaneSize { readonly width: number; readonly height: number }
+
+function paneSizeOf(entry: ResizeObserverEntry | undefined): PaneSize | undefined {
   const box = entry?.contentRect;
-  if (box === undefined || box.width <= 0 || box.height <= 0) return undefined;
-  return (box.width / box.height) * VIEWBOX_HEIGHT;
+  if (box === undefined) return undefined;
+  if (!Number.isFinite(box.width) || !Number.isFinite(box.height) || box.width <= 0 || box.height <= 0) return undefined;
+  return { width: box.width, height: box.height };
 }
 
-function observePaneWidth(el: SVGSVGElement, setWidth: (width: number) => void): () => void {
+function observePaneSize(el: SVGSVGElement, setSize: (size: PaneSize) => void): () => void {
   const observer = new ResizeObserver((entries) => {
-    const measured = paneWidthOf(entries[0]);
-    if (measured !== undefined) setWidth(measured);
+    const measured = paneSizeOf(entries[0]);
+    if (measured !== undefined) setSize(measured);
   });
   observer.observe(el);
   return () => { observer.disconnect(); };
 }
 
 /* The pane aspect arrives after mount (ResizeObserver); before that — and in
- * every CSS-less shell — the 1000×600 fallback keeps geometry sane. The
- * observer disconnects with the component; nothing leaks past unmount. */
-function usePaneWidth(ref: Readonly<{ current: SVGSVGElement | null }>): number {
-  const [width, setWidth] = useState(0);
+ * every CSS-less shell — the 1000×600 fallback keeps geometry sane, and pin
+ * sizing falls back to the nominal mid-strip height. The observer
+ * disconnects with the component; nothing leaks past unmount. */
+function usePaneSize(ref: Readonly<{ current: SVGSVGElement | null }>): PaneSize | undefined {
+  const [size, setSize] = useState<PaneSize | undefined>(undefined);
   useEffect(() => {
     const el = ref.current;
     if (el === null || typeof ResizeObserver === "undefined") return undefined;
-    return observePaneWidth(el, setWidth);
+    return observePaneSize(el, setSize);
   }, [ref]);
-  return width;
+  return size;
 }
 
-function viewWidthOf(measured: number): number {
-  return measured > 0 ? measured : FALLBACK_WIDTH;
+function viewWidthOf(size: PaneSize | undefined): number {
+  if (size === undefined) return FALLBACK_WIDTH;
+  return (size.width / size.height) * VIEWBOX_HEIGHT;
+}
+
+function cssHeightOf(size: PaneSize | undefined): number {
+  return size === undefined ? VIEWBOX_HEIGHT / 2 : size.height;
 }
 
 function routePathOf(markers: readonly SchematicMapMarker[], width: number): string {
@@ -86,17 +107,29 @@ function pinPaintOf(active: boolean): Readonly<{ fill: string; ink: string; stro
   };
 }
 
-function PinLabel({ cx, cy, label, ink }: Readonly<{ cx: number; cy: number; label: string; ink: string }>) {
-  return <text x={cx} y={cy + pinFontSize(label) * 0.35} textAnchor="middle" fontSize={pinFontSize(label)} fontWeight="700" fill={ink}>{label}</text>;
+function PinLabel({ cx, cy, label, ink, unit }: Readonly<{ cx: number; cy: number; label: string; ink: string; unit: number }>) {
+  const size = pinFontCssPx(label) * unit;
+  return <text x={cx} y={cy + size * 0.35} textAnchor="middle" fontSize={size} fontWeight="700" fill={ink}>{label}</text>;
 }
 
-function SchematicPin({ marker, width, active }: Readonly<{ marker: SchematicMapMarker; width: number; active: boolean }>) {
+/* A single digit reads inside the circle; a merged stop-run like `1–2` or
+ * `1–2,5` widens the badge into a pill so the text never overflows its
+ * border. Both read at the same CSS height. */
+function PinBadge({ cx, cy, label, paint, unit }: Readonly<{ cx: number; cy: number; label: string; paint: Readonly<{ fill: string; stroke: string }>; unit: number }>) {
+  const radius = PIN_RADIUS_CSS_PX * unit;
+  if (label.length <= 1) return <circle cx={cx} cy={cy} r={radius} fill={paint.fill} stroke={paint.stroke} strokeWidth={2 * unit} />;
+  const textWidth = label.length * pinFontCssPx(label) * BADGE_CHAR_WIDTH_RATIO * unit;
+  const width = textWidth + 2 * BADGE_PADDING_CSS_PX * unit;
+  return <rect x={cx - width / 2} y={cy - radius} width={width} height={radius * 2} rx={radius} fill={paint.fill} stroke={paint.stroke} strokeWidth={2 * unit} />;
+}
+
+function SchematicPin({ marker, width, active, unit }: Readonly<{ marker: SchematicMapMarker; width: number; active: boolean; unit: number }>) {
   const cx = Math.round(marker.x * width);
   const cy = Math.round(marker.y * VIEWBOX_HEIGHT);
   const paint = pinPaintOf(active);
   return (
     <g data-schematic-pin={marker.label}>
-      <circle cx={cx} cy={cy} r={PIN_RADIUS} fill={paint.fill} stroke={paint.stroke} strokeWidth="4" /><PinLabel cx={cx} cy={cy} label={marker.label} ink={paint.ink} />
+      <PinBadge cx={cx} cy={cy} label={marker.label} paint={paint} unit={unit} /><PinLabel cx={cx} cy={cy} label={marker.label} ink={paint.ink} unit={unit} />
     </g>
   );
 }
@@ -155,22 +188,27 @@ function DecorLayer({ width }: Readonly<{ width: number }>) {
   );
 }
 
-function RouteLayer({ markers, width, activeIndex }: Readonly<{ markers: readonly SchematicMapMarker[]; width: number; activeIndex: number }>) {
+function RouteLayer({ markers, width, activeIndex, unit }: Readonly<{ markers: readonly SchematicMapMarker[]; width: number; activeIndex: number; unit: number }>) {
   const route = routePathOf(markers, width);
   return (
     <>
       {route === "" ? null : <path d={route} fill="none" stroke="var(--color-accent)" strokeWidth="5" strokeDasharray="12 8" strokeLinecap="round" />}
-      {markers.map((marker, index) => <SchematicPin key={marker.label} marker={marker} width={width} active={index === activeIndex} />)}
+      {markers.map((marker, index) => <SchematicPin key={marker.label} marker={marker} width={width} active={index === activeIndex} unit={unit} />)}
     </>
   );
 }
 
+function useCartographyGeometry(ref: Readonly<{ current: SVGSVGElement | null }>): Readonly<{ width: number; unit: number }> {
+  const size = usePaneSize(ref);
+  return { width: viewWidthOf(size), unit: unitsPerCssPx(cssHeightOf(size)) };
+}
+
 export function SchematicCartography({ markers, activeIndex = -1, className = "absolute inset-0 size-full" }: SchematicCartographyProps) {
   const svgRef = useRef<SVGSVGElement | null>(null);
-  const width = viewWidthOf(usePaneWidth(svgRef));
+  const { width, unit } = useCartographyGeometry(svgRef);
   return (
     <svg ref={svgRef} aria-hidden="true" data-schematic-map="kyoto-washi" viewBox={`0 0 ${String(Math.round(width))} ${String(VIEWBOX_HEIGHT)}`} preserveAspectRatio="xMidYMid meet" className={className}>
-      <DecorLayer width={width} /><RouteLayer markers={markers} width={width} activeIndex={activeIndex} />
+      <DecorLayer width={width} /><RouteLayer markers={markers} width={width} activeIndex={activeIndex} unit={unit} />
     </svg>
   );
 }

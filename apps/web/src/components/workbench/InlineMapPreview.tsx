@@ -9,7 +9,7 @@
 
 import { SchematicCartography } from "../ui/SchematicCartography";
 import type { PointClusterView } from "../../features/itinerary-session/contract";
-import { distinctClusterPoints, schematicMarkersOf } from "../../features/pilgrimage-stage/lib/clusters";
+import { activeMarkerIndexOf, distinctClusterPoints, schematicMarkersOf } from "../../features/pilgrimage-stage/lib/clusters";
 import type { SchematicInset, SchematicMarkerView } from "../../features/pilgrimage-stage/lib/clusters";
 import type { WorkbenchCopy } from "./workbench-copy";
 
@@ -25,10 +25,10 @@ export type InlineMapPreviewProps = Readonly<{
  * short. */
 const PREVIEW_INSET: SchematicInset = { top: 0.14, bottom: 0.24, left: 0.1, right: 0.1 };
 
-function PreviewButton({ markers, selectedIdx, copy, onOpenMap }: Readonly<{ markers: readonly SchematicMarkerView[]; selectedIdx: number; copy: WorkbenchCopy; onOpenMap: () => void }>) {
+function PreviewButton({ markers, activeIdx, copy, onOpenMap }: Readonly<{ markers: readonly SchematicMarkerView[]; activeIdx: number; copy: WorkbenchCopy; onOpenMap: () => void }>) {
   return (
     <button type="button" onClick={onOpenMap} aria-label={`${copy.openMapButton} · ${copy.mapPreviewTapHint}`} className="photo-frame v4-focus-ring relative block h-[148px] w-full shrink-0 overflow-hidden rounded-[12px] border-0 bg-surface-subtle p-0 text-left max-[359px]:h-28 md:hidden">
-      <SchematicCartography markers={markers} activeIndex={selectedIdx === -1 ? 0 : selectedIdx} />
+      <SchematicCartography markers={markers} activeIndex={activeIdx} />
       <span className="pointer-events-none absolute bottom-2 right-2 rounded-full bg-surface/95 px-2.5 py-1 text-caption font-semibold text-ink shadow-bar">{copy.openMapButton}</span>
     </button>
   );
@@ -37,5 +37,6 @@ function PreviewButton({ markers, selectedIdx, copy, onOpenMap }: Readonly<{ mar
 export function InlineMapPreview({ clusters, selectedPointId, copy, onOpenMap }: InlineMapPreviewProps) {
   const points = distinctClusterPoints(clusters);
   if (points.length === 0) return null;
-  return <PreviewButton markers={schematicMarkersOf(points, PREVIEW_INSET)} selectedIdx={points.findIndex((point) => point.id === selectedPointId)} copy={copy} onOpenMap={onOpenMap} />;
+  const markers = schematicMarkersOf(points, PREVIEW_INSET);
+  return <PreviewButton markers={markers} activeIdx={activeMarkerIndexOf(markers, points, selectedPointId)} copy={copy} onOpenMap={onOpenMap} />;
 }

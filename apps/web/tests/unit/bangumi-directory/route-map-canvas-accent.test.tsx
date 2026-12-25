@@ -99,4 +99,25 @@ describe("RouteMapCanvas accent re-sync", () => {
     await act(async () => { await Promise.resolve(); });
     expect(mock.surface.syncPoints).toHaveBeenCalledTimes(1);
   });
+
+  it("mounts cleanly when MutationObserver is unavailable — no watcher, no crash", async () => {
+    /* testing-library's own waitFor leans on MutationObserver, so this test
+     * settles through flushed microtasks instead. */
+    vi.stubGlobal("MutationObserver", undefined);
+    render(<RouteMapCanvas points={POINTS} label="順路マップ" locale="ja" />);
+    for (let step = 0; step < 12 && mock.surface.syncPoints.mock.calls.length === 0; step += 1) {
+      await act(async () => { await Promise.resolve(); });
+    }
+    expect(mock.surface.syncPoints).toHaveBeenCalledTimes(1);
+    act(() => { document.documentElement.dataset.appearance = "dark"; });
+    await act(async () => { await Promise.resolve(); });
+    expect(mock.surface.syncPoints).toHaveBeenCalledTimes(1);
+  });
+
+  it("mounts cleanly when requestAnimationFrame is unavailable — the spread probe simply never runs", async () => {
+    vi.stubGlobal("requestAnimationFrame", undefined);
+    render(<RouteMapCanvas points={POINTS} label="順路マップ" locale="ja" />);
+    await settleMount();
+    expect(mock.surface.fitBounds).toHaveBeenCalled();
+  });
 });

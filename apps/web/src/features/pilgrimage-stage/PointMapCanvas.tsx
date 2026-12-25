@@ -22,9 +22,9 @@ import {
   boundsOfPoints,
   distinctClusterPoints,
   focusTargetFor,
-  schematicMarkersOf,
+  activeMarkerIndexOf, schematicMarkersOf,
 } from "./lib/clusters";
-import type { SchematicInset, SchematicMarkerView } from "./lib/clusters";
+import type { SchematicInset } from "./lib/clusters";
 import { AccessiblePointList } from "./PointMapList";
 
 export type PointMapCanvasLabels = Readonly<{
@@ -258,20 +258,6 @@ function useMapWiring(props: PointMapCanvasProps, points: readonly Point[], canv
   const refs = useMemo<MapRefs>(() => ({ pointsRef, firstSymbolIdRef, selectedPointIdRef, canvasRef, postcardOpenRef }), [pointsRef, firstSymbolIdRef, selectedPointIdRef, canvasRef, postcardOpenRef]);
   useMapMount(canvasRef, props.mapSurface, bookkeeping, genRef, pointsRef, firstSymbolIdRef, selectedPointIdRef, postcardOpenRef);
   useMapSync(props.mapSurface, signatureOf(points), props.selectedPointId, props.firstSymbolId, refs, bookkeeping); useSelectionFocus(props.mapSurface, props.selectedPointId, signatureOf(points), refs, bookkeeping);
-}
-
-/* A merged stop-run badge carries every stop number in its label, so the
- * active lookup reads the selection's 1-based stop position against the
- * badge label — merged or not, the selected stop's pin is the one that
- * lights up. */
-function activeMarkerIndexOf(markers: readonly SchematicMarkerView[], points: readonly Point[], selectedPointId: string | undefined): number {
-  if (selectedPointId === undefined) return 0;
-  const stop = points.findIndex((point) => point.id === selectedPointId) + 1;
-  if (stop === 0) return -1;
-  return markers.findIndex((marker) => marker.label.split(",").some((run) => {
-    const [head, tail] = run.split("–").map(Number);
-    return head !== undefined && stop >= head && stop <= (tail ?? head);
-  }));
 }
 
 function SchematicPreview({ points, selectedPointId, postcardOpen }: Readonly<{ points: readonly Point[]; selectedPointId: string | undefined; postcardOpen: boolean }>) {

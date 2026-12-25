@@ -9,7 +9,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { Point } from "@animichi/contract";
-import { schematicMarkersOf } from "../../../src/features/pilgrimage-stage/lib/clusters";
+import { activeMarkerIndexOf, schematicMarkersOf } from "../../../src/features/pilgrimage-stage/lib/clusters";
 import { collectClusterPoints } from "../../../src/features/pilgrimage-stage/lib/clusters";
 import { KEIHAN_UJI_STATION, OMI_JINGU, UJI_BRIDGE, ujiClusters } from "../../../src/features/pilgrimage-stage/stories-fixtures";
 
@@ -44,7 +44,7 @@ describe("schematicMarkersOf", () => {
     const markers = schematicMarkersOf(collectClusterPoints(ujiClusters()));
     for (const [index, a] of markers.entries()) {
       for (const b of markers.slice(index + 1)) {
-        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(0.05);
+        expect(Math.hypot((a.x - b.x) / 0.06, (a.y - b.y) / 0.1)).toBeGreaterThanOrEqual(1);
       }
     }
   });
@@ -119,7 +119,7 @@ describe("schematicMarkersOf centroid convergence (B2)", () => {
     const markers = schematicMarkersOf(points);
     for (const [index, a] of markers.entries()) {
       for (const b of markers.slice(index + 1)) {
-        expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(0.05);
+        expect(Math.hypot((a.x - b.x) / 0.06, (a.y - b.y) / 0.1)).toBeGreaterThanOrEqual(1);
       }
     }
   });
@@ -130,5 +130,58 @@ describe("schematicMarkersOf centroid convergence (B2)", () => {
     const withTail = schematicMarkersOf([...plotted, farTail]);
     const withoutTail = schematicMarkersOf(plotted);
     expect(withTail).toEqual(withoutTail);
+  });
+});
+
+describe("schematicMarkersOf elliptical merge boundary (F6)", () => {
+  it("merges pins inside the pin-diameter ellipse and separates those outside it", () => {
+    /* Near the padded-bounds floor (0.004° tall × 0.8 usable) the vertical
+     * semiaxis 0.10 corresponds to roughly 0.0005°: a pair 0.0004° apart is
+     * inside it (circles overlap on every pane → merge), while 0.006° escapes
+     * it (≈0.69 normalized → separate pins). */
+    const nearA = syntheticPoint("na", 35.0, 135.0);
+    const nearB = syntheticPoint("nb", 35.0004, 135.0);
+    const farA = syntheticPoint("fa", 35.0, 135.0);
+    const farB = syntheticPoint("fb", 35.006, 135.0);
+    expect(schematicMarkersOf([nearA, nearB]).map((marker) => marker.label)).toEqual(["1–2"]);
+    expect(schematicMarkersOf([farA, farB]).map((marker) => marker.label)).toEqual(["1", "2"]);
+  });
+
+  it("a horizontally adjacent pair inside the 0.06 semiaxis merges", () => {
+    /* Same floor math horizontally: the 0.06 semiaxis is ≈0.0003° of
+     * longitude, so a 0.0002° neighbor merges while a 0.002° one separates. */
+    const east = syntheticPoint("e", 35.0, 135.0);
+    const west = syntheticPoint("w", 35.0, 135.0002);
+    const eastFar = syntheticPoint("ef", 35.0, 135.0);
+    const westFar = syntheticPoint("wf", 35.0, 135.002);
+    expect(schematicMarkersOf([east, west]).map((marker) => marker.label)).toEqual(["1–2"]);
+    expect(schematicMarkersOf([eastFar, westFar]).map((marker) => marker.label)).toEqual(["1", "2"]);
+  });
+});
+
+describe("activeMarkerIndexOf shared merged-pin lookup (F4)", () => {
+  function mergedFixture() {
+    const points = [syntheticPoint("s1", 35.0, 135.0), syntheticPoint("s2", 35.0001, 135.0001), syntheticPoint("s3", 35.3, 135.3)];
+    const markers = schematicMarkersOf(points);
+    return { points, markers };
+  }
+
+  it("selecting stop 1 OR stop 2 of a merged 1–2 badge highlights that badge", () => {
+    const { points, markers } = mergedFixture();
+    expect(markers.some((marker) => marker.label === "1–2")).toBe(true);
+    expect(activeMarkerIndexOf(markers, points, "s1")).toBe(markers.findIndex((marker) => marker.label === "1–2"));
+    expect(activeMarkerIndexOf(markers, points, "s2")).toBe(markers.findIndex((marker) => marker.label === "1–2"));
+  });
+
+  it("selecting stop 3 highlights the separate 3 marker, never the badge", () => {
+    const { points, markers } = mergedFixture();
+    const index = activeMarkerIndexOf(markers, points, "s3");
+    expect(markers[index]?.label).toBe("3");
+  });
+
+  it("no selection lights the first marker, an unknown id lights nothing", () => {
+    const { points, markers } = mergedFixture();
+    expect(activeMarkerIndexOf(markers, points, undefined)).toBe(0);
+    expect(activeMarkerIndexOf(markers, points, "ghost")).toBe(-1);
   });
 });

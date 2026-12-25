@@ -98,6 +98,32 @@ describe("FieldWalkSurface hero states", () => {
 
 });
 
+describe("FieldWalkSurface hero and caption edge postures", () => {
+  it("a stop without title or episode and no granted fix renders no caption line", () => {
+    const bare = { ...UJI_BRIDGE, title: undefined as unknown as string, episode: undefined as unknown as number };
+    const cluster = { ...clusterOfUjiBridge(), anchorPoint: bare };
+    const view = sessionViewOf({ clusters: [cluster] });
+    render(<FieldWalkSurface {...propsOf({ view, walk: walkOf({ geo: { status: "denied" } }) })} />);
+    expect(screen.queryByText(/話/u)).toBeNull();
+  });
+
+  it("a stop with an empty screenshot and no field photo falls back to the empty hero", () => {
+    const bare = { ...UJI_BRIDGE, screenshot_url: "" };
+    const cluster = { ...clusterOfUjiBridge(), anchorPoint: bare };
+    const view = sessionViewOf({ clusters: [cluster] });
+    render(<FieldWalkSurface {...propsOf({ view })} />);
+    expect(screen.queryByRole("img", { name: /アニメ/u })).toBeNull();
+  });
+
+  it("a field photo alone still mounts the compare hero even without an anime shot", () => {
+    const bare = { ...UJI_BRIDGE, screenshot_url: "" };
+    const cluster = { ...clusterOfUjiBridge(), anchorPoint: bare };
+    const view = sessionViewOf({ clusters: [cluster] });
+    render(<FieldWalkSurface {...propsOf({ view, walk: walkOf({ fieldPhotoUrls: { [UJI_BRIDGE.id]: "blob:field" } }) })} />);
+    expect(screen.queryByAltText("現地で撮った写真")).toBeTruthy();
+  });
+});
+
 describe("FieldWalkSurface layout contract (B6)", () => {
   it("renders no stop switcher for a walk with zero clusters", () => {
     /* Pixel QA r1: the empty strip was a dead bottom bar under a surface

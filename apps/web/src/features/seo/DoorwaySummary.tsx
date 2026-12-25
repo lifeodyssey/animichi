@@ -69,11 +69,12 @@ const TOP_LINK_BASE = "ui-tap v4-focus-ring shrink-0 items-center whitespace-now
 const TOP_LINK = `inline-flex ${TOP_LINK_BASE}`;
 /* The rail links to My Bookmarks and the catalog are desktop companions:
  * below `sm` the bar carries only the brand and the sign-in entry, because
- * four nowrap Japanese items cannot share one 320–375px line. Both stay one
- * tap away — the library links live in the footer nav on the same page.
- * `hidden` must not share the element with a base `inline-flex`: Tailwind
- * emits both display utilities unconditionally, so the hidden pair carries
- * no display class of its own at small width. */
+ * four nowrap Japanese items cannot share one 320–375px line. On mobile the
+ * doorway is a search-first landing — the visitor reaches the library by
+ * searching into the stage shell (or via the sign-in entry), so no in-page
+ * mobile links to them are kept. `hidden` must not share the element with a
+ * base `inline-flex`: Tailwind emits both display utilities unconditionally,
+ * so the hidden pair carries no display class of its own at small width. */
 const TOP_LINK_SECONDARY = `hidden sm:inline-flex ${TOP_LINK_BASE}`;
 
 function TopNav({ landing }: Readonly<{ landing: Dict["landing"] }>) {

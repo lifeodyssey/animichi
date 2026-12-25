@@ -27,6 +27,7 @@ import { useEffect, useRef, useState } from "react";
 import type { V4RuntimePorts } from "../../platform/ports";
 import type { ItinerarySession, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { useLocale } from "../../i18n/LocaleProvider";
+import { getDevFieldPhotoSeed } from "../field-walk/dev-field-photo-seed";
 import { AgentBridgeHost, type WorkbenchAgentBridge } from "./AgentBridgeHost";
 import { ChatWorkbench } from "./ChatWorkbench";
 import { workbenchCopyFor, type WorkbenchCopy } from "./workbench-copy";
@@ -154,20 +155,6 @@ function useMountedRuntime(props: ChatWorkbenchRouteViewProps): { readonly runti
  * the composer echo never fires for it (no visitor typed it), yet it IS the
  * turn the fox is answering, so the host seeds it once — captured in the
  * first render's props like the rest of the handoff. */
-/* Dev-mock only: the showcase's Uji bridge stop carries a reality photo so
- * the Act 2 postcard exercises the split-curtain. Folded out of production
- * builds by the compile-time flag; production sends no field photos here. */
-function useDevFieldPhotoUrls(): Readonly<Record<string, string>> | undefined {
-  const [urls, setUrls] = useState<Readonly<Record<string, string>> | undefined>(undefined);
-  useEffect(() => {
-    if (!__ANIMICHI_DEV_MOCK__) return undefined;
-    let live = true;
-    void import("../../mocks/data").then((mocks) => { if (live) setUrls(mocks.MOCK_FIELD_PHOTO_URLS); });
-    return () => { live = false; };
-  }, []);
-  return urls;
-}
-
 function hostPropsOf(props: ChatWorkbenchRouteViewProps, runtime: MountedRuntime, locale: ReturnType<typeof useLocale>, initial: ChatWorkbenchRouteViewProps, fieldPhotoUrls: Readonly<Record<string, string>> | undefined) {
   return {
     copy: workbenchCopyFor(locale), session: runtime.session, ports: runtime.ports,
@@ -213,7 +200,7 @@ function shellPropsOf(copy: WorkbenchCopy, className: string | undefined) {
 function RouteViewInner(props: ChatWorkbenchRouteViewProps) {
   const locale = useLocale();
   const { runtime, initial } = useMountedRuntime(props);
-  const fieldPhotoUrls = useDevFieldPhotoUrls();
+  const fieldPhotoUrls = getDevFieldPhotoSeed();
   if (runtime === undefined) return <ChatWorkbench {...shellPropsOf(workbenchCopyFor(locale), "h-full")} />;
   return <AgentBridgeHost {...hostPropsOf(props, runtime, locale, initial, fieldPhotoUrls)} />;
 }

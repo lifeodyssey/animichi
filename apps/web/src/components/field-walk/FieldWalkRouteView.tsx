@@ -11,9 +11,16 @@
  * one, and navigating `/walk/A` → `/walk/B` remounts the keyed runtime so
  * controller A is disposed (listeners dropped, object URLs revoked) before
  * controller B hydrates fresh.
+ *
+ * The dev-mock photo seed arrives through the pure `dev-field-photo-seed`
+ * registry (registered by the dev-mock bootstrap before hydration): no
+ * compile-time-false dynamic import, so production builds carry zero
+ * references to the mock dataset and every line here is testable.
  */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { FieldPhotoSeed } from "./dev-field-photo-seed";
+import { getDevFieldPhotoSeed, mergeFieldPhotos } from "./dev-field-photo-seed";
 import type { WalkLocale } from "./lib/walk-copy";
 import { walkCopy } from "./lib/walk-copy";
 import type { WalkController, WalkControllerSnapshot } from "./lib/walk-controller";
@@ -52,26 +59,11 @@ function connectivityOf(snapshot: WalkControllerSnapshot): WalkSurfaceState["con
   return { online: snapshot.online, pendingOutboxCount: snapshot.pendingOutboxCount, syncing: snapshot.syncing };
 }
 
-function surfaceStateOf(snapshot: WalkControllerSnapshot, locale: WalkLocale, devPhotos: Readonly<Record<string, string>> | undefined): WalkSurfaceState {
+function surfaceStateOf(snapshot: WalkControllerSnapshot, locale: WalkLocale, devPhotos: FieldPhotoSeed | undefined): WalkSurfaceState {
   const selection = snapshot.selection ?? { pointId: "" };
   const fixed = { selection, connectivity: connectivityOf(snapshot), checkIns: checkInsOf(snapshot), hydrating: snapshot.hydrating };
-  const media = { geo: snapshot.geo, fieldPhotoUrls: { ...devPhotos, ...snapshot.fieldPhotoUrls }, sharing: snapshot.sharing };
+  const media = { geo: snapshot.geo, fieldPhotoUrls: mergeFieldPhotos(devPhotos, snapshot.fieldPhotoUrls), sharing: snapshot.sharing };
   return { ...fixed, ...media, title: walkCopy("routeTitleFallback", locale) };
-}
-
-/* Dev-mock only: the showcase's Uji bridge stop carries a reality photo so
- * the walk compare renders the authentic bridge ↔ bridge-reality split.
- * Folded out of production builds by the compile-time flag, and the user's
- * own captured photos always win over the seed. */
-function useDevFieldPhotoUrls(): Readonly<Record<string, string>> | undefined {
-  const [urls, setUrls] = useState<Readonly<Record<string, string>> | undefined>(undefined);
-  useEffect(() => {
-    if (!__ANIMICHI_DEV_MOCK__) return undefined;
-    let live = true;
-    void import("../../mocks/data").then((mocks) => { if (live) setUrls(mocks.MOCK_FIELD_PHOTO_URLS); });
-    return () => { live = false; };
-  }, []);
-  return urls;
 }
 
 function handlersOf(controller: WalkController): WalkSurfaceHandlers {
@@ -92,7 +84,7 @@ function FieldWalkRuntime({ routeId, deps, locale }: FieldWalkRouteViewProps) {
 
 function ControllerBoundWalk({ routeId, locale, controller: instance }: Readonly<{ routeId: string; locale: WalkLocale; controller: WalkController }>) {
   const snapshot = useControllerSnapshot(instance);
-  const devPhotos = useDevFieldPhotoUrls();
+  const devPhotos = getDevFieldPhotoSeed();
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const view = sessionViewOf(snapshot, routeId);
   const backHref = `/routes/${encodeURIComponent(routeId)}`;

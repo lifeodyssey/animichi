@@ -220,6 +220,29 @@ function groupedSchematicMarkers(plotted: readonly Point[], bounds: NonNullable<
   return groups;
 }
 
+/** The badge label a 1-based stop number lands in: single digits match
+ * exactly, merged runs match their `a–b` span, comma-separated runs each.
+ * Exported for the two pin renderers that must highlight the marker a
+ * selection actually lives in rather than its raw unmerged index. */
+export function stopInBadge(label: string, stop: number): boolean {
+  return label.split(",").some((run) => {
+    const [head, tail] = run.split("–").map(Number);
+    return head !== undefined && stop >= head && stop <= (tail ?? head);
+  });
+}
+
+/* A merged stop-run badge carries every stop number in its label, so the
+ * active lookup reads the selection's 1-based stop position against the
+ * badge label — merged or not, the selected stop's pin is the one that
+ * lights up. No selection lights the first marker; an unknown id lights
+ * nothing. */
+export function activeMarkerIndexOf(markers: readonly SchematicMarkerView[], points: readonly Point[], selectedPointId: string | undefined): number {
+  if (selectedPointId === undefined) return 0;
+  const stop = points.findIndex((point) => point.id === selectedPointId) + 1;
+  if (stop === 0) return -1;
+  return markers.findIndex((marker) => stopInBadge(marker.label, stop));
+}
+
 export function schematicMarkersOf(points: readonly Point[], inset?: SchematicInset): readonly SchematicMarkerView[] {
   const plotted = points.slice(0, CURATED_STOP_LIMIT);
   const bounds = boundsOfPoints(plotted);

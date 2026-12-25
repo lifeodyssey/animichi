@@ -105,6 +105,10 @@ class FakeMap implements FakeMapRecord {
   getZoom(): number {
     return this.zoom;
   }
+
+  getStyle(): { layers: { id: string; type: string }[] } {
+    return { layers: [] };
+  }
 }
 
 class FakeMarker {
@@ -115,7 +119,12 @@ class FakeMarker {
   remove(): void { this.element.remove(); }
 }
 
-export const maplibreModule = { Map: FakeMap, Marker: FakeMarker };
+export const maplibreModule = {
+  Map: FakeMap,
+  Marker: FakeMarker,
+  setWorkerUrl: () => undefined,
+  addProtocol: () => undefined,
+};
 
 export function resetFakeMaps(): void {
   fakeMapState.instances.length = 0;
