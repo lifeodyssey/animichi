@@ -6,7 +6,7 @@ describe("directoryCopyFor — one honest table per locale", () => {
     const copy = directoryCopyFor("ja");
     expect(copy.pointsCountLabel(42)).toBe("42 箇所");
     expect(copy.episodeLabel(3)).toBe("第3話");
-    expect(copy.selectedCountLabel(2, 50)).toBe("2 件選択中");
+    expect(copy.selectedCountLabel(2, 50)).toBe("2 件");
     expect(copy.stopsCountLabel(5)).toBe("5 箇所");
   });
 

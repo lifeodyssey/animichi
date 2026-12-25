@@ -62,7 +62,7 @@ export type BangumiDetailViewProps = Readonly<{
 function SelectionCount({ count, full, copy }: Readonly<{ count: number; full: boolean; copy: DirectoryCopy }>) {
   return (
     <>
-      <span className="tabular-nums text-caption text-ink-secondary" aria-live="polite">{copy.selectedCountLabel(count, MAX_ITINERARY_POINTS)}</span>
+      <span className="whitespace-nowrap tabular-nums text-caption text-ink-secondary" aria-live="polite">{copy.selectedCountLabel(count, MAX_ITINERARY_POINTS)}</span>
       {full ? <span className="text-caption text-warning-ink">{copy.selectionFullHint}</span> : null}
     </>
   );
@@ -75,8 +75,8 @@ const DISABLED_CTA = "disabled:opacity-100 disabled:border disabled:border-hairl
 
 function SelectionActions({ copy, disabled, onClear, onStart }: Readonly<{ copy: DirectoryCopy; disabled: boolean; onClear: () => void; onStart: () => void }>) {
   return (
-    <><Button variant="ghost" className="px-3.5" disabled={disabled} onClick={onClear}>{copy.clearSelectionLabel}</Button>
-      <Button variant="primary" className={cn(DISABLED_CTA, "gap-1.5 px-3.5")} disabled={disabled} onClick={onStart}><span>{copy.startItineraryLabel}</span><span aria-hidden="true">→</span></Button></>
+    <><Button variant="ghost" className="whitespace-nowrap px-3.5" disabled={disabled} onClick={onClear}>{copy.clearSelectionLabel}</Button>
+      <Button variant="primary" className={cn(DISABLED_CTA, "gap-1.5 whitespace-nowrap px-3.5")} disabled={disabled} onClick={onStart}><span>{copy.startItineraryLabel}</span><span aria-hidden="true">→</span></Button></>
   );
 }
 
@@ -84,10 +84,14 @@ function SelectionActions({ copy, disabled, onClear, onStart }: Readonly<{ copy:
  * no hairline bar — the count reads once, on the left, and the two actions
  * sit right. It appears only once the visitor has picked a scene; an empty
  * selection carries no dock at all. */
+/* On mobile the dock is ONE compact row pinned over the gallery's own
+ * bottom edge (the global capsule hides while a selection is active, so the
+ * dock must not leave room for it); from `md` up it floats centered with
+ * the same airy capsule shape the desktop had. */
 function SelectionBar({ count, full, copy, onClear, onStart }: Readonly<{ count: number; full: boolean; copy: DirectoryCopy; onClear: () => void; onStart: () => void }>) {
   if (count === 0) return null;
   return (
-    <div className="sticky bottom-[calc(var(--size-capsule)+0.75rem)] z-[var(--z-panel)] mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2.5 rounded-full bg-surface px-4 py-2 shadow-bar md:bottom-4">
+    <div className="sticky bottom-2 z-[var(--z-panel)] mx-auto flex h-14 w-fit max-w-full items-center justify-between gap-2 rounded-full bg-surface px-3 shadow-bar md:bottom-4">
       <SelectionCount count={count} full={full} copy={copy} /><SelectionActions copy={copy} disabled={false} onClear={onClear} onStart={onStart} />
     </div>
   );
@@ -188,13 +192,13 @@ function useToggleSelection(selectedPointIds: readonly string[], onSelectionChan
 
 function detailBodyProps(props: BangumiDetailViewProps, selected: ReadonlySet<string>, onToggle: (pointId: string) => void): DetailBodyProps {
   const scroll = { initialScrollTopPx: props.initialScrollTopPx, onScrollChange: props.onScrollChange };
-  const list = { rows: props.rows, copy: props.copy, selected, full: selectionIsFull(props.selectedPointIds), hueDegrees: props.hueDegrees, onToggle };
+  const list = { rows: props.rows, copy: props.copy, selected, full: selectionIsFull(props.selectedPointIds), onToggle };
   return { dataState: props.dataState ?? "ready", onRetry: props.onRetry, ...scroll, ...list };
 }
 
 function DetailColumn(props: BangumiDetailViewProps & Readonly<{ selected: ReadonlySet<string>; onToggle: (pointId: string) => void }>) {
   return (
-    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
+    <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col gap-4 px-4 pb-24 pt-8 sm:px-6">
       <DetailHeader hueDegrees={props.hueDegrees} copy={props.copy} count={props.rows.length} bangumiId={props.bangumiId} workTitle={props.workTitle} workTitleCn={props.workTitleCn} locale={props.locale} regionCount={props.regionCount} />
       <DetailBody {...detailBodyProps(props, props.selected, props.onToggle)} />
       <DetailFooter {...props} />

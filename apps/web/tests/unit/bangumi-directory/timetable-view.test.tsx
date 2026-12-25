@@ -68,12 +68,15 @@ describe("SavedRouteTimetableView — per-leg segments", () => {
     expect(screen.getAllByText("20").length).toBeLessThanOrEqual(2);
   });
 
-  it("renders the timed stop's clock range as a crisp tabular figure alongside its dwell", () => {
+  it("never repeats the arrive–depart range next to the dwell — the clock column owns the time", () => {
     render(<SavedRouteTimetableView {...baseProps()} />);
-    expect(screen.getByText("09:00–09:30")).toBeTruthy();
-    expect(screen.getByText("09:55–10:40")).toBeTruthy();
-    // the clock complements the dwell, never replaces it
-    expect(screen.getAllByText(new RegExp(copy.dwellLabel)).length).toBeGreaterThanOrEqual(2);
+    /* The left clock cell already reads the arrive time and the dwell its
+     * own minutes; a range inline would double the same fact on desktop and
+     * squeezed a stray `· ·` separator pair onto mobile rows. */
+    expect(screen.queryByText("09:00–09:30")).toBeNull();
+    expect(screen.queryByText("09:55–10:40")).toBeNull();
+    expect(screen.queryByText(/·\s*·/u)).toBeNull();
+    expect(screen.getAllByText(new RegExp(copy.dwellLabel)).length).toBeGreaterThan(0);
   });
 
   it("omits the clock range cleanly when the projection carries no clock times", () => {

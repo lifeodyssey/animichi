@@ -43,7 +43,7 @@ const WORKBENCH_COPY = {
     en: "Start planning your pilgrimage",
   },
   starter1Label: {
-    ja: "響け！ユーフォニアム · 宇治川〜大吉山の夕景半日コース",
+    ja: "響け！ユーフォニアム · 宇治の夕景半日",
     zh: "吹响吧！上低音号 · 宇治川〜大吉山夕景半日路线",
     en: "Sound! Euphonium · Uji River to Daikichiyama sunset half-day",
   },

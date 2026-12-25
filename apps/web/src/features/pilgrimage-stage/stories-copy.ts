@@ -48,7 +48,7 @@ export const STAGE_COPY = {
   animeFrameAlt: { ja: "アニメのワンシーン", zh: "动画场景画面", en: "The anime reference frame" },
   fieldPhotoAlt: { ja: "現地で撮った写真", zh: "实地拍摄的照片", en: "The field photograph" },
   animePlaceholder: { ja: "アニメのコマはまだありません", zh: "还没有动画画面", en: "No anime frame yet" },
-  fieldPlaceholder: { ja: "まだ現地写真がありません", zh: "还没有实地照片", en: "No field photo yet" },
+  fieldPlaceholder: { ja: "現地写真はまだ", zh: "还没有实地照片", en: "No field photo yet" },
   checkInLabel: { ja: "巡礼済にする", zh: "标记为已巡礼", en: "Mark as visited" },
   checkedInLabel: { ja: "巡礼済", zh: "已巡礼", en: "Visited" },
   offlineQueuedLabel: { ja: "オフライン送信待ち", zh: "等待离线同步", en: "Queued offline" },

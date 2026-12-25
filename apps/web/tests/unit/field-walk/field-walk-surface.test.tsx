@@ -43,42 +43,51 @@ function propsOf(overrides?: Partial<FieldWalkSurfaceProps>): FieldWalkSurfacePr
   return { view: sessionViewOf(), walk: walkOf(), locale: "ja", handlers: handlersOf(), photoInputRef: createRef<HTMLInputElement>(), ...overrides };
 }
 
-describe("FieldWalkSurface connectivity pill", () => {
-  it("reads online when online with an empty outbox", () => {
+/* Connection state never prints visibly above the stop title (anti-slop
+ * contract): the fact survives ONLY as a screen-reader line inside the
+ * sheet, so these cases read `textContent` of the rendered document. */
+function sheetText(): string {
+  return document.body.textContent;
+}
+
+describe("FieldWalkSurface connectivity fact", () => {
+  it("prints nothing visible above the stop title — the fact stays screen-reader only", () => {
     render(<FieldWalkSurface {...propsOf()} />);
-    expect(screen.getByLabelText("通信状態").textContent).toBe("オンライン");
+    expect(document.querySelector("[data-walk-status]")).toBeNull();
+    expect(sheetText()).toContain("オンライン");
   });
 
   it("reads offline with the pending count when disconnected", () => {
     render(<FieldWalkSurface {...propsOf({ walk: walkOf({ connectivity: { online: false, pendingOutboxCount: 2, syncing: false } }) })} />);
-    expect(screen.getByLabelText("通信状態").textContent).toContain("同期待ち");
-    expect(screen.getByLabelText("通信状態").textContent).toContain("2");
+    expect(sheetText()).toContain("同期待ち");
+    expect(sheetText()).toContain("2");
   });
 
   it("reads offline even online while the outbox owes entries", () => {
     render(<FieldWalkSurface {...propsOf({ walk: walkOf({ connectivity: { online: true, pendingOutboxCount: 1, syncing: false } }) })} />);
-    expect(screen.getByLabelText("通信状態").textContent).not.toBe("オンライン");
+    expect(sheetText()).toContain("オフライン");
   });
 
   it("appends the syncing marker during a replay", () => {
     render(<FieldWalkSurface {...propsOf({ walk: walkOf({ connectivity: { online: true, pendingOutboxCount: 1, syncing: true } }) })} />);
-    expect(screen.getByLabelText("通信状態").textContent).toContain("同期中");
+    expect(sheetText()).toContain("同期中");
   });
 
-  it("localizes the pill in zh and en", () => {
+  it("localizes the fact in zh and en", () => {
     render(<FieldWalkSurface {...propsOf({ locale: "zh", walk: walkOf({ connectivity: { online: false, pendingOutboxCount: 3, syncing: false } }) })} />);
-    expect(screen.getByLabelText("联网状态").textContent).toContain("3");
+    expect(sheetText()).toContain("离线");
+    expect(sheetText()).toContain("3");
     cleanup();
     render(<FieldWalkSurface {...propsOf({ locale: "en" })} />);
-    expect(screen.getByLabelText("Connectivity").textContent).toBe("Online");
+    expect(sheetText()).toContain("Online");
   });
 });
 
 describe("FieldWalkSurface proximity and stops", () => {
-  it("shows the arrival badge within 100m, meters beyond it", () => {
+  it("shows the arrival word in the title caption within 100m, meters beyond it", () => {
     const geo = { status: "granted" as const, latitude: UJI_BRIDGE.latitude, longitude: UJI_BRIDGE.longitude };
     render(<FieldWalkSurface {...propsOf({ walk: walkOf({ geo }) })} />);
-    expect(screen.getByText("現地付近")).toBeTruthy();
+    expect(screen.getByText(/現地付近/u)).toBeTruthy();
   });
 
   it("hides the proximity badge without a granted fix", () => {

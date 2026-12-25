@@ -76,11 +76,11 @@ describe("FieldWalkRouteView walk bar, proximity and stops", () => {
     expect(screen.getByText("オンライン")).toBeTruthy();
   });
 
-  it("shows the proximity badge in meters when the fix is beyond arrival", async () => {
+  it("shows the proximity caption in meters when the fix is beyond arrival", async () => {
     const { deps } = makeWalkDeps();
     render(<FieldWalkRouteView routeId={WALK_ROUTE_ID} deps={deps} />);
     await settle();
-    expect(screen.getByText(/^\d+m$/u)).toBeTruthy();
+    expect(screen.getByText(/\d+m/u)).toBeTruthy();
   });
 
 });

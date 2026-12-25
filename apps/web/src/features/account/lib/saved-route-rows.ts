@@ -26,12 +26,35 @@ export interface SavedRouteRow {
   readonly walkMinutes: number | undefined;
   /** ISO timestamp; the row formats it for display. */
   readonly updatedAt: string;
+  /** The route's own cover photo (the planned itinerary's cover or its first
+   * stop's still), when the host's enrichment read found one — absent, the
+   * card falls back to the quiet hue-tinted torii tile keyed on the id. */
+  readonly coverUrl?: string;
 }
 
 /** Minimal mapping: the wire contract alone, with the enrichment slots empty. */
 export function rowFromWire(route: SavedRoute): SavedRouteRow {
   const core = { id: route.id, title: route.title, status: route.status, stopCount: route.point_ids.length, updatedAt: route.updated_at };
   return { ...core, bangumiBadges: [], transitMinutes: undefined, walkMinutes: undefined };
+}
+
+/** The cover a planned itinerary offers its route: the itinerary-level cover
+ * first, else the lead stop's own still. Undefined means no photo exists —
+ * the tile fallback is honest, never a stock stand-in. */
+export function coverFromItinerary(itinerary: { readonly cover_url?: string; readonly ordered_points: readonly { readonly screenshot_url: string }[] } | undefined): string | undefined {
+  if (itinerary === undefined) return undefined;
+  if (itinerary.cover_url !== undefined && itinerary.cover_url !== "") return itinerary.cover_url;
+  const first = itinerary.ordered_points[0]?.screenshot_url;
+  return first === undefined || first === "" ? undefined : first;
+}
+
+/** The fallback tile's hue: a stable hash of the route id spread across the
+ * warm-to-cool Kyoto palette band, so sibling cards never share one tint and
+ * the tint never changes between visits. */
+export function fallbackHueOf(routeId: string): number {
+  let hash = 0;
+  for (let i = 0; i < routeId.length; i += 1) hash = (hash * 31 + routeId.charCodeAt(i)) % 3600;
+  return (hash % 3600) / 10;
 }
 
 /** Where a row's primary action lands, mirroring the home card rule. */

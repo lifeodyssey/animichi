@@ -75,7 +75,7 @@ function CompassIcon() {
 }
 
 const TOOL_BOX = "v4-focus-ring group inline-flex h-11 shrink-0 items-center justify-center rounded-[11px] border-0 bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-50";
-const TOOL_PAINT = "inline-flex h-8 items-center gap-1.5 rounded-[8px] bg-surface-subtle px-2.5 text-caption font-semibold text-ink group-hover:bg-fill";
+const TOOL_PAINT = "inline-flex h-9 items-center gap-1.5 rounded-[9px] bg-surface-subtle px-2.5 text-caption font-semibold text-ink group-hover:bg-fill";
 
 function AttachControl({ copy, disabled, showLabel, onAttachScreenshots }: Readonly<{ copy: WorkbenchCopy; disabled: boolean; showLabel: boolean; onAttachScreenshots: (files: readonly File[]) => void }>) {
   const pickerRef = useRef<HTMLInputElement | null>(null);
@@ -101,14 +101,15 @@ function BusyHint({ copy, busy }: Readonly<{ copy: WorkbenchCopy; busy: boolean 
   return <span role="status" className="truncate text-caption text-ink-secondary">{copy.composerBusy}</span>;
 }
 
-const SEND_BASE = "ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] px-4 text-caption font-semibold transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none";
 const SEND_ACTIVE = "bg-inari text-on-inari hover:bg-inari-pressed";
 const SEND_IDLE = "bg-surface-subtle text-ink-secondary cursor-not-allowed";
 
 function LaunchpadSubmit({ copy, disabled, onClick }: Readonly<{ copy: WorkbenchCopy; disabled: boolean; onClick: () => void }>) {
   return (
-    <button type="button" disabled={disabled} aria-label={copy.sendLabel} onClick={onClick} className={cn(SEND_BASE, disabled ? SEND_IDLE : SEND_ACTIVE)}>
-      <span>{copy.sendLabel}</span><span aria-hidden="true">↑</span>
+    <button type="button" disabled={disabled} aria-label={copy.sendLabel} onClick={onClick} className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center rounded-[11px] px-0.5 disabled:cursor-not-allowed">
+      <span className={cn("inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[9px] px-4 text-caption font-semibold transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none", disabled ? SEND_IDLE : SEND_ACTIVE)}>
+        <span>{copy.sendLabel}</span><span aria-hidden="true">↑</span>
+      </span>
     </button>
   );
 }

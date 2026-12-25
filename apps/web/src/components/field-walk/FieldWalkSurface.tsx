@@ -10,7 +10,6 @@
 
 import type { ChangeEvent, ReactNode, RefObject } from "react";
 import type { Point } from "@animichi/contract";
-import { Badge } from "../ui/Badge";
 import { StateNotice } from "../ui/StateNotice";
 import type { ItinerarySessionView, PointClusterView } from "../../features/itinerary-session/contract";
 import type { PointPostcardCompareLabels } from "../../features/pilgrimage-stage/PointPostcardCompare";
@@ -18,7 +17,7 @@ import { compareLabels } from "../../features/pilgrimage-stage/stories-copy";
 import { cn } from "../../lib/utils";
 import "./walk-frame.css";
 import { WalkHero } from "./WalkHero";
-import type { WalkConnectivity, WalkGeo, WalkSurfaceState } from "./lib/walk-state";
+import type { WalkGeo, WalkSurfaceState } from "./lib/walk-state";
 import { clusterDistanceMeters, connectivityOffline, pointStamp, selectedCluster, walkProgress, withinArrival } from "./lib/walk-state";
 import type { WalkLocale } from "./lib/walk-copy";
 import { offlinePillText, proximityText, walkCopy, walkProgressText } from "./lib/walk-copy";
@@ -45,34 +44,15 @@ function compareLabelsFor(locale: WalkLocale): PointPostcardCompareLabels {
   return compareLabels(locale);
 }
 
-/* The connectivity fact reads as a single calm dot — a field tool trusts
- * its offline outbox, so disconnection is information, never an alarm. */
-function ConnectivityPill({ connectivity, locale }: Readonly<{ connectivity: WalkConnectivity; locale: WalkLocale }>) {
-  const offline = connectivityOffline(connectivity);
-  const text = offline ? offlinePillText(connectivity.pendingOutboxCount, locale) : walkCopy("onlineLabel", locale);
-  const shown = connectivity.syncing ? `${text} · ${walkCopy("syncingLabel", locale)}` : text;
-  return (
-    <span aria-label={walkCopy("connectivityPillLabel", locale)} className="inline-flex min-w-0 items-center gap-1.5 text-caption font-medium text-ink-secondary">
-      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", offline ? "bg-ink-secondary" : "bg-positive")} /><span className="truncate">{shown}</span>
-    </span>
-  );
-}
-
-function ProximityBadge({ geo, cluster, locale }: Readonly<{ geo: WalkGeo; cluster: PointClusterView | undefined; locale: WalkLocale }>) {
-  if (cluster === undefined) return null;
-  const distance = clusterDistanceMeters(geo, cluster);
-  if (distance === undefined) return null;
-  const text = proximityText(distance, withinArrival(distance), locale);
-  return <Badge tone={withinArrival(distance) ? "positive" : "neutral"}>{text}</Badge>;
-}
-
-function StatusStrip({ walk, cluster, locale, offlineQueued, queueLabel }: Readonly<{ walk: WalkSurfaceState; cluster: PointClusterView | undefined; locale: WalkLocale; offlineQueued: boolean; queueLabel: string }>) {
-  return (
-    <div data-walk-status="" className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap">
-      <ConnectivityPill connectivity={walk.connectivity} locale={locale} /><ProximityBadge geo={walk.geo} cluster={cluster} locale={locale} />
-      {offlineQueued ? <span className="sr-only">{queueLabel}</span> : null}
-    </div>
-  );
+/* The connectivity fact never prints above the stop title: a field tool
+ * trusts its offline outbox, so connection state is information, not
+ * signage. The one visible trace is the quiet dot inside the hero's
+ * progress pill (`HeroGlass`); the full fact stays screen-reader only. */
+function ConnectivityFact({ walk, locale }: Readonly<{ walk: WalkSurfaceState; locale: WalkLocale }>) {
+  const offline = connectivityOffline(walk.connectivity);
+  const text = offline ? offlinePillText(walk.connectivity.pendingOutboxCount, locale) : walkCopy("onlineLabel", locale);
+  const shown = walk.connectivity.syncing ? `${text} · ${walkCopy("syncingLabel", locale)}` : text;
+  return <span className="sr-only">{shown}</span>;
 }
 
 function episodeLine(point: Point, locale: WalkLocale): string | undefined {
@@ -82,12 +62,24 @@ function episodeLine(point: Point, locale: WalkLocale): string | undefined {
   return line === "" ? undefined : line;
 }
 
-function StopTitle({ point, locale }: Readonly<{ point: Point; locale: WalkLocale }>) {
-  const episode = episodeLine(point, locale);
+function proximityLine(geo: WalkGeo, cluster: PointClusterView, locale: WalkLocale): string | undefined {
+  const distance = clusterDistanceMeters(geo, cluster);
+  if (distance === undefined) return undefined;
+  const text = proximityText(distance, withinArrival(distance), locale);
+  return text === "" ? undefined : text;
+}
+
+function titleCaptionOf(point: Point, cluster: PointClusterView, geo: WalkGeo, locale: WalkLocale): string | undefined {
+  const parts = [episodeLine(point, locale), proximityLine(geo, cluster, locale)].filter((part): part is string => part !== undefined);
+  return parts.length === 0 ? undefined : parts.join(" · ");
+}
+
+function StopTitle({ point, cluster, geo, locale }: Readonly<{ point: Point; cluster: PointClusterView; geo: WalkGeo; locale: WalkLocale }>) {
+  const caption = titleCaptionOf(point, cluster, geo, locale);
   return (
     <div className="min-w-0 max-w-[calc(100%-92px)]">
       <h1 lang="ja" className="m-0 font-display text-2xl font-semibold leading-[1.28] text-ink">{point.name}</h1>
-      {episode === undefined ? null : <p className="m-0 mt-1 text-caption leading-relaxed text-ink-secondary">{episode}</p>}
+      {caption === undefined ? null : <p className="m-0 mt-1 text-caption leading-relaxed text-ink-secondary">{caption}</p>}
     </div>
   );
 }
@@ -122,7 +114,7 @@ function ArriveDone({ text }: Readonly<{ text: string }>) {
 
 function NextStopButton({ next, onSelect, locale }: Readonly<{ next: PointClusterView; onSelect: (pointId: string) => void; locale: WalkLocale }>) {
   return (
-    <button type="button" aria-label={next.anchorPoint.name} onClick={() => { onSelect(next.anchorPoint.id); }} className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[11px] border border-hairline bg-surface-subtle px-3 text-caption font-semibold text-ink hover:bg-fill">
+    <button type="button" aria-label={`${walkCopy("nextStopLabel", locale)} ${next.anchorPoint.name}`} onClick={() => { onSelect(next.anchorPoint.id); }} className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[11px] border border-hairline bg-surface-subtle px-3 text-caption font-semibold text-ink hover:bg-fill">
       <span>{walkCopy("nextStopLabel", locale)}</span><span aria-hidden="true">→</span>
     </button>
   );
@@ -218,10 +210,11 @@ type SheetProps = FieldWalkSurfaceProps & Readonly<{ cluster: PointClusterView; 
 
 function FieldSheetTop({ cluster, walk, locale, labels, checkedIn }: SheetProps & Readonly<{ checkedIn: boolean }>) {
   const point = cluster.anchorPoint;
+  const queued = pointStamp(point.id, walk.checkIns) === "queued";
   return (
     <div className="flex flex-col">
-      <StatusStrip walk={walk} cluster={cluster} locale={locale} offlineQueued={pointStamp(point.id, walk.checkIns) === "queued"} queueLabel={labels.offlineQueuedLabel} />
-      <div className="mt-2.5 flex items-start justify-between gap-3"><StopTitle point={point} locale={locale} /><HankoBox checkedIn={checkedIn} label={labels.checkedInLabel} /></div>
+      <ConnectivityFact walk={walk} locale={locale} />{queued ? <span className="sr-only">{labels.offlineQueuedLabel}</span> : null}
+      <div className="flex items-start justify-between gap-3"><StopTitle point={point} cluster={cluster} geo={walk.geo} locale={locale} /><HankoBox checkedIn={checkedIn} label={labels.checkedInLabel} /></div>
     </div>
   );
 }

@@ -29,7 +29,7 @@ async function loadSurface(locale: Locale): Promise<MapSurfacePort> {
 }
 
 function paddingFor(width: number): MapPadding {
-  return width >= 1024 ? { top: 48, left: 48, right: 48, bottom: 40 } : { top: 10, left: 10, right: 10, bottom: 10 };
+  return width >= 1024 ? { top: 48, left: 48, right: 48, bottom: 40 } : { top: 12, left: 12, right: 12, bottom: 38 };
 }
 
 /* MapLibre paints in sRGB, so the dynamic `--v4-accent` oklch token cannot
@@ -37,9 +37,11 @@ function paddingFor(width: number): MapPadding {
  * color once per mount, in the element tree the hue surface actually themes.
  * An unresolvable probe (jsdom, headless doubles) keeps the adapter's own
  * inari fallback. */
-/* A resolved paint is an sRGB literal (`rgb(...)`) or hex — anything still
- * carrying the `var(` reference (jsdom and other CSS-less shells) is the
- * unresolved probe and must fall back to the adapter's own default. */
+/* A resolved paint is a computed color — Chromium returns the `oklch(...)`
+ * form, which maplibre-gl's style spec parses natively (verified on the
+ * pinned maplibre-gl 6.x / style-spec 27.x pair). Anything still carrying
+ * the `var(` reference (jsdom and other CSS-less shells) is the unresolved
+ * probe and must fall back to the adapter's own default. */
 function isResolvedPaint(resolved: string | undefined): resolved is string {
   return resolved !== undefined && resolved !== "" && !resolved.includes("var(");
 }
@@ -108,10 +110,25 @@ function settleSurface(live: boolean, surface: MapSurfacePort, container: HTMLDi
   measurePinSpreadPx(container);
 }
 
+/* Appearance or theme toggles re-derive `--v4-accent` without remounting the
+ * page, so the line color must re-resolve with them: a lightweight observer
+ * on the root element's attribute pair, disconnected with the surface. */
+function watchAccent(run: MapRun, container: HTMLDivElement, points: readonly Point[]): void {
+  if (typeof MutationObserver !== "function") return;
+  const root = container.ownerDocument.documentElement;
+  const observer = new MutationObserver(() => {
+    if (!run.live || run.surface === undefined) return;
+    run.surface.syncPoints(points, undefined, undefined, resolveRouteColor(container));
+  });
+  observer.observe(root, { attributes: true, attributeFilter: ["data-appearance", "data-theme"] });
+  run.accentObserver = observer;
+}
+
 interface MapRun {
   live: boolean;
   mounted: boolean;
   surface?: MapSurfacePort;
+  accentObserver?: MutationObserver;
 }
 
 function startRouteMap(container: HTMLDivElement, points: readonly Point[], locale: Locale, run: MapRun): void {
@@ -121,11 +138,13 @@ function startRouteMap(container: HTMLDivElement, points: readonly Point[], loca
     if (!run.live) { surface.unmount(); return; }
     run.mounted = true;
     settleSurface(run.live, surface, container, points);
+    watchAccent(run, container, points);
   }).catch(() => undefined);
 }
 
 function stopRouteMap(run: MapRun): void {
   run.live = false;
+  run.accentObserver?.disconnect();
   if (run.mounted) run.surface?.unmount();
 }
 

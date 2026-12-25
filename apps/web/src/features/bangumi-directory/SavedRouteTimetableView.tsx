@@ -97,11 +97,6 @@ function StopThumb({ stop, hueDegrees }: Readonly<{ stop: TimetableStop; hueDegr
   return <span aria-hidden="true" style={hueDegrees === undefined ? undefined : hueStyle(hueDegrees)} className={cn(frame, "bg-bangumi opacity-[0.16]")} />;
 }
 
-function StopClockRange({ stop }: Readonly<{ stop: TimetableStop }>) {
-  if (stop.arrive === undefined || stop.depart === undefined) return null;
-  return <span className="tabular-nums text-caption font-medium text-ink-secondary">{stop.arrive}–{stop.depart}</span>;
-}
-
 function StopDwell({ minutes, copy }: Readonly<{ minutes: number; copy: DirectoryCopy }>) {
   return <span className="text-caption text-ink-secondary">{copy.dwellLabel} {minutesText(minutes, copy.minutesUnit)}</span>;
 }
@@ -112,10 +107,9 @@ function stopClockText(stop: TimetableStop): string {
 
 function metaPartsOf(stop: TimetableStop, copy: DirectoryCopy): readonly (ReactNode | null)[] {
   const episode = stop.episode === undefined ? null : <span>{copy.episodeLabel(stop.episode)}</span>;
-  const range = <span className="hidden lg:inline-flex"><StopClockRange stop={stop} /></span>;
   const dwell = <StopDwell minutes={stop.dwellMinutes} copy={copy} />;
   const leg = stop.inboundLeg === undefined ? null : <LegStrip leg={stop.inboundLeg} copy={copy} />;
-  return [episode, range, dwell, leg];
+  return [episode, dwell, leg];
 }
 
 /* The stop meta reads as one clean line — `第1話 · 滞在 20分` plus the leg
@@ -145,7 +139,8 @@ function StopTitleBlock({ stop, copy, sharedTitle }: Readonly<{ stop: TimetableS
 }
 
 /* The trailing status: exactly one ✓ per visited row, and it lives on the
- * step badge — the status WORD stays bare so the two never double up. */
+ * localized status word itself (`巡礼済 ✓`) — the bare `next`/`planned`
+ * words carry none, so the two never double up. */
 function StopRowTrailing({ status, copy, walkHref }: Readonly<{ status: "visited" | "next" | "planned"; copy: DirectoryCopy; walkHref?: string }>) {
   if (status === "next" && walkHref !== undefined) {
     return <a href={walkHref} className="ui-tap v4-focus-ring inline-flex h-9 shrink-0 items-center gap-1 rounded-[8px] bg-inari px-3 text-caption font-semibold text-on-inari no-underline hover:bg-inari-pressed">{copy.walkNowLabel}<span aria-hidden="true">→</span></a>;
@@ -179,7 +174,7 @@ function TimetableStopRow({ stop, index, data, copy, walkHref, sharedTitle, hueD
   const status = statusOfStop(stop, index, data);
   const active = status === "next";
   return (
-    <li className={cn("grid grid-cols-[42px_48px_minmax(0,1fr)_auto] items-center gap-2.5 py-2.5 lg:gap-3", active ? "-mx-2.5 rounded-[10px] bg-inari-soft px-2.5" : "")}>
+    <li className={cn("grid grid-cols-[52px_48px_minmax(0,1fr)_auto] items-center gap-3 py-2.5", active ? "-mx-2.5 rounded-[10px] bg-inari-soft px-2.5" : "")}>
       <StopRowCells stop={stop} status={status} active={active} copy={copy} walkHref={walkHref} sharedTitle={sharedTitle} hueDegrees={hueDegrees} />
     </li>
   );
@@ -259,7 +254,7 @@ function RouteHeader({ data, copy }: Readonly<{ data: SavedRouteTimetableData; c
 
 function StopLine({ stop }: Readonly<{ stop: TimetableStop }>) {
   const clock = stop.arrive ?? "--:--";
-  return <div className="flex justify-between gap-3"><span className="min-w-0 truncate tabular-nums">{`${clock} ${stop.name}`}</span><span aria-hidden="true" className="shrink-0 text-ink-secondary">→</span></div>;
+  return <div className="flex justify-between gap-3"><span className="min-w-0 truncate tabular-nums">{`${clock} ${stop.name}`}</span></div>;
 }
 
 function ShareHanko({ copy }: Readonly<{ copy: DirectoryCopy }>) {
@@ -326,9 +321,12 @@ function ShareExportRow({ copy, onExportShare, exportState }: Readonly<{ copy: D
   );
 }
 
-function SharePreviewDialog({ props, open, onOpenChange }: Readonly<{ props: SavedRouteTimetableViewProps; open: boolean; onOpenChange: (next: boolean) => void }>) {
+/* The Dialog portals outside the page subtree, so the hue surface must be
+ * re-applied on the popup itself — otherwise the export button falls back
+ * to the inari vermilion and clashes with the work's accent underneath. */
+function SharePreviewDialog({ props, open, onOpenChange, hue }: Readonly<{ props: SavedRouteTimetableViewProps; open: boolean; onOpenChange: (next: boolean) => void; hue: number }>) {
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={props.copy.sharePreviewLabel} closeLabel={props.copy.dialogCloseLabel} className="md:w-[min(24rem,calc(100vw-2rem))]">
+    <Dialog open={open} onOpenChange={onOpenChange} title={props.copy.sharePreviewLabel} closeLabel={props.copy.dialogCloseLabel} className="bangumi-hue-surface md:w-[min(24rem,calc(100vw-2rem))]" style={hueStyle(hue)}>
       <ShareCardBody data={props.data} copy={props.copy} /><ShareExportRow copy={props.copy} onExportShare={props.onExportShare} exportState={props.exportState} />
     </Dialog>
   );
@@ -391,7 +389,7 @@ function RouteGrid({ props, hue }: Readonly<{ props: SavedRouteTimetableViewProp
   return (
     <div data-anime={props.data.bangumiId ?? "route"} style={hueStyle(hue)} className={cn("bangumi-hue-surface grid min-h-full w-full grid-cols-1 bg-washi text-ink lg:h-[100dvh] lg:grid-cols-[436px_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)_auto]", props.className)}>
       <RouteHeader data={props.data} copy={props.copy} /><RouteMapStage {...props} /><RouteBody {...props} /><RouteActions {...props} onOpenShare={() => { setShareOpen(true); }} />
-      <SharePreviewDialog props={props} open={shareOpen} onOpenChange={setShareOpen} />
+      <SharePreviewDialog props={props} open={shareOpen} onOpenChange={setShareOpen} hue={hue} />
     </div>
   );
 }

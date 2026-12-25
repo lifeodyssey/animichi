@@ -24,6 +24,11 @@ export type BangumiDetailPageProps = Readonly<{
   bangumiId: string;
   /** The one canonical hue derivation, supplied by the route composition. */
   hueFor: HueDerivation;
+  /** Controlled selection, when the composition layer owns it (needed when
+   * a sibling chrome concern must read the count — the shell-capsule handoff
+   * lives outside the feature by layering). Uncontrolled inside otherwise. */
+  selection?: readonly string[];
+  onSelectionChange?: (ids: readonly string[]) => void;
 }>;
 
 /* The directory's scroll memory, keyed by Bangumi id. Module-level because
@@ -62,10 +67,16 @@ function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: Hue
 
 /* The directory speaks the language in force — the provider the route pins,
  * never a loader-time default, so a zh or en browser reads zh or en chrome. */
-export function BangumiDetailPage({ bangumiId, hueFor }: BangumiDetailPageProps) {
+function useSelectionState(selection: readonly string[] | undefined, onSelectionChange: ((ids: readonly string[]) => void) | undefined) {
+  const [innerSelection, setInnerSelection] = useState<readonly string[]>([]);
+  const controlled = selection !== undefined && onSelectionChange !== undefined;
+  return { rawSelection: controlled ? selection : innerSelection, setSelection: controlled ? onSelectionChange : setInnerSelection };
+}
+
+export function BangumiDetailPage({ bangumiId, hueFor, selection, onSelectionChange }: BangumiDetailPageProps) {
   const locale = useLocale();
   const overview = useBangumiDirectory(bangumiId);
-  const [rawSelection, setSelection] = useState<readonly string[]>([]);
+  const { rawSelection, setSelection } = useSelectionState(selection, onSelectionChange);
   const onStartItinerary = useChatHandoff();
   const scroll = useScrollMemory(bangumiId);
   return <BangumiDetailView {...detailViewProps(bangumiId, locale, hueFor, overview, rawSelection, setSelection, onStartItinerary, scroll)} />;

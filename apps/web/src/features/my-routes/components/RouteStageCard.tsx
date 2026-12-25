@@ -4,8 +4,10 @@ import type { Dict } from "../../../i18n/dictionaries";
 import { useLocale } from "../../../i18n/LocaleProvider";
 import { nextDestination, nextStepCopyKey, stageCopyKey } from "../lib/route-stage";
 
-/* Flat v4 primary pill: solid inari ground, zero offset shadow, 44px floor. */
-const CTA = "ui-tap v4-focus-ring inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full bg-inari px-5 text-body font-medium text-on-inari no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-inari-pressed active:bg-inari-pressed";
+/* Flat v4 secondary pill: a quiet paper outline — the page's one vermilion
+ * accent stays on the search submit, so the route steps never stack into a
+ * wall of red buttons. */
+const CTA = "ui-tap v4-focus-ring inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-hairline bg-surface px-5 text-body font-medium text-ink no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-surface-subtle active:bg-surface-subtle";
 
 /** `ml-auto shrink-0` rides here because this span is the flex item. */
 const CTA_GROUND = "ml-auto shrink-0";
@@ -27,7 +29,7 @@ const TAG = "rounded-full px-2 py-0.5 text-xs font-bold";
  *
  * Exported because the read-in-flight placeholder is this card's silhouette:
  * both draw the same frame, so the list does not reflow when the read lands. */
-export const ROUTE_CARD_FRAME = "flex gap-3 rounded-2xl border border-hairline bg-surface px-4 py-3 [flex-direction:column] [align-items:flex-start] sm:[flex-direction:row] sm:[align-items:center]";
+export const ROUTE_CARD_FRAME = "flex gap-3 rounded-2xl bg-surface px-4 py-3 [flex-direction:column] [align-items:flex-start] sm:[flex-direction:row] sm:[align-items:center]";
 
 function StageTag({ status, home }: { readonly status: SavedRouteStatus; readonly home: Dict["home"] }) {
   return <span className={`${TAG} ${STAGE_TINT[status]}`}>{home[stageCopyKey(status)]}</span>;

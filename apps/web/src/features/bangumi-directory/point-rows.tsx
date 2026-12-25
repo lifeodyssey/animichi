@@ -127,7 +127,6 @@ export interface GalleryProps {
   readonly copy: DirectoryCopy;
   readonly selected: ReadonlySet<string>;
   readonly full: boolean;
-  readonly hueDegrees?: number;
   readonly onToggle: (pointId: string) => void;
   readonly initialScrollTopPx?: number | undefined;
   readonly onScrollChange?: ((scrollTopPx: number) => void) | undefined;

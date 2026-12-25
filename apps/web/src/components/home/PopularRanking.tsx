@@ -46,7 +46,7 @@ function EmptyRanking({ home }: { readonly home: Dict["home"] }) {
 
 function RankedTitles({ rows, home }: { readonly rows: readonly PopularBangumi[]; readonly home: Dict["home"] }) {
   return (
-    <section aria-labelledby="popular-title" className="grid gap-2 rounded-2xl border border-hairline bg-surface p-4">
+    <section aria-labelledby="popular-title" className="grid gap-2 rounded-2xl bg-surface p-4">
       <RankingHeading home={home} />
       <RankList rows={rows} home={home} />
     </section>

@@ -27,7 +27,7 @@ export const SHELL_COPY = {
   expandSidebar: { ja: "サイドバーを広げる", zh: "展开侧栏", en: "Expand sidebar" },
   inProgressLabel: { ja: "進行中のしおり", zh: "进行中的行程", en: "In-progress routes" },
   inProgressEmpty: { ja: "保存したしおりがここに並びます", zh: "保存的行程会显示在这里", en: "Saved routes appear here" },
-  stopCount: { ja: "{count}駅", zh: "{count} 站", en: "{count} stops" },
+  stopCount: { ja: "{count} 箇所", zh: "{count} 处", en: "{count} stops" },
   accountGuest: { ja: "ゲスト利用中 · 設定", zh: "游客模式 · 设置", en: "Guest · Settings" },
   accountSignedIn: { ja: "アカウント · 設定", zh: "账号 · 设置", en: "Account · Settings" },
   settingsOpen: { ja: "設定を開く", zh: "打开设置", en: "Open settings" },

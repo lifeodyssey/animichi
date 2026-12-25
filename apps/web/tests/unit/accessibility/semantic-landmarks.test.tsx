@@ -2,11 +2,14 @@
  * @vitest-environment jsdom
  */
 import { cleanup, render, screen } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { DoorwaySummary } from "../../../src/features/seo/DoorwaySummary";
 import { LocaleProvider } from "../../../src/i18n/LocaleProvider";
 import { AppRouterContext } from "../_router";
 
+import { setLanguages } from "../_i18n";
+
+beforeEach(() => { setLanguages(["ja-JP"]); });
 afterEach(cleanup);
 
 function renderDoorway() {
@@ -39,6 +42,6 @@ describe("semantic landmarks: the `/` doorway", () => {
 
   it("leads with a level-one heading crawlers can read", () => {
     renderDoorway();
-    expect(screen.getByRole("heading", { level: 1 }).textContent.length).toBeGreaterThan(0);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("あの景色");
   });
 });

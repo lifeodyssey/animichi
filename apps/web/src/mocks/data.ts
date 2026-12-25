@@ -91,12 +91,12 @@ export const mockPoints: readonly Point[] = [
   },
   {
     id: "toyosato-school", name: "旧豊郷小学校", name_cn: "旧丰乡小学校", bangumi_id: "1003", episode: 1,
-    screenshot_url: `${IMG}/compare/real.jpg`, latitude: 35.2267, longitude: 136.2422,
+    screenshot_url: `${IMG}/landing/suga-shrine-reality-perspective-v2.webp`, latitude: 35.2267, longitude: 136.2422,
     title: "けいおん！", title_cn: "轻音少女", city: "滋賀",
   },
   {
     id: "kyoto-kamo", name: "鴨川デルタ", name_cn: "鸭川三角洲", bangumi_id: "1003", episode: 3,
-    screenshot_url: `${IMG}/compare/anime.jpg`, latitude: 35.0047, longitude: 135.7709,
+    screenshot_url: `${IMG}/landing/suga-shrine-anime-source.webp`, latitude: 35.0047, longitude: 135.7709,
     title: "けいおん！", title_cn: "轻音少女", city: "京都",
   },
 ];
@@ -179,7 +179,7 @@ export const mockPopular: readonly PopularBangumi[] = [
   { bangumi_id: "12345", title: "響け！ユーフォニアム", title_cn: "吹响吧！上低音号", cover_url: UJI_SHOTS["uji-bridge"] ?? "", city: "宇治", points_count: 5, rating: 8.6 },
   { bangumi_id: "1001", title: "君の名は。", title_cn: "你的名字。", cover_url: `${IMG}/landing/route-suga.webp`, city: "飛騨", points_count: 3, rating: 8.4 },
   { bangumi_id: "1002", title: "すずめの戸締まり", title_cn: "铃芽之旅", cover_url: `${IMG}/landing/route-sangubashi.webp`, city: "鹿児島", points_count: 2, rating: 8.1 },
-  { bangumi_id: "1003", title: "けいおん！", title_cn: "轻音少女", cover_url: `${IMG}/compare/anime.jpg`, city: "滋賀", points_count: 2, rating: 8.3 },
+  { bangumi_id: "1003", title: "けいおん！", title_cn: "轻音少女", cover_url: null, city: "滋賀", points_count: 2, rating: 8.3 },
 ];
 
 export const mockSavedRoutes: SavedRoute[] = [

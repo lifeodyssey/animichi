@@ -61,7 +61,7 @@ describe("RouteMapCanvas mounting", () => {
     expect(bounds?.east).toBeCloseTo(135.82 + 0.04 * 0.53, 6);
     expect(bounds?.south).toBeCloseTo(34.9 - 0.02 * 0.53, 6);
     expect(bounds?.north).toBeCloseTo(34.9 + 0.02 * 0.53, 6);
-    expect(bounds?.padding).toEqual({ top: 10, left: 10, right: 10, bottom: 10 });
+    expect(bounds?.padding).toEqual({ top: 12, left: 12, right: 12, bottom: 38 });
     view.unmount();
     expect(mock.surface.unmount).toHaveBeenCalledTimes(1);
   });

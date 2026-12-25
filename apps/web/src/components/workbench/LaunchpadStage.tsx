@@ -26,13 +26,16 @@ interface StarterRowSpec {
   readonly id: string;
   readonly label: string;
   readonly query: string;
+  /** Small committed scene still, desktop only (`sm:` and up) — a thumb of
+   * the route's own scenery, never a decorative stock photo. */
+  readonly thumb: string;
 }
 
 function startersOf(copy: WorkbenchCopy): readonly StarterRowSpec[] {
   return [
-    { id: "eupho", label: copy.starter1Label, query: copy.starter1Query },
-    { id: "kimi", label: copy.starter2Label, query: copy.starter2Query },
-    { id: "yuru", label: copy.starter3Label, query: copy.starter3Query },
+    { id: "eupho", label: copy.starter1Label, query: copy.starter1Query, thumb: "/images/landing/route-uji.webp" },
+    { id: "kimi", label: copy.starter2Label, query: copy.starter2Query, thumb: "/images/landing/suga-shrine-anime-source.webp" },
+    { id: "yuru", label: copy.starter3Label, query: copy.starter3Query, thumb: "/images/landing/route-sangubashi.webp" },
   ];
 }
 
@@ -47,8 +50,9 @@ function LaunchpadHeader({ copy }: Readonly<{ copy: WorkbenchCopy }>) {
 
 function StarterCard({ starter, disabled, onSelect }: Readonly<{ starter: StarterRowSpec; disabled: boolean; onSelect: (query: string) => void }>) {
   return (
-    <button type="button" disabled={disabled} onClick={() => { onSelect(starter.query); }} className="ui-tap v4-focus-ring rounded-[14px] border-0 bg-surface-subtle/75 p-3.5 text-left text-[13px] leading-snug text-ink transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50">
-      {starter.label}
+    <button type="button" disabled={disabled} onClick={() => { onSelect(starter.query); }} className="ui-tap v4-focus-ring overflow-hidden rounded-[14px] border-0 bg-surface-subtle/75 p-3.5 pb-3.5 text-left text-[13px] leading-snug text-ink transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50 sm:p-0">
+      <img src={starter.thumb} alt="" loading="lazy" className="hidden aspect-[16/10] w-full object-cover sm:block" />
+      <span className="block sm:px-3.5 sm:py-3">{starter.label}</span>
     </button>
   );
 }

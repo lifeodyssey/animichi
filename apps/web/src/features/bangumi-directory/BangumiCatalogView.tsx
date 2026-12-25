@@ -87,12 +87,12 @@ const CARD_FRAME =
   + " transition-transform duration-[var(--v4-motion-exit)] motion-reduce:transition-none"
   + " hover:-translate-y-0.5 active:scale-[0.985]";
 
-function CatalogTitleLine({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy }>) {
-  return <span className="flex items-center gap-2"><span lang="ja" className="min-w-0 truncate font-display text-[1.0625rem] font-semibold text-ink">{entry.title}</span><span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-subtle px-2.5 py-0.5 text-caption font-semibold text-ink-secondary"><HueAccent hueDegrees={entry.hueDegrees} />{copy.pointsCountLabel(entry.pointsCount)}</span></span>;
+function CatalogTitleLine({ entry }: Readonly<{ entry: BangumiCatalogEntry }>) {
+  return <span className="flex items-center gap-2"><span lang="ja" className="min-w-0 truncate font-display text-[1.0625rem] font-semibold text-ink">{entry.title}</span><HueAccent hueDegrees={entry.hueDegrees} /></span>;
 }
 
 function CatalogCardBody({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy }>) {
-  return <span className="flex min-w-0 flex-1 flex-col gap-1 px-0.5 pt-2"><CatalogTitleLine entry={entry} copy={copy} />{entry.localizedTitle === undefined ? null : <span className="truncate text-caption text-ink-secondary">{entry.localizedTitle}</span>}<CatalogEntryMeta entry={entry} copy={copy} /></span>;
+  return <span className="flex min-w-0 flex-1 flex-col gap-1 px-0.5 pt-2"><CatalogTitleLine entry={entry} />{entry.localizedTitle === undefined ? null : <span className="truncate text-caption text-ink-secondary">{entry.localizedTitle}</span>}<CatalogEntryMeta entry={entry} copy={copy} /></span>;
 }
 
 function CatalogEntryCard({ entry, copy, onOpenBangumi }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy; onOpenBangumi: (bangumiId: string) => void }>) {

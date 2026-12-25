@@ -77,6 +77,31 @@ describe("root route dual state", () => {
 
 });
 
+describe("hero search submit guard", () => {
+  function submitSearch(value: string): boolean {
+    const input = screen.getByRole("searchbox", { name: "作品名・駅名・街から探す…" });
+    fireEvent.change(input, { target: { value } });
+    const form = input.closest("form");
+    if (form === null) throw new Error("search form missing");
+    return fireEvent.submit(form);
+  }
+
+  it("blocks an empty or whitespace-only submit and never marks the welcome seen", () => {
+    mockStatus = "anonymous";
+    renderHome(<HomeView welcomeParam="1" />);
+    expect(submitSearch("")).toBe(false);
+    expect(submitSearch("   ")).toBe(false);
+    expect(window.localStorage.getItem(WELCOME_SEEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it("lets a real query through and marks the welcome curtain as seen", () => {
+    mockStatus = "anonymous";
+    renderHome(<HomeView welcomeParam="1" />);
+    expect(submitSearch("宇治")).toBe(true);
+    expect(window.localStorage.getItem(WELCOME_SEEN_STORAGE_KEY)).toBe("1");
+  });
+});
+
 describe("Welcome Curtain split slider interaction", () => {
   it("honors home/end/shift keys and ignores unrelated keys", () => {
     mockStatus = "anonymous";

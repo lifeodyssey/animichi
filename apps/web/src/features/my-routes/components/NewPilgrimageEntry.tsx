@@ -1,9 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { useDict } from "../../../i18n/LocaleProvider";
 
-/* Flat v4 primary pill: solid inari ground, zero offset shadow, 44px floor,
- * `whitespace-nowrap` so it never folds at 320px (V1). */
-const CTA = "ui-tap v4-focus-ring inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full bg-inari px-5 text-body font-medium text-on-inari no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-inari-pressed active:bg-inari-pressed";
+/* Flat v4 secondary pill: quiet paper outline — the solid vermilion accent
+ * belongs to the search submit alone, so this entry reads as the calm
+ * always-on path into chat. `whitespace-nowrap` so it never folds at 320px. */
+const CTA = "ui-tap v4-focus-ring inline-flex min-h-11 items-center justify-center whitespace-nowrap rounded-full border border-hairline bg-surface px-5 text-body font-medium text-ink no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-surface-subtle active:bg-surface-subtle";
 
 /** 「新しい巡礼」: the home's always-present way into chat, inari so it stays the
  * page's main call to action wherever the caller places it. No route selected,

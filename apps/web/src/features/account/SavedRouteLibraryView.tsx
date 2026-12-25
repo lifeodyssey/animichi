@@ -10,13 +10,12 @@
 
 import { Link } from "@tanstack/react-router";
 import "../../components/ui/ui.css";
-import { SchematicCartography } from "../../components/ui/SchematicCartography";
 import { StateNotice } from "../../components/ui/StateNotice";
 import { cn } from "../../lib/utils";
 import type { Locale } from "../../i18n/locales";
 import type { AccountCopyKey } from "./copy";
 import type { SavedRouteRow } from "./lib/saved-route-rows";
-import { formatUpdatedAt } from "./lib/saved-route-rows";
+import { fallbackHueOf, formatUpdatedAt } from "./lib/saved-route-rows";
 
 type Copy = Record<AccountCopyKey, string>;
 
@@ -34,7 +33,6 @@ export interface SavedRouteLibraryViewProps {
 
 const ACTION = "ui-tap v4-focus-ring inline-flex items-center justify-center rounded-full border px-4 text-caption font-medium no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
 const ACTIVE_CTA = "border-transparent bg-inari text-on-inari hover:bg-inari-pressed";
-const QUIET_CTA = "border-hairline bg-washi text-ink hover:bg-surface-subtle";
 
 function durationCopy(total: number, label: string, unit: string): string {
   return `${label} ${String(total)}${unit}`;
@@ -60,11 +58,29 @@ function StatusTag({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) 
   return <span className="absolute left-2.5 top-2.5 rounded-[6px] bg-black/45 px-2 py-1 text-caption font-semibold text-white backdrop-blur-sm">{copy[stageCopyKeyOf(row.status)]}</span>;
 }
 
+/* The hue is data, so the wash is computed inline — a very light, low-chroma
+ * tint of the route's deterministic hue over the paper ground. Self-contained
+ * on purpose: the feature never imports the directory feature's stylesheet. */
+function fallbackTileStyle(hueDegrees: number): import("react").CSSProperties {
+  return { background: `oklch(0.93 0.035 ${String(hueDegrees)})` };
+}
+
+/* No photo is not a failure state: the fallback is a quiet geometric torii
+ * tile washed in the route's own deterministic hue — never a labelled map of
+ * a city the route does not visit. */
+function ToriiTile({ row }: Readonly<{ row: SavedRouteRow }>) {
+  return (
+    <span aria-hidden="true" style={fallbackTileStyle(fallbackHueOf(row.id))} className="absolute inset-0 block">
+      <img src="/brand/torii.svg" alt="" width={40} height={40} className="absolute left-1/2 top-1/2 size-10 -translate-x-1/2 -translate-y-1/2 opacity-45" />
+    </span>
+  );
+}
+
 function CardCover({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
+  const cover = row.coverUrl;
   return (
     <span className="relative block aspect-[16/10] w-full overflow-hidden rounded-t-[12px] bg-surface-subtle">
-      <SchematicCartography markers={[]} labelSize={20} className="absolute inset-0 size-full" />
-      <img src="/brand/torii.svg" alt="" width={40} height={40} className="absolute left-1/2 top-1/2 size-10 -translate-x-1/2 -translate-y-1/2 opacity-45" />
+      {cover === undefined || cover === "" ? <ToriiTile row={row} /> : <img src={cover} alt="" loading="lazy" className="absolute inset-0 block size-full object-cover" />}
       <StatusTag row={row} copy={copy} />
     </span>
   );
@@ -72,21 +88,21 @@ function CardCover({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) 
 
 function CardMeta({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string }>) {
   return (
-    <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-ink-secondary">
+    <div className="m-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-ink-secondary">
       <span className="tabular-nums">{`${String(row.stopCount)} ${copy.stopsUnit}`}</span>
       <DurationSplit row={row} copy={copy} />
       <span>{`${copy.updatedPrefix} ${formatUpdatedAt(row.updatedAt, locale)}`}</span>
-    </p>
+    </div>
   );
 }
 
 function CardBody({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string }>) {
   return (
-    <span className="flex flex-col gap-1 px-3.5 pb-3.5 pt-2.5">
+    <div className="flex flex-col gap-1 px-3.5 pb-3.5 pt-2.5">
       <span className="min-w-0 truncate font-display text-[1.0625rem] font-semibold leading-snug text-ink">{row.title}</span>
       {row.bangumiBadges.length === 0 ? null : <span lang="ja" className="truncate text-caption text-ink-secondary">{row.bangumiBadges.map((badge) => badge.name).join("、")}</span>}
       <CardMeta row={row} copy={copy} locale={locale} />
-    </span>
+    </div>
   );
 }
 
@@ -130,19 +146,16 @@ function LibraryBody({ state, copy, locale }: Readonly<SavedRouteLibraryViewProp
   return <ReadyList rows={state.rows} copy={copy} locale={locale} />;
 }
 
-/* One quiet primary action on the page, and only while there is a journal
- * to add to — the empty library's own invitation already leads to `/chat`. */
-function LibraryHead({ copy, hasRows }: Readonly<{ copy: Copy; hasRows: boolean }>) {
+/* The shell already carries the way into a fresh chat (the sidebar's
+ * `+ 新しい巡礼を相談` on desktop, the topbar `+` on mobile), so the journal
+ * header is a pure title — the new-route invitation survives ONLY in the
+ * empty library, where nothing else leads forward. */
+function LibraryHead({ copy }: Readonly<{ copy: Copy }>) {
   return (
     <header className="flex items-center justify-between gap-3">
       <h1 id="saved-routes-heading" className="sr-only m-0 font-display text-[1.5rem] font-semibold leading-tight text-ink md:not-sr-only">{copy.routesTitle}</h1>
-      {hasRows ? <Link to="/chat" className={cn(ACTION, "h-11", QUIET_CTA)}>{copy.newRouteCta}</Link> : null}
     </header>
   );
-}
-
-function hasJournalRows(state: LibraryState): boolean {
-  return state.kind === "ready" && state.rows.length > 0;
 }
 
 /* A `<section>`, not `<main>`: inside `_stage` the shell already owns the
@@ -150,7 +163,7 @@ function hasJournalRows(state: LibraryState): boolean {
 export function SavedRouteLibraryView(props: SavedRouteLibraryViewProps) {
   return (
     <section aria-labelledby="saved-routes-heading" className="mx-auto flex w-full max-w-[1024px] flex-col gap-4 px-4 py-6 sm:px-6">
-      <LibraryHead copy={props.copy} hasRows={hasJournalRows(props.state)} />
+      <LibraryHead copy={props.copy} />
       <LibraryBody {...props} />
     </section>
   );

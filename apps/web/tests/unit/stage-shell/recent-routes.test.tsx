@@ -43,7 +43,7 @@ describe("RecentRoutes", () => {
     renderHome(<RecentRoutes copy={copy} status="authenticated" />);
     const row = await screen.findByRole("link", { name: /Suga Shrine loop/u });
     expect(row.getAttribute("href")).toBe(`/routes/${SAVED_ROUTE_ID}`);
-    expect(row.textContent).toContain("3駅");
+    expect(row.textContent).toContain("3 箇所");
     expect(screen.getAllByRole("link").length).toBeLessThanOrEqual(3);
   });
 

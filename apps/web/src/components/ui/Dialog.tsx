@@ -36,6 +36,10 @@ export type DialogProps = Readonly<{
    */
   trigger?: ReactNode;
   className?: string;
+  /** Inline style for the popup — the documented hue-surface exception
+   * (`--bangumi-hue` is data) needs it because the portal escapes the
+   * page subtree that normally carries the hue. */
+  style?: import("react").CSSProperties;
   /** Pinned footer under the scrollport — legal links and the like that must
    * stay visible no matter how long the body scrolls. */
   footer?: ReactNode;
@@ -169,7 +173,7 @@ function useOpenerFocus(): Readonly<{ opener: React.RefObject<HTMLElement | null
   return { opener, finalFocus };
 }
 
-function PopupBody({ title, description, closeLabel, className, footer, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; footer?: ReactNode; children: ReactNode }>) {
+function PopupBody({ title, description, closeLabel, className, style, footer, children }: Readonly<{ title: string; description?: ReactNode; closeLabel: string; className?: string; style?: import("react").CSSProperties; footer?: ReactNode; children: ReactNode }>) {
   const footerRow = footer === undefined ? null : <div className="mt-2 shrink-0 border-t-[length:var(--hairline)] border-hairline pt-2">{footer}</div>;
   const scrollport = useOverflowing();
   /* B1: the dialog opens with focus inside the panel, never the × — Base
@@ -191,7 +195,7 @@ function PopupBody({ title, description, closeLabel, className, footer, children
    * control inside keeps its `:focus-visible` ring. */
   const { opener, finalFocus } = useOpenerFocus();
   return (
-    <BaseDialog.Popup initialFocus={false} finalFocus={finalFocus} tabIndex={-1} className={cn(POPUP_BASE, className)}>
+    <BaseDialog.Popup initialFocus={false} finalFocus={finalFocus} tabIndex={-1} className={cn(POPUP_BASE, className)} style={style}>
       <PinnedHeader title={title} description={description} closeLabel={closeLabel} /><ScrollViewport scrollport={scrollport} opener={opener}>{children}</ScrollViewport>{footerRow}
     </BaseDialog.Popup>
   );
@@ -247,12 +251,12 @@ function ScrollViewport({ scrollport, opener, children }: ScrollViewportProps) {
   return <div ref={attach} tabIndex={-1} className={scrollportClassOf(scrollport.fade)}>{children}</div>;
 }
 
-export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, footer, children }: DialogProps) {
+export function Dialog({ open, onOpenChange, title, description, closeLabel = "閉じる", trigger, className, style, footer, children }: DialogProps) {
   return (
     <BaseDialog.Root open={open} onOpenChange={(next) => { onOpenChange(next); }}>
       <Trigger node={trigger} />
       <BaseDialog.Portal>
-        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} closeLabel={closeLabel} className={className} footer={footer}>{children}</PopupBody>
+        <BaseDialog.Backdrop className={BACKDROP_CLASSES} /><PopupBody title={title} description={description} closeLabel={closeLabel} className={className} style={style} footer={footer}>{children}</PopupBody>
       </BaseDialog.Portal>
     </BaseDialog.Root>
   );

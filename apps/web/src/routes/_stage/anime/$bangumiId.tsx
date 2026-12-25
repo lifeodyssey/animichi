@@ -2,7 +2,7 @@ import { ORPCError } from "@orpc/client";
 import type { QueryClient } from "@tanstack/react-query";
 import { useQueryErrorResetBoundary } from "@tanstack/react-query";
 import { createFileRoute, notFound, useRouter } from "@tanstack/react-router";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { bangumiDirectoryOptions } from "../../../api/hooks/use-bangumi-directory";
 import { resolveOrigin } from "../../../api/config";
 import { currentRuntimeConfig } from "../../../lib/runtime-config/provider";
@@ -13,6 +13,7 @@ import { directoryCopyFor } from "../../../features/bangumi-directory/copy";
 import { useLocale } from "../../../i18n/LocaleProvider";
 import { useRegisterDirectorySw } from "../../../features/bangumi-directory/register-sw";
 import { bangumiHead, buildBangumiJsonLd } from "../../../features/bangumi-directory/lib/seo";
+import { useStageShellChromeRequest } from "../../../components/stage-shell/StageShellChrome";
 import { bangumiHueFor } from "../../../features/itinerary-session/bangumi-hue";
 import { DEFAULT_LOCALE, LOCALES, type Locale } from "../../../i18n/locales";
 
@@ -80,7 +81,13 @@ export const Route = createFileRoute("/_stage/anime/$bangumiId")({
 function BangumiDetailRoute() {
   useRegisterDirectorySw();
   const { bangumiId } = Route.useParams();
-  return <BangumiDetailPage bangumiId={bangumiId} hueFor={bangumiHueFor} />;
+  /* The selection lives here — the composition layer — because the chrome
+   * handoff below must read its count: while scenes are selected, the
+   * compact selection dock owns the bottom of the mobile screen and the
+   * global tab capsule must not stack under it as a second bottom bar. */
+  const [selection, setSelection] = useState<readonly string[]>([]);
+  useStageShellChromeRequest({ hideMobileCapsule: selection.length > 0 });
+  return <BangumiDetailPage bangumiId={bangumiId} hueFor={bangumiHueFor} selection={selection} onSelectionChange={setSelection} />;
 }
 
 /* Error and pending surfaces read the visitor's language the same way the

@@ -25,7 +25,7 @@ const JA_COPY: DirectoryCopy = {
   retryLabel: "もう一度試す",
   directoryHeading: "聖地一覧",
   episodeLabel: (episode) => `第${String(episode)}話`,
-  selectedCountLabel: (count, _maximum) => `${String(count)} 件選択中`,
+  selectedCountLabel: (count, _maximum) => `${String(count)} 件`,
   clearSelectionLabel: "選択をクリア",
   startItineraryLabel: "順路を組む",
   walkNowLabel: "歩く",

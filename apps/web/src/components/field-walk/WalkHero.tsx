@@ -61,15 +61,20 @@ function onSliderKey(event: KeyboardEvent<HTMLButtonElement>, pct: number, setPc
   setPct(next);
 }
 
+function EmptyFieldPane({ labels }: Readonly<{ labels: PointPostcardCompareLabels }>) {
+  return (
+    <div className="absolute inset-y-0 left-1/2 right-0 flex flex-col items-center justify-center gap-2 bg-surface-subtle pl-8 pr-3">
+      <svg aria-hidden="true" viewBox="0 0 20 20" className="size-6 text-ink-secondary" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><path d="M2.5 6.5h3l1.5-2h6l1.5 2h3v10h-15z" /><circle cx="10" cy="11" r="3" /></svg>
+      <span className="whitespace-nowrap text-center text-caption text-ink-secondary">{labels.fieldPlaceholder}</span>
+    </div>
+  );
+}
+
 function BaseFieldLayer({ fieldPhotoUrl, labels }: Readonly<{ fieldPhotoUrl?: string; labels: PointPostcardCompareLabels }>) {
   if (fieldPhotoUrl !== undefined && fieldPhotoUrl !== "") {
     return <img src={fieldPhotoUrl} alt={labels.fieldPhotoAlt} className="absolute inset-0 h-full w-full object-cover" draggable={false} />;
   }
-  return (
-    <div className="absolute inset-y-0 left-1/2 right-0 flex items-center justify-center bg-surface-subtle pl-8 pr-3">
-      <span className="text-center text-caption text-ink-secondary">{labels.fieldPlaceholder}</span>
-    </div>
-  );
+  return <EmptyFieldPane labels={labels} />;
 }
 
 function TopAnimeLayer({ animeUrl, labels, pct }: Readonly<{ animeUrl?: string; labels: PointPostcardCompareLabels; pct: number }>) {
@@ -94,8 +99,8 @@ function WalkHandle({ pct, setPct, drag, label }: Readonly<{ pct: number; setPct
 function HeroGlass({ href, backLabel, backAriaLabel, progressText }: Readonly<{ href: string; backLabel: string; backAriaLabel: string; progressText: string }>) {
   return (
     <div className="absolute left-3.5 right-3.5 top-3.5 z-20 flex items-center justify-between gap-2">
-      <a href={href} aria-label={backAriaLabel} className="ui-tap v4-focus-ring inline-flex h-11 items-center gap-1.5 rounded-full border border-glass-border bg-glass px-3.5 text-caption font-semibold text-ink no-underline backdrop-blur-[16px] backdrop-saturate-[1.6]"><span aria-hidden="true">←</span><span>{backLabel}</span></a>
-      <span className="inline-flex h-11 items-center rounded-full border border-glass-border bg-glass px-3.5 text-caption font-semibold tabular-nums text-ink backdrop-blur-[16px] backdrop-saturate-[1.6]">{progressText}</span>
+      <a href={href} aria-label={backAriaLabel} className="ui-tap v4-focus-ring inline-flex h-11 items-center gap-1.5 rounded-full bg-black/45 px-3.5 text-caption font-semibold text-white no-underline backdrop-blur-sm"><span aria-hidden="true">←</span><span>{backLabel}</span></a>
+      <span className="inline-flex h-11 items-center gap-1.5 rounded-full bg-black/45 px-3.5 text-caption font-semibold tabular-nums text-white backdrop-blur-sm">{progressText}</span>
     </div>
   );
 }
@@ -124,7 +129,7 @@ function HeroDivider({ pct }: Readonly<{ pct: number }>) {
  * frame caps at 440px on the desktop reading measure and never crowds the
  * action row off the fold on a 320×568 field phone. */
 function HeroStage({ label, frameRef, children }: Readonly<{ label: string; frameRef: RefObject<HTMLDivElement | null>; children: ReactNode }>) {
-  return <section aria-label={label} className="relative aspect-[4/3] max-h-[440px] w-full shrink-0 overflow-hidden bg-surface-subtle"><div ref={frameRef} className="absolute inset-0">{children}</div></section>;
+  return <section aria-label={label} className="relative h-[48dvh] min-h-[240px] max-h-[420px] w-full shrink-0 overflow-hidden bg-surface-subtle max-[359px]:h-[210px] max-[359px]:min-h-[210px]"><div ref={frameRef} className="absolute inset-0">{children}</div></section>;
 }
 
 export function WalkHero({ point, animeUrl, fieldPhotoUrl, labels, locale, backHref, progressText }: WalkHeroProps) {
