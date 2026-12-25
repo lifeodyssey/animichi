@@ -93,8 +93,13 @@ function schematicCellOf(point: Point, bounds: NonNullable<ReturnType<typeof bou
   return [margins.left + usableW * x, margins.top + usableH * y];
 }
 
-/** Normalized center distance under which two schematic markers would visually overlap. */
-const SCHEMATIC_OVERLAP_RADIUS = 0.05;
+/** Normalized center separation under which two schematic pin circles would
+ * visually overlap, per axis: the pin diameter is 52 user units on the
+ * 1000×600 cartography frame (0.052 horizontally, ≈0.087 vertically), plus a
+ * small margin — so a true visual collision always merges into the honest
+ * stop-run badge, whatever aspect the pane renders at. */
+const SCHEMATIC_OVERLAP_SEMIAXIS_X = 0.06;
+const SCHEMATIC_OVERLAP_SEMIAXIS_Y = 0.1;
 
 /** A schematic marker: its normalized center and the readable stop-order label it carries. */
 export type SchematicMarkerView = Readonly<{
@@ -116,13 +121,13 @@ function groupCentroid(group: SchematicGroup): readonly [x: number, y: number] {
   return [group.sumX / group.indices.length, group.sumY / group.indices.length];
 }
 
-function schematicDistance(ax: number, ay: number, bx: number, by: number): number {
-  return Math.hypot(ax - bx, ay - by);
+function schematicEllipticalDistance(ax: number, ay: number, bx: number, by: number): number {
+  return Math.hypot((ax - bx) / SCHEMATIC_OVERLAP_SEMIAXIS_X, (ay - by) / SCHEMATIC_OVERLAP_SEMIAXIS_Y);
 }
 
 function groupOverlapsCell(group: SchematicGroup, x: number, y: number): boolean {
   const [cx, cy] = groupCentroid(group);
-  return schematicDistance(cx, cy, x, y) < SCHEMATIC_OVERLAP_RADIUS;
+  return schematicEllipticalDistance(cx, cy, x, y) < 1;
 }
 
 function mergeSchematicGroups(host: SchematicGroup, guest: SchematicGroup): void {

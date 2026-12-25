@@ -58,18 +58,27 @@ function nextSliderPercent(key: string, current: number, shift: boolean): number
 
 function BrandLockup() {
   return (
-    <span className="flex items-center gap-2">
+    <span className="flex shrink-0 items-center gap-2 whitespace-nowrap">
       <img src={TORII_SRC} alt="" width={26} height={26} className="size-[26px]" />
       <span lang="ja" className="font-display text-[1.25rem] font-semibold tracking-[0.08em] text-ink">あにみち</span>
     </span>
   );
 }
 
-const TOP_LINK = "ui-tap v4-focus-ring inline-flex items-center rounded-full px-2.5 text-sm font-medium text-ink-secondary no-underline transition-colors hover:text-ink";
+const TOP_LINK_BASE = "ui-tap v4-focus-ring shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-sm font-medium text-ink-secondary no-underline transition-colors hover:text-ink";
+const TOP_LINK = `inline-flex ${TOP_LINK_BASE}`;
+/* The rail links to My Bookmarks and the catalog are desktop companions:
+ * below `sm` the bar carries only the brand and the sign-in entry, because
+ * four nowrap Japanese items cannot share one 320–375px line. Both stay one
+ * tap away — the library links live in the footer nav on the same page.
+ * `hidden` must not share the element with a base `inline-flex`: Tailwind
+ * emits both display utilities unconditionally, so the hidden pair carries
+ * no display class of its own at small width. */
+const TOP_LINK_SECONDARY = `hidden sm:inline-flex ${TOP_LINK_BASE}`;
 
 function TopNav({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <nav aria-label={landing.nav_label} className="flex items-center gap-1 sm:gap-2"><Link to="/routes" className={TOP_LINK}>{landing.nav_routes}</Link><Link to="/anime" className={TOP_LINK}>{landing.nav_anime}</Link><Link to="/settings" className={TOP_LINK}>{landing.nav_login}</Link></nav>
+    <nav aria-label={landing.nav_label} className="flex items-center gap-1 sm:gap-2"><Link to="/routes" className={TOP_LINK_SECONDARY}>{landing.nav_routes}</Link><Link to="/anime" className={TOP_LINK_SECONDARY}>{landing.nav_anime}</Link><Link to="/settings" className={TOP_LINK}>{landing.nav_login}</Link></nav>
   );
 }
 
@@ -107,9 +116,9 @@ function rememberAndSubmit(event: { readonly currentTarget: HTMLFormElement; pre
 
 function SearchForm({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <form action="/chat" method="get" onSubmit={rememberAndSubmit} className="flex w-full items-center gap-2 rounded-full bg-surface p-1.5 pl-5 shadow-bar">
-      <input type="search" name="q" aria-label={landing.search_placeholder} placeholder={landing.search_placeholder} className="ui-tap-input min-w-0 flex-1 border-0 bg-transparent text-base text-ink outline-none placeholder:text-ink-secondary" />
-      <button type="submit" className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-inari px-5 text-sm font-semibold text-on-inari transition-colors hover:bg-inari-pressed">{landing.search_cta}</button>
+    <form action="/chat" method="get" onSubmit={rememberAndSubmit} className="flex w-full items-center gap-2 rounded-full bg-surface p-1.5 pl-4 shadow-bar sm:pl-5">
+      <input type="search" name="q" aria-label={landing.search_placeholder} placeholder={landing.search_placeholder} className="ui-tap-input min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-ink-secondary sm:text-base" />
+      <button type="submit" className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-inari px-4 text-sm font-semibold text-on-inari transition-colors hover:bg-inari-pressed sm:px-5">{landing.search_cta}</button>
     </form>
   );
 }

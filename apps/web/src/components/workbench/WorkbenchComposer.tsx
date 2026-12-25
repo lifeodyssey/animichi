@@ -75,7 +75,7 @@ function CompassIcon() {
 }
 
 const TOOL_BOX = "v4-focus-ring group inline-flex h-11 shrink-0 items-center justify-center rounded-[11px] border-0 bg-transparent p-0 disabled:cursor-not-allowed disabled:opacity-50";
-const TOOL_PAINT = "inline-flex h-9 items-center gap-1.5 rounded-[9px] bg-surface-subtle px-2.5 text-caption font-semibold text-ink group-hover:bg-fill";
+const TOOL_PAINT = "inline-flex h-9 items-center gap-1.5 rounded-[9px] bg-surface-subtle px-2.5 text-caption font-semibold text-ink group-hover:bg-fill sm:px-3";
 
 function AttachControl({ copy, disabled, showLabel, onAttachScreenshots }: Readonly<{ copy: WorkbenchCopy; disabled: boolean; showLabel: boolean; onAttachScreenshots: (files: readonly File[]) => void }>) {
   const pickerRef = useRef<HTMLInputElement | null>(null);
@@ -107,7 +107,7 @@ const SEND_IDLE = "bg-surface-subtle text-ink-secondary cursor-not-allowed";
 function LaunchpadSubmit({ copy, disabled, onClick }: Readonly<{ copy: WorkbenchCopy; disabled: boolean; onClick: () => void }>) {
   return (
     <button type="button" disabled={disabled} aria-label={copy.sendLabel} onClick={onClick} className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center rounded-[11px] px-0.5 disabled:cursor-not-allowed">
-      <span className={cn("inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[9px] px-4 text-caption font-semibold transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none", disabled ? SEND_IDLE : SEND_ACTIVE)}>
+      <span className={cn("inline-flex h-9 items-center gap-1.5 whitespace-nowrap rounded-[9px] px-2.5 text-caption font-semibold transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none sm:px-3", disabled ? SEND_IDLE : SEND_ACTIVE)}>
         <span>{copy.sendLabel}</span><span aria-hidden="true">↑</span>
       </span>
     </button>
@@ -153,7 +153,7 @@ function DockComposer({ props, draft, setDraft, blocked, submit }: Readonly<{ pr
 }
 
 function LaunchpadTools({ props, blocked }: Readonly<{ props: WorkbenchComposerProps; blocked: boolean }>) {
-  return <div className="flex min-w-0 items-center gap-1.5"><AttachControl copy={props.copy} disabled={blocked} showLabel onAttachScreenshots={props.onAttachScreenshots} /><NearbyChip copy={props.copy} disabled={blocked} onSendMessage={props.onSendMessage} /><BusyHint copy={props.copy} busy={props.busy === true} /></div>;
+  return <div className="flex min-w-0 items-center gap-2"><AttachControl copy={props.copy} disabled={blocked} showLabel onAttachScreenshots={props.onAttachScreenshots} /><NearbyChip copy={props.copy} disabled={blocked} onSendMessage={props.onSendMessage} /><BusyHint copy={props.copy} busy={props.busy === true} /></div>;
 }
 
 function LaunchpadBar({ props, draft, blocked, submit }: Readonly<{ props: WorkbenchComposerProps; draft: string; blocked: boolean; submit: () => void }>) {

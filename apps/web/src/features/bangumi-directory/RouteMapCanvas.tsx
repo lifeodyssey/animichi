@@ -34,9 +34,10 @@ function paddingFor(width: number): MapPadding {
 
 /* MapLibre paints in sRGB, so the dynamic `--v4-accent` oklch token cannot
  * go onto the line as a CSS reference: a probe element resolves the computed
- * color once per mount, in the element tree the hue surface actually themes.
- * An unresolvable probe (jsdom, headless doubles) keeps the adapter's own
- * inari fallback. */
+ * color in the element tree the hue surface actually themes, and a
+ * MutationObserver on `<html>` re-resolves it whenever the appearance or
+ * theme attribute changes. An unresolvable probe (jsdom, headless doubles)
+ * keeps the adapter's own inari fallback. */
 /* A resolved paint is a computed color — Chromium returns the `oklch(...)`
  * form, which maplibre-gl's style spec parses natively (verified on the
  * pinned maplibre-gl 6.x / style-spec 27.x pair). Anything still carrying

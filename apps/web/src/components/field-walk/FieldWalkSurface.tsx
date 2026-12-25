@@ -46,8 +46,8 @@ function compareLabelsFor(locale: WalkLocale): PointPostcardCompareLabels {
 
 /* The connectivity fact never prints above the stop title: a field tool
  * trusts its offline outbox, so connection state is information, not
- * signage. The one visible trace is the quiet dot inside the hero's
- * progress pill (`HeroGlass`); the full fact stays screen-reader only. */
+ * signage. The full fact stays screen-reader only; the stop scrubber's
+ * stamped dots carry the visible progress instead. */
 function ConnectivityFact({ walk, locale }: Readonly<{ walk: WalkSurfaceState; locale: WalkLocale }>) {
   const offline = connectivityOffline(walk.connectivity);
   const text = offline ? offlinePillText(walk.connectivity.pendingOutboxCount, locale) : walkCopy("onlineLabel", locale);
@@ -102,14 +102,14 @@ function HankoBox({ checkedIn, label }: Readonly<{ checkedIn: boolean; label: st
 
 function ArrivePrimary({ point, handler, label, arriveLabel }: Readonly<{ point: Point; handler: (pointId: string) => void; label: string; arriveLabel: string }>) {
   return (
-    <button type="button" aria-label={label} onClick={() => { handler(point.id); }} data-walk-arrive="ready" className="ui-tap v4-focus-ring inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] border-0 bg-positive px-3 text-caption font-semibold text-on-positive transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none">
+    <button type="button" aria-label={label} onClick={() => { handler(point.id); }} data-walk-arrive="ready" className="ui-tap v4-focus-ring inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] border-0 bg-positive px-3 text-caption font-semibold text-on-positive transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none md:flex-none md:min-w-[220px] md:px-6">
       <span aria-hidden="true">✓</span><span>{arriveLabel}</span>
     </button>
   );
 }
 
 function ArriveDone({ text }: Readonly<{ text: string }>) {
-  return <span data-walk-arrive="done" className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] bg-positive px-3 text-caption font-semibold text-on-positive">{text}</span>;
+  return <span data-walk-arrive="done" className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] bg-positive px-3 text-caption font-semibold text-on-positive md:flex-none md:min-w-[220px] md:px-6">{text}</span>;
 }
 
 function NextStopButton({ next, onSelect, locale }: Readonly<{ next: PointClusterView; onSelect: (pointId: string) => void; locale: WalkLocale }>) {

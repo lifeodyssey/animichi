@@ -338,22 +338,10 @@ const STATIC_ROUTE_MARKERS = [
   { x: 0.86, y: 0.28, label: "3" },
 ] as const;
 
-function StaticRoutePin({ marker, active }: Readonly<{ marker: (typeof STATIC_ROUTE_MARKERS)[number]; active: boolean }>) {
-  return (
-    <span style={{ left: `${String(marker.x * 100)}%`, top: `${String(marker.y * 100)}%` }} className={cn("absolute grid size-6 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border text-caption font-bold tabular-nums shadow-[var(--map-contact-shadow)]", active ? "border-surface bg-inari text-on-inari" : "border-ink bg-surface text-ink")}>
-      {marker.label}
-    </span>
-  );
-}
-
-function StaticRoutePins() {
-  return <>{STATIC_ROUTE_MARKERS.map((marker, index) => <StaticRoutePin key={marker.label} marker={marker} active={index === 1} />)}</>;
-}
-
 function StaticRouteMap({ copy }: Readonly<{ copy: DirectoryCopy }>) {
   return (
     <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-surface-subtle">
-      <SchematicCartography markers={STATIC_ROUTE_MARKERS} labelSize={22} /><StaticRoutePins />
+      <SchematicCartography markers={STATIC_ROUTE_MARKERS} activeIndex={1} />
       <span className="absolute left-3 top-3 rounded-full bg-surface/90 px-2.5 py-1 text-caption font-semibold text-ink shadow-bar">{copy.mapStripLabel}</span>
     </div>
   );

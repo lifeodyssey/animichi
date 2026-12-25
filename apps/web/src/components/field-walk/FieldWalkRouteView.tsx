@@ -52,11 +52,26 @@ function connectivityOf(snapshot: WalkControllerSnapshot): WalkSurfaceState["con
   return { online: snapshot.online, pendingOutboxCount: snapshot.pendingOutboxCount, syncing: snapshot.syncing };
 }
 
-function surfaceStateOf(snapshot: WalkControllerSnapshot, locale: WalkLocale): WalkSurfaceState {
+function surfaceStateOf(snapshot: WalkControllerSnapshot, locale: WalkLocale, devPhotos: Readonly<Record<string, string>> | undefined): WalkSurfaceState {
   const selection = snapshot.selection ?? { pointId: "" };
   const fixed = { selection, connectivity: connectivityOf(snapshot), checkIns: checkInsOf(snapshot), hydrating: snapshot.hydrating };
-  const media = { geo: snapshot.geo, fieldPhotoUrls: snapshot.fieldPhotoUrls, sharing: snapshot.sharing };
+  const media = { geo: snapshot.geo, fieldPhotoUrls: { ...devPhotos, ...snapshot.fieldPhotoUrls }, sharing: snapshot.sharing };
   return { ...fixed, ...media, title: walkCopy("routeTitleFallback", locale) };
+}
+
+/* Dev-mock only: the showcase's Uji bridge stop carries a reality photo so
+ * the walk compare renders the authentic bridge ↔ bridge-reality split.
+ * Folded out of production builds by the compile-time flag, and the user's
+ * own captured photos always win over the seed. */
+function useDevFieldPhotoUrls(): Readonly<Record<string, string>> | undefined {
+  const [urls, setUrls] = useState<Readonly<Record<string, string>> | undefined>(undefined);
+  useEffect(() => {
+    if (!__ANIMICHI_DEV_MOCK__) return undefined;
+    let live = true;
+    void import("../../mocks/data").then((mocks) => { if (live) setUrls(mocks.MOCK_FIELD_PHOTO_URLS); });
+    return () => { live = false; };
+  }, []);
+  return urls;
 }
 
 function handlersOf(controller: WalkController): WalkSurfaceHandlers {
@@ -77,10 +92,11 @@ function FieldWalkRuntime({ routeId, deps, locale }: FieldWalkRouteViewProps) {
 
 function ControllerBoundWalk({ routeId, locale, controller: instance }: Readonly<{ routeId: string; locale: WalkLocale; controller: WalkController }>) {
   const snapshot = useControllerSnapshot(instance);
+  const devPhotos = useDevFieldPhotoUrls();
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const view = sessionViewOf(snapshot, routeId);
   const backHref = `/routes/${encodeURIComponent(routeId)}`;
-  return <FieldWalkSurface view={view} walk={surfaceStateOf(snapshot, locale)} locale={locale} handlers={handlersOf(instance)} photoInputRef={photoInputRef} backHref={backHref} />;
+  return <FieldWalkSurface view={view} walk={surfaceStateOf(snapshot, locale, devPhotos)} locale={locale} handlers={handlersOf(instance)} photoInputRef={photoInputRef} backHref={backHref} />;
 }
 
 /** The composition root `/walk/$id` mounts. `key={routeId}` is load-bearing:

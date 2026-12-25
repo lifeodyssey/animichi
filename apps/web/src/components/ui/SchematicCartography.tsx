@@ -2,10 +2,21 @@
  * `SchematicCartography` — the shared warm Kyoto Washi schematic map used by
  * both the live MapLibre fallback (`PointMapCanvas`), the mobile inline map
  * preview (`InlineMapPreview`) and the saved-route static fallback
- * (`SavedRouteTimetableView`). One cartography family: parks, the Uji River,
- * warm arterial roads, dashed Keihan/JR rail lines, station nodes and
- * white-halo Japanese labels — never a blank stub SVG.
+ * (`SavedRouteTimetableView`). One cartography family: parks, a river bend,
+ * warm arterial roads and dashed rail lines — never a blank stub SVG.
+ *
+ * No hardcoded city names anywhere: the schematic stands in for ANY route,
+ * so printed Uji street labels would lie for a Tokyo or Kyushu itinerary.
+ * The outer viewBox follows the pane's measured aspect ratio (fallback
+ * 1000×600 where ResizeObserver is unavailable, e.g. jsdom) and
+ * `preserveAspectRatio` stays `xMidYMid meet`, so vector geometry NEVER
+ * distorts. The decorative washes ride a nested `slice` layer that crops
+ * instead of stretching, and the numbered pins are SVG circles on the same
+ * normalized projection as the route polyline — pins can never drift off
+ * their path endpoints, whatever the pane aspect.
  */
+
+import { useEffect, useRef, useState } from "react";
 
 export type SchematicMapMarker = Readonly<{
   x: number;
@@ -15,22 +26,78 @@ export type SchematicMapMarker = Readonly<{
 
 export type SchematicCartographyProps = Readonly<{
   markers: readonly SchematicMapMarker[];
-  /** Label size in SVG user units; the compact mobile preview scales it up so
-   * Japanese names stay legible at 360×112. */
-  labelSize?: number;
+  /** 0-based index of the active pin; -1 means none is highlighted. */
+  activeIndex?: number;
   className?: string;
 }>;
 
-function routePathOf(markers: readonly SchematicMapMarker[]): string {
-  if (markers.length < 2) return "";
-  return markers.map((marker, index) => `${index === 0 ? "M" : "L"} ${String(Math.round(marker.x * 1000))} ${String(Math.round(marker.y * 600))}`).join(" ");
+const VIEWBOX_HEIGHT = 600;
+const FALLBACK_WIDTH = 1000;
+const PIN_RADIUS = 26;
+const PIN_FONT_SINGLE = 32;
+const PIN_FONT_RUN = 20;
+
+function pinFontSize(label: string): number {
+  return label.length <= 1 ? PIN_FONT_SINGLE : PIN_FONT_RUN;
 }
 
-function MapLabel({ x, y, size, children }: Readonly<{ x: number; y: number; size: number; children: string }>) {
+function paneWidthOf(entry: ResizeObserverEntry | undefined): number | undefined {
+  const box = entry?.contentRect;
+  if (box === undefined || box.width <= 0 || box.height <= 0) return undefined;
+  return (box.width / box.height) * VIEWBOX_HEIGHT;
+}
+
+function observePaneWidth(el: SVGSVGElement, setWidth: (width: number) => void): () => void {
+  const observer = new ResizeObserver((entries) => {
+    const measured = paneWidthOf(entries[0]);
+    if (measured !== undefined) setWidth(measured);
+  });
+  observer.observe(el);
+  return () => { observer.disconnect(); };
+}
+
+/* The pane aspect arrives after mount (ResizeObserver); before that — and in
+ * every CSS-less shell — the 1000×600 fallback keeps geometry sane. The
+ * observer disconnects with the component; nothing leaks past unmount. */
+function usePaneWidth(ref: Readonly<{ current: SVGSVGElement | null }>): number {
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (el === null || typeof ResizeObserver === "undefined") return undefined;
+    return observePaneWidth(el, setWidth);
+  }, [ref]);
+  return width;
+}
+
+function viewWidthOf(measured: number): number {
+  return measured > 0 ? measured : FALLBACK_WIDTH;
+}
+
+function routePathOf(markers: readonly SchematicMapMarker[], width: number): string {
+  if (markers.length < 2) return "";
+  return markers.map((marker, index) => `${index === 0 ? "M" : "L"} ${String(Math.round(marker.x * width))} ${String(Math.round(marker.y * VIEWBOX_HEIGHT))}`).join(" ");
+}
+
+function pinPaintOf(active: boolean): Readonly<{ fill: string; ink: string; stroke: string }> {
+  return {
+    fill: active ? "var(--color-accent)" : "var(--color-surface)",
+    ink: active ? "var(--color-on-inari)" : "var(--color-ink)",
+    stroke: active ? "var(--color-surface)" : "var(--color-ink)",
+  };
+}
+
+function PinLabel({ cx, cy, label, ink }: Readonly<{ cx: number; cy: number; label: string; ink: string }>) {
+  return <text x={cx} y={cy + pinFontSize(label) * 0.35} textAnchor="middle" fontSize={pinFontSize(label)} fontWeight="700" fill={ink}>{label}</text>;
+}
+
+function SchematicPin({ marker, width, active }: Readonly<{ marker: SchematicMapMarker; width: number; active: boolean }>) {
+  const cx = Math.round(marker.x * width);
+  const cy = Math.round(marker.y * VIEWBOX_HEIGHT);
+  const paint = pinPaintOf(active);
   return (
-    <text x={x} y={y} className="fill-ink font-bold" style={{ fontSize: `${String(size)}px`, paintOrder: "stroke fill", stroke: "rgba(255,255,255,0.88)", strokeWidth: 3, strokeLinejoin: "round" }}>
-      {children}
-    </text>
+    <g data-schematic-pin={marker.label}>
+      <circle cx={cx} cy={cy} r={PIN_RADIUS} fill={paint.fill} stroke={paint.stroke} strokeWidth="4" /><PinLabel cx={cx} cy={cy} label={marker.label} ink={paint.ink} />
+    </g>
   );
 }
 
@@ -76,25 +143,34 @@ function Rail() {
   );
 }
 
-const LABELS = [
-  { x: 486, y: 322, text: "宇治川" },
-  { x: 228, y: 264, text: "京阪宇治線" },
-  { x: 706, y: 292, text: "JR奈良線" },
-  { x: 112, y: 132, text: "宇治市役所" },
-  { x: 706, y: 148, text: "大吉山" },
-  { x: 310, y: 170, text: "宇治駅" },
-] as const;
-
-function Labels({ size }: Readonly<{ size: number }>) {
-  return <>{LABELS.map((label) => <MapLabel key={label.text} x={label.x} y={label.y} size={size}>{label.text}</MapLabel>)}</>;
+function CartographyDecor() {
+  return <><Ground /><Water /><Streets /><Rail /></>;
 }
 
-export function SchematicCartography({ markers, labelSize = 13, className = "absolute inset-0 size-full" }: SchematicCartographyProps) {
-  const route = routePathOf(markers);
+function DecorLayer({ width }: Readonly<{ width: number }>) {
   return (
-    <svg aria-hidden="true" data-schematic-map="kyoto-washi" viewBox="0 0 1000 600" preserveAspectRatio="none" className={className}>
-      <Ground /><Water /><Streets /><Rail /><Labels size={labelSize} />
+    <svg x={0} y={0} width={Math.round(width)} height={VIEWBOX_HEIGHT} viewBox={`0 0 ${String(FALLBACK_WIDTH)} ${String(VIEWBOX_HEIGHT)}`} preserveAspectRatio="xMidYMid slice">
+      <CartographyDecor />
+    </svg>
+  );
+}
+
+function RouteLayer({ markers, width, activeIndex }: Readonly<{ markers: readonly SchematicMapMarker[]; width: number; activeIndex: number }>) {
+  const route = routePathOf(markers, width);
+  return (
+    <>
       {route === "" ? null : <path d={route} fill="none" stroke="var(--color-accent)" strokeWidth="5" strokeDasharray="12 8" strokeLinecap="round" />}
+      {markers.map((marker, index) => <SchematicPin key={marker.label} marker={marker} width={width} active={index === activeIndex} />)}
+    </>
+  );
+}
+
+export function SchematicCartography({ markers, activeIndex = -1, className = "absolute inset-0 size-full" }: SchematicCartographyProps) {
+  const svgRef = useRef<SVGSVGElement | null>(null);
+  const width = viewWidthOf(usePaneWidth(svgRef));
+  return (
+    <svg ref={svgRef} aria-hidden="true" data-schematic-map="kyoto-washi" viewBox={`0 0 ${String(Math.round(width))} ${String(VIEWBOX_HEIGHT)}`} preserveAspectRatio="xMidYMid meet" className={className}>
+      <DecorLayer width={width} /><RouteLayer markers={markers} width={width} activeIndex={activeIndex} />
     </svg>
   );
 }

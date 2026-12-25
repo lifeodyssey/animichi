@@ -260,20 +260,27 @@ function useMapWiring(props: PointMapCanvasProps, points: readonly Point[], canv
   useMapSync(props.mapSurface, signatureOf(points), props.selectedPointId, props.firstSymbolId, refs, bookkeeping); useSelectionFocus(props.mapSurface, props.selectedPointId, signatureOf(points), refs, bookkeeping);
 }
 
+/* A merged stop-run badge carries every stop number in its label, so the
+ * active lookup reads the selection's 1-based stop position against the
+ * badge label — merged or not, the selected stop's pin is the one that
+ * lights up. */
+function activeMarkerIndexOf(markers: readonly SchematicMarkerView[], points: readonly Point[], selectedPointId: string | undefined): number {
+  if (selectedPointId === undefined) return 0;
+  const stop = points.findIndex((point) => point.id === selectedPointId) + 1;
+  if (stop === 0) return -1;
+  return markers.findIndex((marker) => marker.label.split(",").some((run) => {
+    const [head, tail] = run.split("–").map(Number);
+    return head !== undefined && stop >= head && stop <= (tail ?? head);
+  }));
+}
+
 function SchematicPreview({ points, selectedPointId, postcardOpen }: Readonly<{ points: readonly Point[]; selectedPointId: string | undefined; postcardOpen: boolean }>) {
   const markers = schematicMarkersOf(points, postcardOpen ? POSTCARD_OPEN_INSET : undefined);
   return (
     <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-surface-subtle">
-      <SchematicCartography markers={markers} />
-      {markers.map((marker, index) => <SchematicMarker key={marker.label} marker={marker} active={points[index]?.id === selectedPointId || (selectedPointId === undefined && index === 0)} />)}
+      <SchematicCartography markers={markers} activeIndex={activeMarkerIndexOf(markers, points, selectedPointId)} />
     </div>
   );
-}
-
-function SchematicMarker({ marker, active }: Readonly<{ marker: SchematicMarkerView; active: boolean }>) {
-  const style = { left: `${String(marker.x * 100)}%`, top: `${String(marker.y * 100)}%` };
-  const tone = active ? "bg-inari text-on-inari border-surface size-8" : "bg-surface text-ink border-ink size-7";
-  return <span style={style} className={cn("absolute grid -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 text-caption font-bold tabular-nums shadow-[var(--map-contact-shadow)]", tone)}>{marker.label}</span>;
 }
 
 /* The schematic preview carries the numbered stop pins + route order on a
