@@ -16,14 +16,14 @@
  */
 
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
-import type { OverviewPointRow, OverviewPointsReader } from "../../application/get-bangumi-overview";
+import type { OverviewPointRow, OverviewPointsReader, OverviewWorkIdentity } from "../../application/get-bangumi-overview";
 import type { CatalogPrisma } from "../../db/prisma";
 
 /** Build the `OverviewPointsReader` on one request's Prisma runtime (two SELECTs, no writes). */
 export function overviewPointsDb(query: CatalogPrisma): OverviewPointsReader {
   return {
     pointsForWork: (bangumiId) => loadPoints(query, bangumiId),
-    workExists: (bangumiId) => loadWorkExists(query, bangumiId),
+    workIdentity: (bangumiId) => loadWorkIdentity(query, bangumiId),
   };
 }
 
@@ -41,15 +41,17 @@ function pointsForWorkPlan(query: CatalogPrisma, bangumiId: string): SqlOrmPlan<
     .build();
 }
 
-async function loadWorkExists(query: CatalogPrisma, bangumiId: string): Promise<boolean> {
-  const rows = await query.executor.query(workExistsPlan(query, bangumiId));
-  return rows.length > 0;
+async function loadWorkIdentity(query: CatalogPrisma, bangumiId: string): Promise<OverviewWorkIdentity | null> {
+  const rows = await query.executor.query(workIdentityPlan(query, bangumiId));
+  return rows[0] ?? null;
 }
 
-/** Existence probe on the bangumi row (one row is enough). */
-function workExistsPlan(query: CatalogPrisma, bangumiId: string): SqlOrmPlan<{ id: string }> {
+/** The work's own identity row (one row is enough): the directory page
+ * headlines this title — the existence probe the read replaced could never
+ * have answered it (FE-T4 r2, B5). */
+function workIdentityPlan(query: CatalogPrisma, bangumiId: string): SqlOrmPlan<OverviewWorkIdentity> {
   return query.builder.public.bangumi
-    .select("id")
+    .select("title", "title_cn")
     .where((fields, match) => match.eq(fields.id, bangumiId))
     .limit(1)
     .build();

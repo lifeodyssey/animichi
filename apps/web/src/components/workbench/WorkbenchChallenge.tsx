@@ -16,7 +16,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { useTurnstileEmbed, type TurnstileConfig } from "../../features/chat/components/turnstile-sdk";
-import { configuredTurnstileSiteKey, TURNSTILE_ACTION, TURNSTILE_APPEARANCE, TURNSTILE_CALLBACK, TURNSTILE_ERROR_CALLBACK, TURNSTILE_EXPIRED_CALLBACK } from "../../features/chat/components/TurnstileGate";
+import { configuredTurnstileSiteKey, TURNSTILE_ACTION, TURNSTILE_APPEARANCE, TURNSTILE_CALLBACK, TURNSTILE_ERROR_CALLBACK, TURNSTILE_EXPIRED_CALLBACK } from "../../lib/turnstile/challenge-contract";
 import { clearTurnstileToken, currentTurnstileToken, rememberTurnstileToken } from "../../lib/turnstile/token-store";
 import { exchangeTurnstilePass, forgetTurnstilePass } from "../../lib/turnstile/pass-exchange";
 import type { AuthStatusView } from "../../platform/ports";

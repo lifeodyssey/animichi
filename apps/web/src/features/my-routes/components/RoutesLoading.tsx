@@ -16,8 +16,7 @@ const PLACEHOLDER_CARDS = 2;
  * with blocks of another size moves the list when the read lands. A bar of
  * `h-6` is the title's `text-base` line (16px × 1.5), a bar of `h-5` is the
  * meta's `text-sm` line (14px × 10/7), `gap-0.5` is the meta's own `mt-0.5`,
- * and the pill is the library's button height — the same `--animal-height-base`
- * `.animal-btn-middle` reads, so a library retune moves both. Those are the
+ * and the pill is the page's 44px button floor the step presses with. Those are the
  * boxes of a card whose title is one line, which is what a placeholder stands
  * in for, and they come to the same card height in either direction of the
  * frame (a desktop row and a phone column). */
@@ -25,7 +24,7 @@ function RouteCardPlaceholder() {
   return (
     <li aria-hidden="true" className={ROUTE_CARD_FRAME}>
       <RoutePlaceholderCopy />
-      <Skeleton className="h-[var(--animal-height-base)] w-28 shrink-0 rounded-full" />
+      <Skeleton className="h-11 w-28 shrink-0 rounded-full" style={{ backgroundColor: "var(--v4-surface-subtle)" }} />
     </li>
   );
 }
@@ -37,8 +36,8 @@ function RouteCardPlaceholder() {
 function RoutePlaceholderCopy() {
   return (
     <div className="grid w-full min-w-0 gap-0.5">
-      <Skeleton className="h-6 w-2/3 rounded-md" />
-      <Skeleton className="h-5 w-1/3 rounded-md" />
+      <Skeleton className="h-6 w-2/3 rounded-md" style={{ backgroundColor: "var(--v4-surface-subtle)" }} />
+      <Skeleton className="h-5 w-1/3 rounded-md" style={{ backgroundColor: "var(--v4-surface-subtle)" }} />
     </div>
   );
 }

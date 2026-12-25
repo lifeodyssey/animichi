@@ -1,227 +1,239 @@
-import { Link } from "@tanstack/react-router";
-import { useState } from "react";
-import type { CSSProperties, ChangeEvent } from "react";
-import { useDict } from "../../i18n/LocaleProvider";
-import type { Dict } from "../../i18n/dictionaries";
-import { LoginModal } from "../auth/ui/LoginModal";
-
 /**
- * Direction contract (2026-08-30 from-zero round, owner-pinned keepers:
- * two columns, search box, image comparison, login, the animal-island class
- * layer; everything else free; no mascot this round).
- * THESIS: a postcard on the lawn — editorial cuteness, not a dashboard.
- *   The draggable anime/photo comparison is the product proof; the search pill
- *   is the only action that matters.
- * OWN-WORLD: leaf-green ground + leaf tile, ink text on green (AA), cream
- *   washi-taped tilted frame, teal accents, gold CTA, nook pastel chips,
- *   animal-card-pattern-default for route evidence (package design language).
- * STORY: "an anime scene → a route you can walk today". The slider proves it
- *   before any copy is parsed.
- * FIRST VIEWPORT: top bar (torii lockup + login) → left column: eyebrow chip,
- *   rounded headline with gold sticker accent, lead, search, pastel chips →
- *   right column: tilted comparison frame. The hero owns the whole first
- *   screen (main is grid-rows-[auto_1fr_auto]); the output-sample row was cut
- *   2026-08-30 as premature — the comparison alone is the proof for now.
- *   Mascot stays shelved — the
- *   owner judged the current fox set mismatched with this world (2026-08-30).
- * FORM: free round, code-led. Cherry-crossing pair recovered from git history
- *   (compare/anime.jpg + real.jpg, deleted with the old landing in b68aca51c).
- * FINISH: unreviewed and undocumented is unfinished; this build ends with the
- *   finish review, the verdict, DESIGN.md, and every shipping raster carrying
- *   its provenance.
+ * `DoorwaySummary` — the `/` Search-First hero rebuilt to the owner-locked
+ * FE-T4 direction (owner 2026-12-23, item 181): keep the Kyoto Washi light
+ * minimal ground, adopt live `main`'s 45/55 first-screen direct-search
+ * composition, and put the real 16:9 *5 Centimeters per Second* Sangubashi
+ * No. 1 Crossing compare pair back as the visual proof.
+ *
+ * 1. Ultra-quiet minimal top bar: torii mark + Kyoto Mincho `あにみち`
+ *    wordmark on the left, borderless text links on the right. Zero thick
+ *    borders anywhere.
+ * 2. Desktop `>= 1024px`: balanced 45/55 golden split — Kyoto Mincho
+ *    headline, one calm subtitle line, the elevated Search-First pill input
+ *    (one solid Inari Vermilion CTA submitting straight to `/chat?q=`), and
+ *    three quiet borderless quick-jump anime chips on the left; the crisp
+ *    pure-white gallery photo frame on the right, gently tilted.
+ * 3. The compare pair stays locked to `aspect-video` (16:9) — NEVER
+ *    vertical-cropped — behind a `44×44px` accessible `role="slider"` handle
+ *    with ONLY two tiny dark frosted-glass corner tags (`アニメ` top-left,
+ *    `実景` bottom-right). Zero white sticker bars, zero drag instructions.
+ * 4. Mobile `320–767px`: top bar → concise headline → the 16:9 frame right
+ *    in the first viewport → search input + chips directly beneath, so the
+ *    proof image lives above the fold on a `375×812` phone.
+ * 5. Ultra-quiet footer: one unobtrusive legal line, zero rules or boxes.
  */
 
-const REPO_URL = "https://github.com/lifeodyssey/animichi";
-const COMPARE = {
-  anime: "/images/landing/compare/anime.jpg",
-  real: "/images/landing/compare/real.jpg",
-} as const;
-const CHIP_COLORS = ["bg-nook-yellow", "bg-nook-teal", "bg-nook-pink"] as const;
+import { Link } from "@tanstack/react-router";
+import { useRef, useState } from "react";
+import type { KeyboardEvent, PointerEvent } from "react";
+import "../../components/ui/ui.css";
+import { useDict } from "../../i18n/LocaleProvider";
+import type { Dict } from "../../i18n/dictionaries";
+import { markWelcomeSeen } from "../../lib/welcome-storage";
 
-/** Two-tone lockup: ink first half, teal chip on the second. */
-function BrandLockup({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+const ANIME_SRC = "/images/landing/compare/anime.jpg";
+const REAL_SRC = "/images/landing/compare/real.jpg";
+const TORII_SRC = "/images/landing/torii.svg";
+const INITIAL_SPLIT_PCT = 50;
+const KEY_STEP = 5;
+const SHIFT_KEY_STEP = 15;
+
+function clampPercent(value: number): number {
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function pointerPercent(clientX: number, rect: DOMRect): number {
+  if (rect.width <= 0) return INITIAL_SPLIT_PCT;
+  return clampPercent(((clientX - rect.left) / rect.width) * 100);
+}
+
+function nextSliderPercent(key: string, current: number, shift: boolean): number | undefined {
+  const step = shift ? SHIFT_KEY_STEP : KEY_STEP;
+  if (key === "ArrowLeft" || key === "ArrowDown") return clampPercent(current - step);
+  if (key === "ArrowRight" || key === "ArrowUp") return clampPercent(current + step);
+  if (key === "Home") return 0;
+  if (key === "End") return 100;
+  return undefined;
+}
+
+function BrandLockup() {
   return (
-    <span className="flex items-center gap-2.5">
-      <img src="/images/landing/torii.svg" alt="" width={40} height={40} />
-      <span className="font-body text-2xl font-black text-ground-ink">{landing.brand_pre}<span className="ml-1 rounded-lg bg-primary px-2 py-0.5 text-primary-ink">{landing.brand_accent}</span></span>
+    <span className="flex shrink-0 items-center gap-2 whitespace-nowrap">
+      <img src={TORII_SRC} alt="" width={26} height={26} className="size-[26px]" />
+      <span lang="ja" className="font-display text-[1.25rem] font-semibold tracking-[0.08em] text-ink">あにみち</span>
     </span>
   );
 }
 
-function useLoginModal(): readonly [boolean, () => void, () => void] {
-  const [open, setOpen] = useState(false);
-  return [open, () => { setOpen(true); }, () => { setOpen(false); }] as const;
-}
+const TOP_LINK_BASE = "ui-tap v4-focus-ring shrink-0 items-center whitespace-nowrap rounded-full px-2.5 text-sm font-medium text-ink-secondary no-underline transition-colors hover:text-ink";
+const TOP_LINK = `inline-flex ${TOP_LINK_BASE}`;
+/* The rail links to My Bookmarks and the catalog are desktop companions:
+ * below `sm` the bar carries only the brand and the sign-in entry, because
+ * four nowrap Japanese items cannot share one 320–375px line. On mobile the
+ * doorway is a search-first landing — the visitor reaches the library by
+ * searching into the stage shell (or via the sign-in entry), so no in-page
+ * mobile links to them are kept. `hidden` must not share the element with a
+ * base `inline-flex`: Tailwind emits both display utilities unconditionally,
+ * so the hidden pair carries no display class of its own at small width. */
+const TOP_LINK_SECONDARY = `hidden sm:inline-flex ${TOP_LINK_BASE}`;
 
-/** The login modal lives in the top bar next to its trigger; `position: fixed`
- * frees it from the header box. */
-function TopBar({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  const [loginOpen, showLogin, hideLogin] = useLoginModal();
+function TopNav({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <header className="flex w-full max-w-7xl items-center justify-between py-6">
-      <BrandLockup landing={landing} />
-      <button type="button" onClick={showLogin} className="animal-btn animal-btn-primary animal-btn-large">{landing.login}</button>
-      <LoginModal open={loginOpen} onClose={hideLogin} returnTarget="/chat" />
-    </header>
+    <nav aria-label={landing.nav_label} className="flex items-center gap-1 sm:gap-2"><Link to="/routes" className={TOP_LINK_SECONDARY}>{landing.nav_routes}</Link><Link to="/anime" className={TOP_LINK_SECONDARY}>{landing.nav_anime}</Link><Link to="/settings" className={TOP_LINK}>{landing.nav_login}</Link></nav>
   );
 }
 
-/** Rounded gothic sell line; the em is a gold sticker, box-cloned across lines.
- * The sticker is taller than the line, so the words are positioned: that paints
- * every word after every line's sticker, and none is covered. */
+function TopBar({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+  return (
+    <header className="mx-auto flex h-16 w-full max-w-[1200px] shrink-0 items-center justify-between px-5 sm:px-8"><BrandLockup /><TopNav landing={landing} /></header>
+  );
+}
+
+function HeroEm({ text }: Readonly<{ text: string }>) {
+  if (text.trim() === "" || text.trim() === "-") return null;
+  return <em className="not-italic"><span className="box-decoration-clone rounded-[4px] bg-inari-soft px-1 text-inari">{text}</span></em>;
+}
+
+function HeroHeadline({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+  return (
+    <h1 className="m-0 max-w-[18ch] font-display text-[1.9rem] font-semibold leading-[1.25] tracking-tight text-ink [text-wrap:balance] sm:text-[2.25rem] sm:leading-[1.2] xl:text-[2.75rem]">{landing.hero_pre}<HeroEm text={landing.hero_em} />{landing.hero_post.trim() === "-" ? "" : landing.hero_post}</h1>
+  );
+}
+
 function HeroCopy({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <div className="grid justify-items-start gap-6 text-left">
-      <span className="rounded-full bg-primary px-4 py-2 text-base font-black tracking-[0.12em] text-primary-ink">{landing.eyebrow}</span>
-      <h1 className="m-0 max-w-[15ch] font-body text-[clamp(3rem,5.4vw,5.5rem)] font-black leading-[1.1] text-ground-ink"><span className="relative">{landing.headline_pre}</span><em className="not-italic"><span className="box-decoration-clone inline rounded-xl bg-gold-soft px-2 text-ground-ink"><span className="relative">{landing.headline_em}</span></span></em></h1>
-      <p className="m-0 max-w-[34rem] text-xl leading-9 text-ground-ink">{landing.lead}</p>
+    <div className="flex flex-col gap-3 sm:gap-4">
+      <HeroHeadline landing={landing} />
+      <p className="m-0 max-w-[34rem] text-sm leading-relaxed text-ink-secondary sm:text-base">{landing.hero_sub}</p>
     </div>
   );
 }
 
-function HomeSearch({ home }: Readonly<{ home: Dict["home"] }>) {
+function rememberAndSubmit(event: { readonly currentTarget: HTMLFormElement; preventDefault: () => void }): void {
+  const input = event.currentTarget.querySelector<HTMLInputElement>("input[name=q]");
+  if (input?.value.trim() === "") event.preventDefault();
+  else markWelcomeSeen();
+}
+
+function SearchForm({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <form action="/chat" method="get" className="flex w-full max-w-2xl flex-col items-stretch gap-3 text-lg [--animal-height-lg:60px] sm:flex-row sm:items-start">
-      <span className="animal-input-wrapper animal-input-large flex-1"><input name="q" className="animal-input-control" placeholder={home.search_placeholder} aria-label={home.search_placeholder} /></span>
-      <span className="[--animal-bg-color:var(--color-gold)] [--animal-text-color:var(--color-gold-ink)]"><button type="submit" className="animal-btn animal-btn-primary animal-btn-large w-full sm:w-auto">{home.search_cta}</button></span>
+    <form action="/chat" method="get" onSubmit={rememberAndSubmit} className="flex w-full items-center gap-2 rounded-full bg-surface p-1.5 pl-4 shadow-bar sm:pl-5">
+      <input type="search" name="q" aria-label={landing.search_placeholder} placeholder={landing.search_placeholder} className="ui-tap-input min-w-0 flex-1 border-0 bg-transparent text-sm text-ink outline-none placeholder:text-ink-secondary sm:text-base" />
+      <button type="submit" className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center whitespace-nowrap rounded-full bg-inari px-4 text-sm font-semibold text-on-inari transition-colors hover:bg-inari-pressed sm:px-5">{landing.search_cta}</button>
     </form>
   );
 }
 
-/** Document load on purpose, like the app bar's new-conversation anchor
- * (`ChatAppBar.tsx:53`): `?q=` opens a NEW conversation, and only a cold start
- * can guarantee that — a client navigation cannot reset a live scope. */
-function ChipLink({ query, color }: Readonly<{ query: string; color: string }>) {
-  return <a href={`/chat?q=${encodeURIComponent(query)}`} className={`rounded-full px-6 py-3 text-lg font-bold text-nook-ink no-underline shadow-[var(--shadow-press)] transition-transform duration-100 hover:-translate-y-0.5 active:translate-y-1 active:shadow-none ${color}`}>{query}</a>;
-}
-
-function ExampleChips({ examples }: Readonly<{ examples: readonly string[] }>) {
+function QuickChips({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <div className="flex flex-wrap gap-3">
-      {examples.map((q, i) => <ChipLink key={q} query={q} color={CHIP_COLORS[i % CHIP_COLORS.length] ?? CHIP_COLORS[0]} />)}
+    <div className="mt-4 flex flex-wrap gap-2">
+      {landing.quick_works.map((work) => (
+        <a key={work} href={`/chat?q=${encodeURIComponent(work)}`} onClick={markWelcomeSeen} lang="ja" className="ui-tap v4-focus-ring inline-flex items-center rounded-full border-0 bg-surface-subtle px-3.5 py-1.5 text-sm text-ink-secondary no-underline transition-colors hover:bg-fill hover:text-ink">{work}</a>
+      ))}
     </div>
   );
 }
 
-function useReveal(): readonly [number, (event: ChangeEvent<HTMLInputElement>) => void] {
-  const [reveal, setReveal] = useState(50);
-  const onChange = (event: ChangeEvent<HTMLInputElement>) => { setReveal(Number(event.target.value)); };
-  return [reveal, onChange] as const;
+function useSplitDrag(setPct: (next: number) => void) {
+  const frameRef = useRef<HTMLDivElement | null>(null);
+  const dragging = useRef(false);
+  const update = (clientX: number) => {
+    const node = frameRef.current;
+    if (node !== null) setPct(pointerPercent(clientX, node.getBoundingClientRect()));
+  };
+  return { frameRef, dragging, update };
 }
 
-/** One half of the comparison; the clipped copy reveals the anime frame. */
-function ComparePane({ src, alt, label, clipped }: Readonly<{ src: string; alt: string; label: string; clipped: boolean }>) {
+function splitPointerHandlers(dragging: { current: boolean }, update: (clientX: number) => void) {
+  return {
+    onPointerDown: (event: PointerEvent<HTMLButtonElement>) => { dragging.current = true; event.currentTarget.setPointerCapture(event.pointerId); update(event.clientX); },
+    onPointerMove: (event: PointerEvent<HTMLButtonElement>) => { if (dragging.current) update(event.clientX); },
+    onPointerUp: () => { dragging.current = false; },
+    onPointerCancel: () => { dragging.current = false; },
+  };
+}
+
+function handleKeyMove(event: KeyboardEvent<HTMLButtonElement>, pct: number, setPct: (next: number) => void): void {
+  const next = nextSliderPercent(event.key, pct, event.shiftKey);
+  if (next === undefined) return;
+  event.preventDefault();
+  setPct(next);
+}
+
+function CompareHandle({ pct, label, setPct, dragging, update }: Readonly<{ pct: number; label: string; setPct: (next: number) => void; dragging: { current: boolean }; update: (clientX: number) => void }>) {
   return (
-    <div className={clipped ? "absolute inset-0 [clip-path:inset(0_calc(100%_-_var(--reveal))_0_0)]" : "relative"}>
-      <img src={src} alt={alt} className="aspect-video h-full w-full object-cover" />
-      <span className={`absolute rounded-full bg-overlay px-2.5 py-1 text-xs font-bold text-primary-fg ${clipped ? "left-3 top-3" : "bottom-3 right-3"}`}>{label}</span>
-    </div>
+    <button type="button" role="slider" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} style={{ left: `${String(pct)}%` }} onKeyDown={(event) => { handleKeyMove(event, pct, setPct); }} {...splitPointerHandlers(dragging, update)} className="ui-tap-icon v4-focus-ring absolute top-1/2 z-10 grid size-11 -translate-x-1/2 -translate-y-1/2 cursor-ew-resize touch-none place-items-center rounded-full border-0 bg-transparent p-0">
+      <span aria-hidden="true" className="grid size-[30px] place-items-center rounded-full bg-surface text-caption font-bold text-ink shadow-bar">‹›</span>
+    </button>
   );
 }
 
-function SeamArrows() {
-  return (
-    <svg viewBox="0 0 16 10" aria-hidden="true" className="size-4 fill-primary-strong">
-      <path d="M5 1 1 5l4 4z" />
-      <path d="M11 1l4 4-4 4z" />
-    </svg>
-  );
+const FROST_TAG = "pointer-events-none absolute z-10 rounded bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm";
+
+function CompareDivider({ pct }: Readonly<{ pct: number }>) {
+  return <div aria-hidden="true" style={{ left: `${String(pct)}%` }} className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_6px_rgb(0_0_0/0.35)]" />;
 }
 
-/** Draggable seam: an invisible range input spans the frame; the seam line and
- * knob ride the inherited `--reveal` so keyboard and touch both work. */
-function SeamHandle({ value, onChange, label }: Readonly<{ value: number; onChange: (event: ChangeEvent<HTMLInputElement>) => void; label: string }>) {
+function CompareTags({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+  return <><span className={`${FROST_TAG} left-2.5 top-2.5`}>{landing.comparison_anime}</span><span className={`${FROST_TAG} bottom-2.5 right-2.5`}>{landing.comparison_real}</span></>;
+}
+
+const COMPARE_IMG = "absolute inset-0 block size-full object-cover";
+
+function CompareImages({ pct, landing }: Readonly<{ pct: number; landing: Dict["landing"] }>) {
   return (
     <>
-      <div className="pointer-events-none absolute inset-y-0 left-[var(--reveal)] w-0.5 -translate-x-1/2 bg-paper" />
-      <div className="pointer-events-none absolute top-1/2 left-[var(--reveal)] grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full border-2 border-primary bg-paper shadow-[var(--shadow-press)]"><SeamArrows /></div>
-      <input type="range" min={0} max={100} value={value} onChange={onChange} aria-label={label} className="absolute inset-0 size-full cursor-ew-resize opacity-0" />
+      <img src={REAL_SRC} alt={landing.comparison_real_alt} draggable={false} className={COMPARE_IMG} />
+      <div className="absolute inset-0" style={{ clipPath: `inset(0 ${String(100 - pct)}% 0 0)` }}><img src={ANIME_SRC} alt={landing.comparison_anime_alt} draggable={false} className={COMPARE_IMG} /></div>
+      <CompareDivider pct={pct} /><CompareTags landing={landing} />
     </>
   );
 }
 
 function CompareSlider({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  const [reveal, onChange] = useReveal();
+  const [pct, setPct] = useState(INITIAL_SPLIT_PCT);
+  const { frameRef, dragging, update } = useSplitDrag(setPct);
+  const stage = <div ref={frameRef} className="relative aspect-video w-full touch-pan-y overflow-hidden rounded-[10px] bg-surface-subtle"><CompareImages pct={pct} landing={landing} /><CompareHandle pct={pct} label={landing.comparison_aria} setPct={setPct} dragging={dragging} update={update} /></div>;
+  return <section aria-label={landing.comparison_aria} className="rounded-[16px] bg-surface p-2.5 shadow-postcard transition-transform duration-300 ease-out lg:-rotate-1 lg:hover:rotate-0 motion-reduce:transition-none">{stage}</section>;
+}
+
+const LEGAL_LINK = "ui-tap v4-focus-ring inline-flex min-h-11 items-center rounded-full px-1 text-caption text-ink-secondary no-underline underline-offset-4 hover:text-ink hover:underline";
+
+function LegalNav({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <div className="relative overflow-hidden rounded-lg" style={{ "--reveal": `${String(reveal)}%` } as CSSProperties}>
-      <ComparePane src={COMPARE.real} alt={landing.comparison_real_alt} label={landing.comparison_real} clipped={false} />
-      <ComparePane src={COMPARE.anime} alt={landing.comparison_anime_alt} label={landing.comparison_anime} clipped />
-      <SeamHandle value={reveal} onChange={onChange} label={landing.comparison_aria} />
-    </div>
+    <nav aria-label={landing.footer_nav} className="flex items-center gap-1.5"><Link to="/terms" className={LEGAL_LINK}>{landing.terms}</Link><span aria-hidden="true" className="text-caption text-ink-secondary">·</span><Link to="/privacy" className={LEGAL_LINK}>{landing.privacy}</Link></nav>
   );
 }
 
-/** The washi-taped tilted postcard frame around the comparison. */
-function CompareCard({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+function LegalFooter({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <div className="relative rotate-[3deg] rounded-2xl border-[12px] border-paper bg-paper shadow-[var(--shadow-press)]">
-      <span className="absolute -top-4 left-10 h-5 w-16 -rotate-6 rounded-sm bg-primary-soft/80" />
-      <span className="absolute -bottom-4 right-10 h-5 w-16 rotate-3 rounded-sm bg-primary-soft/80" />
-      <CompareSlider landing={landing} />
-    </div>
+    <footer className="mx-auto flex w-full max-w-[1200px] shrink-0 justify-center px-5 pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 lg:justify-start"><LegalNav landing={landing} /></footer>
   );
 }
 
-function FooterLinks({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+/** Desktop reads as one balanced 45/55 row: the frame owns the right column
+ * across both left rows. Mobile keeps its own reading order — headline,
+ * then the 16:9 proof frame inside the first viewport, then the search. */
+const HERO_GRID =
+  "mx-auto grid w-full max-w-[1200px] grid-cols-1 content-start gap-6 px-5 pb-6 pt-2 sm:px-8 lg:min-h-[calc(100dvh-112px)] lg:grid-cols-[minmax(0,45fr)_minmax(0,55fr)] lg:items-center lg:content-center lg:gap-14 lg:pb-10 lg:pt-0";
+
+function HeroLeft({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+  return <div className="flex flex-col gap-5 sm:gap-6 lg:col-start-1 lg:row-start-1"><HeroCopy landing={landing} /></div>;
+}
+
+function HeroActions({ landing }: Readonly<{ landing: Dict["landing"] }>) {
+  return <div className="flex flex-col lg:col-start-1 lg:row-start-2"><SearchForm landing={landing} /><QuickChips landing={landing} /></div>;
+}
+
+function HeroSplit({ landing }: Readonly<{ landing: Dict["landing"] }>) {
   return (
-    <nav aria-label={landing.footer_nav} className="flex gap-5">
-      <Link to="/privacy" className="text-ground-ink underline underline-offset-4">{landing.privacy}</Link>
-      <Link to="/terms" className="text-ground-ink underline underline-offset-4">{landing.terms}</Link>
-      <a href={REPO_URL} target="_blank" rel="noreferrer" className="text-ground-ink underline underline-offset-4">{landing.github}</a>
-    </nav>
+    <div className={HERO_GRID}><HeroLeft landing={landing} /><div className="lg:col-start-2 lg:row-span-2 lg:row-start-1"><CompareSlider landing={landing} /></div><HeroActions landing={landing} /></div>
   );
 }
 
-function LandingFooter({ landing }: Readonly<{ landing: Dict["landing"] }>) {
-  return (
-    <footer className="flex w-full max-w-7xl items-center justify-between pt-10 text-base font-bold">
-      <span className="text-ground-ink">Animichi</span>
-      <FooterLinks landing={landing} />
-    </footer>
-  );
-}
-
-function HeroLeft({ dict }: Readonly<{ dict: Dict }>) {
-  return (
-    <div className="grid justify-items-start gap-7">
-      <HeroCopy landing={dict.landing} />
-      <HomeSearch home={dict.home} />
-      <ExampleChips examples={dict.landing.examples} />
-    </div>
-  );
-}
-
-function HeroGrid({ dict }: Readonly<{ dict: Dict }>) {
-  return (
-    <section className="grid w-full max-w-7xl items-center gap-16 py-6 lg:grid-cols-[5fr_6fr]">
-      <HeroLeft dict={dict} />
-      <CompareCard landing={dict.landing} />
-    </section>
-  );
-}
-
-const MAIN_CLASS = "grid min-h-dvh grid-rows-[auto_1fr_auto] justify-items-center overflow-x-clip px-6 pb-6 text-ground-ink [background-color:var(--color-ground)] [background-image:var(--leaf-tile-image)] [background-size:clamp(90px,18vw,260px)] night:[--animal-bg-color-content:var(--color-card)] night:[--animal-text-color-body:var(--color-fg)]";
-
-function LandingSections({ dict }: Readonly<{ dict: Dict }>) {
-  return (
-    <>
-      <HeroGrid dict={dict} />
-      <LandingFooter landing={dict.landing} />
-    </>
-  );
-}
-
-/** The indexable body of `/` (owner 2026-08-23; from-zero direction-E round
- * 2026-08-30). Mobile hands off to /chat on the first effect; the search form
- * is a plain GET to /chat?q=… so it works before hydration. Log in opens the
- * magic-link modal in place — the visitor stays on the postcard, and the
- * mailed link carries them into /chat. */
 export function DoorwaySummary() {
-  const dict = useDict();
+  const { landing } = useDict();
   return (
-    <main className={MAIN_CLASS}>
-      <TopBar landing={dict.landing} />
-      <LandingSections dict={dict} />
-    </main>
+    <main className="tnum flex min-h-[100dvh] w-full flex-col overflow-x-clip bg-washi text-ink"><TopBar landing={landing} /><HeroSplit landing={landing} /><LegalFooter landing={landing} /></main>
   );
 }

@@ -1,16 +1,9 @@
 @import "tailwindcss";
-@import "animal-island-ui-tailwind/style/core";
 /* 4th-gen 稲荷朱紅 × 京都和紙 token layer — the v4 design authority. The
  * legacy `--color-*` ramp below stays alive ONLY until Wave 4 retires the
  * remaining legacy pages; new v4 code consumes the v4 semantic utilities. */
 @import "./v4-tokens.css";
 @import "./fonts.css";
-@import "./shiori.css";
-@import "./shiori-photos.css";
-@import "./shiori-generator.css";
-@import "./chat.css";
-@import "./settings.css";
-@import "./card-plane.css";
 
 :root {
   color-scheme: light;
@@ -24,9 +17,10 @@
   /* Text on the bright teal ground: white only reaches 2.10:1, this ink 5.62:1.
    * Teal is theme-invariant, so the ink needs no night override. */
   --color-primary-ink: #073f3a;
-  /* 動森 cream stack (design-sync --bg/--content/--paper): the page floor is
-   * the darkest, so cards and bubbles float above it as lighter paper. */
-  --color-bg: #f0e8d8;
+  /* 動森 cream paper for the retained legacy surfaces. The page floor
+   * itself (`--color-bg`), the operable border (`--color-border`) and the
+   * modal scrim (`--color-overlay`) are the v4 京都和紙 tokens now
+   * (`v4-tokens.css`) — one definition each, never shadowed here. */
   --color-paper: #f8f8f0;
   --color-fg: #725d42;
   /* The strongest warm-brown text tone, for copy that sits on `--color-muted`.
@@ -40,19 +34,10 @@
   --color-muted: #e8ddc8;
   /* Accessible secondary text; clears WCAG AA on cream (#6f6353 on card #f7f3df = 5.25:1). */
   --color-muted-fg: #6f6353;
-  /* The LOUD border — the boundary of anything the visitor can operate, so
-   * WCAG 1.4.11's 3:1 applies in full. #aaa69d (the package primitive) read
-   * 2.18:1 on card and failed that job; #8d8272 keeps the same warm gray one
-   * step darker: 3.38:1 on card, 3.10:1 on the cream floor, 3.53:1 on paper.
-   * It deliberately diverges from `--animal-border-color` (see
-   * design-token-surfaces.test.ts). */
-  --color-border: #8d8272;
   /* The design-sync line colour — a hint of an edge, for surfaces that read as
    * content rather than as an operable control (WCAG 1.4.11 keeps the loud
    * border for anything the user can actually operate). */
   --color-border-soft: #e8e2d6;
-  /* Modal mask scrim (the login dialog). */
-  --color-overlay: rgb(0 0 0 / 45%);
   --color-focus: #ffcc00;
   --color-success-fg: #6fba2c;
   --color-warning-fg: #f5c31c;
@@ -68,43 +53,6 @@
   --color-map-pin-green: #4caf50;
   --color-map-pin-orange: #ff9800;
   --color-map-pin-brand: #c1440e;
-  /* Route-card gold (issue #271 S1.5): star, track, and the route pill. */
-  --color-gold: #f5c31c;
-  --color-gold-soft: #fbf0cf;
-  --color-gold-fg: #6b5200;
-  /* Ink for the SOLID gold ground. `--color-gold-fg` belongs to the tinted
-   * `--color-gold-soft` ground and flips at night; solid gold does not flip, so
-   * riding it needs a theme-invariant ink the way `--color-primary-ink` does.
-   * Design-sync `Chat 完整状态.html` calls this `--gold-ink`; 5.31:1 on gold. */
-  --color-gold-ink: #5c4813;
-  /* design-sync `--gold-deep` — one step darker than the solid gold, i.e. the
-   * §4.2 3D ledge for the gold family, the way `--shadow-3d` is the ledge for
-   * the cream family. `route-detail.css` and `shiori.css` each used to carry
-   * their own copy of this same hex; this is the single declaration. */
-  --color-gold-deep: #d9a412;
-  /* Animal Island Switch (docs/design/animal-island-ref/component-specs.md
-   * §Switch). Only the values the token layer had no equivalent for are new:
-   * the OFF track and its line (a deeper inactive cream than --color-muted, so
-   * the raised handle still reads), the ON ground, and the deep ledge under an
-   * ON handle. The ON BORDER is --color-success-fg, whose value already IS the
-   * design system's #6fba2c; the OFF ledge is --shadow-3d (#bdaea0), likewise
-   * an exact match; the focus ring is --color-focus (#ffcc00), likewise. */
-  --color-switch-off: #d4c9b4;
-  --color-switch-off-border: #c4b89e;
-  --color-switch-on: #86d67a;
-  --color-success-deep: #5a9e1e;
-  /* The knob is a physical part, not a surface: it stays the same near-white in
-   * both palettes, the way the teal and the solid gold do. */
-  --color-switch-handle: #f8f8f0;
-  --shadow-switch-off: inset 0 2px 4px rgb(114 93 66 / 15%);
-  --shadow-switch-on: inset 0 2px 4px rgb(90 158 30 / 20%);
-  /* Animal Island Select (component-specs.md §Select): the soft-yellow menu
-   * ground and the gold pill bar behind the option in force. Brand surfaces
-   * like the solid gold — theme-invariant, so --color-gold-ink (already the
-   * validated ink for a solid gold ground) rides them in both palettes. */
-  --color-menu: #ffeea0;
-  --color-menu-marker: rgb(255 204 0 / 30%);
-  --shadow-menu: 0 8px 20px rgb(107 92 67 / 24%);
   --shadow-3d: #bdaea0;
   --shadow-press: 0 5px 0 0 var(--shadow-3d);
   /* The press-ledge family, sized by surface: the big cream cards (shell
@@ -114,18 +62,8 @@
   --shadow-press-sm: 0 4px 0 0 var(--shadow-3d);
   --shadow-press-lg: 0 6px 0 0 var(--shadow-3d);
 
-  /* Nook pastel chips (from the animal-island palette): brand surfaces, theme-
-   * invariant, each paired with the fixed warm-brown ink below. The ink is the
-   * AA pair for all three pastels (#5c4813 on yellow 5.8:1, teal 5.1:1, pink
-   * 4.6:1) — the body ink #725d42 the chips shipped with read 3.3–4.1:1 and
-   * failed the axe gate (2026-08-30). */
-  --color-nook-yellow: #f7cd67;
-  --color-nook-teal: #82d5bb;
-  --color-nook-pink: #f8a6b2;
-  --color-nook-ink: #5c4813;
-
   /* Direction E (user-approved 2026-08-29, faithful to upstream
-   * animal-island-ui): the leaf-green ground is the brand field, not an accent
+   * the retired 3rd-gen UI): the leaf-green ground is the brand field, not an accent
    * (sampled from the upstream demo). Leaf tiles were rebuilt from the package's
    * icon-leaf into public/images/leaf-tile-*.png; page-scoped use only. */
   --color-ground: #6eb68e;
@@ -143,17 +81,10 @@
    * arbitrary values (`gap-[var(--chat-gutter)]`), not `@theme`-registered. */
   --chat-gutter: 22px;
   --chat-rhythm: 18px;
-  --app-font-display: "Zen Maru Gothic", "Zen Maru Gothic fallback", "Nunito", "Nunito fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --app-font-body: "Nunito", "Nunito fallback", "Zen Maru Gothic", "Zen Maru Gothic fallback", "Hiragino Sans", "Yu Gothic UI", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
-  --app-font-mono: "IBM Plex Mono", "SFMono-Regular", monospace;
-}
-
-/* zh pages put the SC system faces first: Zen Maru Gothic renders shared
- * kanji in Japanese forms, so on zh text it must lose per-glyph fallback to
- * PingFang/YaHei. ja originals (work titles) still resolve inside PingFang. */
-:root[lang="zh"] {
-  --app-font-display: "Nunito", "Nunito fallback", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Zen Maru Gothic", system-ui, sans-serif;
-  --app-font-body: "Nunito", "Nunito fallback", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Zen Maru Gothic", system-ui, sans-serif;
+  /* The app font stacks are the two v4 Kyoto families (`v4-tokens.css`:
+   * Hiragino Mincho display, Hiragino Sans body) — never a third face. */
+  --app-font-display: var(--font-display);
+  --app-font-body: var(--font-body);
 }
 
 /* Tailwind v4 theme registration (tailwindcss.com/docs/theme, "Referencing
@@ -165,19 +96,15 @@
  * frozen literal, so the night theme block re-points a utility exactly the way
  * it already re-points the hand-written CSS.
  *
- * Deliberately NOT registered: `--app-font-mono` (registering it as
- * `--font-mono` would replace Tailwind's own default and change preflight's
- * `code`/`pre` family), and `--shadow-3d` / `--shadow-press*` (the first is a
- * colour, not a shadow; the press family composes it — none belongs in the
- * `--shadow-*` utility namespace). */
+ * Deliberately NOT registered: `--shadow-3d` / `--shadow-press*` (the first
+ * is a colour, not a shadow; the press family composes it — none belongs in
+ * the `--shadow-*` utility namespace). `--color-bg` / `--color-border` /
+ * `--color-overlay` stay registered here for the legacy utilities, but their
+ * one definition is the v4 京都和紙 token in `v4-tokens.css`. */
 @theme inline {
   --color-primary: var(--color-primary);
   --color-ground: var(--color-ground);
   --color-ground-ink: var(--color-ground-ink);
-  --color-nook-yellow: var(--color-nook-yellow);
-  --color-nook-teal: var(--color-nook-teal);
-  --color-nook-pink: var(--color-nook-pink);
-  --color-nook-ink: var(--color-nook-ink);
   --color-primary-hover: var(--color-primary-hover);
   --color-primary-active: var(--color-primary-active);
   --color-primary-soft: var(--color-primary-soft);
@@ -208,18 +135,6 @@
   --color-map-pin-green: var(--color-map-pin-green);
   --color-map-pin-orange: var(--color-map-pin-orange);
   --color-map-pin-brand: var(--color-map-pin-brand);
-  --color-gold: var(--color-gold);
-  --color-gold-soft: var(--color-gold-soft);
-  --color-gold-fg: var(--color-gold-fg);
-  --color-gold-ink: var(--color-gold-ink);
-  --color-gold-deep: var(--color-gold-deep);
-  --color-switch-off: var(--color-switch-off);
-  --color-switch-off-border: var(--color-switch-off-border);
-  --color-switch-on: var(--color-switch-on);
-  --color-switch-handle: var(--color-switch-handle);
-  --color-success-deep: var(--color-success-deep);
-  --color-menu: var(--color-menu);
-  --color-menu-marker: var(--color-menu-marker);
   --font-display: var(--app-font-display);
   --font-body: var(--app-font-body);
 }
@@ -231,18 +146,11 @@
 body {
   margin: 0;
   min-width: 320px;
-  /* Two overflowing top glows over the page floor, mirroring the design-sync
-   * chat body — the same authoring shape the retired landing used. The tints
-   * stay in the brand family: a soft leaf green that echoes the ground and a
-   * warm cream-gold, never the cold blue/pink of the first pass. The glows
-   * do not repeat: the canvas is taller than a short page's root box, and a
-   * tiled glow would draw its top edge again below the content. */
-  background:
-    radial-gradient(60% 38% at 84% -6%, #e0edd6 0%, rgb(224 237 214 / 0%) 60%) no-repeat,
-    radial-gradient(50% 34% at 10% -2%, #f7ecd2 0%, rgb(247 236 210 / 0%) 58%) no-repeat,
-    var(--color-bg);
-  color: var(--color-fg);
-  font-family: var(--app-font-body);
+  /* Flat 京都和紙 floor, no glows: the Kyoto washi ground is the stage, and
+   * every surface reads its paper and ink from the v4 tokens. */
+  background: var(--color-bg);
+  color: var(--color-text);
+  font-family: var(--font-body);
 }
 
 /* Element defaults live in `@layer base` so a page's own Tailwind utilities can
@@ -301,6 +209,8 @@ button, input, select, textarea, [role="button"] {
   h1 {
     margin: 0;
     color: var(--color-fg);
+    /* Page H1s set in the Kyoto Mincho display face (owner-locked Ryugi). */
+    font-family: var(--font-display);
     font-size: 3.25rem;
     font-weight: 800;
     letter-spacing: 0;
@@ -480,7 +390,6 @@ button, input, select, textarea, [role="button"] {
 /* Night theme — semantic token overrides applied via <html data-theme="night">. */
 [data-theme="night"] {
   color-scheme: dark;
-  --color-bg: #201a12;
   --color-fg: #f3ece0;
   /* Night reads light-on-dark, so the strongest tone is the body tone: it already
    * carries 11.645:1 on night's `--color-muted` (#362c1e) and needs no lift. The
@@ -489,14 +398,7 @@ button, input, select, textarea, [role="button"] {
   --color-card: #2b2318;
   --color-muted: #362c1e;
   --color-muted-fg: #cbbfa8;
-  /* Night line stack. By day the composer pill is findable without its border:
-   * its drop shadow (--shadow-3d #bdaea0 on the #f0e8d8 floor) carries 1.77:1
-   * of halo. At night that same shadow (#120d07 on #201a12) carries 1.12:1 —
-   * the halo is gone, so the border becomes the ONLY boundary of an operable
-   * surface and 1.4.11's 3:1 applies to it in full. Measured against the night
-   * paper #2e2415: soft 3.03:1, loud 4.31:1 — the soft line stays the quieter
-   * of the two, as by day, but no longer below the operable floor. */
-  --color-border: #968763;
+  /* Night soft line, 3.03:1 on the night paper #2e2415. */
   --color-border-soft: #7d6d52;
   --color-paper: #2e2415;
   --color-primary-fg: #10201d;
@@ -505,8 +407,6 @@ button, input, select, textarea, [role="button"] {
   --color-explore-fg: #7fdcd2;
   --color-walk-bg: #1c3320;
   --color-walk-fg: #a8d5ab;
-  --color-gold-soft: #3a3117;
-  --color-gold-fg: #f0d98a;
   /* Press shadow follows via var(--shadow-3d) in :root. */
   --shadow-3d: #120d07;
   /* At night the green ground darkens to deep pine; the on-ground ink flips to
@@ -514,21 +414,8 @@ button, input, select, textarea, [role="button"] {
   --color-ground: #1f3d2b;
   --color-ground-ink: #f2e6cf;
   --leaf-tile-image: url("/images/leaf-tile-night.png");
-  /* An OFF switch track is a surface, so it follows the palette; its line
-   * reuses the night soft-line value (3.03:1 on the night paper), which is the
-   * 1.4.11 floor for the boundary of an operable control. The ON ground, the
-   * knob and the yellow menu are brand parts and stay put. */
-  --color-switch-off: #4c4132;
-  --color-switch-off-border: #7d6d52;
-  --shadow-switch-off: inset 0 2px 4px rgb(0 0 0 / 35%);
 }
 
-[data-theme="night"] body {
-  background:
-    radial-gradient(60% 38% at 84% -6%, #2a3350 0%, rgb(42 51 80 / 0%) 60%),
-    radial-gradient(50% 34% at 10% -2%, #3c2536 0%, rgb(60 37 54 / 0%) 58%),
-    var(--color-bg);
-}
 /* Tailwind v4 custom variant for the night theme (`<html data-theme="night">`),
  * so page code writes `night:bg-…` utilities instead of hand-rolled selectors. */
 @custom-variant night ([data-theme="night"] &);
@@ -544,27 +431,6 @@ button, input, select, textarea, [role="button"] {
   .app-splash {
     animation-duration: 1ms;
   }
-  /* Shared settings controls still convey state without motion. */
-  .animal-switch,
-  .animal-switch-thumb {
-    transition: none;
-  }
-  .animal-select-content {
-    animation: none;
-  }
-}
-
-/* Doorway search box: the package input's inks miss AA on its own cream field
- * (#fffbe7) — the hardcoded base #8a7b66 reads 3.95:1 and the placeholder var
- * (--animal-text-color-disabled, #c4b89e) 1.9:1. The var remap follows the
- * settings.css pattern; the base color is not var-driven in the package, so it
- * is restated here. The doorway is the input's only consumer (2026-08-30):
- * typed text --color-fg 6.0:1, placeholder --color-muted-fg 5.6:1. */
-.animal-input-wrapper {
-  --animal-text-color-disabled: var(--color-muted-fg);
-}
-.animal-input-control {
-  color: var(--color-fg);
 }
 
 /* WCAG 2.4.1 Bypass Blocks: skip link is visually hidden until keyboard focus
@@ -591,16 +457,6 @@ button, input, select, textarea, [role="button"] {
   height: auto;
   padding: 12px 20px;
   clip-path: none;
-}
-
-/* Design spec `cardPop`: a card lands slightly under size and settles. ONE
- * definition for every card family — `.anime-card`, `.route-card`,
- * `.shiori-card` and `.chat-card` all enter on it. Each family keeps its own
- * `animation` shorthand (their fill modes differ) and its own
- * `prefers-reduced-motion` switch-off; only the frames are shared. */
-@keyframes card-pop {
-  from { opacity: 0; transform: translateY(10px) scale(0.985); }
-  to { opacity: 1; transform: none; }
 }
 
 /* Home hero fox: one authored entrance, then still (emil: rare, first-time

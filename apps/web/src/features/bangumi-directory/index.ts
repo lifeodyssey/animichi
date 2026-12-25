@@ -16,8 +16,6 @@ export { HueAccent, hueStyle } from "./HueAccent";
 export { directoryCopyFor, minutesText } from "./copy";
 export { filterCatalogEntries, entryMatchesQuery, normalizeQuery } from "./lib/filter";
 export { togglePointSelection, selectionIsFull, pruneSelection } from "./lib/selection";
-export { virtualWindowFor, windowRowCount } from "./lib/virtual-rows";
-export type { VirtualWindow } from "./lib/virtual-rows";
 export { foldLegSegments, legsByArrivalStop, projectTimetable, routeBangumiTitles } from "./lib/timetable";
 export { handoffSearchOf } from "./lib/handoff";
 export type { ChatHandoffSearch } from "./lib/handoff";
@@ -25,14 +23,7 @@ export { projectCatalogEntries, projectCatalogEntry, projectDirectoryRow, projec
 export type { HueDerivation } from "./lib/projection";
 export { bangumiAlternates, bangumiHead, bangumiTitle, buildBangumiJsonLd, buildBreadcrumb, buildSceneImages, catalogHead, catalogTitle } from "./lib/seo";
 export type { BangumiHead, BangumiHeadMeta, HreflangLink } from "./lib/seo";
-export { useVirtualRows } from "./use-virtual-rows";
-export type { VirtualRowsBinding } from "./use-virtual-rows";
-export {
-  MAX_ITINERARY_POINTS,
-  POINT_LIST_VIRTUALIZATION_THRESHOLD,
-  VIRTUAL_OVERSCAN_ROWS,
-  VIRTUAL_ROW_HEIGHT_PX,
-} from "./lib/constants";
+export { MAX_ITINERARY_POINTS } from "./lib/constants";
 export type {
   BangumiCatalogEntry,
   DirectoryCopy,

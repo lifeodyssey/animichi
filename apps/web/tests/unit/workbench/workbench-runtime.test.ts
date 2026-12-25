@@ -111,7 +111,7 @@ describe("the lazy proxy retries and cancels honestly", () => {
 
   it("retries the chunk load after a failure instead of memoizing the broken slot", async () => {
     vi.doMock("../../../src/platform/map-surface/maplibre", () => { throw new Error("chunk offline"); });
-    vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyle: () => ({}) }));
+    vi.doMock("../../../src/lib/map/map-style", () => ({ createMapStyleInput: () => ({}) }));
     vi.resetModules();
     const runtime = await import("../../../src/components/workbench/workbench-runtime");
     const ports = runtime.createBrowserWorkbenchPorts();

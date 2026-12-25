@@ -16,37 +16,34 @@ async function draftReady(page: Parameters<typeof sendWorkbenchMessage>[0], visi
   await visitor.stubTurnAnswers([UJI_DRAFT]);
   await visitor.enterWorkbench();
   await sendWorkbenchMessage(page, "ユーフォ");
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
 }
 
 test("tapping a draft stop marks it current in the map pane's accessible list", async ({ page, workbenchVisitor }) => {
   await draftReady(page, workbenchVisitor);
-  const draft = page.getByRole("tabpanel", { name: "下書き" });
+  const draft = page.locator("#workbench-pane-draft");
   const anchor = draft.getByRole("button", { name: /宇治橋/u }).first();
-  await expect(page.getByRole("tabpanel", { name: "地図" }).locator("[aria-current='location']")).toHaveCount(0);
+  await expect(page.locator("#workbench-pane-map").locator("[aria-current='location']")).toHaveCount(0);
   await anchor.click();
   await expect(anchor).toHaveAttribute("aria-pressed", "true");
-  const mapPane = page.getByRole("tabpanel", { name: "地図" });
+  const mapPane = page.locator("#workbench-pane-map");
   await expect(mapPane.locator("[aria-current='location']")).toHaveCount(1);
   await expect(mapPane.locator("[aria-current='location']")).toContainText("宇治橋");
 });
 
 test("tapping a stop in the map list presses the draft row of the same stop", async ({ page, workbenchVisitor }) => {
   await draftReady(page, workbenchVisitor);
-  const mapPane = page.getByRole("tabpanel", { name: "地図" });
-  /* Keyboard activation: at this viewport the collapsed MapLibre attribution
-   * control overlays the first row's center pixel, so the operability proof
-   * is focus+Enter — the same activation path a keyboard visitor takes. */
+  const mapPane = page.locator("#workbench-pane-map");
   const row = mapPane.getByRole("button", { name: /宇治橋/u }).first();
   await row.focus();
   await row.press("Enter");
-  const draft = page.getByRole("tabpanel", { name: "下書き" });
+  const draft = page.locator("#workbench-pane-draft");
   await expect(draft.getByRole("button", { name: /宇治橋/u }).first()).toHaveAttribute("aria-pressed", "true");
 });
 
 test("selection survives a follow-up turn instead of being reset by the stream", async ({ page, workbenchVisitor }) => {
   await draftReady(page, workbenchVisitor);
-  await page.getByRole("tabpanel", { name: "下書き" }).getByRole("button", { name: /宇治橋/u }).first().click();
+  await page.locator("#workbench-pane-draft").getByRole("button", { name: /宇治橋/u }).first().click();
   await sendWorkbenchMessage(page, "もう少しゆっくりにして");
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByRole("button", { name: /宇治橋/u }).first()).toHaveAttribute("aria-pressed", "true");
+  await expect(page.locator("#workbench-pane-draft").getByRole("button", { name: /宇治橋/u }).first()).toHaveAttribute("aria-pressed", "true");
 });

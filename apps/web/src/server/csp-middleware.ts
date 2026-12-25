@@ -26,7 +26,7 @@ import {
 export const cspMiddleware = createMiddleware({ type: "request" }).server(async ({ next }) => {
   const nonce = mintNonce();
   const result = await next({ context: { [CSP_NONCE_CONTEXT_KEY]: nonce } });
-  result.response.headers.set("Content-Security-Policy", contentSecurityPolicy(nonce, configuredOrigins()));
+  result.response.headers.set("Content-Security-Policy", contentSecurityPolicy(nonce, configuredOrigins(), __ANIMICHI_DEV_MOCK__));
   return result;
 });
 

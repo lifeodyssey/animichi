@@ -1,12 +1,16 @@
 /**
  * @vitest-environment jsdom
  *
- * SUT: `ChatWorkbench` — the pure-props 3-pane composition. Behavioral
- * contracts: both pane surfaces render (progressive desktop grid + the
- * mobile single-pane arm), accessible pane landmarks exist, the ui-sdk tab
- * switcher swaps the mobile pane by keyboard and pointer, the selected
- * Point syncs across draft and map, and every verb leaves through
- * callbacks.
+ * SUT: `ChatWorkbench` — the Progressive Option 1 AI Workbench.
+ * Behavioral contracts:
+ * - Act 1 (empty): quiet centered launchpad with starter rows, zero draft/map
+ *   boxes, zero stacked text tab strip;
+ * - Act 2 (populated): borderless conversation + hairline curated draft +
+ *   right live map + floating pure-white gallery postcard (dismissible &
+ *   re-opened on stop click);
+ * - Cross-pane selection sync across draft and map;
+ * - Below 1024px: single live map mounts ONLY when map drawer opens (never
+ *   two simultaneous MapSurfacePort instances).
  */
 
 import { cleanup, render, screen } from "@testing-library/react";
@@ -16,14 +20,16 @@ import { ChatWorkbench, type ChatWorkbenchProps } from "../../../src/components/
 import { workbenchCopyFor } from "../../../src/components/workbench/workbench-copy";
 import { sessionViewOf, UJI_BRIDGE, BYODOIN } from "../../../src/features/pilgrimage-stage/stories-fixtures";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  window.innerWidth = 1024;
+});
 
 function firstElement(nodes: HTMLElement[]): HTMLElement {
   const first = nodes[0];
   if (first === undefined) throw new Error("expected at least one element");
   return first;
 }
-
 
 function propsOf(overrides?: Partial<ChatWorkbenchProps>): ChatWorkbenchProps {
   return {
@@ -40,56 +46,64 @@ function propsOf(overrides?: Partial<ChatWorkbenchProps>): ChatWorkbenchProps {
   };
 }
 
-describe("pane landmarks and progressive surfaces", () => {
-  it("renders exactly one landmark per pane — never duplicated across responsive arms", () => {
-    render(<ChatWorkbench {...propsOf()} />);
-    for (const pane of ["conversation", "draft", "map"]) {
-      expect(document.getElementById(`workbench-pane-${pane}`)).not.toBeNull();
-    }
-    expect(document.querySelectorAll("[id^='workbench-pane-']").length).toBe(3);
+describe("Progressive Option 1 acts and zero stacked text tabs", () => {
+  it("renders Act 1 quiet launchpad with starter rows and zero draft/map boxes when empty", async () => {
+    const onSendMessage = vi.fn();
+    render(<ChatWorkbench {...propsOf({ view: sessionViewOf({ clusters: [], stage: "idle" }), messages: [], guidance: "guidanceIdle", onSendMessage })} />);
+    expect(document.querySelector("[data-workbench-act='launchpad']")).not.toBeNull();
+    expect(document.getElementById("workbench-pane-draft")).toBeNull();
+    expect(document.getElementById("workbench-pane-map")).toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    const starters = screen.getByRole("group", { name: "Suggested pilgrimage starters" }).querySelectorAll("button");
+    expect(starters.length).toBe(3);
+    await userEvent.click(firstElement(Array.from(starters)));
+    expect(onSendMessage).toHaveBeenCalledTimes(1);
   });
 
-  it("every pane body renders in the one responsive grid", () => {
+  it("renders Act 2 progressive canvas split with zero stacked text tab strip", () => {
     render(<ChatWorkbench {...propsOf()} />);
+    expect(document.querySelector("[data-workbench-act='canvas']")).not.toBeNull();
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(document.getElementById("workbench-pane-conversation")).not.toBeNull();
+    expect(document.getElementById("workbench-pane-draft")?.textContent ?? "").toContain("宇治橋");
+    expect(document.getElementById("workbench-pane-map")?.querySelector("[role='application']")).not.toBeNull();
+  });
+
+  it("shows the floating white-bordered postcard on Act 2, dismisses on ×, and reopens on stop selection", async () => {
+    const onSelectPoint = vi.fn();
+    render(<ChatWorkbench {...propsOf({ onSelectPoint })} />);
+    expect(document.querySelector("[data-gallery-postcard]")).not.toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Close postcard" }));
+    expect(document.querySelector("[data-gallery-postcard]")).toBeNull();
     const draft = document.getElementById("workbench-pane-draft");
-    expect(draft?.textContent ?? "").toContain("宇治橋");
-    const map = document.getElementById("workbench-pane-map");
-    expect(map?.querySelector("[role='application']")).not.toBeNull();
-    const conversation = document.getElementById("workbench-pane-conversation");
-    expect(conversation?.textContent ?? "").toContain("Start planning your pilgrimage");
+    const stopBtn = draft?.querySelector("button[aria-pressed]");
+    if (!(stopBtn instanceof HTMLElement)) throw new Error("stop button missing");
+    await userEvent.click(stopBtn);
+    expect(onSelectPoint).toHaveBeenCalled();
+    expect(document.querySelector("[data-gallery-postcard]")).not.toBeNull();
   });
+});
 
-  it("only the active pane carries the mobile-visible display arm", () => {
-    render(<ChatWorkbench {...propsOf({ activePane: "draft" })} />);
-    const draft = document.getElementById("workbench-pane-draft");
-    expect(draft?.classList.contains("max-lg:flex")).toBe(true);
-    expect(draft?.classList.contains("max-lg:hidden")).toBe(false);
-    expect(draft?.textContent ?? "").toContain("宇治橋");
-    const conversation = document.getElementById("workbench-pane-conversation");
-    expect(conversation?.classList.contains("max-lg:hidden")).toBe(true);
-  });
-
-  it("the pane switcher lists the three panes as a keyboard-reachable tablist", () => {
+describe("responsive single-instance map drawer below 1024px", () => {
+  it("below 1024px mounts zero live map until the map drawer opens, then closes on button click", async () => {
+    window.innerWidth = 768;
     render(<ChatWorkbench {...propsOf()} />);
-    const tabs = screen.getAllByRole("tab");
-    expect(tabs.map((tab) => tab.textContent)).toEqual(["Chat", "Draft", "Map"]);
-    expect(screen.getByRole("tablist", { name: "Workbench panes" })).toBeTruthy();
+    expect(document.getElementById("workbench-pane-map")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "View map" }));
+    expect(screen.getByRole("dialog", { name: "Pilgrimage map" })).toBeTruthy();
+    expect(document.querySelectorAll("#workbench-pane-map").length).toBe(1);
+    await userEvent.click(screen.getByRole("button", { name: "Close map" }));
+    expect(screen.queryByRole("dialog", { name: "Pilgrimage map" })).toBeNull();
   });
 
-  it("selecting the Draft tab forwards the pane change upward", async () => {
-    const onPaneChange = vi.fn();
-    render(<ChatWorkbench {...propsOf({ onPaneChange })} />);
-    await userEvent.click(firstElement(screen.getAllByRole("tab", { name: "Draft" })));
-    expect(onPaneChange).toHaveBeenCalledWith("draft", expect.anything());
-  });
-
-  it("arrow keys move across the pane switcher (full keyboard path)", async () => {
-    const onPaneChange = vi.fn();
-    render(<ChatWorkbench {...propsOf({ onPaneChange })} />);
-    const chatTab = firstElement(screen.getAllByRole("tab", { name: "Chat" }));
-    chatTab.focus();
-    await userEvent.keyboard("{ArrowRight}");
-    expect(onPaneChange).toHaveBeenCalledWith("draft", expect.anything());
+  it("below 768px renders inline compact map preview and Escape closes the opened map sheet", async () => {
+    window.innerWidth = 375;
+    render(<ChatWorkbench {...propsOf()} />);
+    expect(document.getElementById("workbench-pane-map")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Tap to open map/u }));
+    expect(screen.getByRole("dialog", { name: "Pilgrimage map" })).toBeTruthy();
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "Pilgrimage map" })).toBeNull();
   });
 });
 
@@ -104,7 +118,7 @@ describe("cross-pane selection sync", () => {
 
   it("clicking a Point in the map list forwards onSelectPoint", async () => {
     const onSelectPoint = vi.fn();
-    render(<ChatWorkbench {...propsOf({ onSelectPoint, activePane: "map" })} />);
+    render(<ChatWorkbench {...propsOf({ onSelectPoint })} />);
     const map = document.getElementById("workbench-pane-map");
     const candidate = map?.querySelector(`[data-point-id='${BYODOIN.id}'] button`) ?? map?.querySelectorAll("button")[0];
     if (!(candidate instanceof HTMLElement)) throw new Error("no clickable point in the map pane");
@@ -115,6 +129,13 @@ describe("cross-pane selection sync", () => {
   it("a hoisted mapSlot replaces the default canvas", () => {
     render(<ChatWorkbench {...propsOf({ mapSlot: <div data-hoisted="">hoisted</div> })} />);
     expect(document.querySelectorAll("[data-hoisted]").length).toBe(1);
+  });
+
+  it("an unknown selected point falls back to the first stop's postcard", () => {
+    const firstAnchor = sessionViewOf().clusters[0]?.anchorPoint;
+    if (firstAnchor === undefined) throw new Error("fixture has no first stop");
+    render(<ChatWorkbench {...propsOf({ selectedPointId: "not-in-draft" })} />);
+    expect(document.querySelector("[data-gallery-postcard]")?.textContent ?? "").toContain(firstAnchor.name);
   });
 });
 

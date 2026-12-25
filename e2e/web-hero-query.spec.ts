@@ -44,7 +44,7 @@ test("a typed /chat query auto-sends with reserved characters intact", { tag: "@
   expect(new URL(page.url()).searchParams.get("q")).toBeNull();
   expect(new URL(page.url()).searchParams.get("session")).toMatch(/^[0-9a-f-]{36}$/u);
   expect(JSON.stringify(bodies[0])).toContain(QUERY);
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
 });
 
 test("a plain /chat entry does not invent an auto-send query", { tag: "@browser" }, async ({ page, workbenchVisitor }) => {

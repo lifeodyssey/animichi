@@ -26,6 +26,20 @@ describe("BangumiCatalogPage — the composed catalog", () => {
     expect(await screen.findByText("Euphonium")).toBeTruthy();
   });
 
+  it("the ja catalog renders no Simplified-Chinese subtitle (zero zh-CN leak)", async () => {
+    server.use(popularHandler);
+    renderHome(<Pinned locale="ja"><BangumiCatalogPage hueFor={bangumiHueFor} /></Pinned>);
+    await screen.findByText("Your Name");
+    expect(screen.queryByText("你的名字")).toBeNull();
+    expect(screen.queryByText("吹响吧！上低音号")).toBeNull();
+  });
+
+  it("the zh catalog keeps the title_cn subtitle beneath the Japanese title", async () => {
+    server.use(popularHandler);
+    renderHome(<Pinned locale="zh"><BangumiCatalogPage hueFor={bangumiHueFor} /></Pinned>);
+    expect(await screen.findByText("你的名字")).toBeTruthy();
+  });
+
   it("the visitor's filter narrows the rendered list without a new read", async () => {
     server.use(popularHandler);
     renderHome(<Pinned locale="ja"><BangumiCatalogPage hueFor={bangumiHueFor} /></Pinned>);
@@ -143,9 +157,10 @@ describe("BangumiDetailPage — scroll memory across unmount and remount", () =>
       await waitFor(() => { expect(screen.queryByText("Shrine 40")).toBeTruthy(); });
       first.view.unmount();
       renderHome(<Pinned locale="ja"><BangumiDetailPage bangumiId="123" hueFor={bangumiHueFor} /></Pinned>);
-      await waitFor(() => { expect(screen.queryByText("Shrine 40")).toBeTruthy(); });
-      // the restored mount never paints the cold-start top row
-      expect(screen.queryByText("Shrine 0")).toBeNull();
+      await screen.findByText("Shrine 0");
+      // the remounted gallery restores the scroll offset the visitor left at
+      const restored = document.querySelector('[data-testid="point-directory-scroll"]');
+      expect((restored as HTMLElement | null)?.scrollTop).toBe(56 * 40);
     } finally {
       delete (HTMLDivElement.prototype as { clientHeight?: number }).clientHeight;
     }

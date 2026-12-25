@@ -5,26 +5,13 @@
  */
 
 /**
- * Cross-feature runtime edges that predate this gate. Every entry is one
- * "shared map primitive" hop: chat maps reuse `bubble-map` geometry/controller
- * (#842 documented exception), and bubble-map mounts the shared
- * `maplibre-adapter`. The shared map style itself completed the #842
- * `src/lib/map/` extract in FE-T0 (the retired map-spike demo was its only
- * other consumer), which is why no map-style edge appears here anymore.
- * Paths are src-relative, extensionless. There is no
- * feature→UI list: shared UI primitives are themselves feature-owned — the
- * turnstile gate stays inside chat, and the magic-link login wall moved to the
- * independent `features/auth/ui` boundary (SHARED_UI_FEATURE) that any feature
- * may import, so no reverse edge needs an exemption.
+ * Cross-feature runtime edges that predate this gate. FE-T4 retired the whole
+ * #842 shared-map family (the legacy chat maps and `bubble-map` left with the
+ * 3rd-gen surface; the v4 `PointMapCanvas` mounts the shared maplibre adapter
+ * through `platform/`, inside the layering), so the list is empty — kept as
+ * the named seam because the whole-tree gate reads it.
  */
-export const MAP_PRIMITIVE_EDGES: readonly string[] = [
-  "features/chat/components/RouteTrailMap.tsx -> features/bubble-map/bubble-geometry",
-  "features/chat/components/RouteTrailMap.tsx -> features/bubble-map/bubble-map-controller",
-  "features/chat/components/SearchMap.tsx -> features/bubble-map/bubble-geometry",
-  "features/chat/components/SearchMap.tsx -> features/bubble-map/bubble-map-controller",
-  "features/chat/components/SearchResult.tsx -> features/bubble-map/bubble-map-controller",
-  "features/bubble-map/bubble-map-controller.ts -> features/maplibre/maplibre-adapter",
-];
+export const MAP_PRIMITIVE_EDGES: readonly string[] = [];
 
 /**
  * The independent auth feature's public UI boundary (`features/auth/ui`).
@@ -51,7 +38,6 @@ export const STORAGE_ADAPTERS: readonly string[] = [
   "lib/auth/save-failure-notice.ts",
   "lib/auth/dev-mock-auth-storage.ts",
   "lib/dev-mock-session-storage.ts",
-  "features/chat/lib/draft-storage.ts",
   "features/chat/save/deferred-save.ts",
   "features/config/lib/theme-storage.ts",
   "lib/i18n/locale-storage.ts",
@@ -59,5 +45,6 @@ export const STORAGE_ADAPTERS: readonly string[] = [
   "lib/draft-lanes/draft-lane-storage.ts",
   "lib/turnstile/pass-warrant.ts",
   "lib/walk/walk-snapshot-storage.ts",
+  "lib/welcome-storage.ts",
   "components/theme-bootstrap.ts",
 ];

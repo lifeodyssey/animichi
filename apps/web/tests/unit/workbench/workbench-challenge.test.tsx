@@ -17,7 +17,7 @@ import { clearTurnstileToken, currentTurnstileToken, rememberTurnstileToken } fr
 import { RUNTIME_CONFIG_GLOBAL_KEY } from "../../../src/lib/runtime-config/provider";
 import { DEFAULT_RUNTIME_CONFIG } from "../../../src/lib/runtime-config/runtime-config";
 import { WorkbenchChallenge } from "../../../src/components/workbench/WorkbenchChallenge";
-import { installTurnstileSdk } from "../chat/turnstile-sdk-fixture";
+import { installTurnstileSdk } from "../turnstile/turnstile-sdk-fixture";
 
 const SITE_KEY = "0x4AAAAAAAsitekey24chars";
 const SIGNED_OUT = { status: "signed_out" } as const;

@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createHeadlessMapSurfaceAdapter } from "../../../src/platform/map-surface/headless";
 import { createMapLibreSurfaceAdapter } from "../../../src/platform/map-surface/maplibre";
 import { TEST_STYLE } from "./fixtures-style";
-import { fakeMapState, resetFakeMaps } from "./_fake-maplibre";
+import { fakeMapState, resetFakeMaps, type FakeMapRecord } from "./_fake-maplibre";
 import { defineMapSurfaceContract } from "./map-surface-contract";
 
 vi.mock("maplibre-gl", async () => (await import("./_fake-maplibre")).maplibreModule);
@@ -53,6 +53,24 @@ describe("maplibre map surface adapter details", () => {
 
 });
 
+const PAIR = [
+  { id: "a", name: "A", bangumi_id: "b", screenshot_url: "", latitude: 35, longitude: 135 },
+  { id: "b", name: "B", bangumi_id: "b", screenshot_url: "", latitude: 35.01, longitude: 135.01 },
+];
+const UJI_TEAL = "rgb(11, 95, 90)";
+
+function lineColorOf(map: FakeMapRecord | undefined): unknown {
+  const layer = map?.layers.get("itineraryLine");
+  return layer?.paint?.["line-color"];
+}
+
+async function mountedReadyAdapter() {
+  const adapter = createMapLibreSurfaceAdapter({ style: TEST_STYLE });
+  await adapter.mount(document.createElement("div"));
+  await vi.waitFor(() => { expect(adapter.status()).toBe("ready"); });
+  return adapter;
+}
+
 describe("maplibre incremental sync", () => {
   it("updates the existing itinerary source and layer on a later sync", async () => {
     const adapter = createMapLibreSurfaceAdapter({ style: TEST_STYLE });
@@ -69,6 +87,30 @@ describe("maplibre incremental sync", () => {
     expect(map?.sources.get("itinerary")?.data).toMatchObject({
       features: [{ geometry: { coordinates: [[135, 35], [135.01, 35.01]] } }],
     });
+  });
+
+  it("paints the leg line with the host-resolved route color on the first sync", async () => {
+    const adapter = await mountedReadyAdapter();
+    adapter.syncPoints(PAIR, "labels", undefined, UJI_TEAL);
+    expect(lineColorOf(fakeMapState.instances[0])).toBe(UJI_TEAL);
+  });
+
+  it("keeps the inari red fallback and repaints in place when the accent arrives on a later sync", async () => {
+    const adapter = await mountedReadyAdapter();
+    adapter.syncPoints(PAIR, "labels");
+    const map = fakeMapState.instances[0];
+    expect(lineColorOf(map)).toBe("#BA2C25");
+    adapter.syncPoints(PAIR, "labels", undefined, UJI_TEAL);
+    expect(map?.addedLayers).toHaveLength(1);
+    expect(map?.paintCalls).toEqual([{ layer: "itineraryLine", property: "line-color", value: UJI_TEAL }]);
+  });
+
+  it("carries the route color through a sync queued before the map loads", async () => {
+    const adapter = createMapLibreSurfaceAdapter({ style: TEST_STYLE });
+    adapter.syncPoints(PAIR, "labels", undefined, UJI_TEAL);
+    await adapter.mount(document.createElement("div"));
+    await vi.waitFor(() => { expect(adapter.status()).toBe("ready"); });
+    expect(lineColorOf(fakeMapState.instances[0])).toBe(UJI_TEAL);
   });
 
 });

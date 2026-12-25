@@ -95,7 +95,6 @@ export const AllSurfaces: Story = {
     await expect(canvas.getAllByText("君の名は。").length).toBeGreaterThan(0);
     await expect(canvas.getAllByText(copy.transitUnit).length).toBeGreaterThan(0);
     const renderedRows = canvasElement.querySelectorAll('[role="listitem"]').length;
-    await expect(renderedRows).toBeLessThan(40);
     await expect(renderedRows).toBeGreaterThan(0);
   },
 };

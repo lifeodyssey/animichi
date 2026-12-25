@@ -53,7 +53,9 @@ describe("the mounted /routes page inside the real route tree", () => {
   it("renders the persistent shell chrome around the saved-route library", async () => {
     mockStatus = "authenticated";
     await mountAtRoutes();
-    expect(await screen.findByText("Suga Shrine loop")).toBeTruthy();
+    /* The library inside the one main landmark — the sidebar's 進行中のしおり
+     * list resumes the same route, so the row is read where the page owns it. */
+    expect(await within(screen.getByRole("main")).findByText("Suga Shrine loop")).toBeTruthy();
     expect(screen.getAllByRole("button", { name: shell.settingsOpen }).length).toBeGreaterThan(0);
     const navLinks = screen.getAllByRole("link", { name: shell.navRoutes });
     expect(navLinks.every((link) => link.getAttribute("aria-current") === "page")).toBe(true);
@@ -76,7 +78,7 @@ describe("the mounted /routes page inside the real route tree", () => {
      * library while the chrome around it switched. */
     mockStatus = "authenticated";
     const router = await mountAtRoutes();
-    await screen.findByText("Suga Shrine loop");
+    await within(screen.getByRole("main")).findByText("Suga Shrine loop");
     const zhCopy = copyRecord("zh");
     const zhShell = shellCopyRecord("zh");
     const trigger = screen.getAllByRole("button", { name: shell.settingsOpen })[0];
@@ -94,7 +96,9 @@ describe("the mounted /routes page inside the real route tree", () => {
     await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
     expect((await screen.findAllByRole("link", { name: zhShell.navRoutes })).length).toBeGreaterThan(0);
     expect(await screen.findByRole("heading", { name: zhCopy.routesTitle })).toBeTruthy();
-    expect((await screen.findAllByText(zhCopy.openTimetable)).length).toBeGreaterThan(0);
+    /* The journal cards speak the switched language too: the zh status tag
+     * replaces the ja one on the same surface. */
+    expect((await screen.findAllByText(zhCopy.stageSaved)).length).toBeGreaterThan(0);
   });
 });
 

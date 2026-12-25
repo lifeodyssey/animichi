@@ -2,6 +2,8 @@ import { setupWorker } from "msw/browser";
 import type { StartOptions } from "msw/browser";
 import { applyMockAuthQuery } from "./auth-source";
 import { createMockHandlers } from "./handlers";
+import { setDevFieldPhotoSeed } from "../components/field-walk/dev-field-photo-seed";
+import { MOCK_FIELD_PHOTO_URLS } from "./data";
 
 export interface DevMockFlags {
   readonly dev: boolean;
@@ -30,6 +32,10 @@ function defaultFlags(): DevMockFlags {
 async function startBrowserWorker(): Promise<DevMockHandle> {
   if (typeof window === "undefined") return { stop: () => undefined };
   applyMockAuthQuery(window.location.search);
+  /* The walk compare and the Act 2 postcard read this seed only in dev-mock
+   * mode — registered here, before hydration, so production builds carry no
+   * reference to the mock dataset at all. */
+  setDevFieldPhotoSeed(MOCK_FIELD_PHOTO_URLS);
   const worker = setupWorker(...createMockHandlers(window.location.origin));
   await worker.start(WORKER_START_OPTIONS);
   return { stop: () => { worker.stop(); } };

@@ -12,9 +12,9 @@ function rowTitle(row: PopularBangumi, locale: Locale): string {
 function RankItem({ row, locale, home }: { readonly row: PopularBangumi; readonly locale: Locale; readonly home: Dict["home"] }) {
   return (
     <li>
-      <Link className="flex items-baseline gap-3 rounded-xl px-3 py-2 hover:bg-muted" to="/anime/$bangumiId" params={{ bangumiId: row.bangumi_id }}>
-        <span className="font-bold text-fg">{rowTitle(row, locale)}</span>
-        <span className="ml-auto text-sm text-muted-fg">{row.points_count} {home.popular_spots}</span>
+      <Link className="ui-tap v4-focus-ring flex min-h-11 items-center gap-3 rounded-xl px-3 text-body hover:bg-surface-subtle active:bg-surface-subtle" to="/anime/$bangumiId" params={{ bangumiId: row.bangumi_id }}>
+        <span className="min-w-0 truncate font-semibold text-ink">{rowTitle(row, locale)}</span>
+        <span className="ml-auto shrink-0 text-caption tabular-nums text-ink-secondary">{row.points_count} {home.popular_spots}</span>
       </Link>
     </li>
   );
@@ -30,7 +30,7 @@ function RankList({ rows, home }: { readonly rows: readonly PopularBangumi[]; re
 }
 
 function RankingHeading({ home }: { readonly home: Dict["home"] }) {
-  return <h2 className="m-0 text-lg font-bold text-fg" id="popular-title">{home.popular_title}</h2>;
+  return <h2 className="m-0 text-lg font-bold text-ink" id="popular-title">{home.popular_title}</h2>;
 }
 
 /** No titles is not a failure: the heading and its line stand on the page's own
@@ -39,14 +39,14 @@ function EmptyRanking({ home }: { readonly home: Dict["home"] }) {
   return (
     <section aria-labelledby="popular-title" className="grid gap-2">
       <RankingHeading home={home} />
-      <p className="m-0 text-muted-fg">{home.popular_empty}</p>
+      <p className="m-0 text-ink-secondary">{home.popular_empty}</p>
     </section>
   );
 }
 
 function RankedTitles({ rows, home }: { readonly rows: readonly PopularBangumi[]; readonly home: Dict["home"] }) {
   return (
-    <section aria-labelledby="popular-title" className="grid gap-2 rounded-2xl bg-card p-4">
+    <section aria-labelledby="popular-title" className="grid gap-2 rounded-2xl bg-surface p-4">
       <RankingHeading home={home} />
       <RankList rows={rows} home={home} />
     </section>
@@ -58,7 +58,7 @@ function RankedTitles({ rows, home }: { readonly rows: readonly PopularBangumi[]
 export function PopularRanking() {
   const home = useDict().home;
   const query = usePopularRanking();
-  if (query.isPending) return <p role="status">{home.popular_title}…</p>;
+  if (query.isPending) return <p role="status" className="text-ink-secondary">{home.popular_title}…</p>;
   const rows = query.isSuccess ? query.data.bangumi : [];
   return rows.length === 0 ? <EmptyRanking home={home} /> : <RankedTitles home={home} rows={rows} />;
 }

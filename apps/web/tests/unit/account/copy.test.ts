@@ -52,7 +52,7 @@ describe("shell copy", () => {
         expect(SHELL_COPY[key as keyof typeof SHELL_COPY][locale].length).toBeGreaterThan(0);
       }
     }
-    expect(shellCopyRecord("zh").navWorkbench).toBe("工作台");
+    expect(shellCopyRecord("zh").navChat).toBe("AI 巡礼咨询");
     expect(shellCopyRecord("en").backToChat).toBe("Back to the conversation");
   });
 });

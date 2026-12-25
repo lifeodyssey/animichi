@@ -32,17 +32,49 @@ function baseProps(rows: DirectoryPointRow[], selected: readonly string[] = []) 
   };
 }
 
-describe("BangumiDetailView — virtualization above 30 rows", () => {
-  it("renders only a window of rows for a long directory, not the whole list", () => {
-    const { container } = render(<BangumiDetailView {...baseProps(rowsOf(200))} />);
-    const rendered = container.querySelectorAll('[role="listitem"]').length;
-    expect(rendered).toBeLessThan(200);
-    expect(rendered).toBeGreaterThan(0);
+describe("BangumiDetailView — the work identity header (B5)", () => {
+  it("headlines the real work title in an h1 with the region and spot counts", () => {
+    render(<BangumiDetailView {...baseProps(rowsOf(5))} workTitle="響け！ユーフォニアム" regionCount={2} />);
+    const heading = screen.getByRole("heading", { level: 1 });
+    expect(heading.textContent).toBe("響け！ユーフォニアム");
+    expect(heading.getAttribute("lang")).toBe("ja");
+    const header = heading.closest("header");
+    expect(header?.textContent).toContain("2 地域");
+    expect(header?.textContent).toContain("5 箇所");
   });
 
-  it("short directories render every row without spacers", () => {
-    const { container } = render(<BangumiDetailView {...baseProps(rowsOf(30))} />);
-    expect(container.querySelectorAll('[role="listitem"]')).toHaveLength(30);
+  it("falls back to the bare id headline when the wire omits the title", () => {
+    render(<BangumiDetailView {...baseProps(rowsOf(5))} />);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("12345");
+  });
+});
+
+describe("BangumiDetailView — the scene gallery", () => {
+  it("renders every scene card of a long directory inside the grid", () => {
+    const { container } = render(<BangumiDetailView {...baseProps(rowsOf(200))} />);
+    expect(container.querySelectorAll('[role="listitem"]')).toHaveLength(200);
+  });
+
+  it("a card carries the scene cover, the true position facts, and the circular selection indicator", () => {
+    const rows: DirectoryPointRow[] = [
+      { pointId: "p0", name: "Point 0", episode: 1, timeSeconds: 100, city: "宇治", latitude: 1, longitude: 1, screenshotUrl: "https://cdn.test/scene.jpg" },
+    ];
+    const { container } = render(<BangumiDetailView {...baseProps(rows)} />);
+    const item = container.querySelector('[role="listitem"]');
+    expect(item?.getAttribute("aria-setsize")).toBe("1");
+    expect(item?.getAttribute("aria-posinset")).toBe("1");
+    const img = item?.querySelector("img");
+    expect(img?.getAttribute("src")).toBe("https://cdn.test/scene.jpg");
+    expect(img?.getAttribute("loading")).toBe("lazy");
+  });
+
+  it("a card without a still falls back to the quiet torii tile in the work's hue wash", () => {
+    const rows: DirectoryPointRow[] = [
+      { pointId: "p0", name: "Point 0", episode: undefined, timeSeconds: undefined, city: undefined, latitude: 1, longitude: 1 },
+    ];
+    const { container } = render(<BangumiDetailView {...baseProps(rows)} />);
+    const img = container.querySelector('[role="listitem"] img');
+    expect(img?.getAttribute("src")).toBe("/brand/torii.svg");
   });
 
   it("the scroll container exists for keyboard and wheel scrolling", () => {
@@ -51,8 +83,8 @@ describe("BangumiDetailView — virtualization above 30 rows", () => {
   });
 });
 
-describe("BangumiDetailView — cross-scroll multi-select", () => {
-  it("selecting a visible row reports the id, and the bar counts the selection", () => {
+describe("BangumiDetailView — gallery multi-select", () => {
+  it("selecting a scene card reports the id", () => {
     const onSelectionChange = vi.fn();
     const { container } = render(<BangumiDetailView {...baseProps(rowsOf(200))} onSelectionChange={onSelectionChange} />);
     const firstRow = container.querySelector('[role="listitem"] button');
@@ -61,19 +93,24 @@ describe("BangumiDetailView — cross-scroll multi-select", () => {
     expect(onSelectionChange).toHaveBeenCalledWith(["p0"]);
   });
 
-  it("a selected row stays selected after the window slides away and back (scroll restoration)", () => {
+  it("a selected card keeps aria-pressed true at any scroll position", () => {
     const { container } = render(<BangumiDetailView {...baseProps(rowsOf(200), ["p0"])} />);
     const scroller = container.querySelector('[data-testid="point-directory-scroll"]');
     if (scroller === null) throw new Error("no scroll container rendered");
-    // jsdom reports a zero-height viewport, so only the overscan rows render;
-    // scrolling away past row 10 must drop "Point 0" entirely.
     fireEvent.scroll(scroller, { target: { scrollTop: 56 * 80 } });
-    expect(screen.queryByText("Point 0")).toBeNull();
     fireEvent.scroll(scroller, { target: { scrollTop: 0 } });
     const restored = screen.queryByText("Point 0");
     expect(restored).not.toBeNull();
     const button = restored?.closest("button");
     expect(button?.getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("the selection dock appears only once a scene is picked", () => {
+    render(<BangumiDetailView {...baseProps(rowsOf(5))} />);
+    expect(screen.queryByText(copy.clearSelectionLabel)).toBeNull();
+    cleanup();
+    render(<BangumiDetailView {...baseProps(rowsOf(5), ["p1"])} />);
+    expect(screen.getByText(copy.clearSelectionLabel)).toBeTruthy();
   });
 });
 
@@ -116,42 +153,5 @@ describe("BangumiDetailView — the selection bar actions", () => {
     const { dataState: _omitted, ...rest } = props;
     render(<BangumiDetailView {...rest} />);
     expect(screen.getByText("Point 0")).toBeTruthy();
-  });
-});
-
-describe("BangumiDetailView — meta facts and restoration branches", () => {
-  it("a row without episode or city renders no meta line at all", () => {
-    const bareRows: DirectoryPointRow[] = [
-      { pointId: "p0", name: "Bare", episode: undefined, timeSeconds: undefined, city: undefined, latitude: 1, longitude: 1 },
-    ];
-    render(<BangumiDetailView {...baseProps(bareRows)} />);
-    expect(screen.getByText("Bare")).toBeTruthy();
-    expect(screen.queryByText(/第\d+話/u)).toBeNull();
-  });
-
-  it("restores the initial scroll position into the scroll container", () => {
-    const rows = rowsOf(100);
-    const { container } = render(<BangumiDetailView {...baseProps(rows)} initialScrollTopPx={56 * 40} />);
-    const scroller = container.querySelector('[data-testid="point-directory-scroll"]');
-    if (scroller === null) throw new Error("no scroll container");
-    expect((scroller as HTMLElement).scrollTop).toBe(56 * 40);
-  });
-
-  it("a full selection shows the cap hint and disables unselected rows", () => {
-    const rows = rowsOf(5);
-    const full = rows.map((row) => row.pointId).concat(Array.from({ length: 45 }, (_, i) => `x${String(i)}`));
-    render(<BangumiDetailView {...baseProps(rows, full)} />);
-    expect(screen.getByText(copy.selectionFullHint)).toBeTruthy();
-    const pressed = document.querySelectorAll('button[aria-pressed="true"]');
-    const unpressed = document.querySelectorAll('button[aria-pressed="false"]');
-    // every selected row stays interactive; the unselected "x*" rows are disabled
-    for (const button of pressed) expect((button as HTMLButtonElement).disabled).toBe(false);
-    expect(unpressed.length).toBe(0);
-    const bare = rowsOf(2);
-    cleanup();
-    render(<BangumiDetailView {...baseProps(bare, Array.from({ length: 50 }, (_, i) => `x${String(i)}`))} />);
-    const blocked = document.querySelectorAll('button[aria-pressed="false"]');
-    expect(blocked.length).toBe(2);
-    for (const button of blocked) expect((button as HTMLButtonElement).disabled).toBe(true);
   });
 });

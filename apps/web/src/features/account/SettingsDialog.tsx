@@ -91,7 +91,7 @@ function LegalLinks({ copy }: Readonly<{ copy: Copy }>) {
 
 function Sections({ copy, byok, theme, language, account }: Readonly<Omit<SettingsDialogProps, "open" | "onOpenChange">>) {
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col space-y-5">
       <ThemeSection palette={theme.palette} appearance={theme.appearance} onPalette={theme.onPalette} onAppearance={theme.onAppearance} copy={copy} />
       <LanguageSection locale={language.locale} onLocale={language.onLocale} copy={copy} />
       <ByokSection {...byok} copy={copy} />
@@ -125,8 +125,8 @@ export function SettingsDialog({ open, onOpenChange, copy, backHref, backLabel, 
   const back = backHref === undefined || backLabel === undefined ? null : <BackAnchor href={backHref} label={backLabel} onBack={onBack} />;
   const banner = notice === undefined ? null : <NoticeBanner text={notice} />;
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} title={copy.settingsTitle} description={copy.settingsDescription} closeLabel={copy.closeDialog} footer={<LegalLinks copy={copy} />}>
-      <div className="flex flex-col gap-2">{banner}{back}<Sections copy={copy} {...sections} /></div>
+    <Dialog open={open} onOpenChange={onOpenChange} title={copy.settingsTitle} closeLabel={copy.closeDialog} footer={<LegalLinks copy={copy} />}>
+      <div className="flex flex-col gap-1.5">{banner}{back}<Sections copy={copy} {...sections} /></div>
     </Dialog>
   );
 }

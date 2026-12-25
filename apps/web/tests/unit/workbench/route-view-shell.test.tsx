@@ -7,12 +7,13 @@
  * serve an empty suspended hole).
  */
 
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { ChatWorkbenchRouteView } from "../../../src/components/workbench/ChatWorkbenchRouteView";
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
 import type { ItinerarySession } from "../../../src/features/itinerary-session/contract";
 import { createMemoryWorkbenchGateway } from "../../../src/platform/workbench/memory";
+import { LocaleProvider } from "../../../src/i18n/LocaleProvider";
 import { DRAFT, makeRuntime } from "../itinerary-session/fixtures";
 import type { V4RuntimePorts } from "../../../src/platform/ports";
 
@@ -37,8 +38,12 @@ describe("the SSR shell posture", () => {
     let releasePorts: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => { releasePorts = resolve; });
     const buildPorts = async (): Promise<V4RuntimePorts> => { await gate; return ports; };
+    /* `_stage` owns the single LocaleProvider in production; the test mounts
+     * the composition root directly, so it wraps one itself. */
     render(
-      <ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={buildSession} magicLink={() => Promise.resolve()} />,
+      <LocaleProvider>
+        <ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={buildSession} magicLink={() => Promise.resolve()} />
+      </LocaleProvider>,
     );
     expect(document.querySelector("[data-workbench]")).not.toBeNull();
     expect(document.querySelector("#workbench-pane-conversation")).not.toBeNull();
@@ -59,21 +64,22 @@ describe("the SSR shell posture", () => {
     let releasePorts: (() => void) | undefined;
     const gate = new Promise<void>((resolve) => { releasePorts = resolve; });
     const buildPorts = async (): Promise<V4RuntimePorts> => { await gate; return makeRuntime().ports; };
-    render(<ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={(id, ports) => createItinerarySession({ sessionId: id, ports, deviceId: "dev-1" })} magicLink={() => Promise.resolve()} />);
+    render(
+      <LocaleProvider>
+        <ChatWorkbenchRouteView search={{}} rawSearch={{}} buildPorts={buildPorts} buildSession={(id, ports) => createItinerarySession({ sessionId: id, ports, deviceId: "dev-1" })} magicLink={() => Promise.resolve()} />
+      </LocaleProvider>,
+    );
     const prelude = screen.getAllByRole("textbox", { name: "Ask the fox" })[0];
     if (prelude === undefined) throw new Error("composer missing");
     expect((prelude as HTMLTextAreaElement).disabled).toBe(true);
     /* No BusyHint: the disabled prelude announces nothing — "the fox is
      * thinking" belongs to a live turn alone. */
     expect(screen.queryByText(/キツネが考え中です|狐狸正在思考|The fox is thinking/u)).toBeNull();
-    expect(document.querySelector("[data-workbench]")).not.toBeNull();
-    /* The pane tabs are not disabled in the prelude — only the composer is —
-     * and their no-op callbacks must survive a click without erroring. */
-    for (const tab of screen.getAllByRole("tab")) fireEvent.click(tab);
+    expect(document.querySelector("[data-workbench-act='launchpad']")).not.toBeNull();
+    for (const starter of screen.getByRole("group", { name: "Suggested pilgrimage starters" }).querySelectorAll("button")) expect(starter.disabled).toBe(true);
     if (releasePorts === undefined) throw new Error("ports gate missing");
     releasePorts();
     await act(async () => { await Promise.resolve(); });
-    const live = screen.getAllByRole("textbox", { name: "Ask the fox" })[0];
-    expect((live as HTMLTextAreaElement).disabled).toBe(false);
+    expect((screen.getAllByRole("textbox", { name: "Ask the fox" })[0] as HTMLTextAreaElement).disabled).toBe(false);
   });
 });

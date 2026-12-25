@@ -21,8 +21,9 @@ describe(".hero shell", () => {
 });
 
 describe("body ground", () => {
-  it("does not tile the top glows below a short page", () => {
-    const ground = ruleDeclaration(css, "body", "background") ?? "";
-    expect(ground.match(/radial-gradient\([^)]*\)[^,]*?no-repeat/g)).toHaveLength(2);
+  it("is the flat 京都和紙 floor in the Kyoto ink and body face, with no glows", () => {
+    expect(ruleDeclaration(css, "body", "background")).toBe("var(--color-bg)");
+    expect(ruleDeclaration(css, "body", "color")).toBe("var(--color-text)");
+    expect(ruleDeclaration(css, "body", "font-family")).toBe("var(--font-body)");
   });
 });

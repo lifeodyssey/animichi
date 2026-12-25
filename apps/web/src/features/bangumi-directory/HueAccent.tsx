@@ -16,7 +16,7 @@ export type HueAccentProps = Readonly<{
 }>;
 
 export function hueStyle(hueDegrees: number): CSSProperties {
-  return { "--bangumi-hue": hueDegrees } as CSSProperties;
+  return { "--bangumi-hue": hueDegrees, "--anime-hue": hueDegrees } as CSSProperties;
 }
 
 export function HueAccent({ hueDegrees, variant = "dot", className }: HueAccentProps) {

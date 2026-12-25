@@ -1,11 +1,5 @@
 export type TokenMap = Readonly<Record<string, string>>;
 
-export interface TokenMismatch {
-  readonly actual: string;
-  readonly expected: string;
-  readonly semantic: string;
-}
-
 export interface FontFace {
   readonly family: string;
   readonly weight: number;
@@ -159,18 +153,6 @@ export function normalizeHex(value: string): string {
   const hex = value.toLowerCase();
   if (!/^#[\da-f]{3}$/u.test(hex)) return hex;
   return hex.replace(/[\da-f]/gu, "$&$&");
-}
-
-export function alignmentMismatches(
-  semanticTokens: TokenMap,
-  animalTokens: TokenMap,
-  alignment: TokenMap,
-): TokenMismatch[] {
-  return Object.entries(alignment).flatMap(([semantic, primitive]) => {
-    const actual = normalizeHex(tokenValue(semanticTokens, semantic));
-    const expected = normalizeHex(tokenValue(animalTokens, primitive));
-    return actual === expected ? [] : [{ actual, expected, semantic }];
-  });
 }
 
 function linearChannel(channel: number): number {

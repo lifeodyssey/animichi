@@ -1,19 +1,25 @@
 /**
- * `ChatWorkbench` — the `/chat` progressive 3-pane workbench. Pure props:
- * conversation, curated draft and the persistent map render side by side on
- * desktop (`>= lg`) as one progressive surface, and collapse behind a
- * ui-sdk tab switcher on narrower screens. Every verb leaves through
- * callbacks — no network, no storage, no routing. Flat Kyoto-washi: the
- * panes are separated by hairlines and quiet space, never nested card
- * boxes.
+ * `ChatWorkbench` — the Progressive Option 1 AI Workbench rebuilt 1:1 to the
+ * approved Ryugi artboards (`d-flow-1-launchpad`, `d-flow-2-canvas`,
+ * `d-option1-progressive`, `m-flow-2-chat-draft`).
  *
- * The map slot defaults to `PointMapCanvas` fed from the session view, but
- * `_stage.tsx` may hoist a single persistent canvas and pass it as
- * `mapSlot` so navigation never remounts the MapLibre surface.
+ * - Act 1 (`!hasActiveCanvas`): quiet centered `max-w-[648px]` Kyoto Washi
+ *   launchpad (コンちゃん fox + Kyoto Mincho H1 + concentric rounded composer
+ *   + single-axis `0.5px` hairline starter rows). Zero empty draft box, zero
+ *   blank map slab!
+ * - Act 2 (`hasActiveCanvas`):
+ *   - Desktop `>= 1024px`: middle `clamp(400px,38%,472px)` borderless Kyoto
+ *     Washi stream + hairline curated stop rows + right `60%` live MapLibre
+ *     canvas with floating top HUD and floating pure-white physical postcard;
+ *   - Tablet `768–1023px`: full-width borderless stream + floating `"地図を見る"`
+ *     pill opening the single live map + postcard in a right slide-over drawer;
+ *   - Mobile `320–767px`: single natural Kyoto Washi scroll with lightweight
+ *     inline map preview (tapping opens full-screen map sheet) + hairline stops
+ *     + concentric dual-state composer sitting cleanly above the `192×46px`
+ *     capsule. ZERO stacked `会話 / 下書き / 地図` text tab strip!
  */
 
-import type { ReactNode } from "react";
-import { Tabs, TabsList, TabsTab } from "@ui-sdk/react/tabs";
+import { useState, type ReactNode } from "react";
 import type { ItineraryCommand, ItinerarySessionView } from "../../features/itinerary-session/contract";
 import { ItineraryDraftList } from "../../features/pilgrimage-stage/ItineraryDraftList";
 import { PointMapCanvas } from "../../features/pilgrimage-stage/PointMapCanvas";
@@ -23,7 +29,12 @@ import { cn } from "../../lib/utils";
 import { FoxGuidance } from "./FoxGuidance";
 import type { GuidanceKey, WorkbenchCopy } from "./workbench-copy";
 import { ChatTranscript, type WorkbenchMessage } from "./ChatTranscript";
+import { InlineMapPreview } from "./InlineMapPreview";
+import { LaunchpadStage } from "./LaunchpadStage";
+import { MapOverlayDrawer } from "./MapOverlayDrawer";
+import { SpotPostcardOverlay } from "./SpotPostcardOverlay";
 import { WorkbenchComposer } from "./WorkbenchComposer";
+import { activePostcardPointOf, hasActiveCanvasOf, primaryWorkTitleOf, sceneCountOf, totalTravelOf, useIsDesktopStage } from "./workbench-stage";
 
 export type WorkbenchPane = "conversation" | "draft" | "map";
 
@@ -36,9 +47,6 @@ export type ChatWorkbenchProps = Readonly<{
   onPaneChange: (pane: WorkbenchPane, source: unknown) => void;
   selectedPointId?: string;
   busy?: boolean;
-  /* Disables the composer WITHOUT the busy hint: `busy` is a live-turn state
-   * that announces the fox is thinking, so the inert prelude — where no turn
-   * exists and none is coming — needs its own honest non-interactive state. */
   composerDisabled?: boolean;
   errorDetail?: string;
   onDismissError?: () => void;
@@ -51,157 +59,177 @@ export type ChatWorkbenchProps = Readonly<{
   mapSurface?: MapSurfacePort;
   mapStatus?: MapSurfaceStatus;
   mapSlot?: ReactNode;
+  /** Dev-mock field photos keyed by Point id; production leaves this empty
+   * and the postcard renders the single reference still. */
+  fieldPhotoUrls?: Readonly<Record<string, string>>;
   className?: string;
 }>;
 
-const PANE_IDS: Record<WorkbenchPane, string> = {
-  conversation: "workbench-pane-conversation",
-  draft: "workbench-pane-draft",
-  map: "workbench-pane-map",
-};
+/* Full-bleed live map posture: the accessible point list stays in the DOM for
+ * screen readers, keyboard focus and cross-pane selection sync, revealing as a
+ * crisp floating panel on keyboard focus without stealing resting map space. */
+const MAP_FULL_BLEED = "h-full w-full rounded-none border-0";
 
-const WORKBENCH_PANES: readonly WorkbenchPane[] = ["conversation", "draft", "map"];
-
-function paneTabLabel(copy: WorkbenchCopy, pane: WorkbenchPane): string {
-  if (pane === "conversation") return copy.conversationTab;
-  if (pane === "draft") return copy.draftTab;
-  return copy.mapTab;
+function HeaderMapButton({ copy, visible, onOpenMap }: Readonly<{ copy: WorkbenchCopy; visible: boolean; onOpenMap: () => void }>) {
+  if (!visible) return null;
+  return (
+    <button type="button" onClick={onOpenMap} className="v4-focus-ring inline-flex h-11 shrink-0 items-center rounded-full border-0 bg-transparent px-0.5 lg:hidden">
+      <span className="inline-flex h-8 items-center gap-1.5 rounded-full border border-hairline bg-surface px-3 text-caption font-semibold text-ink shadow-bar hover:bg-surface-subtle">
+        <span aria-hidden="true">◎</span><span>{copy.openMapButton}</span>
+      </span>
+    </button>
+  );
 }
 
-function transcriptPropsOf(props: ChatWorkbenchProps, busy: boolean) {
+function HeaderRight({ props, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onOpenMap: () => void }>) {
+  return <div className="flex shrink-0 items-center gap-2"><HeaderMapButton copy={props.copy} visible={props.view.clusters.length > 0} onOpenMap={onOpenMap} /></div>;
+}
+
+function ColumnHeader({ props, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onOpenMap: () => void }>) {
+  const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
+  return (
+    <header className="hidden shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-3.5 md:flex">
+      <h1 lang="ja" className="m-0 min-w-0 truncate font-display text-lg font-semibold text-ink">{title}</h1><HeaderRight props={props} onOpenMap={onOpenMap} />
+    </header>
+  );
+}
+
+function travelLineParts(props: ChatWorkbenchProps): readonly string[] {
+  const travel = totalTravelOf(props.view.clusters);
+  const labels = draftListLabels(props.copy.locale);
+  const parts: string[] = [];
+  if (travel.transitMinutes > 0) parts.push(`${labels.transitLabel} ${String(travel.transitMinutes)}${labels.minutesUnit}`);
+  if (travel.walkMinutes > 0) parts.push(`${labels.walkLabel} ${String(travel.walkMinutes)}${labels.minutesUnit}`);
+  return parts;
+}
+
+function TransitSummaryLine({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
+  const parts = travelLineParts(props);
+  if (parts.length === 0) return null;
+  const count = props.copy.draftCountBadge.replace("{count}", String(props.view.clusters.length));
+  return (
+    <p className="m-0 shrink-0 text-sm tabular-nums text-ink-secondary">{`${count} · ${parts.join(" ＋ ")}`}</p>
+  );
+}
+
+function StreamGuidance({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
+  const quiet = props.guidance === "guidanceIdle" || props.guidance === "guidanceDraftReady";
+  return <FoxGuidance guidance={props.guidance} copy={props.copy} detail={props.errorDetail} onDismissError={props.onDismissError} className={quiet ? "sr-only" : "px-0 py-1"} />;
+}
+
+function draftPropsOf(props: ChatWorkbenchProps, onSelectPoint: (pointId: string) => void) {
+  return {
+    view: props.view, onCommand: props.onCommand, selectedPointId: props.selectedPointId,
+    onSelectPoint, disabled: props.busy === true, compactRows: true, hideFooter: true,
+    labels: draftListLabels(props.copy.locale),
+  };
+}
+
+function StreamDraftBlock({ props, onSelectPoint }: Readonly<{ props: ChatWorkbenchProps; onSelectPoint: (pointId: string) => void }>) {
+  if (props.view.clusters.length === 0 && props.view.error === undefined && props.view.stage !== "planning" && props.view.stage !== "curating") return null;
+  return <div id="workbench-pane-draft" className="shrink-0"><ItineraryDraftList {...draftPropsOf(props, onSelectPoint)} /></div>;
+}
+
+function transcriptPropsOf(props: ChatWorkbenchProps) {
   return {
     copy: props.copy, messages: props.messages, microBlocks: props.view.microBlocks,
     recognizedCandidates: props.view.recognizedCandidates ?? [], recognitionClarification: props.view.recognitionClarification,
-    disabled: busy, onSelectChoice: props.onSelectChoice, onPlanCandidate: props.onPlanCandidate, className: "min-h-0 flex-1",
+    disabled: props.busy === true, onSelectChoice: props.onSelectChoice, onPlanCandidate: props.onPlanCandidate,
   };
 }
 
-function ConversationBody({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  const { copy, busy = false } = props;
+function MobileRouteSummary({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
+  const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
   return (
-    <>
-      <FoxGuidance guidance={props.guidance} copy={copy} detail={props.errorDetail} onDismissError={props.onDismissError} className="border-b border-separator" />
-      <ChatTranscript {...transcriptPropsOf(props, busy)} />
-      <WorkbenchComposer copy={copy} busy={busy} disabled={props.composerDisabled === true} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 border-t border-separator px-4 py-3" />
-    </>
+    <div className="flex shrink-0 items-baseline gap-3 pb-1 md:hidden">
+      <span lang="ja" className="min-w-0 truncate font-display text-[1.0625rem] font-semibold text-ink">{title}</span>
+    </div>
   );
 }
 
-function draftListProps(props: ChatWorkbenchProps) {
-  return {
-    view: props.view, onCommand: props.onCommand, selectedPointId: props.selectedPointId,
-    onSelectPoint: props.onSelectPoint, disabled: props.busy === true, labels: draftListLabels(props.copy.locale),
-  };
-}
-
-function DraftBody({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  return <ItineraryDraftList {...draftListProps(props)} className="min-h-0 grow rounded-none border-0" />;
-}
-
-function mapCanvasProps(props: ChatWorkbenchProps) {
-  return {
-    clusters: props.view.clusters, selectedPointId: props.selectedPointId, mapSurface: props.mapSurface,
-    mapStatus: props.mapStatus, onSelectPoint: props.onSelectPoint, labels: mapCanvasLabels(props.copy.locale),
-  };
-}
-
-/* The map pane breathes: `p-4` keeps the canvas off the viewport edge, and
- * the canvas fills the remaining column. The canvas itself is a vertical
- * stack in the workbench — the map above the accessible list — which the
- * arbitrary variants assert without touching the closed Tier-1 surface; a
- * collapsed map strip would crush the map canvas, so the region
- * keeps its 192px floor in the stacked posture. */
-const MAP_STACK_CLASSES = "min-h-0 flex-1 sm:flex-col [&>nav]:sm:border-l-0 [&>nav]:sm:border-t [&>nav]:max-h-56";
-
-function MapBody({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  if (props.mapSlot !== undefined && props.mapSlot !== null) return <div className="relative min-h-0 flex-1 p-4">{props.mapSlot}</div>;
-  return <div className="flex min-h-0 flex-1 flex-col p-4"><PointMapCanvas {...mapCanvasProps(props)} className={MAP_STACK_CLASSES} /></div>;
-}
-
-function paneBody(props: ChatWorkbenchProps, pane: WorkbenchPane) {
-  if (pane === "conversation") return <ConversationBody props={props} />;
-  if (pane === "draft") return <DraftBody props={props} />;
-  return <MapBody props={props} />;
-}
-
-function paneSwitcherTab(copy: WorkbenchCopy, pane: WorkbenchPane) {
+function StreamFeed({ props, onSelectPoint, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onSelectPoint: (pointId: string) => void; onOpenMap: () => void }>) {
   return (
-    <TabsTab key={pane} value={pane} id={`workbench-tab-${pane}`} aria-controls={PANE_IDS[pane]} className="ui-tap v4-focus-ring flex-1 px-4 py-2 text-body text-ink data-selected:border-b-2 data-selected:border-inari data-selected:font-medium">
-      {paneTabLabel(copy, pane)}
-    </TabsTab>
+    <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto px-4 py-2.5 lg:gap-3 lg:px-5 lg:py-3">
+      <MobileRouteSummary props={props} />
+      <StreamGuidance props={props} /><ChatTranscript {...transcriptPropsOf(props)} /><TransitSummaryLine props={props} />
+      <InlineMapPreview clusters={props.view.clusters} selectedPointId={props.selectedPointId} copy={props.copy} onOpenMap={onOpenMap} />
+      <StreamDraftBlock props={props} onSelectPoint={onSelectPoint} />
+    </div>
   );
 }
 
-function forwardPane(props: ChatWorkbenchProps, value: string | null, details: unknown): void {
-  if (value !== null) props.onPaneChange(value as WorkbenchPane, details);
-}
-
-function SwitcherTabs({ copy, value, onValueChange }: Readonly<{ copy: WorkbenchCopy; value: string; onValueChange: (value: string | null, details: unknown) => void }>) {
+function StreamDock({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
+  const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
+  const onSave = () => { props.onCommand({ type: "save_route", title }); };
   return (
-    <Tabs value={value as WorkbenchPane} onValueChange={onValueChange} className="lg:hidden">
-      <TabsList aria-label={copy.paneSwitcherLabel} className="flex border-b border-separator">
-        {WORKBENCH_PANES.map((pane) => paneSwitcherTab(copy, pane))}
-      </TabsList>
-    </Tabs>
+    <WorkbenchComposer copy={props.copy} variant="dock" busy={props.busy === true} disabled={props.composerDisabled === true} draftCount={props.view.clusters.length} onSaveDraft={onSave} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 bg-washi px-3 pb-2 pt-1.5" />
   );
 }
 
-function PaneSwitcher({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  const onValueChange = (value: string | null, details: unknown) => { forwardPane(props, value, details); };
-  return <SwitcherTabs copy={props.copy} value={props.activePane} onValueChange={onValueChange} />;
-}
-
-/* Pane grounds follow the v4 surface hierarchy: the conversation is the
- * card surface, the draft and map float on the recessed subtle — in dark
- * appearance the floor alone reads pitch-black, which the warm sumi
- * surfaces correct. */
-function paneGroundClass(pane: WorkbenchPane): string {
-  if (pane === "conversation") return "bg-surface";
-  return "bg-surface-subtle";
-}
-
-function paneDesktopClass(pane: WorkbenchPane): string {
-  if (pane === "conversation") return "";
-  return "lg:border-l lg:border-separator";
-}
-
-/* One pane set serves both layouts: on desktop the three sections sit in a
- * grid row (responsive display variants only — never mixed with base display
- * utilities, because the toolchain emits variant rules before base utilities
- * and the base utility would always win); below lg the tab switcher picks
- * one pane and the others drop out of the render tree through the hidden
- * arm. There is exactly one composer, one transcript and one map canvas in
- * the document, so ids, landmarks and keyboard focus never duplicate. */
-/* The mobile container is a flex column, so the visible pane must claim the
- * free column space (`flex-1`): without it the pane heights collapse to
- * their content and the composer floats mid-viewport above a dead void.
- * In the desktop grid `flex` is inert — grid items are not flex items. */
-function paneVisibility(props: ChatWorkbenchProps, pane: WorkbenchPane): string {
-  const mobile = props.activePane === pane ? "max-lg:flex max-lg:flex-col" : "max-lg:hidden";
-  return cn(mobile, "flex-1 lg:flex lg:flex-col", paneDesktopClass(pane), paneGroundClass(pane));
-}
-
-/* Each pane is the tabpanel of its switcher tab: `aria-labelledby` names it
- * after the tab — per the ARIA naming rules it wins over any aria-label, so
- * a redundant label would be dead markup. */
-function PaneRegion({ pane, props }: Readonly<{ pane: WorkbenchPane; props: ChatWorkbenchProps }>) {
+function StreamColumn({ props, onSelectPoint, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onSelectPoint: (pointId: string) => void; onOpenMap: () => void }>) {
   return (
-    <section id={PANE_IDS[pane]} role="tabpanel" aria-labelledby={`workbench-tab-${pane}`} className={cn("min-h-0 min-w-0 overflow-hidden", paneVisibility(props, pane))}>
-      {paneBody(props, pane)}
+    <section id="workbench-pane-conversation" aria-label={props.copy.conversationTab} className="flex h-full min-h-0 w-full flex-col bg-washi lg:w-[clamp(400px,38%,472px)] lg:shrink-0 lg:border-r-[length:var(--hairline)] lg:border-separator">
+      <ColumnHeader props={props} onOpenMap={onOpenMap} /><StreamFeed props={props} onSelectPoint={onSelectPoint} onOpenMap={onOpenMap} /><StreamDock props={props} />
     </section>
   );
 }
 
-function WorkbenchPanes({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
-  const grid = "max-lg:flex max-lg:flex-col lg:grid min-h-0 grow lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)_minmax(0,3fr)]";
-  return <div className={grid}>{WORKBENCH_PANES.map((pane) => <PaneRegion key={pane} pane={pane} props={props} />)}</div>;
+function MapTopHud({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
+  const count = sceneCountOf(props.view.clusters);
+  if (count === 0) return null;
+  const area = primaryWorkTitleOf(props.view.clusters, props.copy.mapDrawerTitle);
+  return (
+    <div className="pointer-events-none absolute left-4 top-4 z-[var(--z-panel)] inline-flex max-w-[calc(100%-310px)] items-center rounded-full bg-surface px-3.5 py-2 text-caption font-semibold text-ink shadow-bar">
+      <span lang="ja" className="truncate">{area}</span>
+    </div>
+  );
+}
+
+function MapSurfaceBody({ props, postcardOpen, onSelectPoint }: Readonly<{ props: ChatWorkbenchProps; postcardOpen: boolean; onSelectPoint: (pointId: string) => void }>) {
+  if (props.mapSlot !== undefined && props.mapSlot !== null) return <div className="relative h-full w-full">{props.mapSlot}</div>;
+  return <PointMapCanvas clusters={props.view.clusters} selectedPointId={props.selectedPointId} mapSurface={props.mapSurface} mapStatus={props.mapStatus} postcardOpen={postcardOpen} onSelectPoint={onSelectPoint} visuallyHiddenList labels={mapCanvasLabels(props.copy.locale)} className={MAP_FULL_BLEED} />;
+}
+
+function LiveMapStage({ props, postcardOpen, onClosePostcard, onSelectPoint }: Readonly<{ props: ChatWorkbenchProps; postcardOpen: boolean; onClosePostcard: () => void; onSelectPoint: (pointId: string) => void }>) {
+  const activePoint = postcardOpen ? activePostcardPointOf(props.view.clusters, props.selectedPointId) : undefined;
+  const fieldPhotoUrl = activePoint === undefined ? undefined : props.fieldPhotoUrls?.[activePoint.id];
+  return (
+    <div id="workbench-pane-map" aria-label={props.copy.mapTab} className="relative h-full min-h-0 w-full flex-1 overflow-hidden bg-surface-subtle">
+      <MapSurfaceBody props={props} postcardOpen={postcardOpen} onSelectPoint={onSelectPoint} /><MapTopHud props={props} />
+      {activePoint === undefined ? null : <SpotPostcardOverlay point={activePoint} fieldPhotoUrl={fieldPhotoUrl} copy={props.copy} onClose={onClosePostcard} />}
+    </div>
+  );
+}
+
+function MapSheetArm({ props, open, postcardOpen, onClose, onClosePostcard, onSelectPoint }: Readonly<{ props: ChatWorkbenchProps; open: boolean; postcardOpen: boolean; onClose: () => void; onClosePostcard: () => void; onSelectPoint: (pointId: string) => void }>) {
+  return (
+    <MapOverlayDrawer open={open} copy={props.copy} onClose={onClose}>
+      <LiveMapStage props={props} postcardOpen={postcardOpen} onClosePostcard={onClosePostcard} onSelectPoint={onSelectPoint} />
+    </MapOverlayDrawer>
+  );
+}
+
+function useActiveStageState(onSelectPoint?: (pointId: string) => void) {
+  const [mapDrawerOpen, setMapDrawerOpen] = useState(false);
+  const [postcardDismissed, setPostcardDismissed] = useState(false);
+  const selectPoint = (pointId: string) => { setPostcardDismissed(false); onSelectPoint?.(pointId); };
+  return { mapDrawerOpen, openMap: () => { setMapDrawerOpen(true); }, closeMap: () => { setMapDrawerOpen(false); }, postcardOpen: !postcardDismissed, closePostcard: () => { setPostcardDismissed(true); }, selectPoint };
+}
+
+function ActiveCanvasStage({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
+  const isDesktop = useIsDesktopStage();
+  const s = useActiveStageState(props.onSelectPoint);
+  const mapArm = isDesktop
+    ? <LiveMapStage props={props} postcardOpen={s.postcardOpen} onClosePostcard={s.closePostcard} onSelectPoint={s.selectPoint} />
+    : <MapSheetArm props={props} open={s.mapDrawerOpen} postcardOpen={s.postcardOpen} onClose={s.closeMap} onClosePostcard={s.closePostcard} onSelectPoint={s.selectPoint} />;
+  return <div className="relative flex min-h-0 flex-1 overflow-hidden"><StreamColumn props={props} onSelectPoint={s.selectPoint} onOpenMap={s.openMap} />{mapArm}</div>;
 }
 
 export function ChatWorkbench(props: ChatWorkbenchProps) {
+  const active = hasActiveCanvasOf(props.view, props.messages);
   return (
-    <div data-workbench="" className={cn("flex h-[100dvh] min-h-[100dvh] flex-col overflow-hidden bg-washi text-ink", props.className)}>
-      <PaneSwitcher props={props} />
-      <WorkbenchPanes props={props} />
+    <div data-workbench="" data-workbench-act={active ? "canvas" : "launchpad"} className={cn("tnum flex h-full min-h-full flex-col overflow-hidden bg-washi text-ink", props.className)}>
+      {active ? <ActiveCanvasStage props={props} /> : <LaunchpadStage copy={props.copy} guidance={props.guidance} busy={props.busy === true} composerDisabled={props.composerDisabled === true} errorDetail={props.errorDetail} onDismissError={props.onDismissError} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} />}
     </div>
   );
 }

@@ -1,29 +1,37 @@
 /**
- * `StageShell` — the responsive workbench shell of the v4 surface (FE-T3C),
- * composed by the `_stage.tsx` pathless layout route across the six
- * owner-locked viewports (320/375/390/768/1280/1440).
+ * `StageShell` — the responsive chrome of the v4 stage, rebuilt 1:1 on the
+ * owner-approved Ryugi artboards (稲荷朱紅 × 京都和紙, Step 4A/4B). There is
+ * NO horizontal top navbar at any width:
  *
- * Posture, calm-minimal Kyoto washi:
- * - desktop (>= 1024px): one minimal top rail — the あにみち wordmark, the
- *   three workbench destinations and the settings trigger, hairline under;
- * - mobile (320-768px): a compact top bar plus a fixed bottom navigation
- *   bar with 44px-tall targets that never overflows horizontally at 320px;
- * - the in-place settings trigger opens the host's `<dialog>` in place —
- *   it NEVER navigates away from the current URL;
- * - `StageShellMapProvider` + `StageMapSlot` keep the one persistent
- *   `PointMapCanvas` mounted across navigation inside the shell.
+ * - desktop (>= 1024px): Option 1 progressive left sidebar — the 232px
+ *   expanded sidebar by default, folding to the 52px icon rail when a route
+ *   requests it (`StageShellChrome`) or the visitor collapses it;
+ * - tablet / half screen (768–1023px): always the 52px rail beside a fluid
+ *   stage — never a squeezed three-column layout;
+ * - phone (320–767px): the hollow-centre 44px top bar with its `=` drawer,
+ *   and the centred 192×46px wordless glass capsule, which steps aside for
+ *   the virtual keyboard and for routes that own the whole screen.
  *
- * The active destination reads through `aria-current="page"` on its link —
- * the shell derives it from the router location so the nav state is never
- * a second, stale copy of the URL.
+ * Every settings trigger (sidebar account row, rail gear, drawer account
+ * row) opens the host's `<dialog>` IN PLACE — never a navigation — and the
+ * dialog returns focus to whichever trigger opened it. `StageShellMapProvider`
+ * + `StageMapSlot` keep the one persistent canvas mounted across navigation;
+ * the stage's single `<main>` stays the one scrollport, inside a bounded
+ * viewport-height frame so the surfaces' `h-full` chains resolve.
  */
 
-import { Link, useLocation } from "@tanstack/react-router";
+import { useLocation } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import "../../components/ui/ui.css";
 import { cn } from "../../lib/utils";
 import type { ShellCopyKey } from "./shell-copy";
+import { CAPSULE_CLEARANCE, MobileCapsule, MobileTopBar } from "./MobileChrome";
+import { MobileNavDrawer } from "./MobileNavDrawer";
+import { StageRail } from "./StageRail";
+import { StageShellChromeProvider, useStageShellChrome } from "./StageShellChrome";
 import { StageMapSlot, StageShellMapProvider } from "./StageShellMapContext";
+import { EmptyRecent, StageSidebar } from "./StageSidebar";
+import { useTextEntryFocused } from "./use-text-entry-focus";
 
 type Copy = Record<ShellCopyKey, string>;
 
@@ -32,78 +40,59 @@ export interface StageShellProps {
   readonly canvas?: ReactNode;
   /** Opens the host's in-place settings dialog; never a navigation. */
   readonly onOpenSettings: () => void;
+  /** The account row's visible text; the guest posture when omitted. */
+  readonly accountLabel?: string;
+  /** The 進行中のしおり quick-resume list; a quiet hint when omitted. */
+  readonly recent?: ReactNode;
   readonly children: ReactNode;
 }
 
-const NAV_LINK = "ui-tap v4-focus-ring inline-flex items-center justify-center rounded-full px-4 text-caption font-medium text-ink-secondary transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:text-ink";
+type FrameProps = StageShellProps & Readonly<{ pathname: string }>;
 
-interface NavItem {
-  readonly to: string;
-  readonly key: ShellCopyKey;
-  readonly exact?: boolean;
-}
-
-const NAV_ITEMS: readonly NavItem[] = [
-  { to: "/chat", key: "navWorkbench" },
-  { to: "/anime", key: "navBangumi" },
-  { to: "/routes", key: "navRoutes", exact: true },
-];
-
-function isActive(pathname: string, item: NavItem): boolean {
-  if (item.exact === true) return pathname === item.to;
-  return pathname === item.to || pathname.startsWith(`${item.to}/`);
-}
-
-function NavLink({ item, pathname, copy }: Readonly<{ item: NavItem; pathname: string; copy: Copy }>) {
-  const active = isActive(pathname, item);
-  return <Link to={item.to} aria-current={active ? "page" : undefined} className={cn(NAV_LINK, active ? "bg-inari-soft text-ink" : "")}>{copy[item.key]}</Link>;
-}
-
-function NavLinks({ pathname, copy }: Readonly<{ pathname: string; copy: Copy }>) {
-  return <>{NAV_ITEMS.map((item) => <NavLink key={item.to} item={item} pathname={pathname} copy={copy} />)}</>;
-}
-
-function Wordmark({ copy }: Readonly<{ copy: Copy }>) {
-  return <Link to="/" aria-label={copy.wordmarkHome} className="v4-focus-ring ui-tap inline-flex items-center rounded-full text-prose font-bold text-ink no-underline"><span lang="ja">あにみち</span></Link>;
-}
-
-function SettingsTrigger({ onOpenSettings, copy }: Readonly<{ onOpenSettings: () => void; copy: Copy }>) {
-  return (
-    <button type="button" onClick={onOpenSettings} aria-label={copy.settingsOpen} className="ui-tap-icon v4-focus-ring inline-flex items-center justify-center rounded-full border border-hairline bg-washi text-ink hover:bg-surface-subtle">
-      <span aria-hidden="true">⚙</span>
-    </button>
-  );
-}
-
-function TopRail(props: Readonly<{ pathname: string; onOpenSettings: () => void; copy: Copy }>) {
-  return (
-    <header className="flex h-14 shrink-0 items-center gap-2 border-b border-hairline bg-washi px-4">
-      <Wordmark copy={props.copy} />
-      <nav aria-label={props.copy.primaryNavLabel} className="max-lg:hidden flex-1 items-center justify-center gap-1 lg:flex"><NavLinks pathname={props.pathname} copy={props.copy} /></nav>
-      <div className="flex flex-1 justify-end lg:flex-none"><SettingsTrigger onOpenSettings={props.onOpenSettings} copy={props.copy} /></div>
-    </header>
-  );
-}
-
-function BottomNav({ pathname, copy }: Readonly<{ pathname: string; copy: Copy }>) {
-  return (
-    <nav aria-label={copy.primaryNavLabel} className="fixed inset-x-0 bottom-0 z-30 max-lg:flex items-stretch justify-around border-t border-hairline bg-washi pb-[env(safe-area-inset-bottom)] lg:hidden">
-      <NavLinks pathname={pathname} copy={copy} />
-    </nav>
-  );
-}
-
-function StageBody({ copy, canvas, children }: Readonly<{ copy: Copy; canvas: ReactNode; children: ReactNode }>) {
+function StageBody({ copy, canvas, clearance, children }: Readonly<{ copy: Copy; canvas: ReactNode; clearance: boolean; children: ReactNode }>) {
   const slot = canvas === undefined || canvas === null ? null : <StageMapSlot label={copy.mapRegionLabel} />;
-  return <div className="flex min-h-0 flex-1 flex-col max-lg:pb-14">{slot}<main className="min-h-0 flex-1 overflow-y-auto">{children}</main></div>;
+  return <div className="flex min-h-0 min-w-0 flex-1 flex-col">{slot}<main className={cn("min-h-0 flex-1 overflow-y-auto", clearance ? CAPSULE_CLEARANCE : "")}>{children}</main></div>;
 }
 
-export function StageShell({ copy, canvas, onOpenSettings, children }: StageShellProps) {
-  const pathname = useLocation({ select: (location) => location.pathname });
-  const rail = { pathname, onOpenSettings, copy };
+function navPropsOf(props: FrameProps) {
+  const accountLabel = props.accountLabel ?? props.copy.accountGuest;
+  const recent = props.recent ?? <EmptyRecent copy={props.copy} />;
+  return { copy: props.copy, pathname: props.pathname, onOpenSettings: props.onOpenSettings, accountLabel, recent };
+}
+
+type NavProps = ReturnType<typeof navPropsOf>;
+
+/** The desktop and tablet side chrome: the 232px sidebar unless folded,
+ * and the 52px rail (CSS decides which shows at which fold). */
+function SideChrome({ nav }: Readonly<{ nav: NavProps }>) {
+  const chrome = useStageShellChrome();
+  const sidebar = chrome.railCollapsed ? null : <StageSidebar {...nav} onCollapse={chrome.toggleRail} />;
+  return <>{sidebar}<StageRail copy={nav.copy} pathname={nav.pathname} collapsed={chrome.railCollapsed} onExpand={chrome.toggleRail} onOpenSettings={nav.onOpenSettings} /></>;
+}
+
+/** The capsule steps aside for the virtual keyboard and for routes that
+ * own the whole phone screen. */
+function useCapsuleHidden(): boolean {
+  const { hideMobileCapsule } = useStageShellChrome();
+  return useTextEntryFocused() || hideMobileCapsule;
+}
+
+function ShellFrame(props: FrameProps) {
+  const capsuleHidden = useCapsuleHidden();
+  const nav = navPropsOf(props);
   return (
-    <StageShellMapProvider canvas={canvas ?? null}>
-      <div className="flex min-h-[100dvh] flex-col bg-washi text-ink"><TopRail {...rail} /><StageBody copy={copy} canvas={canvas}>{children}</StageBody><BottomNav pathname={pathname} copy={copy} /></div>
-    </StageShellMapProvider>
+    <div className="flex h-[100dvh] flex-col bg-washi text-ink md:flex-row">
+      <SideChrome nav={nav} /><MobileTopBar copy={nav.copy} pathname={nav.pathname} menu={<MobileNavDrawer {...nav} />} />
+      <StageBody copy={nav.copy} canvas={props.canvas} clearance={!capsuleHidden}>{props.children}</StageBody><MobileCapsule copy={nav.copy} pathname={nav.pathname} hidden={capsuleHidden} />
+    </div>
+  );
+}
+
+export function StageShell(props: StageShellProps) {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  return (
+    <StageShellChromeProvider pathname={pathname}>
+      <StageShellMapProvider canvas={props.canvas ?? null}><ShellFrame {...props} pathname={pathname} /></StageShellMapProvider>
+    </StageShellChromeProvider>
   );
 }

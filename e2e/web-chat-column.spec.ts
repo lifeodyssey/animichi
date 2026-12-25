@@ -23,41 +23,29 @@ function sidewaysScroll(page: Page): Promise<number> {
   return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
 
-test("desktop shows the three panes side by side", async ({ page, workbenchVisitor }) => {
+test("desktop opens on Act 1 launchpad and expands into Act 2 split canvas once populated", async ({ page, workbenchVisitor }) => {
   await page.setViewportSize(DESKTOP);
+  await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
   await workbenchVisitor.enterWorkbench();
-  await expect(page.getByRole("tabpanel", { name: "会話" })).toBeVisible();
-  await expect(page.getByRole("tabpanel", { name: "下書き" })).toBeVisible();
-  await expect(page.getByRole("tabpanel", { name: "地図" })).toBeVisible();
-  const conversation = await page.getByRole("tabpanel", { name: "会話" }).boundingBox();
-  const draft = await page.getByRole("tabpanel", { name: "下書き" }).boundingBox();
-  expect(conversation).not.toBeNull();
-  expect(draft).not.toBeNull();
-  expect(Math.round(conversation?.x ?? -1)).toBeLessThan(Math.round(draft?.x ?? -1));
+  await expect(page.locator("[data-workbench-act='launchpad']")).toBeVisible();
+  await expect(page.getByRole("tablist")).toHaveCount(0);
+  await sendWorkbenchMessage(page, "ユーフォ");
+  await expect(page.locator("[data-workbench-act='canvas']")).toBeVisible();
+  const stream = await page.locator("#workbench-pane-conversation").boundingBox();
+  const map = await page.locator("#workbench-pane-map").boundingBox();
+  expect(stream).not.toBeNull();
+  expect(map).not.toBeNull();
+  expect(Math.round(stream?.x ?? -1)).toBeLessThan(Math.round(map?.x ?? -1));
 });
 
-test("the phone shows exactly one pane and the composer anchors to the bottom", async ({ page, workbenchVisitor }) => {
-  await page.setViewportSize(PHONE);
-  await workbenchVisitor.enterWorkbench();
-  await expect(page.getByRole("tabpanel", { name: "会話" })).toBeVisible();
-  await expect(page.getByRole("tabpanel", { name: "下書き" })).toBeHidden();
-  await expect(page.getByRole("tabpanel", { name: "地図" })).toBeHidden();
-  const composer = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
-  const box = await composer.boundingBox();
-  expect(box).not.toBeNull();
-  expect((box?.y ?? 0) + (box?.height ?? 0)).toBeGreaterThan(PHONE.height * 0.6);
-  expect(await sidewaysScroll(page)).toBe(0);
-});
-
-test("the tab switcher moves the visible pane on the phone", async ({ page, workbenchVisitor }) => {
+test("the phone shows zero stacked text tabs and scrolls single-pane with inline map preview", async ({ page, workbenchVisitor }) => {
   await page.setViewportSize(PHONE);
   await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
   await workbenchVisitor.enterWorkbench();
+  await expect(page.getByRole("tablist")).toHaveCount(0);
   await sendWorkbenchMessage(page, "ユーフォ");
-  await page.getByRole("tab", { name: "下書き" }).click();
-  await expect(page.getByRole("tabpanel", { name: "下書き" })).toBeVisible();
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
-  await expect(page.getByRole("tabpanel", { name: "会話" })).toBeHidden();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
+  await expect(page.getByRole("tablist")).toHaveCount(0);
   expect(await sidewaysScroll(page)).toBe(0);
 });
 

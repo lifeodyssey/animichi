@@ -36,6 +36,8 @@ export const STAGE_COPY = {
   colocatedLabel: { ja: "同じ場所", zh: "同一地点", en: "same place" },
   pointsUnit: { ja: "箇所", zh: "处", en: "points" },
   swapAction: { ja: "入れ替える", zh: "替换", en: "Swap in" },
+  swapShortAction: { ja: "入替", zh: "替换", en: "Swap" },
+  pinnedLabel: { ja: "必去", zh: "必去", en: "Must" },
   swapListLabel: { ja: "入れ替え候補", zh: "替换候选", en: "Swap candidates" },
   saveRouteLabel: { ja: "旅程を保存する", zh: "保存行程", en: "Save the itinerary" },
   saveRouteTitle: { ja: "宇治の巡礼", zh: "宇治巡礼", en: "Uji pilgrimage" },
@@ -46,7 +48,7 @@ export const STAGE_COPY = {
   animeFrameAlt: { ja: "アニメのワンシーン", zh: "动画场景画面", en: "The anime reference frame" },
   fieldPhotoAlt: { ja: "現地で撮った写真", zh: "实地拍摄的照片", en: "The field photograph" },
   animePlaceholder: { ja: "アニメのコマはまだありません", zh: "还没有动画画面", en: "No anime frame yet" },
-  fieldPlaceholder: { ja: "現地の写真はまだありません", zh: "还没有实地照片", en: "No field photo yet" },
+  fieldPlaceholder: { ja: "現地写真はまだ", zh: "还没有实地照片", en: "No field photo yet" },
   checkInLabel: { ja: "巡礼済にする", zh: "标记为已巡礼", en: "Mark as visited" },
   checkedInLabel: { ja: "巡礼済", zh: "已巡礼", en: "Visited" },
   offlineQueuedLabel: { ja: "オフライン送信待ち", zh: "等待离线同步", en: "Queued offline" },
@@ -86,7 +88,8 @@ export function draftListLabels(locale: StageLocale): ItineraryDraftListLabels {
     errorHint: stageCopy("errorHint", locale), dismissLabel: stageCopy("dismissLabel", locale), emptyTitle: stageCopy("emptyTitle", locale), emptyHint: stageCopy("emptyHint", locale) };
   const units = { transitLabel: stageCopy("transitLabel", locale), walkLabel: stageCopy("walkLabel", locale), minutesUnit: stageCopy("minutesUnit", locale),
     stopLabel: stageCopy("stopLabel", locale), colocatedLabel: stageCopy("colocatedLabel", locale), pointsUnit: stageCopy("pointsUnit", locale) };
-  const actions = { swapAction: stageCopy("swapAction", locale), swapListLabel: stageCopy("swapListLabel", locale), saveLabel: stageCopy("saveRouteLabel", locale),
+  const actions = { swapAction: stageCopy("swapAction", locale), swapShortAction: stageCopy("swapShortAction", locale), pinnedLabel: stageCopy("pinnedLabel", locale),
+    swapListLabel: stageCopy("swapListLabel", locale), saveLabel: stageCopy("saveRouteLabel", locale),
     saveTitle: stageCopy("saveRouteTitle", locale), undoMessage: stageCopy("undoMessage", locale), undoLabel: stageCopy("undoLabel", locale) };
   return { ...state, ...units, ...actions };
 }

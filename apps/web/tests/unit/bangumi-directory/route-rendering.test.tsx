@@ -11,12 +11,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getRouter } from "../../../src/router";
 import { setLanguages } from "../_i18n";
 import { server } from "../../msw/node";
-import { animeOverviewHandler, fullOverviewFixture } from "../../msw/anime-overview";
-import { popularHandler } from "../../msw/popular";
+import { animeOverviewHandler, fullOverviewFixture, ANIME_OVERVIEW_PATH } from "../../msw/anime-overview";
+import { popularHandler, POPULAR_URL, popularFixture } from "../../msw/popular";
 import { routePlanningItineraryHandler, routePlanningItineraryOutageHandler, routePlanningItineraryUnauthorizedHandler } from "../../msw/route-planning-itinerary";
 import { usersSavedRoutesAllStagesHandler, usersSavedRoutesUnauthorizedHandler, savedRoute } from "../../msw/users";
-import { Route as AnimeIndexRouteFile } from "../../../src/routes/anime/index";
-import { Route as AnimeDetailRouteFile } from "../../../src/routes/anime/$bangumiId";
 
 
 vi.mock("../../../src/lib/auth/session", () => ({ useAuthStatus: () => "authenticated" }));
@@ -65,7 +63,7 @@ describe("/routes/$routeId through the router", () => {
     const router = getRouter();
     await router.navigate({ to: "/routes/$routeId", params: { routeId: savedRoute.id } });
     render(<RouterProvider router={router} />);
-    expect(await screen.findByText(savedRoute.title)).toBeTruthy();
+    expect((await screen.findAllByText(savedRoute.title)).length).toBeGreaterThan(0);
   });
 
   it("a visitor with no session meets the wall inside the route component", async () => {
@@ -137,29 +135,28 @@ describe("/anime route-level error and pending surfaces", () => {
 });
 
 describe("/anime route-level pending surfaces", () => {
-  /* The framework owns WHEN a pending component shows (its pendingMs
-   * discipline); what is ours is the composition: locale-aware skeleton rows
-   * inside the washi shell. Rendering the route's own option inside the live
-   * router proves exactly that, without timing harnesses. */
+  /* The framework owns WHEN a pending component shows; what is ours is the
+   * composition: locale-aware skeleton rows inside the shell. A delayed
+   * upstream holds the loader open past `pendingMs`, so the live router
+   * itself paints the pending surface — the test observes exactly what a
+   * visitor on a slow connection sees. */
   it("the catalog pending surface announces the localized loading state", async () => {
-    server.use(popularHandler);
+    const { http, HttpResponse, delay } = await import("msw");
+    server.use(http.get(POPULAR_URL, async () => { await delay(2_000); return HttpResponse.json(popularFixture); }));
     const router = getRouter();
-    await router.navigate({ to: "/anime" });
-    const Pending = AnimeIndexRouteFile.options.pendingComponent as () => React.JSX.Element;
-    render(<RouterProvider router={router} InnerWrap={() => <Pending />} />);
-    expect(document.querySelectorAll('[role="status"]').length).toBeGreaterThan(0);
+    render(<RouterProvider router={router} />);
+    void router.navigate({ to: "/anime" });
+    await waitFor(() => { expect(document.querySelectorAll('[role="status"]').length).toBeGreaterThan(0); }, { timeout: 4_000 });
     expect(document.documentElement.lang).toBe("ja");
   });
 
   it("the detail pending surface follows ?hl=en instead of hardcoding Japanese", async () => {
-    server.use(animeOverviewHandler);
+    const { http, HttpResponse, delay } = await import("msw");
+    server.use(http.get(ANIME_OVERVIEW_PATH, async () => { await delay(2_000); return HttpResponse.json({}); }));
     const router = getRouter();
-    await router.navigate({ to: "/anime/$bangumiId", params: { bangumiId: fullOverviewFixture.bangumi_id }, search: { hl: "en" } });
-    const Pending = AnimeDetailRouteFile.options.pendingComponent as () => React.JSX.Element;
-    render(<RouterProvider router={router} InnerWrap={() => <Pending />} />);
-    await waitFor(() => {
-      expect(document.documentElement.lang).toBe("en");
-    });
-    expect(document.querySelectorAll('[role="status"]').length).toBeGreaterThan(0);
+    render(<RouterProvider router={router} />);
+    void router.navigate({ to: "/anime/$bangumiId", params: { bangumiId: fullOverviewFixture.bangumi_id }, search: { hl: "en" } });
+    await waitFor(() => { expect(document.querySelectorAll('[role="status"]').length).toBeGreaterThan(0); }, { timeout: 4_000 });
+    await waitFor(() => { expect(document.documentElement.lang).toBe("en"); });
   });
 });

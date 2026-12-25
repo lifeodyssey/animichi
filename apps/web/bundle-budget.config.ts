@@ -46,20 +46,13 @@ export const routeBudgets = {
 } as const;
 
 export const bundleBudgets = {
-  /** Chat route entry (chat-*.js): the interactive planner surface. The
-   * 260,000 became a stale proxy when FE-T3C re-homed settings from the
-   * dedicated page's components to the in-place dialog: chat's own BYOK
-   * modules (byok-i18n, the settings teaser copy) lost their second importer
-   * and rolldown re-assigned them into the chat entry — the chunk grew
-   * 259,598 → 301,788 while the summed JS across every chunk moved only
-   * +5,613 bytes (2,786,030 → 2,791,643), the whole stage-shell, settings
-   * dialog, routes library and Bangumi directory included. Same modules,
-   * same visitors, different arrangement — the landing route budget documents
-   * this proxy failure mode. The number keeps the landing budget's documented
-   * margin — 380,000 / 359,140 = 1.05808 — applied to the measured entry:
-   * 301,788 × 1.05808 = 319,277, rounded to 320,000 (18,212 B of headroom on
-   * the merged FE-T3C/T3D build). */
-  "chat": 320_000,
+  /** Chat route entry (chat-*.js): the interactive planner surface. FE-T4
+   * retired the 3rd-generation chat UI from the route graph — the byok-i18n /
+   * settings-tease modules whose loss of a second importer had inflated the
+   * entry to ~301,788 bytes in FE-T3C no longer exist at all — so the 260,000
+   * budget the FE-T3C inflation suspended is restored here. The measured
+   * FE-T4 entry is reported in the FE-T4 card alongside this restoration. */
+  "chat": 260_000,
   /** MapLibre GL vendor bundle (maplibre-gl-*.js), loaded only on map routes. */
   "maplibre-gl": 1_150_000,
 } as const;

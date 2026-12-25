@@ -31,8 +31,15 @@ const ROW: SavedRouteRow = {
   updatedAt: "2026-12-15T09:24:00Z",
 };
 
-function renderLibrary(state: LibraryState, flags?: { walkEnabled?: boolean; resumeDraftEnabled?: boolean }) {
-  return render(<AppRouterContext><SavedRouteLibraryView state={state} copy={copy} locale="ja" walkEnabled={flags?.walkEnabled} resumeDraftEnabled={flags?.resumeDraftEnabled} /></AppRouterContext>);
+function renderLibrary(state: LibraryState) {
+  return render(<AppRouterContext><SavedRouteLibraryView state={state} copy={copy} locale="ja" /></AppRouterContext>);
+}
+
+/** The journal card's one link target, located by its title text. */
+function cardLink(named: string): HTMLAnchorElement {
+  const link = screen.getByText(named).closest("a");
+  if (link === null) throw new Error("card is not a link");
+  return link;
 }
 
 describe("SavedRouteLibraryView states", () => {
@@ -91,41 +98,30 @@ describe("SavedRouteLibraryView landmarks and destinations", () => {
     expect(cta.getAttribute("href")).toBe("/chat");
   });
 
-  it("a draft row resumes through /chat once the draft-resume gate opens", () => {
-    const draft = { ...ROW, status: "draft" as const };
-    renderLibrary({ kind: "ready", rows: [draft] }, { resumeDraftEnabled: true });
-    const resume = screen.getByRole("link", { name: copy.resumeDraft });
-    expect(resume.getAttribute("href")).toBe(`/chat?route=${encodeURIComponent(ROW.id)}`);
-  });
-
-  it("with the gates closed a draft row presents read-only — timetable, no resume", () => {
-    /* Devin r4 thread 3: `/chat?route=` hydration is a sibling task still in
-     * flight, so the default build withholds the resume link; what the draft
-     * already has is its read-only timetable. */
+  it("the whole draft card is one link into its timetable", () => {
     const draft = { ...ROW, status: "draft" as const };
     renderLibrary({ kind: "ready", rows: [draft] });
-    expect(screen.queryByRole("link", { name: copy.resumeDraft })).toBeNull();
-    expect(screen.getByRole("link", { name: copy.openTimetable }).getAttribute("href")).toBe(`/routes/${draft.id}`);
+    expect(cardLink(draft.title).getAttribute("href")).toBe(`/routes/${draft.id}`);
   });
 
-  it("a non-draft row carries no resume link", () => {
+  it("a card carries exactly one link — the timetable is the only destination", () => {
     renderLibrary({ kind: "ready", rows: [ROW] });
-    expect(screen.queryByRole("link", { name: copy.resumeDraft })).toBeNull();
+    const card = cardLink(ROW.title).closest("li");
+    expect(card?.querySelectorAll("a").length).toBe(1);
   });
 });
 
 describe("SavedRouteLibraryView row facts", () => {
-  it("renders the full untruncated Bangumi name with its hue and lang=ja", () => {
+  it("renders the full untruncated Bangumi name with lang=ja", () => {
     renderLibrary({ kind: "ready", rows: [ROW] });
     const badge = screen.getByText("響け！ユーフォニアム");
     expect(badge.getAttribute("lang")).toBe("ja");
-    expect(badge.closest("span[style]")?.getAttribute("style")).toContain("--bangumi-hue");
   });
 
   it("renders the tabular stop count and the separate minute split", () => {
     const { container } = renderLibrary({ kind: "ready", rows: [ROW] });
     expect(container.querySelector(".tabular-nums")).not.toBeNull();
-    expect(screen.getByText(/6 停/u)).toBeTruthy();
+    expect(screen.getByText(/6 スポット/u)).toBeTruthy();
     expect(screen.getByText(new RegExp(`${copy.transitLabel} 38`, "u"))).toBeTruthy();
     expect(screen.getByText(new RegExp(`${copy.walkLabel} 74`, "u"))).toBeTruthy();
   });
@@ -145,20 +141,14 @@ describe("SavedRouteLibraryView row durations", () => {
     expect(screen.queryByText(new RegExp(copy.walkLabel, "u"))).toBeNull();
   });
 
-  it("links the timetable and field mode at the real destinations once the walk gate opens", () => {
-    renderLibrary({ kind: "ready", rows: [ROW] }, { walkEnabled: true });
-    expect(screen.getByRole("link", { name: copy.openTimetable }).getAttribute("href")).toBe(`/routes/${ROW.id}`);
-    expect(screen.getByRole("link", { name: copy.openFieldMode }).getAttribute("href")).toBe(`/walk/${ROW.id}`);
+  it("the whole saved card links into its timetable", () => {
+    renderLibrary({ kind: "ready", rows: [ROW] });
+    expect(cardLink(ROW.title).getAttribute("href")).toBe(`/routes/${ROW.id}`);
   });
 
-  it("withholds the field-mode anchor by default — /walk/$id is a sibling task in flight", () => {
-    /* Devin r4 thread 2: the default build renders no anchor to a route that
-     * does not exist; the timetable link stays because `/routes/$routeId` is
-     * live. */
-    const { container } = renderLibrary({ kind: "ready", rows: [ROW] });
-    expect(screen.queryByRole("link", { name: copy.openFieldMode })).toBeNull();
-    expect(container.querySelector('a[href^="/walk/"]')).toBeNull();
-    expect(screen.getByRole("link", { name: copy.openTimetable })).toBeTruthy();
+  it("the status reads as one frosted tag on the cover, never duplicated in the body", () => {
+    renderLibrary({ kind: "ready", rows: [ROW] });
+    expect(screen.getAllByText(copy.stageSaved).length).toBe(1);
   });
 
   it("renders the updated date and the stage badge per status", () => {

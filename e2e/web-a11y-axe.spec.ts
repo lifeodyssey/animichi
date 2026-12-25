@@ -66,11 +66,9 @@ async function expectNoSeriousOrCritical(page: Page, label: string, scope?: stri
 
 test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
   test("doorway (`/`)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/?welcome=1");
     await expect(page.locator(".app-splash")).toBeHidden();
-    // The postcard landing (2026-08-30) dropped the `.doorway` wrapper; the
-    // search pill is its one action, so the boxed input is the ready signal.
-    await expect(page.locator('form[action="/chat"] input[name="q"]')).toBeVisible();
+    await expect(page.getByRole("slider", { name: /比較スライダー/u })).toBeVisible();
     await expectNoSeriousOrCritical(page, "doorway");
   });
 
@@ -82,8 +80,8 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
     await input.fill("ユーフォ");
     await input.press("Enter");
-    await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
-    await page.getByRole("button", { name: "旅程を保存する" }).click();
+    await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
+    await page.getByRole("button", { name: "しおりを保存" }).click();
     await expect(page.getByRole("dialog")).toBeVisible();
     await expectNoSeriousOrCritical(page, "deferred-save drawer");
   });
@@ -98,7 +96,7 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     await expect(splash).toBeHidden();
     const dialog = page.getByRole("dialog", { name: "設定" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("heading", { level: 3, name: "APIキー (BYOK)" })).toBeVisible();
+    await expect(dialog.getByRole("heading", { level: 3, name: "自分のAPIキー" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "日本語" })).toBeVisible();
     // The legal links are the mobile visitor's only path to the legal pages.
     await expect(dialog.getByRole("link", { name: "利用規約" })).toBeVisible();
@@ -123,7 +121,7 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     const input = page.getByRole("textbox", { name: /キツネ|狐狸|fox/u }).first();
     await input.fill("ユーフォ");
     await input.press("Enter");
-    await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+    await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
     await expectNoSeriousOrCritical(page, "chat workbench settled draft");
   });
 });

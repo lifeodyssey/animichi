@@ -111,6 +111,11 @@ export interface AnimeOverview {
   scenes: AnimeScene[];
   sample_itineraries: AnimeSampleItinerary[];
   points?: BangumiDirectoryPoint[];
+  /** The work's own identity (FE-T4 r2, B5): the directory page headlines
+   * this title. The projection emits it for every existing work; a broken
+   * ingest (points without a bangumi row) omits the pair honestly. */
+  title?: string;
+  title_cn?: string;
 }
 
 /** Stable anime identity and trusted display metadata — mirrors `AnimeCandidate`. */

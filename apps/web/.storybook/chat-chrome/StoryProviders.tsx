@@ -2,8 +2,6 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { RouterContextProvider, createMemoryHistory, createRootRoute, createRoute, createRouter } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import { ChatActionsProvider } from "../../src/features/chat/ChatActions";
-import { ChatReturnTargetProvider } from "../../src/features/chat/ChatReturnTarget";
 import { LocaleProvider, useSetLocale } from "../../src/i18n/LocaleProvider";
 import { isLocale } from "../../src/i18n/locales";
 import type { Locale } from "../../src/i18n/locales";
@@ -24,12 +22,7 @@ function storyRouter() {
 }
 
 function storyQueryClient() {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  client.setQueryData(["chat", "conversations", "/storybook"], [
-    { id: "kyoto", title: "響け！ユーフォニアム", subtitle: "宇治を一日で歩きたい" },
-    { id: "kamakura", title: "鎌倉の海辺", subtitle: "スラムダンクの踏切へ" },
-  ]);
-  return client;
+  return new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 }
 
 function localeOf(value: unknown): Locale {
@@ -42,11 +35,12 @@ function LocaleSync({ locale }: Readonly<{ locale: Locale }>) {
   return null;
 }
 
+/** The workshop's shared mount context: a memory router (links resolve without
+ * a real navigation), a hermetic query client, and the locale toolbar synced
+ * into the single provider the stories read. */
 export function StoryProviders({ locale, children }: Readonly<{ locale: unknown; children: ReactNode }>) {
   const [router] = useState(storyRouter);
   const [queryClient] = useState(storyQueryClient);
-  const actions = { send: () => undefined, regenerate: () => undefined };
   const content = <LocaleProvider><LocaleSync locale={localeOf(locale)} />{children}</LocaleProvider>;
-  const providers = <QueryClientProvider client={queryClient}><ChatReturnTargetProvider sessionIdOf={() => "storybook"}><ChatActionsProvider actions={actions}>{content}</ChatActionsProvider></ChatReturnTargetProvider></QueryClientProvider>;
-  return <RouterContextProvider router={router}>{providers}</RouterContextProvider>;
+  return <RouterContextProvider router={router}><QueryClientProvider client={queryClient}>{content}</QueryClientProvider></RouterContextProvider>;
 }

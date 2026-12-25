@@ -1,10 +1,11 @@
 /**
  * @vitest-environment jsdom
  *
- * SUT: `FieldWalkSurface` — the pure-props field surface across its eight
- * states: connectivity pill honesty, stop-switcher hanko dots, proximity
- * arrival badge, hero loading/error/empty fallbacks and the photo-picker
- * wiring. Everything rendered straight from props — the controller never enters.
+ * SUT: `FieldWalkSurface` — the pure-props field surface across proximity,
+ * stop-switcher hanko dots, hero loading/error/empty fallbacks and layout.
+ * The connectivity fact lives in `field-walk-connectivity.test.tsx`, the
+ * photo-picker wiring in `field-walk-photo.test.tsx`; everything rendered
+ * straight from props — the controller never enters.
  */
 
 import { cleanup, render, screen } from "@testing-library/react";
@@ -17,10 +18,6 @@ import type { WalkSurfaceState } from "../../../src/components/field-walk/lib/wa
 import { sessionViewOf, clusterOfUjiBridge, UJI_BRIDGE } from "../../../src/features/pilgrimage-stage/stories-fixtures";
 
 afterEach(cleanup);
-
-function missingInput(): never {
-  throw new Error("the photo input did not mount");
-}
 
 function handlersOf(): WalkSurfaceHandlers {
   return { onSelectStop: vi.fn(), onCheckIn: vi.fn(), onShare: vi.fn(), onRetry: vi.fn(), onPhotoPicked: vi.fn() };
@@ -43,42 +40,11 @@ function propsOf(overrides?: Partial<FieldWalkSurfaceProps>): FieldWalkSurfacePr
   return { view: sessionViewOf(), walk: walkOf(), locale: "ja", handlers: handlersOf(), photoInputRef: createRef<HTMLInputElement>(), ...overrides };
 }
 
-describe("FieldWalkSurface connectivity pill", () => {
-  it("reads online when online with an empty outbox", () => {
-    render(<FieldWalkSurface {...propsOf()} />);
-    expect(screen.getByLabelText("通信状態").textContent).toBe("オンライン");
-  });
-
-  it("reads offline with the pending count when disconnected", () => {
-    render(<FieldWalkSurface {...propsOf({ walk: walkOf({ connectivity: { online: false, pendingOutboxCount: 2, syncing: false } }) })} />);
-    expect(screen.getByLabelText("通信状態").textContent).toContain("同期待ち");
-    expect(screen.getByLabelText("通信状態").textContent).toContain("2");
-  });
-
-  it("reads offline even online while the outbox owes entries", () => {
-    render(<FieldWalkSurface {...propsOf({ walk: walkOf({ connectivity: { online: true, pendingOutboxCount: 1, syncing: false } }) })} />);
-    expect(screen.getByLabelText("通信状態").textContent).not.toBe("オンライン");
-  });
-
-  it("appends the syncing marker during a replay", () => {
-    render(<FieldWalkSurface {...propsOf({ walk: walkOf({ connectivity: { online: true, pendingOutboxCount: 1, syncing: true } }) })} />);
-    expect(screen.getByLabelText("通信状態").textContent).toContain("同期中");
-  });
-
-  it("localizes the pill in zh and en", () => {
-    render(<FieldWalkSurface {...propsOf({ locale: "zh", walk: walkOf({ connectivity: { online: false, pendingOutboxCount: 3, syncing: false } }) })} />);
-    expect(screen.getByLabelText("联网状态").textContent).toContain("3");
-    cleanup();
-    render(<FieldWalkSurface {...propsOf({ locale: "en" })} />);
-    expect(screen.getByLabelText("Connectivity").textContent).toBe("Online");
-  });
-});
-
 describe("FieldWalkSurface proximity and stops", () => {
-  it("shows the arrival badge within 100m, meters beyond it", () => {
+  it("shows the arrival word in the title caption within 100m, meters beyond it", () => {
     const geo = { status: "granted" as const, latitude: UJI_BRIDGE.latitude, longitude: UJI_BRIDGE.longitude };
     render(<FieldWalkSurface {...propsOf({ walk: walkOf({ geo }) })} />);
-    expect(screen.getByText("現地付近")).toBeTruthy();
+    expect(screen.getByText(/現地付近/u)).toBeTruthy();
   });
 
   it("hides the proximity badge without a granted fix", () => {
@@ -132,57 +98,49 @@ describe("FieldWalkSurface hero states", () => {
 
 });
 
-describe("FieldWalkSurface photo wiring", () => {
-  it("renders no photo-capture button when the walk has no selected stop", () => {
-    render(<FieldWalkSurface {...propsOf({ view: sessionViewOf({ clusters: [] }), walk: walkOf({ selection: undefined }) })} />);
-    expect(screen.queryByText("現地の写真を撮る")).toBeNull();
-    expect(screen.queryByText("写真を撮り直す")).toBeNull();
+describe("FieldWalkSurface hero and caption edge postures", () => {
+  it("a stop without title or episode and no granted fix renders no caption line", () => {
+    const bare = { ...UJI_BRIDGE, title: undefined as unknown as string, episode: undefined as unknown as number };
+    const cluster = { ...clusterOfUjiBridge(), anchorPoint: bare };
+    const view = sessionViewOf({ clusters: [cluster] });
+    render(<FieldWalkSurface {...propsOf({ view, walk: walkOf({ geo: { status: "denied" } }) })} />);
+    expect(screen.queryByText(/話/u)).toBeNull();
   });
 
-  it("scopes the capture label to the selected stop — stop 2 without a photo still offers capture", () => {
-    const photos = { "point-uji-bridge": "blob:field" };
-    render(<FieldWalkSurface {...propsOf({ walk: walkOf({ fieldPhotoUrls: photos, selection: { pointId: "point-uji-bridge" } }) })} />);
-    expect(screen.getByText("写真を撮り直す")).toBeTruthy();
-    cleanup();
-    render(<FieldWalkSurface {...propsOf({ walk: walkOf({ fieldPhotoUrls: photos, selection: { pointId: "point-keihan-uji" } }) })} />);
-    expect(screen.queryByText("写真を撮り直す")).toBeNull();
-    expect(screen.getByText("現地の写真を撮る")).toBeTruthy();
+  it("a stop with an empty screenshot and no field photo falls back to the empty hero", () => {
+    const bare = { ...UJI_BRIDGE, screenshot_url: "" };
+    const cluster = { ...clusterOfUjiBridge(), anchorPoint: bare };
+    const view = sessionViewOf({ clusters: [cluster] });
+    render(<FieldWalkSurface {...propsOf({ view })} />);
+    expect(screen.queryByRole("img", { name: /アニメ/u })).toBeNull();
   });
 
-  it("passes the field photo object URL into the compare frame", () => {
-    render(<FieldWalkSurface {...propsOf({ walk: walkOf({ fieldPhotoUrls: { "point-uji-bridge": "blob:field" } }) })} />);
-    expect(screen.getByAltText("現地で撮った写真").getAttribute("src")).toBe("blob:field");
-    expect(screen.getByText("写真を撮り直す")).toBeTruthy();
+  it("a field photo alone still mounts the compare hero even without an anime shot", () => {
+    const bare = { ...UJI_BRIDGE, screenshot_url: "" };
+    const cluster = { ...clusterOfUjiBridge(), anchorPoint: bare };
+    const view = sessionViewOf({ clusters: [cluster] });
+    render(<FieldWalkSurface {...propsOf({ view, walk: walkOf({ fieldPhotoUrls: { [UJI_BRIDGE.id]: "blob:field" } }) })} />);
+    expect(screen.queryByAltText("現地で撮った写真")).toBeTruthy();
+  });
+});
+
+describe("FieldWalkSurface layout contract (B6)", () => {
+  it("renders no stop switcher for a walk with zero clusters", () => {
+    /* Pixel QA r1: the empty strip was a dead bottom bar under a surface
+     * whose hero already explains the empty state. */
+    render(<FieldWalkSurface {...propsOf({ view: sessionViewOf({ clusters: [] }) })} />);
+    expect(screen.queryByRole("navigation", { name: "立ち寄り場所" })).toBeNull();
   });
 
-  it("opens the file picker from the capture button", async () => {
-    const ref = createRef<HTMLInputElement>();
-    render(<FieldWalkSurface {...propsOf({ photoInputRef: ref })} />);
-    const click = vi.fn();
-    if (ref.current !== null) ref.current.click = click;
-    await userEvent.click(screen.getByText("現地の写真を撮る"));
-    expect(click).toHaveBeenCalledTimes(1);
+  it("keeps the stop switcher for a walk with stops", () => {
+    render(<FieldWalkSurface {...propsOf()} />);
+    expect(screen.getByRole("navigation", { name: "立ち寄り場所" })).toBeTruthy();
   });
 
-  it("forwards a picked file and resets the input", () => {
-    const handlers = handlersOf();
-    const ref = createRef<HTMLInputElement>();
-    render(<FieldWalkSurface {...propsOf({ handlers, photoInputRef: ref })} />);
-    const input = ref.current ?? missingInput();
-    const file = new File(["x"], "a.jpg", { type: "image/jpeg" });
-    Object.defineProperty(input, "files", { value: [file], configurable: true });
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(handlers.onPhotoPicked).toHaveBeenCalledWith(file);
-    expect(input.value).toBe("");
-  });
-
-  it("ignores a change that carries no file", () => {
-    const handlers = handlersOf();
-    const ref = createRef<HTMLInputElement>();
-    render(<FieldWalkSurface {...propsOf({ handlers, photoInputRef: ref })} />);
-    const input = ref.current;
-    if (!(input instanceof HTMLInputElement)) throw new Error("photo input missing");
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-    expect(handlers.onPhotoPicked).not.toHaveBeenCalled();
+  it("centers the frame at the editorial reading measure on desktop", () => {
+    const { container } = render(<FieldWalkSurface {...propsOf()} />);
+    const frame = container.firstElementChild;
+    expect(frame?.className).toContain("mx-auto");
+    expect(frame?.className).toContain("max-w-3xl");
   });
 });

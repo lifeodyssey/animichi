@@ -24,15 +24,21 @@ describe("projectCatalogEntry", () => {
     rating: 8.5,
   };
 
-  it("carries the wire facts into the entry verbatim", () => {
-    const e = projectCatalogEntry(row, hueFor);
+  it("carries the wire facts into the entry on the zh locale", () => {
+    const e = projectCatalogEntry(row, hueFor, "zh");
     expect(e.bangumiId).toBe("12345");
     expect(e.localizedTitle).toBe("你的名字");
     expect(e.pointsCount).toBe(42);
   });
 
+  it("never leaks title_cn onto the ja or en catalog (zero Chinese subtitle leak)", () => {
+    expect(projectCatalogEntry(row, hueFor, "ja").localizedTitle).toBeUndefined();
+    expect(projectCatalogEntry(row, hueFor, "en").localizedTitle).toBeUndefined();
+    expect(projectCatalogEntry(row, hueFor).localizedTitle).toBeUndefined();
+  });
+
   it("drops empty wire strings to undefined", () => {
-    const e = projectCatalogEntry({ ...row, cover_url: "", city: "", title_cn: "" }, hueFor);
+    const e = projectCatalogEntry({ ...row, cover_url: "", city: "", title_cn: "" }, hueFor, "zh");
     expect(e.city).toBeUndefined();
     expect(e.localizedTitle).toBeUndefined();
   });
@@ -41,6 +47,16 @@ describe("projectCatalogEntry", () => {
     expect(projectCatalogEntry(row, hueFor).hueDegrees).toBe(hueFor("12345"));
     expect(hueFor("12345")).toBe(hueFor("12345"));
     expect(hueFor("12345")).not.toBe(hueFor("99999"));
+  });
+
+  it("anchors canonical signature works to their artboard hues", () => {
+    expect(hueFor("2800")).toBe(202);
+    expect(hueFor("115908")).toBe(202);
+    expect(hueFor("eupho")).toBe(202);
+    expect(hueFor("160209")).toBe(250);
+    expect(hueFor("kimi")).toBe(250);
+    expect(hueFor("207195")).toBe(148);
+    expect(hueFor("yuru")).toBe(148);
   });
 });
 

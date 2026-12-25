@@ -44,7 +44,7 @@ test("the chip click itself is the turn — it posts the structured pick and the
   /* Zero typed follow-up: the click IS the answer, and the draft the fox
    * builds from the pick lands in the Draft pane on its own. */
   await expect.poll(() => picks).toEqual([{ selected_candidate_ids: ["sat"], clarification_id: 7 }]);
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
   await expect(page.getByText("うまく進みませんでした。もう一度試してください")).toHaveCount(0);
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });

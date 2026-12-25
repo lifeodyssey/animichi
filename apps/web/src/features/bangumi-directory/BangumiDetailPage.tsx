@@ -10,7 +10,7 @@
  */
 
 import { useNavigate } from "@tanstack/react-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { useBangumiDirectory } from "../../api/hooks/use-bangumi-directory";
 import { useLocale } from "../../i18n/LocaleProvider";
 import { BangumiDetailView } from "./BangumiDetailView";
@@ -24,6 +24,11 @@ export type BangumiDetailPageProps = Readonly<{
   bangumiId: string;
   /** The one canonical hue derivation, supplied by the route composition. */
   hueFor: HueDerivation;
+  /** Controlled selection, when the composition layer owns it (needed when
+   * a sibling chrome concern must read the count — the shell-capsule handoff
+   * lives outside the feature by layering). Uncontrolled inside otherwise. */
+  selection?: readonly string[];
+  onSelectionChange?: (ids: readonly string[]) => void;
 }>;
 
 /* The directory's scroll memory, keyed by Bangumi id. Module-level because
@@ -53,19 +58,26 @@ function selectionProps(rows: ReturnType<typeof projectDirectoryRows>, rawSelect
   return { selectedPointIds: pruneSelection(rawSelection, rows), onSelectionChange: setSelection, onStartItinerary };
 }
 
-function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: HueDerivation, rows: ReturnType<typeof projectDirectoryRows>, rawSelection: readonly string[], setSelection: (ids: readonly string[]) => void, onStartItinerary: (selection: PointSelection) => void, scroll: ReturnType<typeof useScrollMemory>) {
-  const identity = { bangumiId, hueDegrees: hueFor(bangumiId), rows, copy: directoryCopyFor(locale), dataState: "ready" as const };
+function detailViewProps(bangumiId: string, locale: DirectoryLocale, hueFor: HueDerivation, overview: ReturnType<typeof useBangumiDirectory>, rawSelection: readonly string[], setSelection: (ids: readonly string[]) => void, onStartItinerary: (selection: PointSelection) => void, scroll: ReturnType<typeof useScrollMemory>) {
+  const rows = projectDirectoryRows(overview);
+  const work = { workTitle: overview.title, workTitleCn: overview.title_cn, locale, regionCount: overview.circles.length };
+  const identity = { bangumiId, hueDegrees: hueFor(bangumiId), rows, copy: directoryCopyFor(locale), dataState: "ready" as const, ...work };
   return { ...identity, ...selectionProps(rows, rawSelection, setSelection, onStartItinerary), ...scroll };
 }
 
 /* The directory speaks the language in force — the provider the route pins,
  * never a loader-time default, so a zh or en browser reads zh or en chrome. */
-export function BangumiDetailPage({ bangumiId, hueFor }: BangumiDetailPageProps) {
+function useSelectionState(selection: readonly string[] | undefined, onSelectionChange: ((ids: readonly string[]) => void) | undefined) {
+  const [innerSelection, setInnerSelection] = useState<readonly string[]>([]);
+  const controlled = selection !== undefined && onSelectionChange !== undefined;
+  return { rawSelection: controlled ? selection : innerSelection, setSelection: controlled ? onSelectionChange : setInnerSelection };
+}
+
+export function BangumiDetailPage({ bangumiId, hueFor, selection, onSelectionChange }: BangumiDetailPageProps) {
   const locale = useLocale();
   const overview = useBangumiDirectory(bangumiId);
-  const rows = useMemo(() => projectDirectoryRows(overview), [overview]);
-  const [rawSelection, setSelection] = useState<readonly string[]>([]);
+  const { rawSelection, setSelection } = useSelectionState(selection, onSelectionChange);
   const onStartItinerary = useChatHandoff();
   const scroll = useScrollMemory(bangumiId);
-  return <BangumiDetailView {...detailViewProps(bangumiId, locale, hueFor, rows, rawSelection, setSelection, onStartItinerary, scroll)} />;
+  return <BangumiDetailView {...detailViewProps(bangumiId, locale, hueFor, overview, rawSelection, setSelection, onStartItinerary, scroll)} />;
 }

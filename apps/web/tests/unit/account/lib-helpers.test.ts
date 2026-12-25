@@ -11,7 +11,7 @@ import { describe, expect, it } from "vitest";
 import { failureCopyKey, providerCopyKey } from "../../../src/features/account/lib/byok-view";
 import { defaultModelFor, modelAfterSwitch } from "../../../src/features/chat/use-byok-settings";
 import { accountViewOf, emailClaimOf } from "../../../src/features/account/lib/account-identity";
-import { formatUpdatedAt, rowFromWire, rowIsDraft } from "../../../src/features/account/lib/saved-route-rows";
+import { coverFromItinerary, formatUpdatedAt, rowFromWire, rowIsDraft } from "../../../src/features/account/lib/saved-route-rows";
 
 function jwtWith(payload: object): string {
   const encode = (value: object) => btoa(JSON.stringify(value)).replaceAll("+", "-").replaceAll("/", "_").replace(/=+$/u, "");
@@ -96,5 +96,16 @@ describe("account-identity helpers", () => {
     expect(accountViewOf("anonymous", undefined)).toEqual({ kind: "guest" });
     expect(accountViewOf("authenticated", "kitsune@example.jp")).toEqual({ kind: "signed_in", label: "kitsune@example.jp" });
     expect(accountViewOf("authenticated", undefined)).toEqual({ kind: "signed_in", label: undefined });
+  });
+});
+
+describe("coverFromItinerary precedence", () => {
+  it("prefers the itinerary cover, falls back to the lead still, and stays honest when neither exists", () => {
+    expect(coverFromItinerary(undefined)).toBeUndefined();
+    expect(coverFromItinerary({ cover_url: "/cover.webp", ordered_points: [] })).toBe("/cover.webp");
+    expect(coverFromItinerary({ cover_url: "", ordered_points: [{ screenshot_url: "/still.webp" }] })).toBe("/still.webp");
+    expect(coverFromItinerary({ ordered_points: [{ screenshot_url: "/still.webp" }] })).toBe("/still.webp");
+    expect(coverFromItinerary({ cover_url: "", ordered_points: [] })).toBeUndefined();
+    expect(coverFromItinerary({ ordered_points: [{ screenshot_url: "" }] })).toBeUndefined();
   });
 });

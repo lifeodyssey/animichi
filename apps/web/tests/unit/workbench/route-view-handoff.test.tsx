@@ -19,6 +19,7 @@ import { ChatWorkbenchRouteView } from "../../../src/components/workbench/ChatWo
 import { createItinerarySession } from "../../../src/features/itinerary-session/session";
 import type { ItinerarySession } from "../../../src/features/itinerary-session/contract";
 import { createMemoryWorkbenchGateway } from "../../../src/platform/workbench/memory";
+import { LocaleProvider } from "../../../src/i18n/LocaleProvider";
 import { DRAFT, makeRuntime } from "../itinerary-session/fixtures";
 import type { V4RuntimePorts } from "../../../src/platform/ports";
 
@@ -41,14 +42,18 @@ function buildHarness(configureDraft = true) {
 type Harness = ReturnType<typeof buildHarness>;
 
 function renderView(harness: Harness, raw: Record<string, unknown>, typed?: { q?: string; session?: string }, strict = false) {
+  /* `_stage` owns the single LocaleProvider in production; the test mounts
+   * the composition root directly, so it wraps one itself. */
   const element = (
-    <ChatWorkbenchRouteView
-      search={typed ?? {}}
-      rawSearch={raw}
-      buildPorts={harness.buildPorts}
-      buildSession={harness.buildSession}
-      magicLink={() => Promise.resolve()}
-    />
+    <LocaleProvider>
+      <ChatWorkbenchRouteView
+        search={typed ?? {}}
+        rawSearch={raw}
+        buildPorts={harness.buildPorts}
+        buildSession={harness.buildSession}
+        magicLink={() => Promise.resolve()}
+      />
+    </LocaleProvider>
   );
   return render(strict ? <StrictMode>{element}</StrictMode> : element);
 }
@@ -151,7 +156,9 @@ describe("handoff replay", () => {
     const view = renderView(harness, {}, { q: "once please" });
     await waitFor(() => { expect(harness.workbench.sentMessages.length).toBe(1); });
     view.rerender(
-      <ChatWorkbenchRouteView search={{ q: "once please" }} rawSearch={{}} buildPorts={harness.buildPorts} buildSession={harness.buildSession} magicLink={() => Promise.resolve()} />,
+      <LocaleProvider>
+        <ChatWorkbenchRouteView search={{ q: "once please" }} rawSearch={{}} buildPorts={harness.buildPorts} buildSession={harness.buildSession} magicLink={() => Promise.resolve()} />
+      </LocaleProvider>,
     );
     await flush();
     expect(harness.workbench.sentMessages).toEqual(["once please"]);

@@ -330,11 +330,11 @@ databaseDescribe("overview-points: the two overview reads (#1629)", () => {
     expect(rows.map((row) => row.id)).toEqual(["p-a", "p-b", "p-c", "p-null"]);
   });
 
-  it("reports a work with points, a work without, and an unknown work", async () => {
+  it("reads the work identity for a known work and null for an unknown one", async () => {
     const reader = overviewPointsDb(capture.prisma);
     await expect(reader.pointsForWork(EMPTY_WORK.workId)).resolves.toEqual([]);
-    await expect(reader.workExists(EMPTY_WORK.workId)).resolves.toBe(true);
-    await expect(reader.workExists("no-such-work")).resolves.toBe(false);
+    await expect(reader.workIdentity(EMPTY_WORK.workId)).resolves.toEqual({ title: EMPTY_WORK.title, title_cn: null });
+    await expect(reader.workIdentity("no-such-work")).resolves.toBeNull();
   });
 });
 

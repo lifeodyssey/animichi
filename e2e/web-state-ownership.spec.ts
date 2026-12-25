@@ -61,7 +61,7 @@ test("a seeded legacy night migrates into the dark appearance", { tag: "@browser
   await page.reload();
   await expect(page.getByRole("dialog", { name: "設定" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", "night");
-  await expect(page.getByRole("button", { name: "くらい" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: "夜" })).toHaveAttribute("aria-pressed", "true");
 });
 
 /**

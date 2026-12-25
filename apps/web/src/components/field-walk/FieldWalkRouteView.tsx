@@ -11,9 +11,16 @@
  * one, and navigating `/walk/A` → `/walk/B` remounts the keyed runtime so
  * controller A is disposed (listeners dropped, object URLs revoked) before
  * controller B hydrates fresh.
+ *
+ * The dev-mock photo seed arrives through the pure `dev-field-photo-seed`
+ * registry (registered by the dev-mock bootstrap before hydration): no
+ * compile-time-false dynamic import, so production builds carry zero
+ * references to the mock dataset and every line here is testable.
  */
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import type { FieldPhotoSeed } from "./dev-field-photo-seed";
+import { getDevFieldPhotoSeed, mergeFieldPhotos } from "./dev-field-photo-seed";
 import type { WalkLocale } from "./lib/walk-copy";
 import { walkCopy } from "./lib/walk-copy";
 import type { WalkController, WalkControllerSnapshot } from "./lib/walk-controller";
@@ -52,10 +59,10 @@ function connectivityOf(snapshot: WalkControllerSnapshot): WalkSurfaceState["con
   return { online: snapshot.online, pendingOutboxCount: snapshot.pendingOutboxCount, syncing: snapshot.syncing };
 }
 
-function surfaceStateOf(snapshot: WalkControllerSnapshot, locale: WalkLocale): WalkSurfaceState {
+function surfaceStateOf(snapshot: WalkControllerSnapshot, locale: WalkLocale, devPhotos: FieldPhotoSeed | undefined): WalkSurfaceState {
   const selection = snapshot.selection ?? { pointId: "" };
   const fixed = { selection, connectivity: connectivityOf(snapshot), checkIns: checkInsOf(snapshot), hydrating: snapshot.hydrating };
-  const media = { geo: snapshot.geo, fieldPhotoUrls: snapshot.fieldPhotoUrls, sharing: snapshot.sharing };
+  const media = { geo: snapshot.geo, fieldPhotoUrls: mergeFieldPhotos(devPhotos, snapshot.fieldPhotoUrls), sharing: snapshot.sharing };
   return { ...fixed, ...media, title: walkCopy("routeTitleFallback", locale) };
 }
 
@@ -77,9 +84,11 @@ function FieldWalkRuntime({ routeId, deps, locale }: FieldWalkRouteViewProps) {
 
 function ControllerBoundWalk({ routeId, locale, controller: instance }: Readonly<{ routeId: string; locale: WalkLocale; controller: WalkController }>) {
   const snapshot = useControllerSnapshot(instance);
+  const devPhotos = getDevFieldPhotoSeed();
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const view = sessionViewOf(snapshot, routeId);
-  return <FieldWalkSurface view={view} walk={surfaceStateOf(snapshot, locale)} locale={locale} handlers={handlersOf(instance)} photoInputRef={photoInputRef} />;
+  const backHref = `/routes/${encodeURIComponent(routeId)}`;
+  return <FieldWalkSurface view={view} walk={surfaceStateOf(snapshot, locale, devPhotos)} locale={locale} handlers={handlersOf(instance)} photoInputRef={photoInputRef} backHref={backHref} />;
 }
 
 /** The composition root `/walk/$id` mounts. `key={routeId}` is load-bearing:

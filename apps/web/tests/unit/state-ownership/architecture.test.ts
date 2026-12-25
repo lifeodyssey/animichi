@@ -51,18 +51,12 @@ describe("AC1: import boundaries enforce UI → feature → API/platform", () =>
     expect(layerOf("platform/geo.ts")).toBe("base");
   });
 
-  it("keeps the map-primitive allowlist scoped to the #842 shared map family", () => {
-    for (const edge of MAP_PRIMITIVE_EDGES) {
-      const [from, target] = edge.split(" -> ") as [string, string];
-      expect(target.startsWith("features/")).toBe(true);
-      expect(target).toMatch(/features\/(bubble-map|maplibre)\//);
-      expect(from).toMatch(/features\/(chat|bubble-map)\//);
-    }
-  });
-
-  it("the map-primitive allowlist is a named, documented, reviewable set", () => {
-    expect(MAP_PRIMITIVE_EDGES.length).toBeGreaterThan(0);
-    expect(new Set(MAP_PRIMITIVE_EDGES).size).toBe(MAP_PRIMITIVE_EDGES.length);
+  it("the map-primitive allowlist is empty since FE-T4 retired the #842 shared map family", () => {
+    /* The legacy chat maps and `bubble-map` left with the 3rd-gen surface;
+     * the v4 PointMapCanvas mounts the shared maplibre adapter through
+     * `platform/`, inside the layering — no cross-feature edge needs an
+     * exemption anymore. A non-empty entry here is a regression signature. */
+    expect(MAP_PRIMITIVE_EDGES).toEqual([]);
   });
 
   it("chat feature files never import from components/ (no feature→ui reverse-edge allowlist)", () => {

@@ -62,7 +62,7 @@ describe("StageShellHost composition", () => {
   it("renders the shell chrome and the children inside main", () => {
     renderWithLocale(<StageShellHost><div data-testid="stage-child">child</div></StageShellHost>);
     expect(screen.getByTestId("stage-child")).toBeTruthy();
-    expect(screen.getByRole("link", { name: copy.wordmarkHome })).toBeTruthy();
+    expect(screen.getByRole("link", { name: copy.wordmarkChat })).toBeTruthy();
   });
 
   it("the settings trigger opens the in-place dialog without navigating", async () => {
@@ -72,7 +72,7 @@ describe("StageShellHost composition", () => {
     expect(await screen.findByRole("dialog")).toBeTruthy();
     /* The shell never navigated away: its chrome is still mounted (inert
      * behind the modal, which is correct focus-trap behavior). */
-    expect(document.querySelector('[aria-label="' + copy.wordmarkHome + '"]')).not.toBeNull();
+    expect(document.querySelector('[aria-label="' + copy.wordmarkChat + '"]')).not.toBeNull();
   });
 
   it("passes the canvas through the persistent slot", () => {

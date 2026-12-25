@@ -3,7 +3,7 @@ import { THEME_BOOTSTRAP_SCRIPT } from "../../src/components/theme-bootstrap";
 import { TURNSTILE_SCRIPT_SRC } from "../../src/features/chat/components/turnstile-sdk";
 import { CF_WEB_ANALYTICS_SRC } from "../../src/features/seo/analytics";
 import { SPLASH_SCRIPTING_MARK_SCRIPT } from "../../src/features/splash/splash-release";
-import { CSP_NONCE_CONTEXT_KEY } from "../../src/server/csp-policy";
+import { CSP_NONCE_CONTEXT_KEY, contentSecurityPolicy } from "../../src/server/csp-policy";
 import { cspMiddleware } from "../../src/server/csp-middleware";
 import { allowsInlineScript, sourceList } from "../csp-evaluator";
 
@@ -143,5 +143,20 @@ describe("the app's own bootstrap still runs under the policy (AC3)", () => {
     const { policy } = await served();
     expect(sourceList(policy, "script-src")).toContain(new URL(CF_WEB_ANALYTICS_SRC).origin);
     expect(sourceList(policy, "connect-src")).toContain("https://cloudflareinsights.com");
+  });
+});
+
+describe("the production CSP stays self-hosted (no OpenFreeMap origin)", () => {
+  it("never names tiles.openfreemap.org on production responses", async () => {
+    const { policy } = await served();
+    expect(sourceList(policy, "connect-src")).not.toContain("https://tiles.openfreemap.org");
+    expect(sourceList(policy, "img-src")).not.toContain("https://tiles.openfreemap.org");
+  });
+
+  it("admits the dev-mock showcase basemap only when the dev-mock flag is on", () => {
+    const dev = contentSecurityPolicy("n", [], true);
+    expect(sourceList(dev, "connect-src")).toContain("https://tiles.openfreemap.org");
+    expect(sourceList(dev, "img-src")).toContain("https://tiles.openfreemap.org");
+    expect(contentSecurityPolicy("n", [], false)).not.toContain("tiles.openfreemap.org");
   });
 });

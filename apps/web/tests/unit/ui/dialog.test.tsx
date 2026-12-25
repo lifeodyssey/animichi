@@ -107,20 +107,15 @@ function WashiButtonTriggeredDialog() {
 }
 
 describe("Dialog overflow-gated scrollport affordance", () => {
-  it("a fitting body keeps the scrollport free of the fade padding and mask", async () => {
-    /* jsdom reports zero heights, so a fitting body is the ambient posture —
-     * the contract is that nothing is gated on unless content overflows. */
+  it("a fitting body keeps the scrollport free of extra tail padding and washout masks", async () => {
     const view = render(<ControlledDialog initialOpen />);
     await screen.findByRole("dialog");
     const port = view.container.ownerDocument.querySelector(".overflow-y-auto");
-    expect(port?.className.includes("pb-12")).toBe(false);
+    expect(port?.className.includes("pb-3")).toBe(false);
     expect(port?.className.includes("mask-image")).toBe(false);
   });
 
-  it("an overflowing body gains the padding tail and the mask fade", async () => {
-    /* The observer fires its measure synchronously on observe in the hermetic
-     * stub; pinning the metrics before mount makes the overflow branch the
-     * one under test. */
+  it("an overflowing body gains clean scroll padding without washing out live inputs", async () => {
     const realScroll = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollHeight");
     const realClient = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "clientHeight");
     Object.defineProperty(HTMLElement.prototype, "scrollHeight", { configurable: true, get() { return 1000; } });
@@ -129,12 +124,9 @@ describe("Dialog overflow-gated scrollport affordance", () => {
       const view = render(<ControlledDialog initialOpen />);
       await screen.findByRole("dialog");
       const port = view.container.ownerDocument.querySelector(".overflow-y-auto");
-      await waitFor(() => { expect(port?.className.includes("pb-12")).toBe(true); });
-      expect(port?.className.includes("mask-image")).toBe(true);
+      await waitFor(() => { expect(port?.className.includes("pb-3")).toBe(true); });
+      expect(port?.className.includes("mask-image")).toBe(false);
     } finally {
-      /* Restore both descriptors exactly as found — jsdom defines them on
-       * Element.prototype, so a missing restore would corrupt every later
-       * measurement in this worker. */
       if (realScroll) Object.defineProperty(HTMLElement.prototype, "scrollHeight", realScroll);
       if (realClient) Object.defineProperty(HTMLElement.prototype, "clientHeight", realClient);
     }
@@ -142,6 +134,30 @@ describe("Dialog overflow-gated scrollport affordance", () => {
 });
 
 describe("Dialog focus restoration", () => {
+  it("opens with focus on the panel itself, never on the close control", async () => {
+    /* B1 (Pixel QA r1): the heavy double ring painted around the × on open
+     * because Base UI's default focus lands on the first focusable control.
+     * The contract is that the panel carries initial focus — a programmatic
+     * focus target outside the tab order — and no interactive control shows
+     * a ring until the visitor actually keys onto it. */
+    render(<ControlledDialog initialOpen />);
+    const dialog = await screen.findByRole("dialog");
+    /* The panel's scrollport carries initial focus: inside the dialog —
+     * never the close control — and outside the tab order. The scrollport
+     * rather than the popup element itself because focusing the popup
+     * (Base UI's floatingFocusElement) feeds a focusout/restore feedback
+     * loop under jsdom that starves the event loop entirely (FE-T4 r2
+     * vitest hang); a child inside it avoids the floating-element
+     * self-focus resonance while carrying the identical user-facing
+     * outcome: no ring anywhere on open. */
+    await waitFor(() => {
+      expect(document.activeElement).not.toBeNull();
+      expect(dialog.contains(document.activeElement)).toBe(true);
+    });
+    expect(document.activeElement).not.toBe(screen.getByRole("button", { name: "閉じる" }));
+    expect(document.activeElement?.getAttribute("tabindex")).toBe("-1");
+  });
+
   it("closing via the close control returns focus to the Washi Button trigger", async () => {
     render(<WashiButtonTriggeredDialog />);
     const trigger = screen.getByRole("button", { name: "開く" });

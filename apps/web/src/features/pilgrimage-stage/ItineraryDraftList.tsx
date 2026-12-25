@@ -7,6 +7,7 @@
  * workbench.
  */
 
+import { useState } from "react";
 import type { DurationSplit, Point } from "@animichi/contract";
 import { Badge } from "../../components/ui/Badge";
 import { Button } from "../../components/ui/Button";
@@ -33,6 +34,8 @@ export type ItineraryDraftListLabels = Readonly<{
   colocatedLabel: string;
   pointsUnit: string;
   swapAction: string;
+  swapShortAction: string;
+  pinnedLabel: string;
   swapListLabel: string;
   saveLabel: string;
   saveTitle: string;
@@ -47,9 +50,19 @@ export type ItineraryDraftListProps = Readonly<{
   onSelectPoint?: (pointId: string) => void;
   nowMs?: number;
   disabled?: boolean;
+  /** Compact Option 1 Act 2 row posture: tabular clock time, 48×34 thumb,
+   * single-line truncated title without per-stop work pills, inline swap
+   * toggle & drawer. */
+  compactRows?: boolean;
+  /** Omit the built-in save footer when the parent workbench docks Save
+   * alongside the dual-state composer. */
+  hideFooter?: boolean;
   labels: ItineraryDraftListLabels;
   className?: string;
 }>;
+
+const DEFAULT_START_MINUTES = 14 * 60;
+const DEFAULT_STOP_STRIDE = 24;
 
 /** True while the 6-second undo window is still open at `nowMs`. */
 export function undoIsActive(undoAvailableUntil: number | undefined, nowMs: number): boolean {
@@ -72,6 +85,22 @@ export function undoWindowMsOf(undoAvailableUntil: number | undefined, nowMs: nu
   return Math.min(UNDO_WINDOW_MS, Math.max(0, undoAvailableUntil - nowMs));
 }
 
+function formatClock(totalMinutes: number): string {
+  const hour = Math.floor(totalMinutes / 60) % 24;
+  const minute = totalMinutes % 60;
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+function arrivalMinutesAt(stops: readonly PointClusterView[], index: number): number {
+  let minutes = DEFAULT_START_MINUTES;
+  for (let i = 0; i < index; i += 1) {
+    const step = stops[i]?.duration;
+    const travel = step === undefined ? 0 : step.transitMinutes + step.walkMinutes + step.dwellMinutes;
+    minutes += travel > 0 ? travel : DEFAULT_STOP_STRIDE;
+  }
+  return minutes;
+}
+
 function minutesText(minutes: number, unit: string): string {
   return `${String(minutes)} ${unit}`;
 }
@@ -88,7 +117,7 @@ function DurationSplitText({ duration, labels }: Readonly<{ duration: DurationSp
   return <span className="text-caption tabular-nums text-ink-secondary">{durationParts(duration, labels).join(" · ")}</span>;
 }
 
-const SWAP_CHIP_CLASS = "ui-tap v4-focus-ring inline-flex items-center gap-1 rounded-full border border-hairline bg-washi px-3 text-caption text-ink active:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50";
+const SWAP_CHIP_CLASS = "ui-tap v4-focus-ring inline-flex items-center gap-1 rounded-[8px] bg-surface-subtle px-2.5 text-caption font-medium text-ink hover:bg-fill disabled:cursor-not-allowed disabled:opacity-50";
 
 function emitSwap(onCommand: (command: ItineraryCommand) => void, groupId: string, replacementPointId: string): () => void {
   return () => {
@@ -113,7 +142,7 @@ function SwapRow({ cluster, labels, disabled, onCommand }: Readonly<{ cluster: P
   const candidates = swapCandidatesOf(cluster);
   if (candidates.length === 0) return null;
   const chips = candidates.map((candidate) => <SwapChip key={candidate.id} candidate={candidate} groupId={cluster.groupId} disabled={disabled} swapAction={labels.swapAction} onCommand={onCommand} />);
-  return <span role="group" aria-label={labels.swapListLabel} className="flex flex-wrap gap-1">{chips}</span>;
+  return <span role="group" aria-label={labels.swapListLabel} className="flex flex-wrap gap-1.5">{chips}</span>;
 }
 
 function AnchorText({ cluster, selected, coLocated }: Readonly<{ cluster: PointClusterView; selected: boolean; coLocated: string | undefined }>) {
@@ -173,6 +202,70 @@ function StopRow({ cluster, index, props }: Readonly<{ cluster: PointClusterView
   );
 }
 
+function CompactThumb({ point }: Readonly<{ point: Point }>) {
+  const src = point.screenshot_url.trim();
+  return (
+    <span className="photo-frame block h-[34px] w-12 shrink-0 rounded-[4px] bg-surface-subtle">
+      {src !== "" ? <img src={src} alt="" className="block size-full object-cover" /> : <img src="/brand/torii.svg" alt="" width={18} height={18} className="mx-auto block size-[18px] opacity-55" />}
+    </span>
+  );
+}
+
+function compactSubtitleOf(cluster: PointClusterView, labels: ItineraryDraftListLabels): string {
+  const parts: string[] = [];
+  const colocated = coLocatedTextOf(cluster, labels);
+  if (colocated !== undefined) parts.push(colocated);
+  parts.push(...durationParts(cluster.duration, labels));
+  return parts.join(" · ");
+}
+
+function CompactActionCell({ hasSwaps, swapOpen, disabled, labels, onToggleSwap }: Readonly<{ hasSwaps: boolean; swapOpen: boolean; disabled: boolean; labels: ItineraryDraftListLabels; onToggleSwap: () => void }>) {
+  if (!hasSwaps) return null;
+  return (
+    <button type="button" disabled={disabled} aria-expanded={swapOpen} onClick={onToggleSwap} className="ui-tap v4-focus-ring group inline-flex h-11 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent px-0.5 disabled:opacity-50">
+      <span className={cn("inline-flex h-8 items-center rounded-md px-2 py-1 text-xs font-medium", swapOpen ? "bg-surface-subtle text-ink" : "text-ink-muted group-hover:bg-surface-subtle group-hover:text-ink")}>{labels.swapShortAction}</span>
+    </button>
+  );
+}
+
+function CompactStopMeta({ name, index, subtitle }: Readonly<{ name: string; index: number; subtitle: string }>) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-caption font-semibold text-ink"><span aria-hidden="true" className="text-ink-secondary">{`${String(index + 1)} · `}</span><span lang="ja">{name}</span></span>
+      {subtitle === "" ? null : <span className="block truncate text-caption tabular-nums text-ink-secondary">{subtitle}</span>}
+    </span>
+  );
+}
+
+function CompactStopButton({ cluster, index, timeText, selected, labels, onSelectPoint }: Readonly<{ cluster: PointClusterView; index: number; timeText: string; selected: boolean; labels: ItineraryDraftListLabels; onSelectPoint?: (pointId: string) => void }>) {
+  return (
+    <button type="button" aria-pressed={selected} disabled={onSelectPoint === undefined} onClick={pressAnchor(onSelectPoint, cluster.anchorPoint.id)} className="ui-tap v4-focus-ring flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] border-0 bg-transparent px-0.5 text-left disabled:cursor-default">
+      <span className={cn("w-12 shrink-0 text-caption font-bold tabular-nums", selected ? "text-inari" : "text-ink-secondary")}>{timeText}<span className="sr-only">{`${String(index + 1)}${labels.stopLabel}`}</span></span>
+      <CompactThumb point={cluster.anchorPoint} /><CompactStopMeta name={cluster.anchorPoint.name} index={index} subtitle={compactSubtitleOf(cluster, labels)} />
+    </button>
+  );
+}
+
+function compactRowTone(selected: boolean): string {
+  return selected ? "rounded-[12px] bg-inari-soft px-2.5" : "rounded-[12px] px-2.5 transition-colors hover:bg-surface-subtle/70";
+}
+
+function CompactSwapDrawer({ visible, cluster, props }: Readonly<{ visible: boolean; cluster: PointClusterView; props: ItineraryDraftListProps }>) {
+  if (!visible) return null;
+  return <div className="pb-1.5 pl-[52px] pt-1"><SwapRow cluster={cluster} labels={props.labels} disabled={props.disabled === true} onCommand={props.onCommand} /></div>;
+}
+
+function CompactStopRow({ cluster, index, stops, swapOpen, onToggleSwap, props }: Readonly<{ cluster: PointClusterView; index: number; stops: readonly PointClusterView[]; swapOpen: boolean; onToggleSwap: () => void; props: ItineraryDraftListProps }>) {
+  const selected = cluster.anchorPoint.id === (props.selectedPointId ?? stops[0]?.anchorPoint.id);
+  const hasSwaps = swapCandidatesOf(cluster).length > 0;
+  return (
+    <li className={cn("flex flex-col py-2", compactRowTone(selected))}>
+      <div className="flex items-center gap-2"><CompactStopButton cluster={cluster} index={index} timeText={formatClock(arrivalMinutesAt(stops, index))} selected={selected} labels={props.labels} onSelectPoint={props.onSelectPoint} /><CompactActionCell hasSwaps={hasSwaps} swapOpen={swapOpen} disabled={props.disabled === true} labels={props.labels} onToggleSwap={onToggleSwap} /></div>
+      <CompactSwapDrawer visible={swapOpen && hasSwaps} cluster={cluster} props={props} />
+    </li>
+  );
+}
+
 function emitUndo(onCommand: (command: ItineraryCommand) => void): () => void {
   return () => {
     onCommand({ type: "undo" });
@@ -182,7 +275,7 @@ function emitUndo(onCommand: (command: ItineraryCommand) => void): () => void {
 function UndoStrip({ view, nowMs, labels, disabled, onCommand }: Readonly<{ view: ItinerarySessionView; nowMs: number; labels: ItineraryDraftListLabels; disabled: boolean; onCommand: (command: ItineraryCommand) => void }>) {
   if (!undoIsActive(view.undoAvailableUntil, nowMs)) return null;
   return (
-    <div className="border-b border-separator px-3 py-2">
+    <div className="py-2">
       <UndoBanner key={String(view.undoAvailableUntil)} message={labels.undoMessage} undoLabel={labels.undoLabel} windowMs={undoWindowMsOf(view.undoAvailableUntil, nowMs)} disabled={disabled} onUndo={emitUndo(onCommand)} onExpire={() => undefined} />
     </div>
   );
@@ -206,18 +299,29 @@ function errorStripBody(labels: ItineraryDraftListLabels, disabled: boolean, onC
 
 function ErrorStrip({ view, labels, disabled, onCommand }: Readonly<{ view: ItinerarySessionView; labels: ItineraryDraftListLabels; disabled: boolean; onCommand: (command: ItineraryCommand) => void }>) {
   if (view.error === undefined) return null;
-  return <div className="border-b border-separator px-3 py-2">{errorStripBody(labels, disabled, onCommand)}</div>;
+  return <div className="py-2">{errorStripBody(labels, disabled, onCommand)}</div>;
+}
+
+function CompactStopList({ stops, props }: Readonly<{ stops: readonly PointClusterView[]; props: ItineraryDraftListProps }>) {
+  const [openSwapGroup, setOpenSwapGroup] = useState<string | null>(null);
+  const toggle = (groupId: string) => { setOpenSwapGroup((prev) => (prev === groupId ? null : groupId)); };
+  return (
+    <ol className="flex flex-col space-y-1">
+      {stops.map((cluster, index) => <CompactStopRow key={cluster.groupId} cluster={cluster} index={index} stops={stops} swapOpen={openSwapGroup === cluster.groupId} onToggleSwap={() => { toggle(cluster.groupId); }} props={props} />)}
+    </ol>
+  );
 }
 
 function StopList({ stops, props }: Readonly<{ stops: readonly PointClusterView[]; props: ItineraryDraftListProps }>) {
+  if (props.compactRows === true) return <CompactStopList stops={stops} props={props} />;
   const rows = stops.map((cluster, index) => <StopRow key={cluster.groupId} cluster={cluster} index={index} props={props} />);
   return <ol className="divide-y divide-separator">{rows}</ol>;
 }
 
 function ListBody({ stops, props }: Readonly<{ stops: readonly PointClusterView[]; props: ItineraryDraftListProps }>) {
   const { labels } = props;
-  if (draftListIsBusy(props.view.stage, stops.length)) return <StateNotice state="loading" label={labels.loadingTitle} rows={3} className="m-3" />;
-  if (stops.length === 0) return <StateNotice state="empty" title={labels.emptyTitle} hint={labels.emptyHint} className="m-3" />;
+  if (draftListIsBusy(props.view.stage, stops.length)) return <StateNotice state="loading" label={labels.loadingTitle} rows={3} className="my-2" />;
+  if (stops.length === 0) return <StateNotice state="empty" title={labels.emptyTitle} hint={labels.emptyHint} className="my-2" />;
   return <StopList stops={stops} props={props} />;
 }
 
@@ -228,6 +332,7 @@ function emitSave(onCommand: (command: ItineraryCommand) => void, title: string)
 }
 
 function SaveFooter({ stops, props }: Readonly<{ stops: readonly PointClusterView[]; props: ItineraryDraftListProps }>) {
+  if (props.hideFooter === true) return null;
   const { labels, disabled = false, onCommand } = props;
   return (
     <div className="border-t border-separator px-3 py-2">
@@ -250,6 +355,6 @@ function draftSectionBody(props: ItineraryDraftListProps, stops: readonly PointC
 export function ItineraryDraftList(props: ItineraryDraftListProps) {
   const stops = curatedStopsOf(props.view);
   const nowMs = props.nowMs ?? Date.now();
-  const shellClass = cn("min-w-0 flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface", props.className);
-  return <section aria-label={props.labels.draftListLabel} className={shellClass}>{draftSectionBody(props, stops, nowMs)}</section>;
+  const base = props.compactRows === true ? "min-w-0 flex flex-col" : "min-w-0 flex flex-col overflow-hidden rounded-2xl border border-hairline bg-surface";
+  return <section aria-label={props.labels.draftListLabel} className={cn(base, props.className)}>{draftSectionBody(props, stops, nowMs)}</section>;
 }

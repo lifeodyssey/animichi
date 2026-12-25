@@ -29,6 +29,15 @@ export const WALK_COPY = {
   replaceFieldPhotoLabel: { ja: "写真を撮り直す", zh: "重拍照片", en: "Retake the photo" },
   syncingLabel: { ja: "同期中", zh: "同步中", en: "Syncing" },
   walkProgressUnit: { ja: "巡礼済", zh: "已巡礼", en: "visited" },
+  backLabel: { ja: "しおり", zh: "行程", en: "Itinerary" },
+  backAriaLabel: { ja: "旅のしおりへ戻る", zh: "返回行程", en: "Back to the itinerary" },
+  arriveLabel: { ja: "ここに来た", zh: "到这里了", en: "I am here" },
+  arrivedLabel: { ja: "巡礼済み ✓", zh: "已打卡 ✓", en: "Visited ✓" },
+  heroAnimeTag: { ja: "アニメ原作", zh: "动画原作", en: "Anime frame" },
+  heroFieldTag: { ja: "現地カメラ", zh: "实地相机", en: "Field camera" },
+  episodePrefix: { ja: "第{ep}話", zh: "第{ep}集", en: "Ep. {ep}" },
+  shareShortLabel: { ja: "9:16", zh: "9:16", en: "9:16" },
+  nextStopLabel: { ja: "次へ", zh: "下一站", en: "Next" },
 } as const satisfies Record<string, Record<WalkLocale, string>>;
 
 export type WalkCopyKey = keyof typeof WALK_COPY;

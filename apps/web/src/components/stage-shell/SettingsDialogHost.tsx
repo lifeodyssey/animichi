@@ -97,7 +97,8 @@ export function signOutReloadTarget(href: string): string | null {
   const url = new URL(href, "http://localhost");
   if (url.pathname !== "/settings" || !url.searchParams.has("session")) return null;
   url.searchParams.delete("session");
-  return url.search === "" ? url.pathname : `${url.pathname}${url.search}`;
+  const base = url.search === "" ? url.pathname : `${url.pathname}${url.search}`;
+  return `${base}${url.hash}`;
 }
 
 /** Sign-out honors the port's boolean contract: only a `true` verdict reloads

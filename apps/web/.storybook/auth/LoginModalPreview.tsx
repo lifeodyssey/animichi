@@ -1,61 +1,68 @@
-import { Button } from "animal-island-ui-tailwind/button";
-import { useId, useState } from "react";
-import type { Dispatch, SetStateAction } from "react";
-import { useDict } from "../../src/i18n/LocaleProvider";
-import { LoginModal, LoginModalFrame } from "../../src/features/auth/ui/LoginModal";
+/**
+ * Controlled preview harness for the magic-link login dialog (FE-T4: rebuilt
+ * on the v4-washi form after the 3rd-gen package primitives retired). The
+ * form view is pure props over `MagicLinkForm`; this fixture drives every
+ * delivery phase without contacting a provider.
+ */
+
+import { useCallback, useState } from "react";
+import { LoginForm } from "../../src/features/auth/ui/LoginForm";
 import { LoginFormView } from "../../src/features/auth/ui/LoginFormView";
-import { validateEmail } from "../../src/features/auth/ui/use-magic-link-form";
-import type { FormStatus, MagicLinkForm, SubmitHandler, ValidationKey } from "../../src/features/auth/ui/use-magic-link-form";
+import { LoginModalFrame } from "../../src/features/auth/ui/LoginModal";
+import type { MagicLinkForm, ValidationKey } from "../../src/features/auth/ui/use-magic-link-form";
 
-type Phase = "ready" | "sending" | "sent" | "resending" | "failed" | "resend-failed" | "unavailable";
-export type LoginModalPreviewProps = Readonly<{
-  phase: Phase; email?: string; startOpen?: boolean;
-  onSend: (email: string) => void; onClose: () => void; onSendCommitted: () => void;
-}>;
-interface Fixture { email: string; phase: Phase; validation: ValidationKey | null }
-const STATUS: Readonly<Record<Phase, FormStatus>> = { ready: "idle", sending: "submitting", sent: "sent", resending: "submitting", failed: "failed", "resend-failed": "failed", unavailable: "not_configured" };
+export type LoginPhase = "ready" | "sending" | "sent" | "resending" | "failed" | "resend-failed" | "unavailable";
 
-function hasSent(phase: Phase) {
-  return phase === "sent" || phase === "resending" || phase === "resend-failed";
+export interface LoginModalPreviewProps {
+  readonly phase?: LoginPhase;
+  readonly email?: string;
+  readonly startOpen?: boolean;
+  readonly onSend?: () => void;
+  readonly onClose?: () => void;
+  readonly onSendCommitted?: () => void;
 }
 
-function submitPreview(event: Parameters<SubmitHandler>[0], state: Fixture, setState: Dispatch<SetStateAction<Fixture>>, onSend: LoginModalPreviewProps["onSend"]) {
-  event.preventDefault();
-  if (STATUS[state.phase] === "submitting") return;
-  const validation = validateEmail(state.email);
-  if (validation) { setState({ ...state, validation }); return; }
-  onSend(state.email.trim().toLowerCase());
-  setState({ ...state, phase: hasSent(state.phase) ? "resending" : "sending", validation: null });
+function statusOf(phase: LoginPhase): MagicLinkForm["status"] {
+  if (phase === "sending" || phase === "resending") return "submitting";
+  if (phase === "sent") return "sent";
+  if (phase === "failed" || phase === "resend-failed") return "failed";
+  if (phase === "unavailable") return "not_configured";
+  return "idle";
 }
 
-function useFixtureForm(props: LoginModalPreviewProps): MagicLinkForm {
-  const [state, setState] = useState<Fixture>({ phase: props.phase, email: props.email ?? "", validation: null });
-  return {
-    email: state.email, status: STATUS[state.phase], validation: state.validation, sentEmail: hasSent(state.phase) ? state.email.trim().toLowerCase() : null,
-    setEmail: (email) => { setState({ ...state, email, validation: state.validation ? validateEmail(email) : null }); },
-    onSubmit: (event) => { submitPreview(event, state, setState, props.onSend); },
-    editEmail: () => { setState({ ...state, phase: "ready", validation: null }); },
-  };
+function usePreviewSubmit(email: string, setValidation: (next: ValidationKey | null) => void, onSend: (() => void) | undefined): MagicLinkForm["onSubmit"] {
+  return useCallback((event: { preventDefault: () => void }) => {
+    event.preventDefault();
+    if (!email.includes("@")) { setValidation("email_invalid"); return; }
+    setValidation(null);
+    onSend?.();
+  }, [email, setValidation, onSend]);
 }
 
-function FixtureForm(props: LoginModalPreviewProps & Readonly<{ headingId: string }>) {
-  return <LoginFormView form={useFixtureForm(props)} headingId={props.headingId} />;
+function usePreviewForm(phase: LoginPhase, initialEmail: string, onSend: (() => void) | undefined): MagicLinkForm {
+  const [currentPhase, setCurrentPhase] = useState(phase);
+  const [email, setEmail] = useState(initialEmail);
+  const [validation, setValidation] = useState<ValidationKey | null>(null);
+  const sentEmail = currentPhase === "sent" || currentPhase === "resending" || currentPhase === "resend-failed" ? email : null;
+  const editEmail = useCallback(() => { setCurrentPhase("ready"); setValidation(null); }, []);
+  return { email, status: statusOf(currentPhase), validation, sentEmail, setEmail, onSubmit: usePreviewSubmit(email, setValidation, onSend), editEmail };
 }
 
-function LoginTrigger({ onOpen }: Readonly<{ onOpen: () => void }>) {
-  const auth = useDict().auth;
-  return <div className="grid min-h-[100dvh] place-items-center bg-paper p-6"><Button htmlType="button" type="default" onClick={onOpen}>{auth.title}</Button></div>;
+/** The dialog frame with the controlled form inside, optionally starting
+ * closed behind a trigger so the open interaction is reviewable. */
+export function LoginModalPreview({ phase = "ready", email = "", startOpen = true, onSend, onClose }: LoginModalPreviewProps) {
+  const [open, setOpen] = useState(startOpen);
+  const form = usePreviewForm(phase, email, onSend);
+  const close = useCallback(() => { setOpen(false); onClose?.(); }, [onClose]);
+  const modal = <LoginModalFrame open={open} onClose={close} headingId="story-login-heading"><LoginFormView form={form} headingId="story-login-heading" /></LoginModalFrame>;
+  if (startOpen) return modal;
+  return <><button type="button" onClick={() => { setOpen(true); }}>Open login</button>{modal}</>;
 }
 
-export function LoginModalPreview(props: LoginModalPreviewProps) {
-  const [open, setOpen] = useState(props.startOpen ?? true), headingId = useId();
-  const close = () => { setOpen(false); props.onClose(); };
-  return <><LoginTrigger onOpen={() => { setOpen(true); }} /><LoginModalFrame open={open} onClose={close} headingId={headingId}><FixtureForm {...props} headingId={headingId} /></LoginModalFrame></>;
-}
-
-/** The real request path hits only Storybook's existing not-configured stub. */
-export function LiveLoginPreview(props: LoginModalPreviewProps) {
-  const [open, setOpen] = useState(props.startOpen ?? true);
-  const close = () => { setOpen(false); props.onClose(); };
-  return <><LoginTrigger onOpen={() => { setOpen(true); }} /><LoginModal open={open} onClose={close} onSendCommitted={props.onSendCommitted} returnTarget="/chat?session=storybook" /></>;
+/** The live form hook behind the storybook auth boundary's not-configured
+ * stub: submitting exercises the real validation and send failure path. */
+export function LiveLoginPreview({ onClose }: LoginModalPreviewProps) {
+  const [open, setOpen] = useState(true);
+  const close = useCallback(() => { setOpen(false); onClose?.(); }, [onClose]);
+  return <LoginModalFrame open={open} onClose={close} headingId="story-live-login-heading"><LoginForm headingId="story-live-login-heading" /></LoginModalFrame>;
 }

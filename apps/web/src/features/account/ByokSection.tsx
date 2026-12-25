@@ -21,6 +21,7 @@
  * input's only source, exactly as the legacy Task-6 settings established.
  */
 
+import { useState } from "react";
 import "../../components/ui/ui.css";
 import type { ByokProvider } from "../../lib/byok/byok-storage";
 import { cn } from "../../lib/utils";
@@ -66,7 +67,7 @@ export interface ByokSectionProps {
 export const PROVIDERS: readonly ByokProvider[] = ["openai-compatible", "anthropic", "gemini"];
 
 const PILL = "ui-tap v4-focus-ring inline-flex items-center justify-center rounded-full border px-4 text-caption font-medium transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
-const INPUT = "ui-tap-input v4-focus-ring block w-full rounded-xl border border-hairline bg-surface px-4 text-body text-ink placeholder:text-ink-secondary";
+const INPUT = "ui-tap-input v4-focus-ring block w-full rounded-control border border-border bg-washi px-4 text-body text-ink placeholder:text-ink-secondary";
 /* Field rows go horizontal at `md`: the label takes a fixed gutter beside
  * the control instead of its own line, the compaction that lets the whole
  * dialog rest unsliced inside `85dvh` on the desk. */
@@ -128,7 +129,7 @@ function BaseUrlInput({ form, testing, visible, onBaseUrl }: Readonly<{ form: By
 
 function BaseUrlField({ form, testing, onBaseUrl, copy }: Readonly<Pick<ByokSectionProps, "form" | "testing" | "onBaseUrl" | "copy">>) {
   const visible = form.provider === "openai-compatible";
-  const inputColumn = <div className="min-w-0 flex-1"><BaseUrlInput form={form} testing={testing} visible={visible} onBaseUrl={onBaseUrl} /><p className="text-caption leading-snug text-ink-secondary">{copy.baseUrlHelp}</p></div>;
+  const inputColumn = <div className="min-w-0 flex-1"><BaseUrlInput form={form} testing={testing} visible={visible} onBaseUrl={onBaseUrl} /><p className="mt-1 text-caption leading-snug text-ink-secondary">{copy.baseUrlHelp}</p></div>;
   return (
     <div aria-hidden={!visible} className={cn(FIELD_ROW, visible ? "" : "invisible")}>
       <label className={LABEL} htmlFor="byok-base-url-input">{copy.baseUrlLabel}</label>
@@ -162,12 +163,42 @@ function SectionFields(props: ByokSectionProps) {
   return <><ProviderPills form={props.form} testing={props.testing} onProvider={props.onProvider} copy={props.copy} /><CredentialFields {...props} /><ByokStatusSlot status={props.status} testing={props.testing} copy={props.copy} />{actions}{lockHint}</>;
 }
 
-export function ByokSection(props: ByokSectionProps) {
+function isByokAutoExpanded(props: ByokSectionProps): boolean {
+  return props.hasSavedKey || props.testing || props.status.kind !== "none";
+}
+
+function disclosureSummaryText(props: ByokSectionProps): string {
+  if (props.status.kind === "valid") return props.copy.keySavedValid;
+  if (props.status.kind === "stored") return props.copy.keyStoredUntested;
+  return props.copy.noKeyYet;
+}
+
+function ByokDisclosureToggle({ expanded, onToggle, props }: Readonly<{ expanded: boolean; onToggle: () => void; props: ByokSectionProps }>) {
+  const action = expanded ? props.copy.byokCollapseLabel : props.copy.byokEditLabel;
   return (
-    <section id="api-key" aria-label={props.copy.byokSection} className="flex flex-col gap-1.5">
-      <h3 className="text-caption font-semibold text-ink">{props.copy.byokSection}</h3>
+    <button type="button" aria-expanded={expanded} aria-controls="byok-fields-panel" onClick={onToggle} className="ui-tap v4-focus-ring flex w-full items-center justify-between gap-2 rounded-[10px] bg-surface-subtle/70 px-3 text-left text-caption transition-colors hover:bg-surface-subtle">
+      <span className="min-w-0 truncate text-ink-secondary">{disclosureSummaryText(props)}</span>
+      <span className="shrink-0 font-semibold text-ink">{action} <span aria-hidden="true">{expanded ? "⌃" : "⌄"}</span></span>
+    </button>
+  );
+}
+
+function ExpandedPanel({ props }: Readonly<{ props: ByokSectionProps }>) {
+  return (
+    <div id="byok-fields-panel" className="mt-1 flex flex-col gap-1.5">
       <SectionFields {...props} />
       <p className="text-caption leading-snug text-ink-secondary">{props.copy.keySavedHint}</p>
+    </div>
+  );
+}
+
+export function ByokSection(props: ByokSectionProps) {
+  const autoOpen = isByokAutoExpanded(props);
+  const [manualOpen, setManualOpen] = useState(false);
+  const expanded = autoOpen || manualOpen;
+  return (
+    <section id="api-key" aria-label={props.copy.byokSection} className="flex flex-col gap-1.5">
+      <h3 className="text-caption font-semibold text-ink">{props.copy.byokSection}</h3>{autoOpen ? null : <ByokDisclosureToggle expanded={expanded} onToggle={() => { setManualOpen((prev) => !prev); }} props={props} />}{expanded ? <ExpandedPanel props={props} /> : null}
     </section>
   );
 }

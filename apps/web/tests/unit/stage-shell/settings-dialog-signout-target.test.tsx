@@ -44,6 +44,19 @@ describe("signOutReloadTarget — the signed-out session strip", () => {
     expect(signOutReloadTarget("http://localhost/settings?session=owned-123&lang=ja")).toBe("/settings?lang=ja");
   });
 
+  it("preserves the hash fragment through the strip — FE-T4 regression pin", () => {
+    /* The differential: before FE-T4 the rebuild dropped `url.hash`, so
+     * signing out of `/settings?session=…#sign-in` dumped the reader at the
+     * top of the page instead of the section the dialog had scrolled them
+     * to. */
+    expect(signOutReloadTarget("http://localhost/settings?session=owned-123#sign-in")).toBe("/settings#sign-in");
+    expect(signOutReloadTarget("http://localhost/settings?session=owned-123&lang=ja#sign-in")).toBe("/settings?lang=ja#sign-in");
+  });
+
+  it("an empty hash adds nothing to the target", () => {
+    expect(signOutReloadTarget("http://localhost/settings?session=owned-123#")).toBe("/settings");
+  });
+
   it("plain /settings reloads in place — nothing to strip", () => {
     expect(signOutReloadTarget("http://localhost/settings")).toBeNull();
   });

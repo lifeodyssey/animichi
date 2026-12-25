@@ -13,6 +13,8 @@ import { createIndexedDbGuestStore } from "../../platform/guest-store/indexeddb"
 import { createBrowserShareExportAdapter } from "../../platform/share/browser";
 import { createEdgeHttpWorkbenchGateway } from "../../platform/workbench/edge-http";
 import { sessionHeaders } from "../../features/chat/session-headers";
+import { DEFAULT_LOCALE, isLocale, type Locale } from "../../i18n/locales";
+import { mapUiLocale } from "../../lib/map/map-locale";
 import type { MapFocusTarget, MapBoundsTarget, MapSurfacePort, V4RuntimePorts } from "../../platform/ports";
 
 /* The map surface is a client-only post-mount subsystem: its adapter and
@@ -22,12 +24,18 @@ import type { MapFocusTarget, MapBoundsTarget, MapSurfacePort, V4RuntimePorts } 
  * (the accessible point list next to it is interactive throughout), and
  * awaiting these chunks here would stall session attachment behind a
  * network waterfall the composer never needed. */
+function documentLocale(): Locale {
+  if (typeof document === "undefined") return DEFAULT_LOCALE;
+  const lang = document.documentElement.lang;
+  return isLocale(lang) ? lang : DEFAULT_LOCALE;
+}
+
 async function loadMapSurface(): Promise<MapSurfacePort> {
-  const [{ createMapLibreSurfaceAdapter }, { createMapStyle }] = await Promise.all([
+  const [{ createMapLibreSurfaceAdapter }, { createMapStyleInput }] = await Promise.all([
     import("../../platform/map-surface/maplibre"),
     import("../../lib/map/map-style"),
   ]);
-  return createMapLibreSurfaceAdapter({ style: createMapStyle("pmtiles") });
+  return createMapLibreSurfaceAdapter({ style: createMapStyleInput("pmtiles"), locale: mapUiLocale(documentLocale()) });
 }
 
 type QueuedCall = (surface: MapSurfacePort) => void;
@@ -126,7 +134,7 @@ type Points = Parameters<MapSurfacePort["syncPoints"]>[0];
 
 function lazyHandlers(cell: LazyCell) {
   return {
-    syncPoints: (points: Points, firstSymbolId: string | undefined) => { forwardLazy(cell, (surface) => { surface.syncPoints(points, firstSymbolId); }); },
+    syncPoints: (points: Points, firstSymbolId: string | undefined, selectedPointId?: string, routeColor?: string) => { forwardLazy(cell, (surface) => { surface.syncPoints(points, firstSymbolId, selectedPointId, routeColor); }); },
     focus: (target: MapFocusTarget) => { forwardLazy(cell, (surface) => { surface.focus(target); }); },
     fitBounds: (bounds: MapBoundsTarget) => { forwardLazy(cell, (surface) => { surface.fitBounds(bounds); }); },
   };

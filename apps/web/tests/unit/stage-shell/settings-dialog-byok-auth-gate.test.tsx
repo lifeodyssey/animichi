@@ -46,6 +46,10 @@ function openHost() {
   renderWithLocale(<SettingsDialogHost open onOpenChange={() => undefined} />);
 }
 
+async function expandByok(): Promise<void> {
+  await userEvent.click(screen.getByRole("button", { name: new RegExp(copy.byokEditLabel, "u") }));
+}
+
 function keyInput(): HTMLInputElement {
   const input = document.getElementById("byok-key-input");
   if (!(input instanceof HTMLInputElement)) throw new Error("key input missing");
@@ -66,6 +70,7 @@ describe("the BYOK write-side auth gate", () => {
     mockStatus = "anonymous";
     openHost();
     await screen.findByRole("dialog");
+    await expandByok();
     expect(keyInput().disabled).toBe(true);
     expect(saveButton().disabled).toBe(true);
     expect(screen.getByText(copy.byokSignInHint)).toBeTruthy();
@@ -75,6 +80,7 @@ describe("the BYOK write-side auth gate", () => {
     mockStatus = "pending";
     openHost();
     await screen.findByRole("dialog");
+    await expandByok();
     expect(keyInput().disabled).toBe(true);
     expect(saveButton().disabled).toBe(true);
   });
@@ -83,6 +89,7 @@ describe("the BYOK write-side auth gate", () => {
     mockStatus = "authenticated";
     openHost();
     await screen.findByRole("dialog");
+    await expandByok();
     expect(keyInput().disabled).toBe(false);
     expect(saveButton().disabled).toBe(false);
     /* The default provider is openai-compatible with no prefilled model —

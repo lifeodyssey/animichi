@@ -100,6 +100,20 @@ describe("SettingsDialog legal links", () => {
   });
 });
 
+describe("SettingsDialog byok disclosure summary", () => {
+  it("a validated key summarizes as saved-valid in the disclosure row", () => {
+    const props = patchByok(makeProps(), { status: { kind: "valid", vision: true }, hasSavedKey: true });
+    render(<AppRouterContext><SettingsDialog {...props} /></AppRouterContext>);
+    expect(screen.getAllByText(copy.keySavedValid).length).toBeGreaterThan(0);
+  });
+
+  it("a stored-but-untested key summarizes as untested", () => {
+    const props = patchByok(makeProps(), { status: { kind: "stored", vision: null }, hasSavedKey: true });
+    render(<AppRouterContext><SettingsDialog {...props} /></AppRouterContext>);
+    expect(screen.getAllByText(copy.keyStoredUntested).length).toBeGreaterThan(0);
+  });
+});
+
 describe("SettingsDialog clear-control visibility", () => {
   it("a validation failure with no persisted key keeps Clear invisible and untabbable", () => {
     const props = patchByok(makeProps(), { status: { kind: "failed", failure: "key_required" }, hasSavedKey: false });

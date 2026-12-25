@@ -131,6 +131,12 @@ export const AnimeOverview = z.object({
   // compatible for readers pinned to the pre-directory document; the catalog
   // projection always emits it.
   points: z.array(BangumiDirectoryPoint).optional(),
+  // Additive wire evolution (FE-T4 r2, B5): the work's own identity, so the
+  // directory page can headline the REAL work title instead of the bare id.
+  // Optional for the same backward-compat readers; the catalog projection
+  // always emits `title`, and `title_cn` whenever the row carries one.
+  title: z.string().optional(),
+  title_cn: z.string().optional(),
 });
 export type AnimeOverview = z.infer<typeof AnimeOverview>;
 

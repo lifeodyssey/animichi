@@ -1,7 +1,11 @@
 /**
  * `SavedRouteTimetableView` — the calm, legible `/routes/$savedRouteId`
- * pilgrimage timetable. Pure props: the immutable view model, localized copy
- * and optional action callbacks; the route wrapper owns every read.
+ * pilgrimage timetable: on desktop a `436px` Kyoto-paper timetable column
+ * beside a fluid live route map the visitor can actually read — nothing
+ * floats over it. The 9:16 EXIF-stripped share card lives behind the
+ * `カードを書き出す` action as a centred modal preview, never as a
+ * permanent overlay blocking the cartography. On mobile/tablet a compact
+ * route map strip sits above the tabular rows and the two-button action bar.
  *
  * The one law that shapes this surface: a leg's transit minutes and walk
  * minutes are separate facts. They render as two distinct, captioned figures
@@ -9,8 +13,13 @@
  * blurred duration anywhere in the view.
  */
 
-import { Badge, StateNotice } from "../../components/ui/index";
+import { useState } from "react";
+import type { ReactNode } from "react";
+import { Badge, Dialog, StateNotice } from "../../components/ui/index";
+import { SchematicCartography } from "../../components/ui/SchematicCartography";
+import "./directory.css";
 import { cn } from "../../lib/utils";
+import { hueStyle } from "./HueAccent";
 import { minutesText } from "./copy";
 import type { DirectoryCopy, SavedRouteTimetableData, TimetableLeg, TimetableStop } from "./lib/types";
 
@@ -22,6 +31,13 @@ export type SavedRouteTimetableViewProps = Readonly<{
   walkHref?: string;
   dataState?: "ready" | "loading" | "error";
   onRetry?: () => void;
+  /** Primary Bangumi hue for the dynamic OKLCH theme. */
+  hueDegrees?: number;
+  /** Host-provided live route overview map (single MapSurfacePort). */
+  mapSlot?: ReactNode;
+  /** Direct 9:16 canvas export wired by the host. */
+  onExportShare?: () => void;
+  exportState?: "idle" | "exporting" | "exported";
   className?: string;
 }>;
 
@@ -29,20 +45,17 @@ function MinuteFigure({ minutes, unit, minutesUnit }: Readonly<{ minutes: number
   return (
     <span className="inline-flex items-baseline gap-1">
       <span className="text-caption text-ink-secondary">{unit}</span>
-      <span className="tabular-nums text-body font-semibold text-ink">{minutes}</span>
+      <span className="tabular-nums text-caption font-semibold text-ink">{minutes}</span>
       <span className="text-caption text-ink-secondary">{minutesUnit}</span>
     </span>
   );
 }
 
-/** One leg strip: transit and walk minutes side by side, each captioned.
- * A mode that contributes zero minutes is omitted from the strip rather than
- * zero-padded — the absence itself is the honest readout. */
+/** One leg strip: transit and walk minutes side by side, each captioned. */
 export function LegStrip({ leg, copy, className }: Readonly<{ leg: TimetableLeg; copy: DirectoryCopy; className?: string }>) {
   return (
-    <span className={cn("inline-flex flex-wrap items-center gap-x-3 gap-y-1", className)}>
+    <span className={cn("inline-flex flex-wrap items-center gap-x-2.5 gap-y-1", className)}>
       {leg.transitMinutes > 0 ? <MinuteFigure minutes={leg.transitMinutes} unit={copy.transitUnit} minutesUnit={copy.minutesUnit} /> : null}
-      {leg.transitMinutes > 0 && leg.walkMinutes > 0 ? <span aria-hidden="true" className="h-3 w-px bg-separator" /> : null}
       {leg.walkMinutes > 0 ? <MinuteFigure minutes={leg.walkMinutes} unit={copy.walkUnit} minutesUnit={copy.minutesUnit} /> : null}
     </span>
   );
@@ -56,39 +69,113 @@ function StopBangumiBadges({ titles }: Readonly<{ titles: readonly string[] }>) 
   );
 }
 
+function firstUnvisitedIndex(data: SavedRouteTimetableData): number {
+  return data.stops.findIndex((stop) => stop.visited !== true);
+}
+
+function statusOfStop(stop: TimetableStop, index: number, data: SavedRouteTimetableData): "visited" | "next" | "planned" {
+  if (data.status === "completed" || stop.visited === true) return "visited";
+  if (data.status === "draft") return "planned";
+  return index === firstUnvisitedIndex(data) ? "next" : "planned";
+}
+
+function statusTextOf(status: "visited" | "next" | "planned", copy: DirectoryCopy): string {
+  if (status === "visited") return copy.statusVisited;
+  return status === "next" ? copy.statusNext : copy.statusPlanned;
+}
+
+function statusToneOf(status: "visited" | "next" | "planned"): string {
+  if (status === "visited") return "text-positive";
+  return status === "next" ? "text-inari" : "text-ink-secondary";
+}
+
+function StopThumb({ stop, hueDegrees }: Readonly<{ stop: TimetableStop; hueDegrees?: number }>) {
+  const frame = "photo-frame block h-[34px] w-12 shrink-0 overflow-hidden rounded-[6px] bg-surface-subtle";
+  if (stop.screenshotUrl !== undefined && stop.screenshotUrl !== "") {
+    return <span className={frame}><img src={stop.screenshotUrl} alt="" loading="lazy" className="block size-full object-cover" /></span>;
+  }
+  return <span aria-hidden="true" style={hueDegrees === undefined ? undefined : hueStyle(hueDegrees)} className={cn(frame, "bg-bangumi opacity-[0.16]")} />;
+}
+
 function StopDwell({ minutes, copy }: Readonly<{ minutes: number; copy: DirectoryCopy }>) {
+  return <span className="text-caption text-ink-secondary">{copy.dwellLabel} {minutesText(minutes, copy.minutesUnit)}</span>;
+}
+
+function stopClockText(stop: TimetableStop): string {
+  return stop.arrive ?? "--:--";
+}
+
+function metaPartsOf(stop: TimetableStop, copy: DirectoryCopy): readonly (ReactNode | null)[] {
+  const episode = stop.episode === undefined ? null : <span>{copy.episodeLabel(stop.episode)}</span>;
+  const dwell = <StopDwell minutes={stop.dwellMinutes} copy={copy} />;
+  const leg = stop.inboundLeg === undefined ? null : <LegStrip leg={stop.inboundLeg} copy={copy} />;
+  return [episode, dwell, leg];
+}
+
+/* The stop meta reads as one clean line — `第1話 · 滞在 20分` plus the leg
+ * figures leading in — with every number in tabular figures. */
+function stopMetaOf(stop: TimetableStop, copy: DirectoryCopy) {
+  const parts = metaPartsOf(stop, copy).filter((part) => part !== null);
   return (
-    <span className="text-caption text-ink-secondary">
-      {copy.dwellLabel} {minutesText(minutes, copy.minutesUnit)}
+    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-caption text-ink-secondary">
+      {parts.map((part, index) => <span key={index} className="inline-flex items-center gap-x-1.5">{index === 0 ? null : <span aria-hidden="true">·</span>}{part}</span>)}
     </span>
   );
 }
 
-/* The stop's clock window sits before its dwell so the column reads as a
- * timeline: when you arrive, when you leave, then how long you stay. Both
- * facts, never one blurred into the other. */
-function StopClockRange({ stop }: Readonly<{ stop: TimetableStop }>) {
-  if (stop.arrive === undefined || stop.depart === undefined) return null;
-  return <span className="tabular-nums text-caption font-medium text-ink-secondary">{stop.arrive}–{stop.depart}</span>;
+function stopExtraTitles(stop: TimetableStop, sharedTitle: string | undefined): readonly string[] {
+  if (sharedTitle === undefined) return stop.bangumiTitles;
+  return stop.bangumiTitles.filter((title) => title !== sharedTitle);
 }
 
-function StopHeading({ stop, copy }: Readonly<{ stop: TimetableStop; copy: DirectoryCopy }>) {
+function StopTitleBlock({ stop, copy, sharedTitle }: Readonly<{ stop: TimetableStop; copy: DirectoryCopy; sharedTitle?: string }>) {
+  const extra = stopExtraTitles(stop, sharedTitle);
   return (
-    <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-      <span className="tabular-nums text-caption font-semibold text-inari">{String(stop.stopIndex + 1)}</span>
-      <span lang="ja" className="min-w-0 text-body font-semibold text-ink">{stop.name}</span>
-      <StopClockRange stop={stop} />
-      <StopDwell minutes={stop.dwellMinutes} copy={copy} />
-    </div>
+    <span className="flex min-w-0 flex-col gap-0.5">
+      <span lang="ja" className="min-w-0 truncate text-body font-semibold text-ink">{stop.name}</span>{stopMetaOf(stop, copy)}
+      {extra.length === 0 ? null : <StopBangumiBadges titles={extra} />}
+    </span>
   );
 }
 
-function TimetableStopRow({ stop, copy }: Readonly<{ stop: TimetableStop; copy: DirectoryCopy }>) {
+/* The trailing status: exactly one ✓ per visited row, and it lives on the
+ * localized status word itself (`巡礼済 ✓`) — the bare `next`/`planned`
+ * words carry none, so the two never double up. */
+function StopRowTrailing({ status, copy, walkHref }: Readonly<{ status: "visited" | "next" | "planned"; copy: DirectoryCopy; walkHref?: string }>) {
+  if (status === "next" && walkHref !== undefined) {
+    return <a href={walkHref} className="ui-tap v4-focus-ring inline-flex h-9 shrink-0 items-center gap-1 rounded-[8px] bg-inari px-3 text-caption font-semibold text-on-inari no-underline hover:bg-inari-pressed">{copy.walkNowLabel}<span aria-hidden="true">→</span></a>;
+  }
+  return <span className={cn("shrink-0 whitespace-nowrap text-caption font-semibold", statusToneOf(status))}>{statusTextOf(status, copy)}</span>;
+}
+
+function StopClockCell({ stop, active }: Readonly<{ stop: TimetableStop; active: boolean }>) {
+  return <span className={cn("tabular-nums text-caption font-bold", active ? "text-inari" : "text-ink-secondary")}>{stopClockText(stop)}</span>;
+}
+
+function StopRowTrailingSlot({ status, copy, walkHref }: Readonly<{ status: "visited" | "next" | "planned"; copy: DirectoryCopy; walkHref?: string }>) {
   return (
-    <li className="flex flex-col gap-2 py-3 first:pt-0 last:pb-0">
-      {stop.inboundLeg === undefined ? null : <LegStrip leg={stop.inboundLeg} copy={copy} />}
-      <StopHeading stop={stop} copy={copy} />
-      {stop.bangumiTitles.length === 0 ? null : <StopBangumiBadges titles={stop.bangumiTitles} />}
+    <span className="inline-flex">
+      <span className="hidden lg:inline-flex"><StopRowTrailing status={status} copy={copy} /></span>
+      <span className="inline-flex lg:hidden"><StopRowTrailing status={status} copy={copy} walkHref={walkHref} /></span>
+    </span>
+  );
+}
+
+function StopRowCells({ stop, status, active, copy, walkHref, sharedTitle, hueDegrees }: Readonly<{ stop: TimetableStop; status: "visited" | "next" | "planned"; active: boolean; copy: DirectoryCopy; walkHref?: string; sharedTitle?: string; hueDegrees?: number }>) {
+  return (
+    <><StopClockCell stop={stop} active={active} /><StopThumb stop={stop} hueDegrees={hueDegrees} />
+      <StopTitleBlock stop={stop} copy={copy} sharedTitle={sharedTitle} /><StopRowTrailingSlot status={status} copy={copy} walkHref={walkHref} /></>
+  );
+}
+
+/* Rows breathe on padding alone — no hairline dividers, no boxes. The active
+ * stop floats on the accent wash; every other row sits flat on the paper. */
+function TimetableStopRow({ stop, index, data, copy, walkHref, sharedTitle, hueDegrees }: Readonly<{ stop: TimetableStop; index: number; data: SavedRouteTimetableData; copy: DirectoryCopy; walkHref?: string; sharedTitle?: string; hueDegrees?: number }>) {
+  const status = statusOfStop(stop, index, data);
+  const active = status === "next";
+  return (
+    <li className={cn("grid grid-cols-[52px_48px_minmax(0,1fr)_auto] items-center gap-3 py-2.5", active ? "-mx-2.5 rounded-[10px] bg-inari-soft px-2.5" : "")}>
+      <StopRowCells stop={stop} status={status} active={active} copy={copy} walkHref={walkHref} sharedTitle={sharedTitle} hueDegrees={hueDegrees} />
     </li>
   );
 }
@@ -107,8 +194,6 @@ function TotalsLegFigures({ data, copy }: Readonly<{ data: SavedRouteTimetableDa
   );
 }
 
-/** The totals read in one even rhythm: the same `·` joins transit, walk and
- * dwell — never a bar between two and bare space before the third. */
 function TotalsFigures({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
   return (
     <>
@@ -121,36 +206,10 @@ function TotalsFigures({ data, copy }: Readonly<{ data: SavedRouteTimetableData;
 
 function TimetableTotals({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-hairline pt-3">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-3">
       <span className="text-caption font-semibold text-ink">{copy.totalLabel}</span>
       <TotalsFigures data={data} copy={copy} />
     </div>
-  );
-}
-
-/* The walk CTA is a link, not a button: it navigates to another surface, and
- * a link is what navigation is. It wears the primary control's own classes so
- * the washi frame stays identical to the sibling buttons. */
-const WALK_LINK_CLASS =
-  "ui-tap v4-focus-ring inline-flex items-center justify-center gap-2 rounded-full bg-inari px-5 py-2 text-body font-medium text-on-inari no-underline"
-  + " transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:bg-inari-pressed active:bg-inari-pressed select-none";
-
-function TimetableActions({ copy, walkHref }: Readonly<{ copy: DirectoryCopy; walkHref?: string | undefined }>) {
-  if (walkHref === undefined) return null;
-  return (
-    <div className="flex flex-wrap gap-3">
-      <a href={walkHref} className={WALK_LINK_CLASS}>{copy.openWalkLabel}</a>
-    </div>
-  );
-}
-
-function TimetableHeader({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
-  return (
-    <header className="flex flex-col gap-2">
-      <h1 className="text-prose font-bold text-ink">{data.title}</h1>
-      {data.bangumiTitles.length === 0 ? null : <StopBangumiBadges titles={data.bangumiTitles} />}
-      <span className="tabular-nums text-caption text-ink-secondary">{copy.stopsCountLabel(data.stops.length)}</span>
-    </header>
   );
 }
 
@@ -159,18 +218,19 @@ function TimetableStates({ state, copy, onRetry }: Readonly<{ state: "loading" |
   return <StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={onRetry} />;
 }
 
-function TimetableStopList({ stops, copy }: Readonly<{ stops: SavedRouteTimetableData["stops"]; copy: DirectoryCopy }>) {
+function TimetableStopList({ data, copy, walkHref, hueDegrees }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy; walkHref?: string; hueDegrees?: number }>) {
+  const sharedTitle = data.bangumiTitles.length === 1 ? data.bangumiTitles[0] : undefined;
   return (
-    <ol aria-label={copy.timetableHeading} className="flex flex-col divide-y divide-hairline">
-      {stops.map((stop) => <TimetableStopRow key={stop.clusterId} stop={stop} copy={copy} />)}
+    <ol aria-label={copy.timetableHeading} className="m-0 flex list-none flex-col gap-1 p-0">
+      {data.stops.map((stop, index) => <TimetableStopRow key={stop.clusterId} stop={stop} index={index} data={data} copy={copy} walkHref={walkHref} sharedTitle={sharedTitle} hueDegrees={hueDegrees} />)}
     </ol>
   );
 }
 
-function TimetableContent({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+function TimetableContent({ data, copy, walkHref, hueDegrees }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy; walkHref?: string; hueDegrees?: number }>) {
   return (
     <>
-      <TimetableStopList stops={data.stops} copy={copy} />
+      <TimetableStopList data={data} copy={copy} walkHref={walkHref} hueDegrees={hueDegrees} />
       <TimetableTotals data={data} copy={copy} />
     </>
   );
@@ -180,23 +240,148 @@ function TimetableBody(props: SavedRouteTimetableViewProps) {
   const state = props.dataState ?? "ready";
   if (state !== "ready") return <TimetableStates state={state} copy={props.copy} onRetry={props.onRetry} />;
   if (props.data.stops.length === 0) return <StateNotice state="empty" title={props.copy.noPointsTitle} hint={props.copy.noPointsHint} />;
-  return <TimetableContent data={props.data} copy={props.copy} />;
+  return <TimetableContent data={props.data} copy={props.copy} walkHref={props.walkHref} hueDegrees={props.hueDegrees} />;
 }
 
-function TimetableColumn(props: SavedRouteTimetableViewProps) {
+function RouteHeader({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
   return (
-    <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
-      <TimetableHeader data={props.data} copy={props.copy} />
+    <header className="flex flex-col gap-1.5 px-4 pb-2.5 pt-3 lg:col-start-1 lg:row-start-1 lg:px-5 lg:pb-3 lg:pt-4">
+      <h1 className="m-0 font-display text-[1.375rem] font-semibold leading-snug text-ink">{data.title}</h1>
+      <div className="flex flex-wrap items-center gap-2"><span className="tabular-nums text-caption text-ink-secondary">{copy.stopsCountLabel(data.stops.length)}</span>{data.bangumiTitles.length === 0 ? null : <StopBangumiBadges titles={data.bangumiTitles} />}</div>
+    </header>
+  );
+}
+
+function StopLine({ stop }: Readonly<{ stop: TimetableStop }>) {
+  const clock = stop.arrive ?? "--:--";
+  return <div className="flex justify-between gap-3"><span className="min-w-0 truncate tabular-nums">{`${clock} ${stop.name}`}</span></div>;
+}
+
+function ShareHanko({ copy }: Readonly<{ copy: DirectoryCopy }>) {
+  return <span className="shrink-0 -rotate-6 whitespace-nowrap rounded-[8px] border-2 border-hanko px-2.5 py-1 text-center font-display text-caption font-semibold leading-tight text-hanko">{copy.shareCardHanko}</span>;
+}
+
+function shareDateText(): string {
+  const now = new Date();
+  return `${String(now.getFullYear())}.${String(now.getMonth() + 1).padStart(2, "0")}.${String(now.getDate()).padStart(2, "0")}`;
+}
+
+function SharePhoto({ data }: Readonly<{ data: SavedRouteTimetableData }>) {
+  const source = data.coverPhotoUrl;
+  return (
+    <div className="photo-frame relative aspect-[4/3] w-full overflow-hidden rounded-[6px] bg-surface-subtle">
+      {source === undefined || source === "" ? <img src="/brand/torii.svg" alt="" width={34} height={34} className="absolute left-1/2 top-1/2 size-9 -translate-x-1/2 -translate-y-1/2 opacity-60" /> : <img src={source} alt="" className="block size-full object-cover" />}
+    </div>
+  );
+}
+
+function ShareDateLine({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  return <p className="m-0 mt-1 text-caption tabular-nums text-ink-secondary">{`${shareDateText()} · ${copy.stopsCountLabel(data.stops.length)}`}</p>;
+}
+
+function hasVisitedStop(data: SavedRouteTimetableData): boolean {
+  return data.status === "completed" || data.stops.some((stop) => stop.visited === true);
+}
+
+function ShareHead({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  const visited = hasVisitedStop(data);
+  return (
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0"><h2 className="m-0 text-balance break-keep font-display text-lg font-semibold leading-snug text-ink">{data.title}</h2><ShareDateLine data={data} copy={copy} /></div>
+      {visited ? <ShareHanko copy={copy} /> : null}
+    </div>
+  );
+}
+
+function ShareStops({ stops }: Readonly<{ stops: readonly TimetableStop[] }>) {
+  return (
+    <div className="flex flex-col gap-1.5 text-caption text-ink">
+      {stops.slice(0, 4).map((stop) => <StopLine key={stop.clusterId} stop={stop} />)}
+    </div>
+  );
+}
+
+/* The share card itself, in its true 9:16 postcard proportion — it lives
+ * ONLY inside the export modal, never over the map. */
+function ShareCardBody({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
+  return (
+    <div className="mx-auto flex aspect-[9/16] w-full max-w-[290px] flex-col gap-3 rounded-[18px] bg-washi p-4 text-ink shadow-postcard">
+      <SharePhoto data={data} /><ShareHead data={data} copy={copy} /><ShareStops stops={data.stops} />
+    </div>
+  );
+}
+
+function ShareExportRow({ copy, onExportShare, exportState }: Readonly<{ copy: DirectoryCopy; onExportShare?: () => void; exportState?: "idle" | "exporting" | "exported" }>) {
+  if (onExportShare === undefined) return null;
+  const label = exportState === "exporting" ? copy.exportingShareLabel : exportState === "exported" ? copy.exportedShareLabel : copy.exportShortLabel;
+  return (
+    <div className="mt-4 flex justify-center">
+      <button type="button" onClick={onExportShare} className="ui-tap v4-focus-ring inline-flex shrink-0 items-center rounded-[10px] border-0 bg-inari px-5 text-caption font-semibold text-on-inari hover:bg-inari-pressed">{label}</button>
+    </div>
+  );
+}
+
+/* The Dialog portals outside the page subtree, so the hue surface must be
+ * re-applied on the popup itself — otherwise the export button falls back
+ * to the inari vermilion and clashes with the work's accent underneath. */
+function SharePreviewDialog({ props, open, onOpenChange, hue }: Readonly<{ props: SavedRouteTimetableViewProps; open: boolean; onOpenChange: (next: boolean) => void; hue: number }>) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange} title={props.copy.sharePreviewLabel} closeLabel={props.copy.dialogCloseLabel} className="bangumi-hue-surface md:w-[min(24rem,calc(100vw-2rem))]" style={hueStyle(hue)}>
+      <ShareCardBody data={props.data} copy={props.copy} /><ShareExportRow copy={props.copy} onExportShare={props.onExportShare} exportState={props.exportState} />
+    </Dialog>
+  );
+}
+
+const STATIC_ROUTE_MARKERS = [
+  { x: 0.18, y: 0.72, label: "1" },
+  { x: 0.58, y: 0.48, label: "2" },
+  { x: 0.86, y: 0.28, label: "3" },
+] as const;
+
+function StaticRouteMap({ copy }: Readonly<{ copy: DirectoryCopy }>) {
+  return (
+    <div aria-hidden="true" className="absolute inset-0 overflow-hidden bg-surface-subtle">
+      <SchematicCartography markers={STATIC_ROUTE_MARKERS} activeIndex={1} />
+      <span className="absolute left-3 top-3 rounded-full bg-surface/90 px-2.5 py-1 text-caption font-semibold text-ink shadow-bar">{copy.mapStripLabel}</span>
+    </div>
+  );
+}
+
+function RouteMapStage(props: SavedRouteTimetableViewProps) {
+  return (
+    <div className="relative mx-4 h-[172px] shrink-0 overflow-hidden rounded-[12px] photo-frame bg-surface-subtle lg:col-start-2 lg:row-span-3 lg:row-start-1 lg:mx-0 lg:h-auto lg:min-h-0 lg:rounded-none">
+      {props.mapSlot ?? <StaticRouteMap copy={props.copy} />}
+    </div>
+  );
+}
+
+function RouteActions(props: SavedRouteTimetableViewProps & Readonly<{ onOpenShare: () => void }>) {
+  return (
+    <footer className="flex items-center gap-2.5 px-4 py-3 lg:col-start-1 lg:row-start-3 lg:px-5">
+      {props.walkHref === undefined ? null : <a href={props.walkHref} className="ui-tap v4-focus-ring inline-flex h-11 flex-1 items-center justify-center rounded-[11px] border border-hairline bg-surface-subtle px-3 text-caption font-semibold text-ink no-underline hover:bg-fill">{props.copy.openWalkLabel}</a>}
+      <button type="button" onClick={props.onOpenShare} className="ui-tap v4-focus-ring inline-flex h-11 flex-1 items-center justify-center rounded-[11px] border-0 bg-inari px-3 text-caption font-semibold text-on-inari hover:bg-inari-pressed">{props.copy.exportShareLabel}</button>
+    </footer>
+  );
+}
+
+function RouteBody(props: SavedRouteTimetableViewProps) {
+  return (
+    <div className="min-w-0 px-4 py-2 lg:col-start-1 lg:row-start-2 lg:min-h-0 lg:overflow-y-auto lg:px-5">
       <TimetableBody {...props} />
-      <TimetableActions copy={props.copy} walkHref={props.walkHref} />
+    </div>
+  );
+}
+
+function RouteGrid({ props, hue }: Readonly<{ props: SavedRouteTimetableViewProps; hue: number }>) {
+  const [shareOpen, setShareOpen] = useState(false);
+  return (
+    <div data-anime={props.data.bangumiId ?? "route"} style={hueStyle(hue)} className={cn("bangumi-hue-surface grid min-h-full w-full grid-cols-1 bg-washi text-ink lg:h-[100dvh] lg:grid-cols-[436px_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)_auto]", props.className)}>
+      <RouteHeader data={props.data} copy={props.copy} /><RouteMapStage {...props} /><RouteBody {...props} /><RouteActions {...props} onOpenShare={() => { setShareOpen(true); }} />
+      <SharePreviewDialog props={props} open={shareOpen} onOpenChange={setShareOpen} hue={hue} />
     </div>
   );
 }
 
 export function SavedRouteTimetableView(props: SavedRouteTimetableViewProps) {
-  return (
-    <div className={cn("flex min-h-[100dvh] w-full flex-col bg-washi text-ink", props.className)}>
-      <TimetableColumn {...props} />
-    </div>
-  );
+  return <RouteGrid props={props} hue={props.hueDegrees ?? 28} />;
 }

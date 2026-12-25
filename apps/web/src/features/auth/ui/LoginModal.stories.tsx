@@ -7,7 +7,7 @@ const meta = {
   parameters: { layout: "fullscreen", docs: { description: { component: "Email login with an explicit inbox handoff. Animal Island Button/Input, a Tailwind dialog, focused errors and a preserved recipient during resend. The sent state means a link was dispatched, not that authentication or saving succeeded. Desktop starts in the email field; narrow/touch screens focus the dialog without opening a keyboard. Escape, backdrop, scroll locking and trigger focus return are retained. These are explicit presentation fixtures: sending only records a callback and enters pending, never contacts an email provider. ActualForm exercises the existing request hook behind Storybook's not-configured stub. No auth SDK, callback, save replay, page layout or backend changes." } } },
   globals: { locale: "zh" },
   args: { phase: "ready", onSend: fn(), onClose: fn(), onSendCommitted: fn() },
-  render: (args) => <LoginModalPreview key={`${args.phase}:${args.email ?? ""}:${String(args.startOpen)}`} {...args} />,
+  render: (args) => <LoginModalPreview key={`${args.phase ?? "ready"}:${args.email ?? ""}:${String(args.startOpen)}`} {...args} />,
 } satisfies Meta<typeof LoginModalPreview>;
 export default meta;
 type Story = StoryObj<typeof meta>;

@@ -193,6 +193,14 @@ export interface GuestStorePort {
 export interface MapFocusTarget {
   readonly center: readonly [lng: number, lat: number];
   readonly zoom: number;
+  readonly padding?: MapPadding;
+}
+
+export interface MapPadding {
+  readonly top: number;
+  readonly left: number;
+  readonly right: number;
+  readonly bottom: number;
 }
 
 export interface MapBoundsTarget {
@@ -200,6 +208,9 @@ export interface MapBoundsTarget {
   readonly south: number;
   readonly east: number;
   readonly north: number;
+  /** Asymmetric viewport padding (px) reserved for floating overlays such as
+   * the Act 2 gallery postcard, so no pin ever lands beneath the card. */
+  readonly padding?: MapPadding;
 }
 
 /** The map's current readiness, as the host reports it. */
@@ -218,7 +229,7 @@ export interface MapSurfacePort {
   mount(container: HTMLElement): Promise<void>;
   unmount(): void;
   status(): MapSurfaceStatus;
-  syncPoints(points: readonly Point[], firstSymbolId: string | undefined): void;
+  syncPoints(points: readonly Point[], firstSymbolId: string | undefined, selectedPointId?: string, routeColor?: string): void;
   focus(target: MapFocusTarget): void;
   fitBounds(bounds: MapBoundsTarget): void;
 }

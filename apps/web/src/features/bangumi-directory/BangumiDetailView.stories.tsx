@@ -1,6 +1,6 @@
 /**
- * `BangumiDetailView` stories — 0-mock. The virtualized long-list story feeds
- * 120 fixture rows so the windowing path is what the workshop renders, and
+ * `BangumiDetailView` stories — 0-mock. The long-list story feeds 120
+ * fixture scene rows so the workshop renders the full gallery wall, and
  * the selection story drives the same toggle callbacks the wrapper owns.
  */
 
@@ -33,13 +33,13 @@ function detailProps(globals: unknown, rows: DirectoryPointRow[], selected: read
   return { bangumiId: "1001", hueDegrees: 352, rows, ...selection, copy: directoryCopyFor(storyLocaleOf(globals)), dataState: "ready" as const };
 }
 
-export const VirtualizedLongList: Story = {
+export const LongGallery: Story = {
+  name: "Long directory · the full scene wall",
   render: (_args, context) => <BangumiDetailView {...detailProps(context.globals, fixtureRows(120))} />,
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const rendered = canvasElement.querySelectorAll('[role="listitem"]').length;
-    await expect(rendered).toBeLessThan(120);
-    await expect(rendered).toBeGreaterThan(0);
+    await expect(rendered).toBe(120);
     await expect(canvas.getByText("須賀神社 1番")).toBeVisible();
   },
 };

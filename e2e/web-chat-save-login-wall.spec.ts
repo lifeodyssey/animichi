@@ -17,7 +17,7 @@ test.use({
 async function buildDraft(page: Parameters<typeof sendWorkbenchMessage>[0], visitor: { enterWorkbench: () => Promise<void> }): Promise<void> {
   await visitor.enterWorkbench();
   await sendWorkbenchMessage(page, "ユーフォ");
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
 }
 
 /** Answer the save POST with a saved row and record the bodies. */
@@ -82,8 +82,8 @@ test("a signed-in save posts the route and claims the guest draft — no drawer"
   await page.goto("/chat");
   await mounted;
   await sendWorkbenchMessage(page, "ユーフォ");
-  await expect(page.getByRole("tabpanel", { name: "下書き" }).getByText("宇治橋")).toBeVisible();
-  await page.getByRole("button", { name: "旅程を保存する" }).click();
+  await expect(page.locator("#workbench-pane-draft").getByText("宇治橋")).toBeVisible();
+  await page.getByRole("button", { name: "しおりを保存" }).click();
   await expect.poll(() => saves.length).toBe(1);
   await expect.poll(() => claims.length).toBe(1);
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -95,7 +95,7 @@ test("an anonymous save opens the magic-link drawer and persists nothing", async
   await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
   await buildDraft(page, workbenchVisitor);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await page.getByRole("button", { name: "旅程を保存する" }).click();
+  await page.getByRole("button", { name: "しおりを保存" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   expect(saves).toEqual([]);
 });
@@ -105,7 +105,7 @@ test("closing the drawer with Escape cancels the save — nothing persists", asy
   await captureSaves(context, saves);
   await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
   await buildDraft(page, workbenchVisitor);
-  await page.getByRole("button", { name: "旅程を保存する" }).click();
+  await page.getByRole("button", { name: "しおりを保存" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -122,7 +122,7 @@ test("sending the magic link forwards the visitor's email through the auth seam"
   });
   await workbenchVisitor.stubTurnAnswers([UJI_DRAFT]);
   await buildDraft(page, workbenchVisitor);
-  await page.getByRole("button", { name: "旅程を保存する" }).click();
+  await page.getByRole("button", { name: "しおりを保存" }).click();
   await expect(page.getByRole("dialog")).toBeVisible();
   await page.getByRole("textbox", { name: /メール|email/iu }).fill("fan@example.com");
   await page.getByRole("button", { name: /ログインリンク|リンクを送|send/iu }).click();

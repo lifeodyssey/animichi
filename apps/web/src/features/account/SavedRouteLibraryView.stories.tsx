@@ -83,25 +83,15 @@ function renderLibrary(state: LibraryState) {
   );
 }
 
-/* Stories open both gates — the canvases exist to review the destinations
- * the gates will light up once the sibling tasks land (walk in FE-T3B,
- * draft-resume hydration after it). The default build stays read-only. */
-function renderLibraryGated(state: LibraryState) {
-  return (_args: unknown, context: { globals: unknown }) => (
-    <StoryRouter><SavedRouteLibraryView state={state} copy={copyRecord(storyLocaleOf(context.globals))} locale={storyLocaleOf(context.globals)} walkEnabled resumeDraftEnabled /></StoryRouter>
-  );
-}
-
+/* The journal card IS the link: the canvas proves the whole-card navigation
+ * lands on the route's own timetable href. */
 export const Rest: Story = {
-  render: renderLibraryGated({ kind: "ready", rows: UJI_ROWS }),
-  play: async ({ canvasElement, globals }) => {
-    const copy = copyRecord(storyLocaleOf(globals));
+  render: renderLibrary({ kind: "ready", rows: UJI_ROWS }),
+  play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(canvas.getByText("宇治・響け！ユーフォニアム巡礼")).toBeVisible();
-    const timetable = canvas.getAllByRole("link", { name: copy.openTimetable })[0];
-    await expect(timetable).toHaveAttribute("href", `/routes/${UJI_ROWS[0]?.id ?? ""}`);
-    const field = canvas.getAllByRole("link", { name: copy.openFieldMode })[0];
-    await expect(field).toHaveAttribute("href", `/walk/${UJI_ROWS[0]?.id ?? ""}`);
+    const card = canvas.getByText("宇治・響け！ユーフォニアム巡礼").closest("a");
+    await expect(card).toHaveAttribute("href", `/routes/${UJI_ROWS[0]?.id ?? ""}`);
   },
 };
 
@@ -189,9 +179,8 @@ export const SignedOutSignInFires: Story = {
 export const Disabled: Story = {
   name: "Focus ring posture",
   render: renderLibrary({ kind: "ready", rows: UJI_ROWS }),
-  play: async ({ canvasElement, globals }) => {
-    const copy = copyRecord(storyLocaleOf(globals));
-    const first = within(canvasElement).getAllByRole("link", { name: copy.openTimetable })[0];
+  play: async ({ canvasElement }) => {
+    const first = within(canvasElement).getByText("宇治・響け！ユーフォニアム巡礼").closest("a");
     if (first instanceof HTMLElement) first.focus();
     await expect(first).toHaveFocus();
   },
