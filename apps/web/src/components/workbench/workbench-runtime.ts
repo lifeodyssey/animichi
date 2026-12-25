@@ -134,7 +134,7 @@ type Points = Parameters<MapSurfacePort["syncPoints"]>[0];
 
 function lazyHandlers(cell: LazyCell) {
   return {
-    syncPoints: (points: Points, firstSymbolId: string | undefined, selectedPointId?: string) => { forwardLazy(cell, (surface) => { surface.syncPoints(points, firstSymbolId, selectedPointId); }); },
+    syncPoints: (points: Points, firstSymbolId: string | undefined, selectedPointId?: string, routeColor?: string) => { forwardLazy(cell, (surface) => { surface.syncPoints(points, firstSymbolId, selectedPointId, routeColor); }); },
     focus: (target: MapFocusTarget) => { forwardLazy(cell, (surface) => { surface.focus(target); }); },
     fitBounds: (bounds: MapBoundsTarget) => { forwardLazy(cell, (surface) => { surface.fitBounds(bounds); }); },
   };

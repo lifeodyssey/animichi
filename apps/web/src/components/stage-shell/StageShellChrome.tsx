@@ -42,8 +42,10 @@ const RequestContext = createContext<(request: StageShellChromeRequest) => void>
  * timetable at `/routes/{id}` (never the `/routes` library itself). */
 const RAIL_BY_DEFAULT_PATH = /^\/routes\/[^/]+/u;
 
-/** Routes that own the whole phone screen: the field walk at `/walk/{id}`. */
-const CAPSULE_HIDDEN_PATH = /^\/walk\/[^/]+/u;
+/** Routes that own the whole phone screen: the field walk at `/walk/{id}`
+ * and the saved-route timetable at `/routes/{id}` — both are single-focus
+ * canvases where the floating capsule only ever covers content. */
+const CAPSULE_HIDDEN_PATH = /^\/(walk|routes)\/[^/]+/u;
 
 export function railDefaultFor(pathname: string, request: StageShellChromeRequest): boolean {
   return request.railCollapsed === true || RAIL_BY_DEFAULT_PATH.test(pathname);

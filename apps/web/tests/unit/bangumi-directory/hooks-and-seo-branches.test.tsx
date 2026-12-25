@@ -1,14 +1,13 @@
 /**
  * @vitest-environment jsdom
  *
- * SUT: the virtual-rows hook's scroll binding, the timetable page wrapper,
+ * SUT: the timetable page wrapper
  * and the seo builders' remaining branches (scene images, attribution).
  */
 import type { AnimeOverview, AnimeScene } from "@animichi/contract";
 import { cleanup, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SavedRouteTimetablePage } from "../../../src/features/bangumi-directory/SavedRouteTimetablePage";
-import { useVirtualRows } from "../../../src/features/bangumi-directory/use-virtual-rows";
 import { useRegisterDirectorySw } from "../../../src/features/bangumi-directory/register-sw";
 import { buildBangumiJsonLd, bangumiTitle, catalogTitle } from "../../../src/features/bangumi-directory";
 import { server } from "../../msw/node";
@@ -37,17 +36,6 @@ class Boundary extends Component<{ children: ReactNode }, { caught: boolean }> {
   }
 }
 
-function HookProbe({ rows }: Readonly<{ rows: number }>) {
-  const binding = useVirtualRows(rows);
-  return (
-    <div>
-      <span data-testid="virtualized">{String(binding.virtualized)}</span>
-      <span data-testid="window-end">{String(binding.window.endIndex)}</span>
-      <div ref={binding.containerRef} data-testid="scroller" onScroll={binding.onScroll} />
-    </div>
-  );
-}
-
 describe("useRegisterDirectorySw — the hook binding", () => {
   it("mounting the hook registers the worker without throwing in jsdom", () => {
     function Probe() {
@@ -55,52 +43,6 @@ describe("useRegisterDirectorySw — the hook binding", () => {
       return null;
     }
     expect(() => { render(<Probe />); }).not.toThrow();
-  });
-});
-
-describe("useVirtualRows — the scroll binding", () => {
-  it("lists beyond the threshold virtualize; short lists do not", () => {
-    render(<HookProbe rows={40} />);
-    expect(screen.getByTestId("virtualized").textContent).toBe("true");
-    cleanup();
-    render(<HookProbe rows={20} />);
-    expect(screen.getByTestId("virtualized").textContent).toBe("false");
-  });
-
-  it("a host that never binds the ref renders at the initial window — the guard is a real runtime branch", () => {
-    function UnboundProbe() {
-      const binding = useVirtualRows(200);
-      return <span data-testid="unbound-end">{String(binding.window.endIndex)}</span>;
-    }
-    render(<UnboundProbe />);
-    expect(Number(screen.getByTestId("unbound-end").textContent)).toBeGreaterThan(0);
-  });
-
-  it("the mount measurement feeds the window before the first scroll", () => {
-    // jsdom elements report zero height; define it on the prototype BEFORE
-    // render so the measurement effect is the only way the window can know it.
-    Object.defineProperty(HTMLDivElement.prototype, "clientHeight", { value: 560, configurable: true });
-    try {
-      render(<HookProbe rows={200} />);
-      // 560px viewport = 10 rows at 56px, plus 4 overscan rows: end 14, not the
-      // unmeasured overscan-only 4 the window would report without measuring.
-      expect(Number(screen.getByTestId("window-end").textContent)).toBe(14);
-    } finally {
-      delete (HTMLDivElement.prototype as { clientHeight?: number }).clientHeight;
-    }
-  });
-
-  it("a scroll event re-derives the window from the new position", async () => {
-    render(<HookProbe rows={200} />);
-    const scroller = screen.getByTestId("scroller");
-    Object.defineProperty(scroller, "scrollTop", { value: 56 * 50, configurable: true });
-    Object.defineProperty(scroller, "clientHeight", { value: 560, configurable: true });
-    const { fireEvent } = await import("@testing-library/react");
-    fireEvent.scroll(scroller);
-    await waitFor(() => {
-      const end = Number(screen.getByTestId("window-end").textContent);
-      expect(end).toBeGreaterThan(50);
-    });
   });
 });
 

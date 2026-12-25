@@ -45,9 +45,6 @@ export function SavedRouteLibraryHost() {
    * guaranteed 401), and for a guest it stays that way — the signed-out
    * posture is all they can render anyway. */
   const state = stateOf(useMyRoutes(status === "authenticated"), status, signIn.show);
-  /* `/walk/$id` is live on main (FE-T3B): the FE-T3C default-off guard lifts,
-   * so a filed SavedRoute offers its field-mode anchor. `encodeURIComponent`
-   * is unnecessary noise here — the ids are wire-validated UUIDs. */
-  const view = <SavedRouteLibraryView state={state} copy={useAccountCopy()} locale={useLocale()} walkEnabled />;
+  const view = <SavedRouteLibraryView state={state} copy={useAccountCopy()} locale={useLocale()} />;
   return <>{view}<LoginModal open={signIn.open} onClose={signIn.hide} returnTarget="/routes" /></>;
 }

@@ -6,12 +6,11 @@
  * 1. Dynamic hue: the surface re-derives the accent token family from the
  *    Bangumi's deterministic hue (scoped `bangumi-hue-surface`, both
  *    appearances), never overriding text or background tokens.
- * 2. Virtualization: beyond `POINT_LIST_VIRTUALIZATION_THRESHOLD` rows the
- *    list renders only the visible window plus overscan rows, positioned over
- *    one full-height spacer; `aria-setsize` always reports the true total and
- *    `aria-posinset` the true 1-based position, so the a11y tree stays honest
- *    about rows the DOM does not carry.
- * 3. Multi-select handoff: selection lives outside the windowing, so a pick
+ * 2. Gallery: the directory reads as a wall of anime stills — 16:10 scene
+ *    covers in a two-to-three column grid, each with a circular selection
+ *    indicator that fills with the work's accent. `aria-setsize` always
+ *    reports the true total and `aria-posinset` the true 1-based position.
+ * 3. Multi-select handoff: selection lives outside the rendering, so a pick
  *    survives any scroll; it is capped by `MAX_ITINERARY_POINTS` and leaves
  *    through the `onStartItinerary` callback only.
  *
@@ -24,11 +23,11 @@
 import { useMemo } from "react";
 import { Button, StateNotice } from "../../components/ui/index";
 import { cn } from "../../lib/utils";
-import { MAX_ITINERARY_POINTS, POINT_LIST_VIRTUALIZATION_THRESHOLD } from "./lib/constants";
+import { MAX_ITINERARY_POINTS } from "./lib/constants";
 import { selectionIsFull, togglePointSelection } from "./lib/selection";
 import type { DirectoryCopy, DirectoryLocale, PointSelection } from "./lib/types";
 import { HueAccent, hueStyle } from "./HueAccent";
-import { FlatPointList, VirtualPointList, type ListSharedProps } from "./point-rows";
+import { SceneGallery, type GalleryProps } from "./point-rows";
 import "./directory.css";
 
 export type BangumiDetailViewProps = Readonly<{
@@ -81,10 +80,15 @@ function SelectionActions({ copy, disabled, onClear, onStart }: Readonly<{ copy:
   );
 }
 
+/* The selection dock floats over the bottom of the gallery: quiet paper,
+ * no hairline bar — the count reads once, on the left, and the two actions
+ * sit right. It appears only once the visitor has picked a scene; an empty
+ * selection carries no dock at all. */
 function SelectionBar({ count, full, copy, onClear, onStart }: Readonly<{ count: number; full: boolean; copy: DirectoryCopy; onClear: () => void; onStart: () => void }>) {
+  if (count === 0) return null;
   return (
-    <div className="sticky bottom-[calc(var(--size-capsule)+0.5rem)] z-[var(--z-panel)] -mx-4 flex flex-wrap items-center gap-2.5 border-t-[length:var(--hairline)] border-separator bg-washi px-4 py-3 sm:-mx-6 sm:px-6 md:bottom-0">
-      <SelectionCount count={count} full={full} copy={copy} /><span className="flex-1" /><SelectionActions copy={copy} disabled={count === 0} onClear={onClear} onStart={onStart} />
+    <div className="sticky bottom-[calc(var(--size-capsule)+0.75rem)] z-[var(--z-panel)] mx-auto flex w-fit max-w-full flex-wrap items-center justify-center gap-2.5 rounded-full bg-surface px-4 py-2 shadow-bar md:bottom-4">
+      <SelectionCount count={count} full={full} copy={copy} /><SelectionActions copy={copy} disabled={false} onClear={onClear} onStart={onStart} />
     </div>
   );
 }
@@ -94,18 +98,13 @@ function DetailStates({ state, copy, onRetry }: Readonly<{ state: "loading" | "e
   return <StateNotice state="error" title={copy.errorTitle} hint={copy.errorHint} retryLabel={copy.retryLabel} onRetry={onRetry} />;
 }
 
-interface DetailBodyProps extends ListSharedProps {
+interface DetailBodyProps extends GalleryProps {
   readonly dataState: "ready" | "loading" | "error";
   readonly onRetry?: (() => void) | undefined;
-  readonly initialScrollTopPx?: number | undefined;
-  readonly onScrollChange?: ((scrollTopPx: number) => void) | undefined;
 }
 
-function DetailRows({ initialScrollTopPx, onScrollChange, ...shared }: ListSharedProps & Pick<DetailBodyProps, "initialScrollTopPx" | "onScrollChange">) {
-  if (shared.rows.length > POINT_LIST_VIRTUALIZATION_THRESHOLD) {
-    return <VirtualPointList {...shared} initialScrollTopPx={initialScrollTopPx ?? 0} onScrollChange={onScrollChange} />;
-  }
-  return <FlatPointList {...shared} />;
+function DetailRows({ initialScrollTopPx, onScrollChange, ...shared }: GalleryProps) {
+  return <SceneGallery {...shared} initialScrollTopPx={initialScrollTopPx ?? 0} onScrollChange={onScrollChange} />;
 }
 
 function DetailBody({ dataState, onRetry, ...listProps }: DetailBodyProps) {

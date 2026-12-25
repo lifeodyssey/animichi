@@ -11,7 +11,8 @@ export interface FakeMapRecord {
   readonly options: unknown;
   readonly addedLayers: { readonly id: string; readonly beforeId: string | undefined }[];
   readonly sources: Map<string, FakeSource>;
-  readonly layers: Map<string, unknown>;
+  readonly layers: Map<string, { readonly id: string; paint?: Record<string, unknown> }>;
+  readonly paintCalls: { readonly layer: string; readonly property: string; readonly value: unknown }[];
   readonly flyToCalls: unknown[];
   readonly fitBoundsCalls: { readonly bounds: unknown; readonly options: unknown }[];
   resizeCalls: number;
@@ -26,7 +27,8 @@ class FakeMap implements FakeMapRecord {
   readonly options: unknown;
   readonly addedLayers: { readonly id: string; readonly beforeId: string | undefined }[] = [];
   readonly sources = new Map<string, FakeSource>();
-  readonly layers = new Map<string, unknown>();
+  readonly layers = new Map<string, { readonly id: string; paint?: Record<string, unknown> }>();
+  readonly paintCalls: { readonly layer: string; readonly property: string; readonly value: unknown }[] = [];
   readonly flyToCalls: unknown[] = [];
   readonly fitBoundsCalls: { readonly bounds: unknown; readonly options: unknown }[] = [];
   resizeCalls = 0;
@@ -73,11 +75,17 @@ class FakeMap implements FakeMapRecord {
     this.sources.set(id, entry);
   }
 
-  getLayer(id: string): unknown {
+  getLayer(id: string): { readonly id: string; paint?: Record<string, unknown> } | undefined {
     return this.layers.get(id);
   }
 
-  addLayer(layer: { id: string }, beforeId?: string): void {
+  setPaintProperty(layer: string, property: string, value: unknown): void {
+    this.paintCalls.push({ layer, property, value });
+    const target = this.layers.get(layer);
+    if (target?.paint !== undefined) target.paint[property] = value;
+  }
+
+  addLayer(layer: { id: string; paint?: Record<string, unknown> }, beforeId?: string): void {
     this.layers.set(layer.id, layer);
     this.addedLayers.push({ id: layer.id, beforeId });
   }

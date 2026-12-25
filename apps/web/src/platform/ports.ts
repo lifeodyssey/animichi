@@ -229,7 +229,7 @@ export interface MapSurfacePort {
   mount(container: HTMLElement): Promise<void>;
   unmount(): void;
   status(): MapSurfaceStatus;
-  syncPoints(points: readonly Point[], firstSymbolId: string | undefined, selectedPointId?: string): void;
+  syncPoints(points: readonly Point[], firstSymbolId: string | undefined, selectedPointId?: string, routeColor?: string): void;
   focus(target: MapFocusTarget): void;
   fitBounds(bounds: MapBoundsTarget): void;
 }

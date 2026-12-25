@@ -1,22 +1,22 @@
 /**
  * `SavedRouteLibraryView` — the `/routes` library of the visitor's saved
- * routes (FE-T3C), rebuilt 1:1 on the Ryugi `sec-2-routes-and-auth` artboard:
- * a Kyoto Washi reading column (`max-w-[760px]`), Kyoto Mincho headline,
- * `0.5px` single-axis hairline rows (zero nested cards), subdued status pills,
- * and one quiet primary CTA per row (the first active route carries the solid
- * vermilion emphasis, secondary rows an outline). Pure props: the route
+ * routes as a visual travel journal: a breathing grid of route cards, each
+ * leading with its 16:10 cover (or the quiet torii tile when the wire
+ * carries no photo), a frosted status tag on the cover, the Kyoto Mincho
+ * title and the facts line underneath. The whole card is the link into its
+ * timetable — no per-row buttons, no hairline table. Pure props: the route
  * boundary owns the `useMyRoutes` read and auth posture.
  */
 
 import { Link } from "@tanstack/react-router";
 import "../../components/ui/ui.css";
-import { Badge } from "../../components/ui/Badge";
+import { SchematicCartography } from "../../components/ui/SchematicCartography";
 import { StateNotice } from "../../components/ui/StateNotice";
 import { cn } from "../../lib/utils";
 import type { Locale } from "../../i18n/locales";
 import type { AccountCopyKey } from "./copy";
 import type { SavedRouteRow } from "./lib/saved-route-rows";
-import { formatUpdatedAt, rowIsDraft } from "./lib/saved-route-rows";
+import { formatUpdatedAt } from "./lib/saved-route-rows";
 
 type Copy = Record<AccountCopyKey, string>;
 
@@ -30,17 +30,11 @@ export interface SavedRouteLibraryViewProps {
   readonly state: LibraryState;
   readonly copy: Copy;
   readonly locale: Locale;
-  /** Feature gates for surfaces sibling tasks are still building: `walkEnabled`
-   * lights the `/walk/$id` field-mode anchor, `resumeDraftEnabled` lights the
-   * `/chat?route=` draft-resume link. Both default OFF. */
-  readonly walkEnabled?: boolean;
-  readonly resumeDraftEnabled?: boolean;
 }
 
 const ACTION = "ui-tap v4-focus-ring inline-flex items-center justify-center rounded-full border px-4 text-caption font-medium no-underline transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none";
 const ACTIVE_CTA = "border-transparent bg-inari text-on-inari hover:bg-inari-pressed";
 const QUIET_CTA = "border-hairline bg-washi text-ink hover:bg-surface-subtle";
-const QUIET_LINK = "v4-focus-ring inline-flex min-h-11 items-center rounded-full px-2 text-caption font-medium text-ink-secondary underline underline-offset-4 hover:text-ink";
 
 function durationCopy(total: number, label: string, unit: string): string {
   return `${label} ${String(total)}${unit}`;
@@ -54,29 +48,31 @@ function DurationSplit({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy 
   return <span className="tabular-nums">{parts.join(" · ")}</span>;
 }
 
-function BangumiBadges({ badges }: Readonly<{ badges: SavedRouteRow["bangumiBadges"] }>) {
-  if (badges.length === 0) return null;
-  return (
-    <div className="flex flex-wrap gap-1.5">
-      {badges.map((badge) => <Badge key={badge.name} bangumiHue={badge.hue}><span lang="ja">{badge.name}</span></Badge>)}
-    </div>
-  );
-}
-
-function statusPillClass(status: SavedRouteRow["status"]): string {
-  return status === "draft"
-    ? "shrink-0 rounded-full bg-fox-soft px-2.5 py-0.5 text-caption font-semibold text-fox-ink"
-    : "shrink-0 rounded-full bg-positive-soft px-2.5 py-0.5 text-caption font-semibold text-positive";
-}
-
 function stageCopyKeyOf(status: SavedRouteRow["status"]): AccountCopyKey {
   if (status === "draft") return "stageDraft";
   return status === "completed" ? "stageCompleted" : "stageSaved";
 }
 
-function RowMeta({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string }>) {
+/* The status reads on the cover as a frosted tag — the same dark frosted
+ * chip vocabulary every photo overlay in the app carries, never a solid
+ * white sticker. */
+function StatusTag({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
+  return <span className="absolute left-2.5 top-2.5 rounded-[6px] bg-black/45 px-2 py-1 text-caption font-semibold text-white backdrop-blur-sm">{copy[stageCopyKeyOf(row.status)]}</span>;
+}
+
+function CardCover({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
   return (
-    <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-ink-secondary">
+    <span className="relative block aspect-[16/10] w-full overflow-hidden rounded-t-[12px] bg-surface-subtle">
+      <SchematicCartography markers={[]} labelSize={20} className="absolute inset-0 size-full" />
+      <img src="/brand/torii.svg" alt="" width={40} height={40} className="absolute left-1/2 top-1/2 size-10 -translate-x-1/2 -translate-y-1/2 opacity-45" />
+      <StatusTag row={row} copy={copy} />
+    </span>
+  );
+}
+
+function CardMeta({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string }>) {
+  return (
+    <p className="m-0 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-ink-secondary">
       <span className="tabular-nums">{`${String(row.stopCount)} ${copy.stopsUnit}`}</span>
       <DurationSplit row={row} copy={copy} />
       <span>{`${copy.updatedPrefix} ${formatUpdatedAt(row.updatedAt, locale)}`}</span>
@@ -84,40 +80,24 @@ function RowMeta({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Cop
   );
 }
 
-function RowTitleLine({ row, copy }: Readonly<{ row: SavedRouteRow; copy: Copy }>) {
-  return <div className="flex items-start justify-between gap-3"><span className="min-w-0 font-display text-[1.0625rem] font-semibold leading-snug text-ink">{row.title}</span><span className={statusPillClass(row.status)}>{copy[stageCopyKeyOf(row.status)]}</span></div>;
-}
-
-function RowSummary({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string }>) {
-  return <div className="flex flex-col gap-1.5"><RowTitleLine row={row} copy={copy} /><BangumiBadges badges={row.bangumiBadges} /><RowMeta row={row} copy={copy} locale={locale} /></div>;
-}
-
-function DraftActions({ row, copy, emphasize, resumeDraftEnabled }: Readonly<{ row: SavedRouteRow; copy: Copy; emphasize: boolean; resumeDraftEnabled: boolean }>) {
-  const timetable = <Link to="/routes/$routeId" params={{ routeId: row.id }} className={cn(ACTION, resumeDraftEnabled ? QUIET_CTA : emphasize ? ACTIVE_CTA : QUIET_CTA)}>{copy.openTimetable}</Link>;
-  const resume = resumeDraftEnabled ? <Link to="/chat" search={{ route: row.id }} className={cn(ACTION, emphasize ? ACTIVE_CTA : QUIET_CTA)}>{copy.resumeDraft}</Link> : null;
-  return <div className="flex flex-wrap items-center gap-2">{resume}{timetable}</div>;
-}
-
-function FiledActions({ row, copy, emphasize, walkEnabled }: Readonly<{ row: SavedRouteRow; copy: Copy; emphasize: boolean; walkEnabled: boolean }>) {
-  const walk = walkEnabled ? <a href={`/walk/${encodeURIComponent(row.id)}`} className={QUIET_LINK}>{copy.openFieldMode}</a> : null;
+function CardBody({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string }>) {
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Link to="/routes/$routeId" params={{ routeId: row.id }} className={cn(ACTION, emphasize ? ACTIVE_CTA : QUIET_CTA)}>{copy.openTimetable}</Link>
-      {walk}
-    </div>
+    <span className="flex flex-col gap-1 px-3.5 pb-3.5 pt-2.5">
+      <span className="min-w-0 truncate font-display text-[1.0625rem] font-semibold leading-snug text-ink">{row.title}</span>
+      {row.bangumiBadges.length === 0 ? null : <span lang="ja" className="truncate text-caption text-ink-secondary">{row.bangumiBadges.map((badge) => badge.name).join("、")}</span>}
+      <CardMeta row={row} copy={copy} locale={locale} />
+    </span>
   );
 }
 
-function RowActions({ row, copy, emphasize, walkEnabled, resumeDraftEnabled }: Readonly<{ row: SavedRouteRow; copy: Copy; emphasize: boolean; walkEnabled: boolean; resumeDraftEnabled: boolean }>) {
-  if (rowIsDraft(row)) return <DraftActions row={row} copy={copy} emphasize={emphasize} resumeDraftEnabled={resumeDraftEnabled} />;
-  return <FiledActions row={row} copy={copy} emphasize={emphasize} walkEnabled={walkEnabled} />;
-}
-
-function LibraryRow({ row, index, copy, locale, walkEnabled, resumeDraftEnabled }: Readonly<{ row: SavedRouteRow; index: number; copy: Copy; locale: string; walkEnabled: boolean; resumeDraftEnabled: boolean }>) {
+/* One journal card: the whole surface navigates into the route's timetable.
+ * Flat washi paper with a soft lift on hover — no boxed chrome. */
+function LibraryCard({ row, copy, locale }: Readonly<{ row: SavedRouteRow; copy: Copy; locale: string }>) {
   return (
-    <li className="flex flex-col gap-2.5 border-b-[length:var(--hairline)] border-separator px-0.5 py-4 last:border-b-0">
-      <RowSummary row={row} copy={copy} locale={locale} />
-      <RowActions row={row} copy={copy} emphasize={index === 0} walkEnabled={walkEnabled} resumeDraftEnabled={resumeDraftEnabled} />
+    <li>
+      <Link to="/routes/$routeId" params={{ routeId: row.id }} className="v4-focus-ring group flex h-full flex-col overflow-hidden rounded-[12px] bg-surface no-underline shadow-[0_1px_2px_rgb(35_33_31/0.06)] transition-transform duration-[var(--v4-motion-exit)] motion-reduce:transition-none hover:-translate-y-0.5 hover:shadow-bar active:scale-[0.99]">
+        <CardCover row={row} copy={copy} /><CardBody row={row} copy={copy} locale={locale} />
+      </Link>
     </li>
   );
 }
@@ -127,11 +107,11 @@ function EmptyLibrary({ copy }: Readonly<{ copy: Copy }>) {
   return <StateNotice state="empty" title={copy.libraryEmptyTitle} hint={copy.libraryEmptyHint}>{cta}</StateNotice>;
 }
 
-function ReadyList({ rows, copy, locale, walkEnabled, resumeDraftEnabled }: Readonly<{ rows: readonly SavedRouteRow[]; copy: Copy; locale: string; walkEnabled: boolean; resumeDraftEnabled: boolean }>) {
+function ReadyList({ rows, copy, locale }: Readonly<{ rows: readonly SavedRouteRow[]; copy: Copy; locale: string }>) {
   if (rows.length === 0) return <EmptyLibrary copy={copy} />;
   return (
-    <ul aria-label={copy.routeListLabel} className="m-0 flex list-none flex-col border-t-[length:var(--hairline)] border-separator p-0">
-      {rows.map((row, index) => <LibraryRow key={row.id} row={row} index={index} copy={copy} locale={locale} walkEnabled={walkEnabled} resumeDraftEnabled={resumeDraftEnabled} />)}
+    <ul aria-label={copy.routeListLabel} className="m-0 grid list-none grid-cols-1 gap-5 p-0 sm:grid-cols-2 lg:grid-cols-3">
+      {rows.map((row) => <LibraryCard key={row.id} row={row} copy={copy} locale={locale} />)}
     </ul>
   );
 }
@@ -143,31 +123,35 @@ function SignedOutPrompt({ state, copy }: Readonly<{ state: Extract<LibraryState
   return <StateNotice state="empty" title={copy.signedOutTitle} hint={copy.signedOutHint}>{action}</StateNotice>;
 }
 
-function LibraryBody({ state, copy, locale, walkEnabled, resumeDraftEnabled }: Readonly<SavedRouteLibraryViewProps & { walkEnabled: boolean; resumeDraftEnabled: boolean }>) {
+function LibraryBody({ state, copy, locale }: Readonly<SavedRouteLibraryViewProps>) {
   if (state.kind === "loading") return <StateNotice state="loading" label={copy.libraryLoading} />;
   if (state.kind === "error") return <StateNotice state="error" title={copy.libraryErrorTitle} hint={copy.libraryErrorHint} retryLabel={copy.retryLabel} onRetry={state.onRetry} />;
   if (state.kind === "signedOut") return <SignedOutPrompt state={state} copy={copy} />;
-  return <ReadyList rows={state.rows} copy={copy} locale={locale} walkEnabled={walkEnabled} resumeDraftEnabled={resumeDraftEnabled} />;
+  return <ReadyList rows={state.rows} copy={copy} locale={locale} />;
 }
 
-function LibraryHead({ copy }: Readonly<{ copy: Copy }>) {
+/* One quiet primary action on the page, and only while there is a journal
+ * to add to — the empty library's own invitation already leads to `/chat`. */
+function LibraryHead({ copy, hasRows }: Readonly<{ copy: Copy; hasRows: boolean }>) {
   return (
     <header className="flex items-center justify-between gap-3">
       <h1 id="saved-routes-heading" className="sr-only m-0 font-display text-[1.5rem] font-semibold leading-tight text-ink md:not-sr-only">{copy.routesTitle}</h1>
-      <Link to="/chat" className={cn(ACTION, "h-11", QUIET_CTA)}>{copy.newRouteCta}</Link>
+      {hasRows ? <Link to="/chat" className={cn(ACTION, "h-11", QUIET_CTA)}>{copy.newRouteCta}</Link> : null}
     </header>
   );
+}
+
+function hasJournalRows(state: LibraryState): boolean {
+  return state.kind === "ready" && state.rows.length > 0;
 }
 
 /* A `<section>`, not `<main>`: inside `_stage` the shell already owns the
  * page's one `main` landmark, and the h1's id keeps the section named. */
 export function SavedRouteLibraryView(props: SavedRouteLibraryViewProps) {
-  const walkEnabled = props.walkEnabled ?? false;
-  const resumeDraftEnabled = props.resumeDraftEnabled ?? false;
   return (
-    <section aria-labelledby="saved-routes-heading" className="mx-auto flex w-full max-w-[760px] flex-col gap-4 px-4 py-6 sm:px-6">
-      <LibraryHead copy={props.copy} />
-      <LibraryBody {...props} walkEnabled={walkEnabled} resumeDraftEnabled={resumeDraftEnabled} />
+    <section aria-labelledby="saved-routes-heading" className="mx-auto flex w-full max-w-[1024px] flex-col gap-4 px-4 py-6 sm:px-6">
+      <LibraryHead copy={props.copy} hasRows={hasJournalRows(props.state)} />
+      <LibraryBody {...props} />
     </section>
   );
 }

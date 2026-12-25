@@ -155,4 +155,6 @@ export interface DirectoryCopy {
   readonly signInTitle: string;
   readonly signInBody: string;
   readonly signInCta: string;
+  /** Accessible label of the share-preview modal's close control. */
+  readonly dialogCloseLabel: string;
 }

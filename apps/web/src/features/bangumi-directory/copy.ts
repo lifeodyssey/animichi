@@ -30,7 +30,7 @@ const JA_COPY: DirectoryCopy = {
   startItineraryLabel: "順路を組む",
   walkNowLabel: "歩く",
   catalogTitle: "作品・聖地名鑑",
-  catalogSubtitle: "作品の象徴色に自動連動 · 好きなカットを選んで半日案へ",
+  catalogSubtitle: "好きなカットを選んで、半日の巡礼案へ",
   allRegionsLabel: "すべて",
   clearFiltersLabel: "条件クリア",
   regionFilterLabel: "地域フィルタ",
@@ -58,6 +58,7 @@ const JA_COPY: DirectoryCopy = {
   signInTitle: "このルートを見るにはログイン",
   signInBody: "保存したルートはアカウントに紐づいています",
   signInCta: "ログインする",
+  dialogCloseLabel: "閉じる",
 };
 
 const ZH_COPY: DirectoryCopy = {
@@ -81,7 +82,7 @@ const ZH_COPY: DirectoryCopy = {
   startItineraryLabel: "编排顺路",
   walkNowLabel: "步行",
   catalogTitle: "作品与圣地图鉴",
-  catalogSubtitle: "自动匹配作品代表色 · 选好画面即可生成半日行程",
+  catalogSubtitle: "选好喜欢的画面，就能排出半日行程",
   allRegionsLabel: "全部",
   clearFiltersLabel: "清除条件",
   regionFilterLabel: "地区筛选",
@@ -109,6 +110,7 @@ const ZH_COPY: DirectoryCopy = {
   signInTitle: "登录后查看这条路线",
   signInBody: "保存的路线与账号绑定",
   signInCta: "登录",
+  dialogCloseLabel: "关闭",
 };
 
 const EN_COPY: DirectoryCopy = {
@@ -132,7 +134,7 @@ const EN_COPY: DirectoryCopy = {
   startItineraryLabel: "Plan the itinerary",
   walkNowLabel: "Walk",
   catalogTitle: "Works & places",
-  catalogSubtitle: "Each work's accent colour follows the work itself",
+  catalogSubtitle: "Pick the scenes you love; the half-day route follows",
   allRegionsLabel: "All",
   clearFiltersLabel: "Clear filters",
   regionFilterLabel: "Filter by region",
@@ -160,6 +162,7 @@ const EN_COPY: DirectoryCopy = {
   signInTitle: "Sign in to see this route",
   signInBody: "Saved routes belong to your account",
   signInCta: "Sign in",
+  dialogCloseLabel: "Close",
 };
 
 const COPIES: Readonly<Record<DirectoryLocale, DirectoryCopy>> = { ja: JA_COPY, zh: ZH_COPY, en: EN_COPY };

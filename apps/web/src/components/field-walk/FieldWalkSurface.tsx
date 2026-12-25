@@ -1,11 +1,11 @@
 /**
- * `FieldWalkSurface` — the `/walk/$id` field posture rebuilt 1:1 on the Ryugi
- * `m-flow-4-walk-hanko` artboard: a full-bleed anime ↔ reality split stage
- * with a floating glass bar, then a Kyoto Washi field sheet carrying the
- * green offline-ready status, the 24px Kyoto Mincho stop title, the rotated
- * vermilion `巡礼済` hanko stamp, the shooting-angle guide, the emerald
- * `ここに来た` arrival CTA, the next-stop / photo / 9:16 share actions and
- * the horizontal stop switcher — all fitting above the fold.
+ * `FieldWalkSurface` — the `/walk/$id` field posture in four elements: the
+ * full-bleed anime ↔ reality split hero with its floating glass bar, the
+ * calm title-and-hanko stage, ONE action row (the emerald `ここに来た`
+ * primary, the `次へ →` next-stop handoff and the two quiet icon buttons for
+ * photo and 9:16 share) and the borderless bottom stop scrubber — all
+ * fitting above the fold of a 320×568 field phone. No banners, no boxes:
+ * connectivity reads as one calm dot, never an orange alarm.
  */
 
 import type { ChangeEvent, ReactNode, RefObject } from "react";
@@ -45,12 +45,17 @@ function compareLabelsFor(locale: WalkLocale): PointPostcardCompareLabels {
   return compareLabels(locale);
 }
 
+/* The connectivity fact reads as a single calm dot — a field tool trusts
+ * its offline outbox, so disconnection is information, never an alarm. */
 function ConnectivityPill({ connectivity, locale }: Readonly<{ connectivity: WalkConnectivity; locale: WalkLocale }>) {
   const offline = connectivityOffline(connectivity);
   const text = offline ? offlinePillText(connectivity.pendingOutboxCount, locale) : walkCopy("onlineLabel", locale);
-  const tone = offline ? "warning" : "positive";
   const shown = connectivity.syncing ? `${text} · ${walkCopy("syncingLabel", locale)}` : text;
-  return <span aria-label={walkCopy("connectivityPillLabel", locale)} className="inline-flex"><Badge tone={tone}>{shown}</Badge></span>;
+  return (
+    <span aria-label={walkCopy("connectivityPillLabel", locale)} className="inline-flex min-w-0 items-center gap-1.5 text-caption font-medium text-ink-secondary">
+      <span aria-hidden="true" className={cn("size-1.5 shrink-0 rounded-full", offline ? "bg-ink-secondary" : "bg-positive")} /><span className="truncate">{shown}</span>
+    </span>
+  );
 }
 
 function ProximityBadge({ geo, cluster, locale }: Readonly<{ geo: WalkGeo; cluster: PointClusterView | undefined; locale: WalkLocale }>) {
@@ -61,15 +66,11 @@ function ProximityBadge({ geo, cluster, locale }: Readonly<{ geo: WalkGeo; clust
   return <Badge tone={withinArrival(distance) ? "positive" : "neutral"}>{text}</Badge>;
 }
 
-function ReadyHint({ locale }: Readonly<{ locale: WalkLocale }>) {
-  return <span className="inline-flex min-w-0 items-center gap-1.5 text-caption font-semibold text-positive"><span aria-hidden="true" className="size-2 shrink-0 rounded-full bg-positive" /><span className="truncate">{walkCopy("offlineReadyHint", locale)}</span></span>;
-}
-
 function StatusStrip({ walk, cluster, locale, offlineQueued, queueLabel }: Readonly<{ walk: WalkSurfaceState; cluster: PointClusterView | undefined; locale: WalkLocale; offlineQueued: boolean; queueLabel: string }>) {
   return (
     <div data-walk-status="" className="flex min-w-0 flex-nowrap items-center gap-2 overflow-hidden whitespace-nowrap">
       <ConnectivityPill connectivity={walk.connectivity} locale={locale} /><ProximityBadge geo={walk.geo} cluster={cluster} locale={locale} />
-      {offlineQueued ? <span className="sr-only">{queueLabel}</span> : <ReadyHint locale={locale} />}
+      {offlineQueued ? <span className="sr-only">{queueLabel}</span> : null}
     </div>
   );
 }
@@ -109,47 +110,69 @@ function HankoBox({ checkedIn, label }: Readonly<{ checkedIn: boolean; label: st
 
 function ArrivePrimary({ point, handler, label, arriveLabel }: Readonly<{ point: Point; handler: (pointId: string) => void; label: string; arriveLabel: string }>) {
   return (
-    <button type="button" aria-label={label} onClick={() => { handler(point.id); }} data-walk-arrive="ready" className="ui-tap v4-focus-ring inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] border-0 bg-positive px-3 text-caption font-semibold text-on-positive transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none max-[359px]:min-w-[132px]">
+    <button type="button" aria-label={label} onClick={() => { handler(point.id); }} data-walk-arrive="ready" className="ui-tap v4-focus-ring inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] border-0 bg-positive px-3 text-caption font-semibold text-on-positive transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none">
       <span aria-hidden="true">✓</span><span>{arriveLabel}</span>
     </button>
   );
 }
 
 function ArriveDone({ text }: Readonly<{ text: string }>) {
-  return <span data-walk-arrive="done" className="inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] bg-positive px-3 text-caption font-semibold text-on-positive max-[359px]:min-w-[132px]"><span aria-hidden="true">✓</span>{text}</span>;
+  return <span data-walk-arrive="done" className="inline-flex h-11 min-w-0 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] bg-positive px-3 text-caption font-semibold text-on-positive">{text}</span>;
 }
 
-function NextStopButton({ next, onSelect }: Readonly<{ next: PointClusterView; onSelect: (pointId: string) => void }>) {
+function NextStopButton({ next, onSelect, locale }: Readonly<{ next: PointClusterView; onSelect: (pointId: string) => void; locale: WalkLocale }>) {
   return (
-    <button type="button" onClick={() => { onSelect(next.anchorPoint.id); }} className="ui-tap v4-focus-ring inline-flex h-11 min-w-[120px] flex-1 items-center justify-center gap-1.5 rounded-[11px] border border-hairline bg-surface-subtle px-3 text-caption font-semibold text-ink hover:bg-fill max-[359px]:min-w-[92px] max-[359px]:px-2">
-      <span lang="ja" className="max-w-24 truncate">{next.anchorPoint.name}</span><span aria-hidden="true">→</span>
+    <button type="button" aria-label={next.anchorPoint.name} onClick={() => { onSelect(next.anchorPoint.id); }} className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-[11px] border border-hairline bg-surface-subtle px-3 text-caption font-semibold text-ink hover:bg-fill">
+      <span>{walkCopy("nextStopLabel", locale)}</span><span aria-hidden="true">→</span>
     </button>
+  );
+}
+
+function CameraGlyph() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M2.5 6.5h3l1.5-2h6l1.5 2h3v10h-15z" /><circle cx="10" cy="11" r="3" />
+    </svg>
   );
 }
 
 function PhotoButton({ locale, inputRef, hasPhoto }: Readonly<{ locale: WalkLocale; inputRef: RefObject<HTMLInputElement | null>; hasPhoto: boolean }>) {
   const label = hasPhoto ? walkCopy("replaceFieldPhotoLabel", locale) : walkCopy("addFieldPhotoLabel", locale);
-  return <button type="button" onClick={() => { inputRef.current?.click(); }} className="ui-tap v4-focus-ring inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-[11px] border border-hairline bg-washi px-3 text-caption font-semibold text-ink hover:bg-surface-subtle">{label}</button>;
-}
-
-function ShareButton({ sharing, label, shareLabel, onShare }: Readonly<{ sharing: boolean; label: string; shareLabel: string; onShare: () => void }>) {
   return (
-    <button type="button" aria-label={label} disabled={sharing} onClick={onShare} className="ui-tap v4-focus-ring inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-[11px] border border-hairline bg-washi px-3.5 text-caption font-semibold text-ink hover:bg-surface-subtle disabled:opacity-50">
-      <span aria-hidden="true" className="tabular-nums">{shareLabel}</span>
+    <button type="button" aria-label={label} onClick={() => { inputRef.current?.click(); }} className="ui-tap-icon v4-focus-ring inline-flex items-center justify-center rounded-[11px] border border-hairline bg-washi text-ink hover:bg-surface-subtle">
+      <CameraGlyph /><span className="sr-only">{label}</span>
     </button>
   );
 }
 
-function ArrivalRow({ point, checkedIn, labels, arriveLabel, arrivedLabel, onCheckIn, nextCluster, onSelectStop }: Readonly<{ point: Point; checkedIn: boolean; labels: PointPostcardCompareLabels; arriveLabel: string; arrivedLabel: string; onCheckIn: (pointId: string) => void; nextCluster: PointClusterView | undefined; onSelectStop: (pointId: string) => void }>) {
-  const primary = checkedIn ? <ArriveDone text={arrivedLabel} /> : <ArrivePrimary point={point} handler={onCheckIn} label={labels.checkInLabel} arriveLabel={arriveLabel} />;
-  return <div className="flex flex-wrap items-center gap-2.5 max-[359px]:gap-2">{primary}{nextCluster === undefined ? null : <NextStopButton next={nextCluster} onSelect={onSelectStop} />}</div>;
+function ShareGlyph() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 20 20" className="size-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M10 13V3m0 0L6.5 6.5M10 3l3.5 3.5" /><path d="M4 11v5a1.5 1.5 0 0 0 1.5 1.5h9A1.5 1.5 0 0 0 16 16v-5" />
+    </svg>
+  );
 }
 
-function UtilityRow({ locale, labels, sharing, inputRef, hasPhoto, onShare, pointId }: Readonly<{ locale: WalkLocale; labels: PointPostcardCompareLabels; sharing: boolean; inputRef: RefObject<HTMLInputElement | null>; hasPhoto: boolean; onShare: (pointId: string) => void; pointId: string }>) {
+function ShareButton({ sharing, label, onShare }: Readonly<{ sharing: boolean; label: string; onShare: () => void }>) {
   return (
-    <div className="flex items-center gap-2.5">
-      <PhotoButton locale={locale} inputRef={inputRef} hasPhoto={hasPhoto} />
-      <ShareButton sharing={sharing} label={labels.shareLabel} shareLabel={walkCopy("shareShortLabel", locale)} onShare={() => { onShare(pointId); }} />
+    <button type="button" aria-label={label} disabled={sharing} onClick={onShare} className="ui-tap-icon v4-focus-ring inline-flex items-center justify-center rounded-[11px] border border-hairline bg-washi text-ink hover:bg-surface-subtle disabled:opacity-50">
+      <ShareGlyph />
+    </button>
+  );
+}
+
+function arrivePrimaryOf(point: Point, checkedIn: boolean, labels: PointPostcardCompareLabels, locale: WalkLocale, onCheckIn: (pointId: string) => void) {
+  if (checkedIn) return <ArriveDone text={walkCopy("arrivedLabel", locale)} />;
+  return <ArrivePrimary point={point} handler={onCheckIn} label={labels.checkInLabel} arriveLabel={walkCopy("arriveLabel", locale)} />;
+}
+
+function ActionRow({ point, checkedIn, labels, locale, walk, inputRef, onCheckIn, onShare, nextCluster, onSelectStop }: Readonly<{ point: Point; checkedIn: boolean; labels: PointPostcardCompareLabels; locale: WalkLocale; walk: WalkSurfaceState; inputRef: RefObject<HTMLInputElement | null>; onCheckIn: (pointId: string) => void; onShare: (pointId: string) => void; nextCluster: PointClusterView | undefined; onSelectStop: (pointId: string) => void }>) {
+  const secondary = nextCluster === undefined ? null : <NextStopButton next={nextCluster} onSelect={onSelectStop} locale={locale} />;
+  return (
+    <div className="flex items-center gap-2">
+      {arrivePrimaryOf(point, checkedIn, labels, locale, onCheckIn)}{secondary}
+      <PhotoButton locale={locale} inputRef={inputRef} hasPhoto={walk.fieldPhotoUrls[point.id] !== undefined} />
+      <ShareButton sharing={walk.sharing} label={labels.shareLabel} onShare={() => { onShare(point.id); }} />
     </div>
   );
 }
@@ -160,9 +183,9 @@ function stopButtonOf(view: ItinerarySessionView, walk: WalkSurfaceState, handle
 }
 
 function StopButton({ cluster, active, onSelect, stamped }: Readonly<{ cluster: PointClusterView; active: boolean; onSelect: () => void; stamped: "synced" | "queued" | "none" }>) {
-  const tone = active ? "border-inari bg-inari-soft text-ink" : "border-hairline bg-surface text-ink-secondary";
+  const tone = active ? "bg-inari-soft text-ink" : "text-ink-secondary hover:bg-surface-subtle";
   return (
-    <button type="button" aria-pressed={active} onClick={onSelect} className={cn("walk-stop-tap v4-focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 text-caption font-medium", tone)}>
+    <button type="button" aria-pressed={active} onClick={onSelect} className={cn("walk-stop-tap v4-focus-ring inline-flex shrink-0 items-center gap-1.5 rounded-full px-3 text-caption font-medium", tone)}>
       <span lang="ja" className="max-w-28 truncate">{cluster.anchorPoint.name}</span>
       {stamped === "none" ? null : <span aria-hidden="true" className={cn("inline-flex h-2 w-2 rounded-full", stamped === "queued" ? "bg-fox" : "bg-hanko")} />}
     </button>
@@ -205,16 +228,15 @@ function FieldSheetTop({ cluster, walk, locale, labels, checkedIn }: SheetProps 
 
 function FieldSheetActions({ cluster, view, walk, locale, handlers, photoInputRef, labels, checkedIn }: SheetProps & Readonly<{ checkedIn: boolean }>) {
   const point = cluster.anchorPoint;
-  const arrival = { point, checkedIn, labels, arriveLabel: walkCopy("arriveLabel", locale), arrivedLabel: walkCopy("arrivedLabel", locale), onCheckIn: handlers.onCheckIn, nextCluster: nextClusterOf(view, cluster), onSelectStop: handlers.onSelectStop };
-  const utility = { locale, labels, sharing: walk.sharing, inputRef: photoInputRef, hasPhoto: walk.fieldPhotoUrls[point.id] !== undefined, onShare: handlers.onShare, pointId: point.id };
-  return <div data-walk-actions="" className="flex flex-col gap-2.5 max-[359px]:gap-2"><ArrivalRow {...arrival} /><UtilityRow {...utility} /><StopSwitcher view={view} walk={walk} handlers={handlers} locale={locale} /></div>;
+  const row = { point, checkedIn, labels, locale, walk, inputRef: photoInputRef, onCheckIn: handlers.onCheckIn, onShare: handlers.onShare, nextCluster: nextClusterOf(view, cluster), onSelectStop: handlers.onSelectStop };
+  return <div data-walk-actions="" className="flex min-h-0 flex-1 flex-col gap-3"><ActionRow {...row} /><div className="mt-auto"><StopSwitcher view={view} walk={walk} handlers={handlers} locale={locale} /></div></div>;
 }
 
 function FieldSheet(props: SheetProps) {
   const stamp = pointStamp(props.cluster.anchorPoint.id, props.walk.checkIns);
   const checkedIn = stamp !== "none";
   return (
-    <section className="relative flex min-h-0 flex-1 flex-col justify-between gap-4 overflow-y-auto px-5 pb-[max(16px,env(safe-area-inset-bottom))] pt-4 max-[359px]:gap-2 max-[359px]:px-3.5 max-[359px]:pb-[max(10px,env(safe-area-inset-bottom))] max-[359px]:pt-2.5">
+    <section className="relative flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-5 pb-[max(14px,env(safe-area-inset-bottom))] pt-3.5 max-[359px]:gap-2 max-[359px]:px-3.5 max-[359px]:pb-[max(8px,env(safe-area-inset-bottom))] max-[359px]:pt-2.5">
       <FieldSheetTop {...props} checkedIn={checkedIn} /><FieldSheetActions {...props} checkedIn={checkedIn} />
     </section>
   );

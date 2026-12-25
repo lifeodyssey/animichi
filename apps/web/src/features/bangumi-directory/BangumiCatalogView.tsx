@@ -1,11 +1,10 @@
 /**
- * `BangumiCatalogView` — the calm editorial `/anime` index of Bangumi works,
- * rebuilt 1:1 on the Ryugi `sec-1-anime-catalog` artboard: Kyoto Mincho
- * headline, a 44px search field with `::before` 44px region chips, and
- * `0.5px` single-axis hairline rows carrying an `84×60px` `photo-frame`
- * thumbnail (or a calm hue swatch), the work's Kyoto Mincho title, its
- * deterministic OKLCH hue pill and its region/point meta. Pure props: the
- * route wrapper owns every read and the controlled search term.
+ * `BangumiCatalogView` — the airy visual `/anime` index of Bangumi works:
+ * Kyoto Mincho headline, a 44px search field with 44px region chips, and a
+ * two-to-three column grid of work cards, each leading with its 16:10 key
+ * visual (or a quiet torii tile in the work's own hue) above the Kyoto
+ * Mincho title and the region/point meta. Pure props: the route wrapper
+ * owns every read and the controlled search term.
  */
 
 import { useState } from "react";
@@ -52,12 +51,23 @@ function regionMatches(entry: BangumiCatalogEntry, region: string | null): boole
   return region === null || entry.city === region;
 }
 
-function CatalogThumb({ entry }: Readonly<{ entry: BangumiCatalogEntry }>) {
+const COVER_FRAME = "photo-frame relative aspect-[16/10] w-full overflow-hidden rounded-[10px] bg-surface-subtle";
+
+function HueCoverFallback({ entry, frame }: Readonly<{ entry: BangumiCatalogEntry; frame: string }>) {
+  return (
+    <span aria-hidden="true" style={hueStyle(entry.hueDegrees)} className={frame}>
+      <span className="absolute inset-0 bg-bangumi opacity-[0.14]" />
+      <img src="/brand/torii.svg" alt="" width={40} height={40} className="absolute left-1/2 top-1/2 size-10 -translate-x-1/2 -translate-y-1/2 opacity-45" />
+    </span>
+  );
+}
+
+function CatalogCover({ entry }: Readonly<{ entry: BangumiCatalogEntry }>) {
   const cover = entry.coverUrl;
   if (cover !== undefined && cover !== "") {
-    return <span className="photo-frame block h-[60px] w-[84px] shrink-0 rounded-[4px] bg-surface-subtle"><img src={cover} alt="" className="block size-full object-cover" /></span>;
+    return <span className={COVER_FRAME}><img src={cover} alt="" loading="lazy" className="block size-full object-cover" /></span>;
   }
-  return <span aria-hidden="true" style={hueStyle(entry.hueDegrees)} className="photo-frame block h-[60px] w-[84px] shrink-0 rounded-[4px] bg-bangumi opacity-80" />;
+  return <HueCoverFallback entry={entry} frame={COVER_FRAME} />;
 }
 
 function CatalogEntryMeta({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy }>) {
@@ -70,28 +80,28 @@ function CatalogEntryMeta({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry
   );
 }
 
-/* Kyoto washi rows are flat: one hairline-divided column, no nested card
- * boxes — the works carry the rhythm, not the chrome. */
-const ROW_FRAME =
-  "ui-tap v4-focus-ring flex w-full items-center gap-3.5 px-1 py-3 text-left"
-  + " transition-colors duration-[var(--v4-motion-exit)] motion-reduce:transition-none"
-  + " hover:bg-surface-subtle active:bg-surface-subtle";
+/* The cards breathe on the washi ground: no hairline rows, no ERP table —
+ * the work's own key visual carries the rhythm. */
+const CARD_FRAME =
+  "v4-focus-ring group flex w-full flex-col text-left"
+  + " transition-transform duration-[var(--v4-motion-exit)] motion-reduce:transition-none"
+  + " hover:-translate-y-0.5 active:scale-[0.985]";
 
 function CatalogTitleLine({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy }>) {
   return <span className="flex items-center gap-2"><span lang="ja" className="min-w-0 truncate font-display text-[1.0625rem] font-semibold text-ink">{entry.title}</span><span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-surface-subtle px-2.5 py-0.5 text-caption font-semibold text-ink-secondary"><HueAccent hueDegrees={entry.hueDegrees} />{copy.pointsCountLabel(entry.pointsCount)}</span></span>;
 }
 
-function CatalogRowBody({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy }>) {
-  return <span className="flex min-w-0 flex-1 flex-col gap-1"><CatalogTitleLine entry={entry} copy={copy} />{entry.localizedTitle === undefined ? null : <span className="truncate text-caption text-ink-secondary">{entry.localizedTitle}</span>}<CatalogEntryMeta entry={entry} copy={copy} /></span>;
+function CatalogCardBody({ entry, copy }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy }>) {
+  return <span className="flex min-w-0 flex-1 flex-col gap-1 px-0.5 pt-2"><CatalogTitleLine entry={entry} copy={copy} />{entry.localizedTitle === undefined ? null : <span className="truncate text-caption text-ink-secondary">{entry.localizedTitle}</span>}<CatalogEntryMeta entry={entry} copy={copy} /></span>;
 }
 
 function CatalogEntryCard({ entry, copy, onOpenBangumi }: Readonly<{ entry: BangumiCatalogEntry; copy: DirectoryCopy; onOpenBangumi: (bangumiId: string) => void }>) {
-  return <li><button type="button" onClick={() => { onOpenBangumi(entry.bangumiId); }} className={ROW_FRAME}><CatalogThumb entry={entry} /><CatalogRowBody entry={entry} copy={copy} /><span aria-hidden="true" className="shrink-0 text-ink-secondary">→</span></button></li>;
+  return <li><button type="button" onClick={() => { onOpenBangumi(entry.bangumiId); }} className={CARD_FRAME}><CatalogCover entry={entry} /><CatalogCardBody entry={entry} copy={copy} /></button></li>;
 }
 
 function CatalogList({ entries, copy, onOpenBangumi }: Readonly<{ entries: readonly BangumiCatalogEntry[]; copy: DirectoryCopy; onOpenBangumi: (bangumiId: string) => void }>) {
   return (
-    <ul className="m-0 flex list-none flex-col border-y-[length:var(--hairline)] border-separator p-0">
+    <ul className="m-0 grid list-none grid-cols-1 gap-x-4 gap-y-6 p-0 sm:grid-cols-2 lg:grid-cols-3">
       {entries.map((entry) => <CatalogEntryCard key={entry.bangumiId} entry={entry} copy={copy} onOpenBangumi={onOpenBangumi} />)}
     </ul>
   );
@@ -153,7 +163,7 @@ function CatalogContent(props: BangumiCatalogViewProps & Readonly<{ region: stri
 
 function CatalogColumn({ props, region, onRegion }: Readonly<{ props: BangumiCatalogViewProps; region: string | null; onRegion: (next: string | null) => void }>) {
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
+    <div className="mx-auto flex w-full max-w-[960px] flex-1 flex-col gap-4 px-4 py-8 sm:px-6">
       <CatalogHeader copy={props.copy} /><SearchRow copy={props.copy} query={props.query} onQueryChange={props.onQueryChange} />
       <FilterBar copy={props.copy} cities={regionOptions(props.entries)} region={region} onRegion={onRegion} /><CatalogContent {...props} region={region} />
     </div>

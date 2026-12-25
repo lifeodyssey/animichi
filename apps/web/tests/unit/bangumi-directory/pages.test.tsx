@@ -157,9 +157,10 @@ describe("BangumiDetailPage — scroll memory across unmount and remount", () =>
       await waitFor(() => { expect(screen.queryByText("Shrine 40")).toBeTruthy(); });
       first.view.unmount();
       renderHome(<Pinned locale="ja"><BangumiDetailPage bangumiId="123" hueFor={bangumiHueFor} /></Pinned>);
-      await waitFor(() => { expect(screen.queryByText("Shrine 40")).toBeTruthy(); });
-      // the restored mount never paints the cold-start top row
-      expect(screen.queryByText("Shrine 0")).toBeNull();
+      await screen.findByText("Shrine 0");
+      // the remounted gallery restores the scroll offset the visitor left at
+      const restored = document.querySelector('[data-testid="point-directory-scroll"]');
+      expect((restored as HTMLElement | null)?.scrollTop).toBe(56 * 40);
     } finally {
       delete (HTMLDivElement.prototype as { clientHeight?: number }).clientHeight;
     }

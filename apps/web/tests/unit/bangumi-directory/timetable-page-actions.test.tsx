@@ -48,8 +48,10 @@ afterEach(() => {
 describe("SavedRouteTimetablePage — 9:16 share export", () => {
   it("exports and shares the card, then reports the exported label", async () => {
     renderPage();
-    const exportButton = (await screen.findAllByRole("button", { name: copy.exportShareLabel }))[0];
-    if (exportButton === undefined) throw new Error("export button missing");
+    const openButton = (await screen.findAllByRole("button", { name: copy.exportShareLabel }))[0];
+    if (openButton === undefined) throw new Error("share card button missing");
+    await userEvent.click(openButton);
+    const exportButton = await screen.findByRole("button", { name: copy.exportShortLabel });
     await userEvent.click(exportButton);
     await waitFor(() => { expect(screen.getAllByText(copy.exportedShareLabel).length).toBeGreaterThan(0); });
     expect(share.exportCard).toHaveBeenCalledWith({ draftId: savedRoute.id, title: savedRoute.title, sanitizedPhotoBlob: undefined });
@@ -59,8 +61,10 @@ describe("SavedRouteTimetablePage — 9:16 share export", () => {
   it("returns to the idle label when the export fails", async () => {
     share.exportCard.mockRejectedValueOnce(new Error("canvas unavailable"));
     renderPage();
-    const exportButton = (await screen.findAllByRole("button", { name: copy.exportShareLabel }))[0];
-    if (exportButton === undefined) throw new Error("export button missing");
+    const openButton = (await screen.findAllByRole("button", { name: copy.exportShareLabel }))[0];
+    if (openButton === undefined) throw new Error("share card button missing");
+    await userEvent.click(openButton);
+    const exportButton = await screen.findByRole("button", { name: copy.exportShortLabel });
     await userEvent.click(exportButton);
     await waitFor(() => { expect(screen.queryByText(copy.exportingShareLabel)).toBeNull(); });
     expect(screen.queryByText(copy.exportedShareLabel)).toBeNull();

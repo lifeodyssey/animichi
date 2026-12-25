@@ -2,6 +2,7 @@
  * @vitest-environment jsdom
  */
 import { cleanup, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it } from "vitest";
 import { SavedRouteTimetableView } from "../../../src/features/bangumi-directory/SavedRouteTimetableView";
 import { directoryCopyFor, type SavedRouteTimetableData } from "../../../src/features/bangumi-directory";
@@ -158,11 +159,15 @@ describe("SavedRouteTimetableView — visited stamps and share card honesty", ()
     expect(screen.getAllByText(copy.statusNext).length).toBeGreaterThan(0);
   });
 
-  it("withholds the 巡礼済 hanko until a stop is visited or the route is completed", () => {
+  it("the share card stays out of the way until asked, then stamps the hanko only for a visited route", async () => {
+    const user = userEvent.setup();
     const { rerender } = render(<SavedRouteTimetableView {...baseProps()} data={data({ stops: data().stops.map((stop) => ({ ...stop, visited: undefined })) })} />);
+    // the 9:16 card never blocks the map: closed by default, hanko absent
     expect(screen.queryByText(copy.shareCardHanko, { selector: "span" })).toBeNull();
     const visited = data({ stops: data().stops.map((stop, index) => (index === 0 ? { ...stop, visited: true } : stop)) });
     rerender(<SavedRouteTimetableView {...baseProps()} data={visited} />);
-    expect(screen.getAllByText(copy.shareCardHanko).length).toBeGreaterThan(0);
+    expect(screen.queryByText(copy.shareCardHanko, { selector: "span" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: copy.exportShareLabel }));
+    expect((await screen.findAllByText(copy.shareCardHanko)).length).toBeGreaterThan(0);
   });
 });

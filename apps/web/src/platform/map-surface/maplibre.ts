@@ -33,6 +33,10 @@ interface PendingPoints {
   readonly points: readonly Point[];
   readonly firstSymbolId: string | undefined;
   readonly selectedPointId: string | undefined;
+  /** Optional sRGB tint for the dashed leg line — the dynamic per-work accent
+   * resolved by the host; absent, the line keeps the inari red of every
+   * persistent-stage map. */
+  readonly routeColor?: string;
 }
 
 type MapLibreGl = typeof import("maplibre-gl");
@@ -144,12 +148,12 @@ class MapLibreSurfaceAdapter implements MapSurfacePort {
     return this.currentStatus;
   }
 
-  syncPoints(points: readonly Point[], firstSymbolId: string | undefined, selectedPointId?: string): void {
+  syncPoints(points: readonly Point[], firstSymbolId: string | undefined, selectedPointId?: string, routeColor?: string): void {
     if (this.map === undefined || this.gl === undefined || this.currentStatus !== "ready") {
-      this.pending = { points, firstSymbolId, selectedPointId };
+      this.pending = { points, firstSymbolId, selectedPointId, routeColor };
       return;
     }
-    applyPoints(this.map, this.gl, { points, firstSymbolId, selectedPointId }, this.markers);
+    applyPoints(this.map, this.gl, { points, firstSymbolId, selectedPointId, routeColor }, this.markers);
   }
 
   focus(target: MapFocusTarget): void {
@@ -314,14 +318,24 @@ function firstSymbolLayerId(map: MapLibreMap): string | undefined {
   return map.getStyle().layers.find((layer) => layer.type === "symbol")?.id;
 }
 
-function applyPoints(map: MapLibreMap, gl: MapLibreGl, pending: PendingPoints, markers: Map<string, MapLibreMarker>): void {
-  const data = lineFeature(pending.points);
+function syncLineSource(map: MapLibreMap, points: readonly Point[]): void {
+  const data = lineFeature(points);
   const source = map.getSource(ITINERARY_SOURCE_ID);
   if (isGeoJsonSource(source)) void source.setData(data);
   else map.addSource(ITINERARY_SOURCE_ID, { type: "geojson", data });
+}
+
+function syncLineLayer(map: MapLibreMap, color: string, beforeId: string | undefined): void {
   if (map.getLayer(ITINERARY_LINE_LAYER_ID) === undefined) {
-    map.addLayer(lineLayer(), pending.firstSymbolId ?? firstSymbolLayerId(map));
+    map.addLayer(lineLayer(color), beforeId ?? firstSymbolLayerId(map));
+  } else if (typeof map.setPaintProperty === "function") {
+    map.setPaintProperty(ITINERARY_LINE_LAYER_ID, "line-color", color);
   }
+}
+
+function applyPoints(map: MapLibreMap, gl: MapLibreGl, pending: PendingPoints, markers: Map<string, MapLibreMarker>): void {
+  syncLineSource(map, pending.points);
+  syncLineLayer(map, pending.routeColor ?? ROUTE_INK, pending.firstSymbolId);
   syncMarkers(map, gl, pending, markers);
 }
 
@@ -329,12 +343,12 @@ function isGeoJsonSource(source: Source | undefined): source is GeoJSONSource {
   return source !== undefined && "setData" in source;
 }
 
-function lineLayer() {
+function lineLayer(color: string) {
   return {
     id: ITINERARY_LINE_LAYER_ID,
     type: "line" as const,
     source: ITINERARY_SOURCE_ID,
-    paint: { "line-color": ROUTE_INK, "line-width": 4, "line-dasharray": [2, 1.5] },
+    paint: { "line-color": color, "line-width": 4, "line-dasharray": [2, 1.5] },
   };
 }
 

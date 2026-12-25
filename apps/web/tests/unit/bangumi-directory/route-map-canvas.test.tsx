@@ -52,7 +52,10 @@ describe("RouteMapCanvas mounting", () => {
     await waitFor(() => { expect(mock.surface.syncPoints).toHaveBeenCalledTimes(1); });
     expect(mock.createAdapter).toHaveBeenCalledWith({ style: { mode: "pmtiles" }, locale: { "Map.Title": "地図" } });
     expect(mock.surface.mount).toHaveBeenCalledWith(host);
-    expect(mock.surface.syncPoints).toHaveBeenCalledWith(POINTS, undefined);
+    /* jsdom never resolves the oklch accent probe, so the fourth argument —
+     * the dynamic route-line tint — stays undefined and the adapter keeps its
+     * own fallback; the browser resolves it to sRGB. */
+    expect(mock.surface.syncPoints).toHaveBeenCalledWith(POINTS, undefined, undefined, undefined);
     const bounds = mock.surface.fitBounds.mock.calls[0]?.[0];
     expect(bounds?.west).toBeCloseTo(135.82 - 0.04 * 0.53, 6);
     expect(bounds?.east).toBeCloseTo(135.82 + 0.04 * 0.53, 6);
@@ -74,7 +77,7 @@ describe("RouteMapCanvas mounting", () => {
       expect(bounds?.north).toBeCloseTo(34.9 + 0.0012, 6);
       expect(bounds?.west).toBeCloseTo(135.8 - 0.0016, 6);
       expect(bounds?.east).toBeCloseTo(135.8 + 0.0016, 6);
-      expect(bounds?.padding).toEqual({ top: 48, left: 28, right: 420, bottom: 28 });
+      expect(bounds?.padding).toEqual({ top: 48, left: 48, right: 48, bottom: 40 });
     } finally {
       Reflect.deleteProperty(HTMLElement.prototype, "clientWidth");
     }
@@ -118,5 +121,58 @@ describe("RouteMapCanvas inert postures", () => {
     render(<RouteMapCanvas points={POINTS} label="順路マップ" locale="ja" />);
     await act(async () => { await Promise.resolve(); });
     expect(mock.createAdapter).not.toHaveBeenCalled();
+  });
+});
+
+/* The pin-spread probe is data-only instrumentation the capture harness reads
+ * from the container's dataset. jsdom never installs requestAnimationFrame,
+ * so these tests drive the frame queue by hand — each frame runs exactly the
+ * callbacks the probe enqueued, nothing more. */
+interface FrameHarness { runFrame(): void; count(): number }
+function installFrameQueue(): FrameHarness {
+  const queue: FrameRequestCallback[] = [];
+  vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => { queue.push(callback); return queue.length; });
+  return {
+    runFrame(): void { for (const cb of queue.splice(0)) cb(performance.now()); },
+    count(): number { return queue.length; },
+  };
+}
+
+function fakePin(x: number, y: number, parent: HTMLElement): void {
+  const pin = document.createElement("div");
+  pin.dataset.mapPin = "";
+  pin.getBoundingClientRect = () => ({ x, y, width: 24, height: 24, top: y, left: x, right: x + 24, bottom: y + 24, toJSON: () => ({}) });
+  parent.appendChild(pin);
+}
+
+describe("RouteMapCanvas pin-spread probe", () => {
+  it("writes the longest-axis pixel spread of the stop pins into the container dataset", async () => {
+    const frames = installFrameQueue();
+    const view = render(<RouteMapCanvas points={POINTS} label="順路マップ" locale="ja" />);
+    const host = screen.getByRole("img", { name: "順路マップ" });
+    await waitFor(() => { expect(mock.surface.syncPoints).toHaveBeenCalledTimes(1); });
+    /* First probe frame: the map markers only exist once the engine applies
+     * the pending sync, so no pins yet — the probe must re-measure instead of
+     * writing nothing. */
+    act(() => { frames.runFrame(); });
+    expect(host.dataset.pinSpreadPx).toBeUndefined();
+    fakePin(10, 100, host);
+    fakePin(60, 330, host);
+    act(() => { frames.runFrame(); });
+    /* Vertical spread (230) beats horizontal (50): a north–south river walk
+     * must not collapse into one illegible clump. */
+    expect(host.dataset.pinSpreadPx).toBe("230");
+    expect(frames.count()).toBe(0);
+    view.unmount();
+  });
+
+  it("gives up after the frame cap instead of looping forever on a bare shell", async () => {
+    const frames = installFrameQueue();
+    render(<RouteMapCanvas points={POINTS} label="順路マップ" locale="ja" />);
+    const host = screen.getByRole("img", { name: "順路マップ" });
+    await waitFor(() => { expect(mock.surface.syncPoints).toHaveBeenCalledTimes(1); });
+    for (let frame = 0; frame < 95; frame += 1) act(() => { frames.runFrame(); });
+    expect(frames.count()).toBe(0);
+    expect(host.dataset.pinSpreadPx).toBeUndefined();
   });
 });

@@ -96,7 +96,9 @@ describe("the mounted /routes page inside the real route tree", () => {
     await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
     expect((await screen.findAllByRole("link", { name: zhShell.navRoutes })).length).toBeGreaterThan(0);
     expect(await screen.findByRole("heading", { name: zhCopy.routesTitle })).toBeTruthy();
-    expect((await screen.findAllByText(zhCopy.openTimetable)).length).toBeGreaterThan(0);
+    /* The journal cards speak the switched language too: the zh status tag
+     * replaces the ja one on the same surface. */
+    expect((await screen.findAllByText(zhCopy.stageSaved)).length).toBeGreaterThan(0);
   });
 });
 

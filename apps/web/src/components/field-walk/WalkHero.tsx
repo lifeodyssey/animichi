@@ -100,13 +100,18 @@ function HeroGlass({ href, backLabel, backAriaLabel, progressText }: Readonly<{ 
   );
 }
 
-function HeroTags({ point, locale }: Readonly<{ point: Point; locale: WalkLocale }>) {
-  const anime = walkCopy("heroAnimeTag", locale);
+const HERO_TAG = "rounded-[6px] bg-black/45 px-2.5 py-1 text-caption font-semibold text-white backdrop-blur-sm";
+
+function animeTagText(point: Point, locale: WalkLocale): string {
   const suffix = point.episode === undefined ? "" : ` ${walkCopy("episodePrefix", locale).replace("{ep}", String(point.episode))}`;
+  return `${walkCopy("heroAnimeTag", locale)}${suffix}`;
+}
+
+function HeroTags({ point, locale }: Readonly<{ point: Point; locale: WalkLocale }>) {
   return (
     <div className="pointer-events-none absolute bottom-3 left-3.5 right-3.5 z-20 flex items-center justify-between gap-2">
-      <span className="rounded-[6px] bg-surface/92 px-2.5 py-1 text-caption font-semibold text-ink backdrop-blur-[6px]">{`${anime}${suffix}`}</span>
-      <span className="rounded-[6px] bg-surface/92 px-2.5 py-1 text-caption font-semibold text-ink backdrop-blur-[6px]">{walkCopy("heroFieldTag", locale)}</span>
+      <span className={HERO_TAG}>{animeTagText(point, locale)}</span>
+      <span className={HERO_TAG}>{walkCopy("heroFieldTag", locale)}</span>
     </div>
   );
 }
@@ -115,8 +120,11 @@ function HeroDivider({ pct }: Readonly<{ pct: number }>) {
   return <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-0.5 -translate-x-1/2 bg-white shadow-[0_0_6px_rgb(0_0_0/0.35)]" style={{ left: `${String(pct)}%` }} />;
 }
 
+/* The hero reads as a photograph, not a viewport fraction: the natural 4:3
+ * frame caps at 440px on the desktop reading measure and never crowds the
+ * action row off the fold on a 320×568 field phone. */
 function HeroStage({ label, frameRef, children }: Readonly<{ label: string; frameRef: RefObject<HTMLDivElement | null>; children: ReactNode }>) {
-  return <section aria-label={label} className="relative h-[42dvh] min-h-[260px] max-h-[380px] w-full shrink-0 overflow-hidden bg-surface-subtle max-[359px]:h-[210px] max-[359px]:min-h-[210px]"><div ref={frameRef} className="absolute inset-0">{children}</div></section>;
+  return <section aria-label={label} className="relative aspect-[4/3] max-h-[440px] w-full shrink-0 overflow-hidden bg-surface-subtle"><div ref={frameRef} className="absolute inset-0">{children}</div></section>;
 }
 
 export function WalkHero({ point, animeUrl, fieldPhotoUrl, labels, locale, backHref, progressText }: WalkHeroProps) {
