@@ -116,52 +116,28 @@
     "contact": "Privacy questions or deletion requests"
   },
   "landing": {
-    "eyebrow": "FROM SCREEN TO STREET",
-    "brand_pre": "Ani",
-    "brand_accent": "michi",
-    "headline_pre": "Plan the real route behind an ",
-    "headline_em": "anime scene",
-    "login": "Log in",
     "footer_nav": "Footer links",
-    "comparison_anime": "Anime frame",
-    "comparison_real": "Real location",
-    "comparison_anime_alt": "Anime reference scene of the stone steps",
-    "comparison_real_alt": "Real-life view of Suga Shrine Otokozaka steps",
-    "comparison_aria": "Slider comparing the anime frame with the real location",
-    "welcome_subtitle": "To Uji Bridge · Suga Shrine · Lake Motosu",
-    "welcome_caption": "Suga Shrine · Otokozaka (drag to compare)",
-    "welcome_cta_primary": "Start planning without sign-in",
-    "welcome_cta_secondary": "Open saved itineraries",
-    "welcome_return_hint": "Shown on first visit · Returning visitors go straight to chat",
-    "privacy": "Privacy policy",
-    "terms": "Terms of service",
-    "github": "GitHub",
-    "lead": "Find the real-life locations of your favorite anime, compare scenes side by side, and get a walking route to experience them for yourself.",
-    "examples": [
-      "Your Name",
-      "Euphonium",
-      "Weathering with You"
+    "nav_label": "Navigation",
+    "nav_routes": "My routes",
+    "nav_anime": "Works",
+    "nav_login": "Sign in",
+    "hero_pre": "Plan the real route behind an anime scene",
+    "hero_em": "-",
+    "hero_post": "-",
+    "hero_sub": "Enter a title or station and get the exact angle and walking route right away.",
+    "search_placeholder": "Search a title, station, or city…",
+    "search_cta": "Build the route",
+    "quick_works": [
+      "響け！ユーフォニアム",
+      "君の名は。",
+      "ゆるキャン△"
     ],
-    "samples_heading": "Sample output: from an anime title to a route you can walk.",
-    "samples": [
-      {
-        "work": "Euphonium",
-        "title": "Uji half-day highlights",
-        "meta": "6 spots · 60 min walk",
-        "alt": "Photo of Uji Bridge over the Uji River"
-      },
-      {
-        "work": "Your Name",
-        "title": "Yotsuya: the stairs route",
-        "meta": "5 spots · 45 min walk",
-        "alt": "City view from the Suga Shrine stairs"
-      },
-      {
-        "work": "5 Centimeters Per Second",
-        "title": "Sangubashi: the sakura crossing",
-        "meta": "4 spots · 40 min walk",
-        "alt": "Photo of the Sangubashi No.1 railway crossing"
-      }
-    ]
+    "comparison_anime": "Anime",
+    "comparison_real": "On location",
+    "comparison_anime_alt": "5 Centimeters per Second — Sangubashi No. 1 crossing, anime frame",
+    "comparison_real_alt": "Sangubashi No. 1 crossing on location",
+    "comparison_aria": "Slider comparing the anime frame with the real location",
+    "terms": "Terms of service",
+    "privacy": "Privacy policy"
   }
 }

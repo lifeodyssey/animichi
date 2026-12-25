@@ -10,6 +10,7 @@ import { Suspense, lazy } from "react";
 import type { MicroBlock, RecognizedPoint } from "@animichi/contract";
 import { cn } from "../../lib/utils";
 import type { WorkbenchCopy } from "./workbench-copy";
+import { KeepTogetherTitle } from "./keep-together";
 
 const LazyMicroBlockRenderer = lazy(async () => {
   const module = await import("../../features/micro-blocks/MicroBlockRenderer");
@@ -37,8 +38,7 @@ export type ChatTranscriptProps = Readonly<{
 function EmptyConversation({ copy }: Readonly<{ copy: WorkbenchCopy }>) {
   return (
     <div className="px-4 py-8">
-      <p className="font-display text-lg font-semibold text-ink">{copy.emptyConversationTitle}</p>
-      <p className="mt-2 text-caption text-ink-secondary">{copy.emptyConversationHint}</p>
+      <p className="font-display text-lg font-semibold text-ink"><KeepTogetherTitle text={copy.emptyConversationTitle} /></p>
     </div>
   );
 }
@@ -100,7 +100,7 @@ function CandidateList({ copy, candidates, disabled, onPlanCandidate }: Readonly
 
 function RecognitionStrip({ copy, candidates, clarification, disabled, onPlanCandidate }: Readonly<{ copy: WorkbenchCopy; candidates: readonly RecognizedPoint[]; clarification: string | undefined; disabled: boolean; onPlanCandidate?: (pointId: string) => void }>) {
   return (
-    <section aria-label={copy.recognitionStripLabel} className="border-t-[length:var(--hairline)] border-separator py-2.5">
+    <section aria-label={copy.recognitionStripLabel} className="py-2.5">
       {clarification === undefined ? null : <p className="mb-2 text-caption text-ink-secondary">{clarification}</p>}
       <CandidateList copy={copy} candidates={candidates} disabled={disabled} onPlanCandidate={onPlanCandidate} />
     </section>
@@ -113,11 +113,11 @@ function recognitionOf(props: ChatTranscriptProps) {
   return <RecognitionStrip copy={props.copy} candidates={candidates} clarification={props.recognitionClarification} disabled={props.disabled === true} onPlanCandidate={props.onPlanCandidate} />;
 }
 
-function MicroBlockRow({ copy, block, disabled, onSelectChoice, onSelectPoint }: Readonly<{ copy: WorkbenchCopy; block: MicroBlock; disabled: boolean; onSelectChoice?: (choiceId: string) => void; onSelectPoint?: (pointId: string) => void }>) {
+function MicroBlockRow({ block, disabled, onSelectChoice, onSelectPoint }: Readonly<{ block: MicroBlock; disabled: boolean; onSelectChoice?: (choiceId: string) => void; onSelectPoint?: (pointId: string) => void }>) {
   return (
     <div className="py-2">
       <Suspense fallback={null}>
-        <LazyMicroBlockRenderer block={block} disabled={disabled} onSelectChoice={onSelectChoice} onSelectPoint={onSelectPoint} fallbackText={copy.emptyConversationHint} />
+        <LazyMicroBlockRenderer block={block} disabled={disabled} onSelectChoice={onSelectChoice} onSelectPoint={onSelectPoint} />
       </Suspense>
     </div>
   );
@@ -126,8 +126,8 @@ function MicroBlockRow({ copy, block, disabled, onSelectChoice, onSelectPoint }:
 function MicroBlockRail({ copy, microBlocks, disabled, onSelectChoice, onSelectPoint }: Readonly<{ copy: WorkbenchCopy; microBlocks: readonly MicroBlock[]; disabled: boolean; onSelectChoice?: (choiceId: string) => void; onSelectPoint?: (pointId: string) => void }>) {
   if (microBlocks.length === 0) return null;
   return (
-    <section aria-label={copy.microBlocksLabel} className="border-t-[length:var(--hairline)] border-separator">
-      {microBlocks.map((block, index) => <MicroBlockRow key={`${String(index)}-${block.kind}`} copy={copy} block={block} disabled={disabled} onSelectChoice={onSelectChoice} onSelectPoint={onSelectPoint} />)}
+    <section aria-label={copy.microBlocksLabel}>
+      {microBlocks.map((block, index) => <MicroBlockRow key={`${String(index)}-${block.kind}`} block={block} disabled={disabled} onSelectChoice={onSelectChoice} onSelectPoint={onSelectPoint} />)}
     </section>
   );
 }

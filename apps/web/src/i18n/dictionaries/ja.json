@@ -116,52 +116,28 @@
     "contact": "プライバシーに関する質問・削除依頼"
   },
   "landing": {
-    "eyebrow": "FROM SCREEN TO STREET",
-    "brand_pre": "聖地",
-    "brand_accent": "巡礼",
-    "headline_pre": "アニメのあのシーンを、",
-    "headline_em": "今日歩けるルートに変える",
-    "login": "ログイン",
     "footer_nav": "フッターリンク",
-    "comparison_anime": "アニメ原作",
-    "comparison_real": "現実の聖地",
-    "comparison_anime_alt": "アニメ原作の石段シーン",
-    "comparison_real_alt": "現地・須賀神社男坂の実景",
-    "comparison_aria": "アニメと実景の比較スライダー",
-    "welcome_subtitle": "宇治橋 · 須賀神社 · 本栖湖の聖地へ",
-    "welcome_caption": "須賀神社 · 男坂（左右ドラッグで画角比較）",
-    "welcome_cta_primary": "登録せず聖地を相談する",
-    "welcome_cta_secondary": "保存済みのしおりを開く",
-    "welcome_return_hint": "初回のみ表示 · 2回目以降は相談画面へ直行",
-    "privacy": "プライバシーポリシー",
-    "terms": "利用規約",
-    "github": "GitHub",
-    "lead": "好きなアニメの舞台となった実在の場所を見つけて、シーンを並べて比較し、自分の足で巡るルートを手に入れよう。",
-    "examples": [
-      "君の名は。",
+    "nav_label": "ナビゲーション",
+    "nav_routes": "マイしおり",
+    "nav_anime": "作品名鑑",
+    "nav_login": "ログイン",
+    "hero_pre": "アニメの",
+    "hero_em": "あの景色",
+    "hero_post": "へ、歩く順路を。",
+    "hero_sub": "作品や駅名から、聖地の画角と徒歩ルートをすぐ作れます。",
+    "search_placeholder": "作品名・駅名・街から探す…",
+    "search_cta": "順路を組む",
+    "quick_works": [
       "響け！ユーフォニアム",
-      "天気の子"
+      "君の名は。",
+      "ゆるキャン△"
     ],
-    "samples_heading": "出力例:作品名から、歩けるルートへ。",
-    "samples": [
-      {
-        "work": "響け！ユーフォニアム",
-        "title": "宇治・半日きらめきルート",
-        "meta": "6スポット・徒歩60分",
-        "alt": "宇治川にかかる宇治橋の写真"
-      },
-      {
-        "work": "君の名は。",
-        "title": "四谷・あの階段ルート",
-        "meta": "5スポット・徒歩45分",
-        "alt": "須賀神社の階段から見る街並み"
-      },
-      {
-        "work": "秒速5センチメートル",
-        "title": "参宮橋・桜の踏切ルート",
-        "meta": "4スポット・徒歩40分",
-        "alt": "参宮橋1号踏切の写真"
-      }
-    ]
+    "comparison_anime": "アニメ",
+    "comparison_real": "実景",
+    "comparison_anime_alt": "『秒速5センチメートル』参宮橋1号踏切のワンシーン",
+    "comparison_real_alt": "参宮橋1号踏切の実景",
+    "comparison_aria": "アニメと実景の比較スライダー",
+    "terms": "利用規約",
+    "privacy": "プライバシーポリシー"
   }
 }

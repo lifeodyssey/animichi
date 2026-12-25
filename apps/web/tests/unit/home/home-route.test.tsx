@@ -31,25 +31,26 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("root route dual state", () => {
-  it("renders the 1:1 Welcome Curtain with interactive split slider and single primary CTA", async () => {
+  it("renders the 45/55 Search-First hero with interactive 16:9 split slider, search CTA and quiet quick chips", async () => {
     mockStatus = "anonymous";
     renderHome(<HomeView />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("あにみち");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("あの景色");
     const slider = screen.getByRole("slider", { name: "アニメと実景の比較スライダー" });
-    expect(slider.getAttribute("aria-valuenow")).toBe("52");
+    expect(slider.getAttribute("aria-valuenow")).toBe("50");
     slider.focus();
     await userEvent.keyboard("{ArrowRight}");
-    expect(slider.getAttribute("aria-valuenow")).toBe("57");
-    const primary = screen.getByRole("link", { name: /登録せず聖地を相談する/u });
-    expect(primary.getAttribute("href")).toBe("/chat");
-    expect(screen.getByRole("link", { name: "保存済みのしおりを開く" }).getAttribute("href")).toBe("/routes");
+    expect(slider.getAttribute("aria-valuenow")).toBe("55");
+    const search = screen.getByRole("searchbox", { name: "作品名・駅名・街から探す…" });
+    expect(search.closest("form")?.getAttribute("action")).toBe("/chat");
+    expect(screen.getByRole("button", { name: "順路を組む" }).getAttribute("type")).toBe("submit");
+    expect(screen.getByRole("link", { name: "響け！ユーフォニアム" }).getAttribute("href")).toBe("/chat?q=%E9%9F%BF%E3%81%91%EF%BC%81%E3%83%A6%E3%83%BC%E3%83%95%E3%82%A9%E3%83%8B%E3%82%A2%E3%83%A0");
   });
 
   it("pins the Welcome Curtain under ?welcome=1 even for a returning visitor", () => {
     mockStatus = "anonymous";
     window.localStorage.setItem(WELCOME_SEEN_STORAGE_KEY, "1");
     renderHome(<HomeView welcomeParam="1" />);
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("あにみち");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("あの景色");
     expect(navigate).not.toHaveBeenCalled();
   });
 
@@ -95,7 +96,7 @@ describe("Welcome Curtain split slider interaction", () => {
     mockStatus = "anonymous";
     renderHome(<HomeView />);
     const slider = screen.getByRole("slider", { name: "アニメと実景の比較スライダー" });
-    const frame = slider.closest("section");
+    const frame = slider.parentElement;
     if (frame === null) throw new Error("curtain frame missing");
     const rectOf = (width: number): DOMRect => ({ left: 0, top: 0, width, height: 300, right: width, bottom: 300, x: 0, y: 0, toJSON: () => ({}) });
     const rect = vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(rectOf(200));
@@ -114,6 +115,6 @@ describe("Welcome Curtain split slider interaction", () => {
     expect(slider.getAttribute("aria-valuenow")).toBe("10");
     rect.mockReturnValue(rectOf(0));
     fireEvent.pointerDown(slider, { clientX: 190, pointerId: 1 });
-    expect(slider.getAttribute("aria-valuenow")).toBe("52");
+    expect(slider.getAttribute("aria-valuenow")).toBe("50");
   });
 });

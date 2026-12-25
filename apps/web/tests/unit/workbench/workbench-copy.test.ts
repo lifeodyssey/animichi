@@ -11,7 +11,7 @@ const KEYS = [
   "paneSwitcherLabel",
   "conversationTab", "draftTab", "mapTab", "promptLabel", "promptPlaceholder",
   "sendLabel", "attachLabel", "composerBusy", "transcriptLabel", "userTurnLabel",
-  "assistantTurnLabel", "emptyConversationTitle", "emptyConversationHint",
+  "assistantTurnLabel", "emptyConversationTitle",
   "guidanceIdle", "guidanceRecognizing", "guidancePlanning", "guidanceCurating",
   "guidanceDraftReady", "guidanceSaving", "guidanceError", "guidanceStatusLabel",
   "bridgeLabel", "saveTitleDefault", "microBlocksLabel", "openPaneHint",

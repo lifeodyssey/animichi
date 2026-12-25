@@ -9,6 +9,7 @@
 import { FoxGuidance } from "./FoxGuidance";
 import { WorkbenchComposer } from "./WorkbenchComposer";
 import type { GuidanceKey, WorkbenchCopy } from "./workbench-copy";
+import { KeepTogetherTitle } from "./keep-together";
 
 export type LaunchpadStageProps = Readonly<{
   copy: WorkbenchCopy;
@@ -39,23 +40,23 @@ function LaunchpadHeader({ copy }: Readonly<{ copy: WorkbenchCopy }>) {
   return (
     <header className="flex items-center gap-3.5">
       <img src="/brand/fox-center-peek.webp" alt={copy.assistantTurnLabel} width={48} height={48} className="size-10 shrink-0 object-contain sm:size-12" />
-      <div className="min-w-0"><h1 className="m-0 font-display text-[1.25rem] font-semibold leading-snug text-ink sm:text-[1.625rem]">{copy.emptyConversationTitle}</h1><p className="m-0 mt-1 text-caption text-ink-secondary">{copy.emptyConversationHint}</p></div>
+      <h1 className="m-0 min-w-0 font-display text-[1.25rem] font-semibold leading-snug text-ink sm:text-[1.625rem]"><KeepTogetherTitle text={copy.emptyConversationTitle} /></h1>
     </header>
   );
 }
 
-function StarterRow({ starter, disabled, onSelect }: Readonly<{ starter: StarterRowSpec; disabled: boolean; onSelect: (query: string) => void }>) {
+function StarterCard({ starter, disabled, onSelect }: Readonly<{ starter: StarterRowSpec; disabled: boolean; onSelect: (query: string) => void }>) {
   return (
-    <button type="button" disabled={disabled} onClick={() => { onSelect(starter.query); }} className="ui-tap v4-focus-ring flex min-h-[46px] w-full items-center justify-between gap-3 border-b-[length:var(--hairline)] border-separator bg-transparent px-1.5 py-2.5 text-left text-caption font-medium text-ink transition-colors hover:bg-surface-subtle/60 disabled:cursor-not-allowed disabled:opacity-50">
-      <span className="min-w-0 flex-1 text-[13px] leading-snug">{starter.label}</span><span aria-hidden="true" className="shrink-0 text-ink-secondary">→</span>
+    <button type="button" disabled={disabled} onClick={() => { onSelect(starter.query); }} className="ui-tap v4-focus-ring rounded-[14px] border-0 bg-surface-subtle/75 p-3.5 text-left text-[13px] leading-snug text-ink transition-colors hover:bg-surface-subtle disabled:cursor-not-allowed disabled:opacity-50">
+      {starter.label}
     </button>
   );
 }
 
 function StarterList({ copy, disabled, onSendMessage }: Readonly<{ copy: WorkbenchCopy; disabled: boolean; onSendMessage: (text: string) => void }>) {
   return (
-    <div role="group" aria-label={copy.starterListLabel} className="flex flex-col border-t-[length:var(--hairline)] border-separator">
-      {startersOf(copy).map((starter) => <StarterRow key={starter.id} starter={starter} disabled={disabled} onSelect={onSendMessage} />)}
+    <div role="group" aria-label={copy.starterListLabel} className="mt-2 grid gap-2.5 sm:grid-cols-3">
+      {startersOf(copy).map((starter) => <StarterCard key={starter.id} starter={starter} disabled={disabled} onSelect={onSendMessage} />)}
     </div>
   );
 }

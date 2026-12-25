@@ -220,10 +220,10 @@ function compactSubtitleOf(cluster: PointClusterView, labels: ItineraryDraftList
 }
 
 function CompactActionCell({ hasSwaps, swapOpen, disabled, labels, onToggleSwap }: Readonly<{ hasSwaps: boolean; swapOpen: boolean; disabled: boolean; labels: ItineraryDraftListLabels; onToggleSwap: () => void }>) {
-  if (!hasSwaps) return <span className="inline-flex h-8 shrink-0 items-center rounded-[8px] bg-fox-soft px-2.5 text-caption font-semibold text-fox-ink">{labels.pinnedLabel}</span>;
+  if (!hasSwaps) return null;
   return (
     <button type="button" disabled={disabled} aria-expanded={swapOpen} onClick={onToggleSwap} className="ui-tap v4-focus-ring group inline-flex h-11 shrink-0 items-center justify-center rounded-[10px] border-0 bg-transparent px-0.5 disabled:opacity-50">
-      <span className={cn("inline-flex h-8 items-center rounded-[8px] px-2.5 text-caption font-semibold", swapOpen ? "bg-fox-soft text-fox-ink" : "bg-surface-subtle text-ink group-hover:bg-fill")}>{labels.swapShortAction}</span>
+      <span className={cn("inline-flex h-8 items-center rounded-md px-2 py-1 text-xs font-medium", swapOpen ? "bg-surface-subtle text-ink" : "text-ink-muted group-hover:bg-surface-subtle group-hover:text-ink")}>{labels.swapShortAction}</span>
     </button>
   );
 }
@@ -240,14 +240,14 @@ function CompactStopMeta({ name, index, subtitle }: Readonly<{ name: string; ind
 function CompactStopButton({ cluster, index, timeText, selected, labels, onSelectPoint }: Readonly<{ cluster: PointClusterView; index: number; timeText: string; selected: boolean; labels: ItineraryDraftListLabels; onSelectPoint?: (pointId: string) => void }>) {
   return (
     <button type="button" aria-pressed={selected} disabled={onSelectPoint === undefined} onClick={pressAnchor(onSelectPoint, cluster.anchorPoint.id)} className="ui-tap v4-focus-ring flex min-w-0 flex-1 items-center gap-2.5 rounded-[10px] border-0 bg-transparent px-0.5 text-left disabled:cursor-default">
-      <span className={cn("w-11 shrink-0 text-caption font-bold tabular-nums", selected ? "text-inari" : "text-ink-secondary")}>{timeText}<span className="sr-only">{`${String(index + 1)}${labels.stopLabel}`}</span></span>
+      <span className={cn("w-12 shrink-0 text-caption font-bold tabular-nums", selected ? "text-inari" : "text-ink-secondary")}>{timeText}<span className="sr-only">{`${String(index + 1)}${labels.stopLabel}`}</span></span>
       <CompactThumb point={cluster.anchorPoint} /><CompactStopMeta name={cluster.anchorPoint.name} index={index} subtitle={compactSubtitleOf(cluster, labels)} />
     </button>
   );
 }
 
 function compactRowTone(selected: boolean): string {
-  return selected ? "bg-inari-soft -mx-2.5 px-2.5 rounded-[10px] border-b-transparent" : "border-b-[length:var(--hairline)] border-separator";
+  return selected ? "rounded-[12px] bg-inari-soft px-2.5" : "rounded-[12px] px-2.5 transition-colors hover:bg-surface-subtle/70";
 }
 
 function CompactSwapDrawer({ visible, cluster, props }: Readonly<{ visible: boolean; cluster: PointClusterView; props: ItineraryDraftListProps }>) {
@@ -259,7 +259,7 @@ function CompactStopRow({ cluster, index, stops, swapOpen, onToggleSwap, props }
   const selected = cluster.anchorPoint.id === (props.selectedPointId ?? stops[0]?.anchorPoint.id);
   const hasSwaps = swapCandidatesOf(cluster).length > 0;
   return (
-    <li className={cn("flex flex-col py-1.5", compactRowTone(selected))}>
+    <li className={cn("flex flex-col py-2", compactRowTone(selected))}>
       <div className="flex items-center gap-2"><CompactStopButton cluster={cluster} index={index} timeText={formatClock(arrivalMinutesAt(stops, index))} selected={selected} labels={props.labels} onSelectPoint={props.onSelectPoint} /><CompactActionCell hasSwaps={hasSwaps} swapOpen={swapOpen} disabled={props.disabled === true} labels={props.labels} onToggleSwap={onToggleSwap} /></div>
       <CompactSwapDrawer visible={swapOpen && hasSwaps} cluster={cluster} props={props} />
     </li>
@@ -275,7 +275,7 @@ function emitUndo(onCommand: (command: ItineraryCommand) => void): () => void {
 function UndoStrip({ view, nowMs, labels, disabled, onCommand }: Readonly<{ view: ItinerarySessionView; nowMs: number; labels: ItineraryDraftListLabels; disabled: boolean; onCommand: (command: ItineraryCommand) => void }>) {
   if (!undoIsActive(view.undoAvailableUntil, nowMs)) return null;
   return (
-    <div className="border-b-[length:var(--hairline)] border-separator py-2">
+    <div className="py-2">
       <UndoBanner key={String(view.undoAvailableUntil)} message={labels.undoMessage} undoLabel={labels.undoLabel} windowMs={undoWindowMsOf(view.undoAvailableUntil, nowMs)} disabled={disabled} onUndo={emitUndo(onCommand)} onExpire={() => undefined} />
     </div>
   );
@@ -299,14 +299,14 @@ function errorStripBody(labels: ItineraryDraftListLabels, disabled: boolean, onC
 
 function ErrorStrip({ view, labels, disabled, onCommand }: Readonly<{ view: ItinerarySessionView; labels: ItineraryDraftListLabels; disabled: boolean; onCommand: (command: ItineraryCommand) => void }>) {
   if (view.error === undefined) return null;
-  return <div className="border-b-[length:var(--hairline)] border-separator py-2">{errorStripBody(labels, disabled, onCommand)}</div>;
+  return <div className="py-2">{errorStripBody(labels, disabled, onCommand)}</div>;
 }
 
 function CompactStopList({ stops, props }: Readonly<{ stops: readonly PointClusterView[]; props: ItineraryDraftListProps }>) {
   const [openSwapGroup, setOpenSwapGroup] = useState<string | null>(null);
   const toggle = (groupId: string) => { setOpenSwapGroup((prev) => (prev === groupId ? null : groupId)); };
   return (
-    <ol className="flex flex-col">
+    <ol className="flex flex-col space-y-1">
       {stops.map((cluster, index) => <CompactStopRow key={cluster.groupId} cluster={cluster} index={index} stops={stops} swapOpen={openSwapGroup === cluster.groupId} onToggleSwap={() => { toggle(cluster.groupId); }} props={props} />)}
     </ol>
   );

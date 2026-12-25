@@ -17,7 +17,7 @@ import { Badge, StateNotice } from "../../components/ui/index";
 import { SchematicCartography } from "../../components/ui/SchematicCartography";
 import "./directory.css";
 import { cn } from "../../lib/utils";
-import { HueAccent, hueStyle } from "./HueAccent";
+import { hueStyle } from "./HueAccent";
 import { minutesText } from "./copy";
 import type { DirectoryCopy, SavedRouteTimetableData, TimetableLeg, TimetableStop } from "./lib/types";
 
@@ -235,10 +235,9 @@ function TimetableBody(props: SavedRouteTimetableViewProps) {
   return <TimetableContent data={props.data} copy={props.copy} walkHref={props.walkHref} />;
 }
 
-function RouteHeader({ data, copy, hueDegrees }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy; hueDegrees?: number }>) {
+function RouteHeader({ data, copy }: Readonly<{ data: SavedRouteTimetableData; copy: DirectoryCopy }>) {
   return (
     <header className="flex flex-col gap-1.5 border-b-[length:var(--hairline)] border-separator px-4 pb-2.5 pt-3 lg:col-start-1 lg:row-start-1 lg:px-5 lg:pb-3 lg:pt-4">
-      <span className="flex items-center gap-2 text-caption font-semibold text-inari"><HueAccent hueDegrees={hueDegrees ?? 28} />{copy.timetableRouteTheme}</span>
       <h1 className="m-0 font-display text-[1.375rem] font-semibold leading-snug text-ink">{data.title}</h1>
       <div className="flex flex-wrap items-center gap-2"><span className="tabular-nums text-caption text-ink-secondary">{copy.stopsCountLabel(data.stops.length)}</span>{data.bangumiTitles.length === 0 ? null : <StopBangumiBadges titles={data.bangumiTitles} />}</div>
     </header>
@@ -290,11 +289,11 @@ function ShareStops({ stops }: Readonly<{ stops: readonly TimetableStop[] }>) {
   );
 }
 
-function SharePrivacy({ copy, onExportShare }: Readonly<{ copy: DirectoryCopy; onExportShare?: () => void }>) {
+function ShareExportRow({ copy, onExportShare }: Readonly<{ copy: DirectoryCopy; onExportShare?: () => void }>) {
+  if (onExportShare === undefined) return null;
   return (
-    <div className="flex items-center justify-between gap-2 border-t-[length:var(--hairline)] border-separator pt-2.5 text-caption font-semibold text-positive">
-      <span className="min-w-0 truncate">{copy.exifStrippedLabel}</span>
-      {onExportShare === undefined ? null : <button type="button" onClick={onExportShare} className="ui-tap v4-focus-ring inline-flex shrink-0 items-center rounded-[8px] border border-hairline bg-surface px-2.5 text-caption font-semibold text-ink">{copy.exportShortLabel}</button>}
+    <div className="flex justify-end border-t-[length:var(--hairline)] border-separator pt-2.5">
+      <button type="button" onClick={onExportShare} className="ui-tap v4-focus-ring inline-flex shrink-0 items-center rounded-[8px] border-0 bg-surface-subtle px-2.5 text-caption font-semibold text-ink hover:bg-fill">{copy.exportShortLabel}</button>
     </div>
   );
 }
@@ -303,7 +302,7 @@ function ShareCardPreview(props: SavedRouteTimetableViewProps) {
   return (
     <article aria-label={props.copy.sharePreviewLabel} className="hidden lg:absolute lg:right-10 lg:top-1/2 lg:flex lg:w-[356px] lg:-translate-y-1/2 lg:flex-col lg:gap-3 lg:rounded-[18px] lg:bg-surface lg:p-4 lg:text-ink lg:shadow-postcard">
       <SharePhoto data={props.data} /><ShareHead data={props.data} copy={props.copy} /><ShareStops stops={props.data.stops} />
-      <SharePrivacy copy={props.copy} onExportShare={props.onExportShare} />
+      <ShareExportRow copy={props.copy} onExportShare={props.onExportShare} />
     </article>
   );
 }
@@ -365,7 +364,7 @@ function RouteBody(props: SavedRouteTimetableViewProps) {
 function RouteGrid({ props, hue }: Readonly<{ props: SavedRouteTimetableViewProps; hue: number }>) {
   return (
     <div data-anime={props.data.bangumiId ?? "route"} style={hueStyle(hue)} className={cn("bangumi-hue-surface grid min-h-full w-full grid-cols-1 bg-washi text-ink lg:h-[100dvh] lg:grid-cols-[452px_minmax(0,1fr)] lg:grid-rows-[auto_minmax(0,1fr)_auto]", props.className)}>
-      <RouteHeader data={props.data} copy={props.copy} hueDegrees={hue} /><RouteMapStage {...props} /><RouteBody {...props} /><RouteActions {...props} />
+      <RouteHeader data={props.data} copy={props.copy} /><RouteMapStage {...props} /><RouteBody {...props} /><RouteActions {...props} />
     </div>
   );
 }

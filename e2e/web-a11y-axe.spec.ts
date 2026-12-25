@@ -96,7 +96,7 @@ test.describe("WCAG 2.2 AA axe scan of browser journeys", () => {
     await expect(splash).toBeHidden();
     const dialog = page.getByRole("dialog", { name: "設定" });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByRole("heading", { level: 3, name: "APIキー (BYOK)" })).toBeVisible();
+    await expect(dialog.getByRole("heading", { level: 3, name: "自分のAPIキー" })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "日本語" })).toBeVisible();
     // The legal links are the mobile visitor's only path to the legal pages.
     await expect(dialog.getByRole("link", { name: "利用規約" })).toBeVisible();

@@ -70,14 +70,6 @@ export type ChatWorkbenchProps = Readonly<{
  * crisp floating panel on keyboard focus without stealing resting map space. */
 const MAP_FULL_BLEED = "h-full w-full rounded-none border-0";
 
-function headerMetaText(props: ChatWorkbenchProps): string | null {
-  const stopCount = props.view.clusters.length;
-  if (stopCount === 0) return null;
-  const scenes = sceneCountOf(props.view.clusters);
-  const countText = props.copy.draftCountBadge.replace("{count}", String(stopCount));
-  return scenes > stopCount ? `${String(scenes)} → ${countText}` : countText;
-}
-
 function HeaderMapButton({ copy, visible, onOpenMap }: Readonly<{ copy: WorkbenchCopy; visible: boolean; onOpenMap: () => void }>) {
   if (!visible) return null;
   return (
@@ -89,15 +81,15 @@ function HeaderMapButton({ copy, visible, onOpenMap }: Readonly<{ copy: Workbenc
   );
 }
 
-function HeaderRight({ props, meta, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; meta: string | null; onOpenMap: () => void }>) {
-  return <div className="flex shrink-0 items-center gap-2">{meta === null ? null : <span className="hidden text-caption tabular-nums text-ink-secondary lg:inline">{meta}</span>}<HeaderMapButton copy={props.copy} visible={props.view.clusters.length > 0} onOpenMap={onOpenMap} /></div>;
+function HeaderRight({ props, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onOpenMap: () => void }>) {
+  return <div className="flex shrink-0 items-center gap-2"><HeaderMapButton copy={props.copy} visible={props.view.clusters.length > 0} onOpenMap={onOpenMap} /></div>;
 }
 
 function ColumnHeader({ props, onOpenMap }: Readonly<{ props: ChatWorkbenchProps; onOpenMap: () => void }>) {
   const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
   return (
-    <header className="hidden shrink-0 items-center justify-between gap-3 border-b-[length:var(--hairline)] border-separator px-5 py-2.5 md:flex">
-      <h1 lang="ja" className="m-0 min-w-0 truncate font-display text-lg font-semibold text-ink">{title}</h1><HeaderRight props={props} meta={headerMetaText(props)} onOpenMap={onOpenMap} />
+    <header className="hidden shrink-0 items-center justify-between gap-3 px-5 pb-2 pt-3.5 md:flex">
+      <h1 lang="ja" className="m-0 min-w-0 truncate font-display text-lg font-semibold text-ink">{title}</h1><HeaderRight props={props} onOpenMap={onOpenMap} />
     </header>
   );
 }
@@ -114,10 +106,9 @@ function travelLineParts(props: ChatWorkbenchProps): readonly string[] {
 function TransitSummaryLine({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   const parts = travelLineParts(props);
   if (parts.length === 0) return null;
+  const count = props.copy.draftCountBadge.replace("{count}", String(props.view.clusters.length));
   return (
-    <div className="flex shrink-0 items-center justify-between border-b-[length:var(--hairline)] border-separator pb-2 text-caption font-semibold tabular-nums text-info">
-      <span>{parts.join(" ＋ ")}</span><span>{props.copy.draftCountBadge.replace("{count}", String(props.view.clusters.length))}</span>
-    </div>
+    <p className="m-0 shrink-0 text-sm tabular-nums text-ink-secondary">{`${count} · ${parts.join(" ＋ ")}`}</p>
   );
 }
 
@@ -149,11 +140,9 @@ function transcriptPropsOf(props: ChatWorkbenchProps) {
 
 function MobileRouteSummary({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
-  const meta = headerMetaText(props);
   return (
-    <div className="flex shrink-0 items-baseline justify-between gap-3 border-b-[length:var(--hairline)] border-separator pb-2 md:hidden">
+    <div className="flex shrink-0 items-baseline gap-3 pb-1 md:hidden">
       <span lang="ja" className="min-w-0 truncate font-display text-[1.0625rem] font-semibold text-ink">{title}</span>
-      {meta === null ? null : <span className="shrink-0 text-caption tabular-nums text-ink-secondary">{meta}</span>}
     </div>
   );
 }
@@ -173,7 +162,7 @@ function StreamDock({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   const title = primaryWorkTitleOf(props.view.clusters, props.copy.saveTitleDefault);
   const onSave = () => { props.onCommand({ type: "save_route", title }); };
   return (
-    <WorkbenchComposer copy={props.copy} variant="dock" busy={props.busy === true} disabled={props.composerDisabled === true} draftCount={props.view.clusters.length} onSaveDraft={onSave} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 border-t-[length:var(--hairline)] border-separator bg-washi px-3 pb-2 pt-1.5" />
+    <WorkbenchComposer copy={props.copy} variant="dock" busy={props.busy === true} disabled={props.composerDisabled === true} draftCount={props.view.clusters.length} onSaveDraft={onSave} onSendMessage={props.onSendMessage} onAttachScreenshots={props.onAttachScreenshots} className="shrink-0 bg-washi px-3 pb-2 pt-1.5" />
   );
 }
 
@@ -190,8 +179,8 @@ function MapTopHud({ props }: Readonly<{ props: ChatWorkbenchProps }>) {
   if (count === 0) return null;
   const area = primaryWorkTitleOf(props.view.clusters, props.copy.mapDrawerTitle);
   return (
-    <div className="pointer-events-none absolute left-4 top-4 z-[var(--z-panel)] inline-flex max-w-[calc(100%-310px)] items-center gap-2 rounded-full bg-surface px-3.5 py-2 text-caption font-semibold text-ink shadow-bar">
-      <span lang="ja" className="truncate">{area}</span><span aria-hidden="true" className="text-ink-secondary">·</span><span className="shrink-0 tabular-nums text-ink-secondary">{props.copy.mapHudCount.replace("{count}", String(count))}</span>
+    <div className="pointer-events-none absolute left-4 top-4 z-[var(--z-panel)] inline-flex max-w-[calc(100%-310px)] items-center rounded-full bg-surface px-3.5 py-2 text-caption font-semibold text-ink shadow-bar">
+      <span lang="ja" className="truncate">{area}</span>
     </div>
   );
 }

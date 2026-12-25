@@ -11,7 +11,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { cn } from "../../lib/utils";
 import type { ShellCopyKey } from "./shell-copy";
-import { HAIRLINE_BOTTOM, HAIRLINE_RIGHT, HAIRLINE_TOP, NewChatLink } from "./shell-controls";
+import { HAIRLINE_RIGHT, NewChatLink } from "./shell-controls";
 import { ShellIcon } from "./ShellIcons";
 import { SHELL_NAV_ITEMS, isNavActive } from "./shell-nav";
 import type { ShellNavItem } from "./shell-nav";
@@ -57,7 +57,7 @@ export function Wordmark({ copy, onNavigate }: Readonly<{ copy: Copy; onNavigate
 }
 
 const NEW_CHAT_BOX = "v4-focus-ring group mt-2 flex h-11 w-full items-center rounded-[10px] no-underline";
-const NEW_CHAT_PAINT = "inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-[8px] border border-hairline bg-surface px-3 text-sm font-semibold text-ink transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] group-hover:bg-surface-subtle motion-reduce:transition-none";
+const NEW_CHAT_PAINT = "inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-[8px] border-0 bg-surface-subtle px-3 text-sm font-semibold text-ink transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] group-hover:bg-fill motion-reduce:transition-none";
 
 function NewChatButton({ copy, pathname }: Readonly<{ copy: Copy; pathname: string }>) {
   return (
@@ -77,7 +77,7 @@ function CollapseButton({ copy, onCollapse }: Readonly<{ copy: Copy; onCollapse:
 
 function SidebarBrand({ copy, pathname, onCollapse }: Readonly<{ copy: Copy; pathname: string; onCollapse: () => void }>) {
   return (
-    <div className={cn("pb-2.5", HAIRLINE_BOTTOM)}>
+    <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between px-1"><Wordmark copy={copy} /><CollapseButton copy={copy} onCollapse={onCollapse} /></div>
       <NewChatButton copy={copy} pathname={pathname} />
     </div>
@@ -106,8 +106,8 @@ export function InProgressSection({ copy, recent }: Readonly<{ copy: Copy; recen
 export function StageSidebar(props: ShellNavProps & Readonly<{ onCollapse: () => void }>) {
   return (
     <aside aria-label={props.copy.sidebarLabel} className={cn("hidden h-full w-[232px] shrink-0 flex-col justify-between bg-washi px-3.5 py-[18px] lg:flex", HAIRLINE_RIGHT)}>
-      <div><SidebarBrand copy={props.copy} pathname={props.pathname} onCollapse={props.onCollapse} /><NavRows pathname={props.pathname} copy={props.copy} /><InProgressSection copy={props.copy} recent={props.recent} /></div>
-      <footer className={cn("pt-3", HAIRLINE_TOP)}><AccountTrigger label={props.accountLabel} onOpenSettings={props.onOpenSettings} /></footer>
+      <div className="flex flex-col gap-5"><SidebarBrand copy={props.copy} pathname={props.pathname} onCollapse={props.onCollapse} /><NavRows pathname={props.pathname} copy={props.copy} /><InProgressSection copy={props.copy} recent={props.recent} /></div>
+      <footer><AccountTrigger label={props.accountLabel} onOpenSettings={props.onOpenSettings} /></footer>
     </aside>
   );
 }

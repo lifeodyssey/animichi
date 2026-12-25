@@ -142,7 +142,6 @@ export interface DirectoryCopy {
   readonly allRegionsLabel: string;
   readonly clearFiltersLabel: string;
   readonly regionFilterLabel: string;
-  readonly timetableRouteTheme: string;
   readonly statusVisited: string;
   readonly statusNext: string;
   readonly statusPlanned: string;
@@ -150,7 +149,6 @@ export interface DirectoryCopy {
   readonly exportShortLabel: string;
   readonly exportingShareLabel: string;
   readonly exportedShareLabel: string;
-  readonly exifStrippedLabel: string;
   readonly shareCardHanko: string;
   readonly mapStripLabel: string;
   readonly sharePreviewLabel: string;

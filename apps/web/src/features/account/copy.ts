@@ -14,7 +14,6 @@ export type AccountCopyKey = keyof typeof ACCOUNT_COPY;
 
 export const ACCOUNT_COPY = {
   settingsTitle: { ja: "設定", zh: "设置", en: "Settings" },
-  settingsDescription: { ja: "キー・テーマ・アカウントをここで整えます。", zh: "在这里管理密钥、主题和账号。", en: "Keys, theme and account, right where you are." },
   closeDialog: { ja: "閉じる", zh: "关闭", en: "Close" },
   appearanceSection: { ja: "テーマ", zh: "主题", en: "Theme" },
   appearanceSystem: { ja: "自動", zh: "自动", en: "Auto" },
@@ -27,7 +26,7 @@ export const ACCOUNT_COPY = {
   paletteShinryoku: { ja: "新緑", zh: "新绿", en: "Fresh green" },
   languageSection: { ja: "ことば", zh: "语言", en: "Language" },
   languageGroupLabel: { ja: "表示言語", zh: "界面语言", en: "Interface language" },
-  byokSection: { ja: "APIキー (BYOK)", zh: "API 密钥 (BYOK)", en: "API key (BYOK)" },
+  byokSection: { ja: "自分のAPIキー", zh: "自定义 API 密钥", en: "Your API key" },
   byokEditLabel: { ja: "設定", zh: "编辑", en: "Configure" },
   byokCollapseLabel: { ja: "閉じる", zh: "收起", en: "Hide" },
   byokProviderLabel: { ja: "プロバイダー", zh: "服务商", en: "Provider" },
@@ -68,7 +67,7 @@ export const ACCOUNT_COPY = {
   openTimetable: { ja: "しおりを開く", zh: "打开行程", en: "Open the itinerary" },
   openFieldMode: { ja: "現地モード", zh: "实地模式", en: "Field mode" },
   resumeDraft: { ja: "下書きをつづける", zh: "继续草稿", en: "Resume the draft" },
-  stopsUnit: { ja: "駅", zh: "站", en: "stops" },
+  stopsUnit: { ja: "スポット", zh: "处", en: "stops" },
   transitLabel: { ja: "乗り物", zh: "乘车", en: "transit" },
   walkLabel: { ja: "徒歩", zh: "步行", en: "walk" },
   minutesUnit: { ja: "分", zh: "分钟", en: "min" },

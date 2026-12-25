@@ -107,10 +107,6 @@ function HankoBox({ checkedIn, label }: Readonly<{ checkedIn: boolean; label: st
   );
 }
 
-function ShootingGuide({ text }: Readonly<{ text: string }>) {
-  return <p className="m-0 mt-3 max-w-[34rem] border-t-[length:var(--hairline)] border-separator pt-3 text-base leading-[1.6] text-ink max-[359px]:mt-2 max-[359px]:pt-2 max-[359px]:text-sm">{text}</p>;
-}
-
 function ArrivePrimary({ point, handler, label, arriveLabel }: Readonly<{ point: Point; handler: (pointId: string) => void; label: string; arriveLabel: string }>) {
   return (
     <button type="button" aria-label={label} onClick={() => { handler(point.id); }} data-walk-arrive="ready" className="ui-tap v4-focus-ring inline-flex h-11 min-w-[168px] flex-[1.4] items-center justify-center gap-1.5 whitespace-nowrap rounded-[11px] border-0 bg-positive px-3 text-caption font-semibold text-on-positive transition-colors duration-[var(--dur-press)] ease-[var(--ease-out)] motion-reduce:transition-none max-[359px]:min-w-[132px]">
@@ -203,7 +199,6 @@ function FieldSheetTop({ cluster, walk, locale, labels, checkedIn }: SheetProps 
     <div className="flex flex-col">
       <StatusStrip walk={walk} cluster={cluster} locale={locale} offlineQueued={pointStamp(point.id, walk.checkIns) === "queued"} queueLabel={labels.offlineQueuedLabel} />
       <div className="mt-2.5 flex items-start justify-between gap-3"><StopTitle point={point} locale={locale} /><HankoBox checkedIn={checkedIn} label={labels.checkedInLabel} /></div>
-      <ShootingGuide text={walkCopy("shootingGuide", locale)} />
     </div>
   );
 }

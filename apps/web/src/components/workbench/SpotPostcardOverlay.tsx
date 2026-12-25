@@ -97,8 +97,8 @@ function SplitFrameBody({ frameRef, dragging, move, pct, setPct, animeUrl, field
     <div ref={frameRef} className="photo-frame relative h-[180px] w-full touch-pan-y rounded-[4px] bg-surface-subtle xl:h-[208px]">
       <SplitPhotosLayer animeUrl={animeUrl} fieldUrl={fieldUrl} alt={point.name} pct={pct} />
       <SplitSliderKnob pct={pct} setPct={setPct} label={copy.postcardAriaLabel} dragging={dragging} move={move} />
-      <span className="pointer-events-none absolute left-2.5 top-2.5 rounded-[6px] bg-surface px-2 py-0.5 text-caption font-semibold text-ink">{episodeTagText(point, copy)}</span>
-      <span className="pointer-events-none absolute right-2.5 top-2.5 rounded-[6px] bg-surface px-2 py-0.5 text-caption font-semibold text-ink">{copy.realTag}</span>
+      <span className="pointer-events-none absolute left-2.5 top-2.5 rounded bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">{episodeTagText(point, copy)}</span>
+      <span className="pointer-events-none absolute bottom-2.5 right-2.5 rounded bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">{copy.realTag}</span>
     </div>
   );
 }
@@ -106,7 +106,7 @@ function SplitFrameBody({ frameRef, dragging, move, pct, setPct, animeUrl, field
 function SingleReferencePhoto({ animeUrl, point, copy }: Readonly<{ animeUrl: string; point: Point; copy: WorkbenchCopy }>) {
   return (
     <div className="photo-frame relative h-[180px] w-full rounded-[4px] bg-surface-subtle xl:h-[208px]">
-      {animeUrl !== "" ? <><img src={animeUrl} alt={point.name} className="block size-full object-cover" /><span className="pointer-events-none absolute left-2.5 top-2.5 rounded-[6px] bg-surface px-2 py-0.5 text-caption font-semibold text-ink">{episodeTagText(point, copy)}</span></> : <PlaceholderPhoto point={point} />}
+      {animeUrl !== "" ? <><img src={animeUrl} alt={point.name} className="block size-full object-cover" /><span className="pointer-events-none absolute left-2.5 top-2.5 rounded bg-black/45 px-2 py-0.5 text-[11px] font-medium text-white backdrop-blur-sm">{episodeTagText(point, copy)}</span></> : <PlaceholderPhoto point={point} />}
     </div>
   );
 }

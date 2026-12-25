@@ -41,8 +41,8 @@ export function MapOverlayDrawer({ open, copy, onClose, children }: MapOverlayDr
   useEscapeClose(open, onClose);
   if (!open) return null;
   return (
-    <div role="dialog" aria-modal="true" aria-label={copy.mapDrawerTitle} className="fixed inset-0 z-50 flex justify-end bg-overlay lg:hidden" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <div className="flex h-full w-full flex-col bg-washi shadow-postcard md:w-[min(560px,90vw)]"><DrawerHeader copy={copy} onClose={onClose} /><div className="relative min-h-0 flex-1 overflow-hidden">{children}</div></div>
+    <div role="dialog" aria-modal="true" aria-label={copy.mapDrawerTitle} className="fixed inset-0 z-50 flex justify-end bg-black/25 backdrop-blur-[2px] md:items-center md:justify-center lg:hidden" onClick={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+      <div className="flex h-full w-full flex-col bg-washi shadow-postcard md:h-[min(720px,92dvh)] md:w-[min(680px,94vw)] md:overflow-hidden md:rounded-[18px]"><DrawerHeader copy={copy} onClose={onClose} /><div className="relative min-h-0 flex-1 overflow-hidden">{children}</div></div>
     </div>
   );
 }

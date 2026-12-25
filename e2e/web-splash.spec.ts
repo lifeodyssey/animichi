@@ -160,7 +160,8 @@ test.describe("desktop index entry", () => {
     await page.setViewportSize({ width: 600, height: 1000 });
     await expect(splash).toBeHidden();
     await expect(page).toHaveURL(/\/$/);
-    await page.getByRole("link", { name: /登録せず聖地を相談する/u }).click();
+    await page.getByRole("searchbox").fill("君の名は。");
+    await page.getByRole("button", { name: "順路を組む" }).click();
     await page.waitForURL((url) => url.pathname === "/chat");
     await expect(page.locator("[data-workbench]")).toBeVisible();
   });

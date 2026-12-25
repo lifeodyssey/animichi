@@ -295,8 +295,11 @@ function hostBody(props: AgentBridgeHostProps, host: ReturnType<typeof useHostCo
 export function AgentBridgeHost(props: AgentBridgeHostProps) {
   const host = useHostComposition(props);
   /* Act 2 (turns, search results, or draft stops exist): auto-collapse the
-   * 232px sidebar to the 52px icon rail (Ryugi Option 1, Act 2). */
-  useStageShellChromeRequest({ railCollapsed: hasActiveCanvasOf(host.view, host.messages) });
+   * 232px sidebar to the 52px icon rail (Ryugi Option 1, Act 2), and on the
+   * phone retire the bottom capsule — Act 2 owns the whole mobile screen
+   * with its own single composer dock (FE-T4 de-slop: the double-nested
+   * bottom bar stole ~70px of feed). */
+  useStageShellChromeRequest({ railCollapsed: hasActiveCanvasOf(host.view, host.messages), hideMobileCapsule: hasActiveCanvasOf(host.view, host.messages) });
   const drawer = <HostDrawer props={props} authStatus={host.authStatus} drawerOpen={host.state.drawerOpen} patch={host.patch} refreshAuth={host.refreshAuth} />;
   return <>{hostBody(props, host)}{drawer}</>;
 }
