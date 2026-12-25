@@ -84,7 +84,7 @@ export const Empty: Story = {
   render: renderWorkbench,
   play: async ({ canvasElement, globals }) => {
     const copy = workbenchCopyFor(workbenchLocaleOf(globals));
-    await expect(within(canvasElement).getAllByText(copy.emptyConversationTitle.replace("|", "")).length).toBeGreaterThan(0);
+    await expect(within(canvasElement).getAllByText(copy.emptyConversationTitle.replaceAll("|", "")).length).toBeGreaterThan(0);
     const input = firstOf(within(canvasElement).getAllByRole("textbox", { name: copy.promptLabel }));
     await expect(input).toBeEnabled();
   },
