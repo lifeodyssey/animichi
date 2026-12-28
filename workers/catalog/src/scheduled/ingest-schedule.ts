@@ -42,6 +42,14 @@ import {
   type SeedJobDependencies,
   type TtlJobDependencies,
 } from "./cron-jobs";
+import {
+  LAUNCH_RELEASE_MODE,
+  productionLaunchDependencies,
+  runLaunchSlotPass,
+  type CatalogReleaseMode,
+  type LaunchSlotDependencies,
+} from "./launch-catalog";
+import { readDistinctLedgerState } from "../ingest/daily-distinct";
 
 interface ScheduledInput {
   readonly cron: string;
@@ -104,6 +112,10 @@ export interface CronDependencies
   snapshotStore: (bucket: R2Bucket | undefined) => ObjectStore | null;
   /** Build the read-only snapshot source, or null when no import binding exists (AC2). */
   importSource: (env: ScheduledEnvironment) => SnapshotSource | null;
+  /** The release mode this deployment runs in; absent = the checked-in switch. */
+  releaseMode?: CatalogReleaseMode;
+  /** The launch slot pass's seams; absent = the production launch dependencies. */
+  launch?: LaunchSlotDependencies;
 }
 
 /** One work's ingest on a cron pass: the production `IngestBangumi`, under the pass's upstream access. */
@@ -123,6 +135,7 @@ const DEFAULT_DEPENDENCIES: CronDependencies = {
   gcSnapshots: (store) => gcSnapshots(store, SNAPSHOT_KEEP),
   importSource: (env) => snapshotSourceFor(env),
   runImport: (query, source) => runImportJob(query, source),
+  distinctLedger: (query) => readDistinctLedgerState(query),
 };
 
 export function createScheduledHandler(
@@ -138,13 +151,31 @@ export function createScheduledHandler(
       logCronCompletion(kind, NO_BATCH);
       return;
     }
+    const mode = dependencies.releaseMode ?? LAUNCH_RELEASE_MODE;
+    const environment = runtimeEnvironment(env.ENVIRONMENT);
+    if (launchDenies(kind, mode, environment)) {
+      logCronCompletion(kind, NO_BATCH);
+      return;
+    }
     const store = dependencies.snapshotStore(env.SNAPSHOT_BUCKET);
     const source = dependencies.importSource(env);
     const upstream = { egressSigningKey: await egressSigningKeyFromEnv(env), signal: deadline };
     const context: CronContext = { store, importSource: source, upstream };
-    const result = await runCron(kind, connStr, dependencies, context);
+    const result = await runCron(kind, connStr, dependencies, context, mode);
     logCronCompletion(kind, result);
   };
+}
+
+/**
+ * The launch-mode ingest guard (production only): the seed, daily discovery
+ * and pending-drain passes do not run while production is filling its first
+ * catalog. The hourly `:17` pass is NOT denied — it is the launch batches'
+ * carrier, and `runIngestKind` routes it to the slot pass instead. Staging
+ * keeps every schedule it ever had.
+ */
+function launchDenies(kind: ScheduledCronKind, mode: CatalogReleaseMode, environment: ReturnType<typeof runtimeEnvironment>): boolean {
+  if (mode !== "launch-first-fill" || environment !== "production") return false;
+  return kind === "seed" || kind === "dailyDiscover" || kind === "pendingDrain";
 }
 
 /** The cron kinds that survive `cronKind`'s "unknown" arm. */
@@ -195,10 +226,11 @@ async function runCron(
   connStr: string,
   dependencies: CronDependencies,
   context: CronContext,
+  mode: CatalogReleaseMode,
 ): Promise<CronJobResult> {
   const seam = await dependencies.connectPrisma(connStr);
   try {
-    return await runCronKind(kind, seam.query, dependencies, context);
+    return await runCronKind(kind, seam.query, dependencies, context, mode);
   } finally {
     await seam.dispose();
   }
@@ -210,6 +242,7 @@ async function runCronKind(
   query: CatalogPrisma,
   dependencies: CronDependencies,
   context: CronContext,
+  mode: CatalogReleaseMode,
 ): Promise<CronJobResult> {
   if (kind === "dailyImport") {
     await runDailyImport(query, dependencies, context.importSource);
@@ -219,16 +252,26 @@ async function runCronKind(
     await publishDailyDiscover(query, dependencies, context.store, context.upstream);
     return NO_BATCH;
   }
-  return runIngestKind(kind, query, dependencies, context.upstream);
+  return runIngestKind(kind, query, dependencies, context.upstream, mode, context.store);
 }
 
-/** The three kinds that only ever run ingest batches. */
+/**
+ * The three kinds that only ever run ingest batches. In launch mode the
+ * hourly `:17` pass is the launch batches' carrier instead: it neither drains
+ * pending work nor refreshes stale rows, and outside the three UTC slots it
+ * is a silent no-op.
+ */
 function runIngestKind(
   kind: Exclude<CronKind, "unknown" | "dailyDiscover" | "dailyImport">,
   query: CatalogPrisma,
   dependencies: CronDependencies,
   upstream: UpstreamAccess,
+  mode: CatalogReleaseMode,
+  store: ObjectStore | null,
 ): Promise<CronJobResult> {
+  if (kind === "ttl" && mode === "launch-first-fill") {
+    return runLaunchSlotPass(query, store, upstream, dependencies.launch ?? productionLaunchDependencies());
+  }
   if (kind === "seed") return runSeedJob(query, dependencies, upstream);
   if (kind === "ttl") return runProductionHourlyJob(query, dependencies, upstream);
   return runPendingDrainJob(query, dependencies, undefined, upstream);

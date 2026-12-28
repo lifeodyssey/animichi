@@ -19,6 +19,8 @@ import { mountAdminRoutes, type AdminConnection } from "./import/admin-routes";
 import { connectionString } from "./db/connections";
 import { prismaAccess } from "./db/prisma-first-use";
 import { createScheduledHandler } from "./scheduled/ingest-schedule";
+import { LAUNCH_RELEASE_MODE, launchBlocksManualIngest, type CatalogReleaseMode } from "./scheduled/launch-catalog";
+import { runtimeEnvironment } from "./operational-config";
 import { egressSigningKeyFromEnv } from "./ingest/anitabi-egress";
 import { segmentTimer, serverTiming } from "./server-timing";
 import { handleGuestItineraryV2, type GuestItineraryV2Connection } from "./adapters/inbound/http/v2-itinerary";
@@ -183,9 +185,21 @@ app.use("/catalog/*", async (c: Context<{ Bindings: Env }, "/catalog/*">, next) 
   await next();
 });
 
+/**
+ * The launch-mode guard the service-binding entrypoint applies; extracted so
+ * the mode matrix is unit-testable without constructing the entrypoint.
+ * Throws the same fail-closed refusal every other manual write gets.
+ */
+export function assertIngestEntrypointAllowed(environment: string | undefined, mode: CatalogReleaseMode = LAUNCH_RELEASE_MODE): void {
+  if (launchBlocksManualIngest(runtimeEnvironment(environment), mode)) {
+    throw new Error("manual ingest is disabled while production is in launch first-fill mode");
+  }
+}
+
 /** Internal-only ingest door via Cloudflare service binding (#540). */
 export class IngestEntrypoint extends WorkerEntrypoint<Env> {
   async ingestBangumi(bangumiId: string): Promise<IngestResult> {
+    assertIngestEntrypointAllowed(this.env.ENVIRONMENT);
     const connStr = await connectionString(this.env);
     if (!connStr) throw new Error("catalog database not configured");
     // One runtime for this invocation, given back when the entrypoint returns

@@ -24,6 +24,7 @@ import { fetchCurrentSeason } from "../ingest/season";
 import { PENDING_DRAIN_BATCH_CAP, TTL_BATCH_CAP } from "../cron-config";
 import type { IngestResult } from "../ingest/ingest-bangumi";
 import { SEED_BANGUMI, SEED_BANGUMI_IDS } from "../ingest/seed-works";
+import { selectTtlAdmission, type DistinctLedgerState } from "../ingest/daily-distinct";
 import type { SourceConfig, UpstreamAccess } from "../ingest/sources";
 import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import { dailyPolicy, hourlyIngestBudget } from "../operational-config";
@@ -46,6 +47,13 @@ export interface SeedJobDependencies extends WorkIngestDependencies {
 /** The TTL job's dependencies: the stalest raw works, then their ingest. */
 export interface TtlJobDependencies extends WorkIngestDependencies {
   listStaleBangumiIds: (query: CatalogPrisma, cap: number) => Promise<readonly string[]>;
+  /**
+   * The distinct-work UTC ledger read (`../ingest/daily-distinct`): present
+   * in production wiring, where it coordinates the refresh against the 06:00
+   * daily run's share of the egress service's 35-distinct-works ceiling.
+   * Absent in tests that exercise the job's batch shape alone.
+   */
+  distinctLedger?: (query: CatalogPrisma) => Promise<DistinctLedgerState>;
 }
 
 /** The pending drain loads eligible jobs and runs their ingest. */
@@ -74,7 +82,16 @@ export async function runSeedJob(
   return ingestBatch({ query, dependencies, bangumiIds: pending, upstream });
 }
 
-/** TTL pass: re-ingest the stalest raw works, one at a time, capped per run. */
+/**
+ * TTL pass: re-ingest the stalest raw works, one at a time, capped per run.
+ *
+ * When the pass carries the distinct-work ledger seam, the stale candidates
+ * are first filtered through `selectTtlAdmission` — the coordination that
+ * keeps pre-06:00 refreshes from spending distinct-work slots the day's run
+ * still needs (`../ingest/daily-distinct`). A work the ledger already counts
+ * today is always admitted, because re-ingesting it costs the shared ceiling
+ * nothing new.
+ */
 export async function runTtlJob(
   query: CatalogPrisma,
   dependencies: TtlJobDependencies,
@@ -82,7 +99,10 @@ export async function runTtlJob(
   upstream: UpstreamAccess = {},
 ): Promise<CronJobResult> {
   const stale = await dependencies.listStaleBangumiIds(query, TTL_BATCH_CAP);
-  return ingestBatch({ query, dependencies, bangumiIds: stale.slice(0, TTL_BATCH_CAP), budget, upstream });
+  const admitted = dependencies.distinctLedger === undefined
+    ? stale
+    : selectTtlAdmission(stale, await dependencies.distinctLedger(query));
+  return ingestBatch({ query, dependencies, bangumiIds: admitted.slice(0, TTL_BATCH_CAP), budget, upstream });
 }
 
 /** Drain eligible jobs in creation order, bounded per invocation. */
