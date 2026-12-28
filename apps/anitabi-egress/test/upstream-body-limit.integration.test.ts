@@ -42,10 +42,10 @@ function detailIn(body: string): string | undefined {
   return (JSON.parse(body) as { detail?: string }).detail;
 }
 
-async function ask(port: number): Promise<Answered> {
-  const signature = crypto.createHmac("sha256", KEY).update(`${String(NOW_SECONDS)}\n${PATH}`).digest("hex");
+async function ask(port: number, path = PATH): Promise<Answered> {
+  const signature = crypto.createHmac("sha256", KEY).update(`${String(NOW_SECONDS)}\n${path}`).digest("hex");
   const headers = { "x-egress-timestamp": String(NOW_SECONDS), "x-egress-signature": signature };
-  const res = await fetch(`http://127.0.0.1:${String(port)}${PATH}`, { headers });
+  const res = await fetch(`http://127.0.0.1:${String(port)}${path}`, { headers });
   const head = { status: res.status, marker: res.headers.get("x-egress-response"), refusal: res.headers.get("x-egress-refusal") };
   return { head, body: await res.text() };
 }
@@ -118,6 +118,32 @@ void describe("an upstream body past the limit, read as it arrives", () => {
     assert.ok(body.pulled() <= CHUNKS_TO_PASS_THE_LIMIT, `the relay pulled ${String(body.pulled())} chunks`);
     assert.equal(body.closed(), true, "the relay must close the body it stopped reading, not leave it streaming");
   });
+});
+
+void it("stops a thumbnail at the first chunk beyond 2 MiB and closes its body", async (t) => {
+  const body = countedBody();
+  const service = await startService(() => Promise.resolve({ status: 200, headers: new Headers(), body: body.stream }));
+  t.after(() => { service.server.close(); });
+  const answer = await ask(service.port, "/anitabi/thumb/h360/L2E");
+  assert.deepEqual(answer.head, RELAY_FAILURE);
+  assert.equal(detailIn(answer.body), "upstream-body-over-limit");
+  assert.equal(body.pulled(), 33);
+  assert.equal(body.closed(), true);
+});
+
+void it("cancels a declared oversize thumbnail before reading a chunk", async (t) => {
+  let cancelled = false;
+  const body = new ReadableStream<Uint8Array>({
+    pull: (controller) => { controller.close(); },
+    cancel: () => { cancelled = true; },
+  }, { highWaterMark: 0 });
+  const headers = new Headers({ "content-length": String(2 * MIB + 1) });
+  const service = await startService(() => Promise.resolve({ status: 200, headers, body }));
+  t.after(() => { service.server.close(); });
+  const answer = await ask(service.port, "/anitabi/thumb/h160/L2E");
+  assert.deepEqual(answer.head, RELAY_FAILURE);
+  assert.equal(detailIn(answer.body), "upstream-body-over-limit");
+  assert.equal(cancelled, true);
 });
 
 void describe("a gzip upstream body that decodes past the limit", () => {

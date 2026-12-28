@@ -2,7 +2,7 @@
  * The request handler: the whole service between authentication and relay
  * (#1792). Order is fixed and load-bearing:
  *
- *   route  — only the two named operations exist; anything else is refused
+ *   route  — only the named operations exist; anything else is refused
  *   config — a service without its key or ceiling refuses everything
  *   auth   — the signature is verified BEFORE the ceiling, so unauthenticated
  *            traffic cannot spend a single upstream slot
@@ -23,7 +23,7 @@ import {
   type SignatureHeaders,
 } from "./request-signature.ts";
 import { refusal } from "./response-marking.ts";
-import type { CeilingDecision } from "./upstream-ceiling.ts";
+import type { CeilingDecision, UpstreamCharge } from "./upstream-ceiling.ts";
 import { resolveOperation } from "./upstream-operations.ts";
 import { relay, type UpstreamFetch } from "./upstream-relay.ts";
 
@@ -40,7 +40,7 @@ const SERVED_METHOD = "GET";
  * caller — `workers/catalog` classifies a refusal by it and does not know this
  * string, so a new reason there would be read as `unmarked`, "the answer did
  * not come from the egress service", which is false. The header keeps saying
- * whose refusal it is; the body says which of the two ceiling refusals it was.
+ * whose refusal it is. The body distinguishes store failure from exhaustion.
  */
 export const CEILING_STORE_DETAIL = "ceiling-store-unavailable";
 
@@ -50,7 +50,7 @@ export const CEILING_STORE_DETAIL = "ceiling-store-unavailable";
  * decision is the store's answer, and `store-unavailable` is a refusal.
  */
 export interface Ceiling {
-  tryAcquire(): Promise<CeilingDecision>;
+  tryAcquire(charge?: UpstreamCharge): Promise<CeilingDecision>;
 }
 
 /** Injectable dependencies; the composition root (server.ts) wires the real ones. */
@@ -68,13 +68,12 @@ export async function handleEgressRequest(request: Request, deps: EgressDeps): P
   if (refused !== null) return refused;
   const path = new URL(request.url).pathname;
   const operation = resolveOperation(path);
-  if (operation === null) return noSuchOperation();
+  if (operation === null || (operation.charge.kind === "thumb" && /[?#]/.test(request.url))) return noSuchOperation();
   if (deps.config === null || deps.ceiling === null) return refusal("configuration", 503);
 
   if (!authenticated(deps.config, request, path, deps.nowSeconds())) return refusal("auth", 401);
-  const decision = await deps.ceiling.tryAcquire();
-  if (decision !== "granted") return ceilingRefusal(decision);
-  return relay(deps, operation);
+  const decision = await deps.ceiling.tryAcquire(operation.charge);
+  return decision === "granted" ? relay(deps, operation) : ceilingRefusal(decision, operation.charge);
 }
 
 /**
@@ -107,7 +106,8 @@ export function noSuchOperation(): Response {
  * not retry it in-request. Whether the last hour's budget ran out or the store
  * holding it was unreachable is an operator's question, and the body answers it.
  */
-function ceilingRefusal(decision: CeilingDecision): Response {
+function ceilingRefusal(decision: Exclude<CeilingDecision, "granted">, charge: UpstreamCharge): Response {
+  if (charge.kind === "thumb" && decision === "exhausted") return refusal("ceiling", 503, "unavailable");
   const detail = decision === "store-unavailable" ? CEILING_STORE_DETAIL : undefined;
   return refusal("ceiling", 429, detail);
 }

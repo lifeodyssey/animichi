@@ -33,11 +33,12 @@
  * collaborator rather than an optional one, because a ceiling that cannot say
  * why it refused is the defect this closes.
  *
- * THE STORE IS NOT THE DATA PLANE. It holds one window — a second and a random
- * id for each admission of the last hour, under one key named for this service.
- * No user data, no data-plane credential, and no write path beyond that window
+ * The store holds the rolling window and a UTC ledger of public work IDs.
+ * No user data, no data-plane credential, and no write path beyond quotas
  * (see the operating doc's "What this service must never have").
  */
+
+import type { EgressOperation } from "./upstream-operations.ts";
 
 /**
  * What the ceiling asks the store for each request: its limit, and the
@@ -47,9 +48,13 @@
  * test hands it one.
  */
 export interface AdmissionRequest {
+  /** Absent on unclassified admissions, which reserve capacity in both pools. */
+  readonly charge?: UpstreamCharge;
   readonly nowSeconds: number;
   readonly limit: number;
 }
+
+export type UpstreamCharge = EgressOperation["charge"];
 
 /** The window's decision on one request. A refusal is not recorded. */
 export type Admission = "admitted" | "refused";
@@ -157,10 +162,11 @@ export class UpstreamRequestCeiling {
   }
 
   /** Ask the store to admit one upstream request into the last hour's window, or refuse it. */
-  async tryAcquire(): Promise<CeilingDecision> {
+  async tryAcquire(charge?: UpstreamCharge): Promise<CeilingDecision> {
     let admission: Admission;
     try {
-      admission = await this.store.admit({ nowSeconds: this.nowSeconds(), limit: this.limit });
+      const window = { nowSeconds: this.nowSeconds(), limit: this.limit };
+      admission = await this.store.admit(charge === undefined ? window : { ...window, charge });
     } catch (cause) {
       this.reportStoreFailure(failureFrom(cause));
       return "store-unavailable";
