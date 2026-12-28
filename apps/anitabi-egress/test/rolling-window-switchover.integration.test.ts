@@ -25,21 +25,47 @@ function counter(start: number): string {
 /** The window's key, as an operator would ask the store for it. */
 const WINDOW_KEY = "anitabi-egress:upstream-requests:rolling";
 
+let container: StartedTestContainer;
+
+before(async () => {
+  container = await startRedis();
+});
+
+after(async () => {
+  await container.stop();
+});
+
+beforeEach(async () => {
+  await redisCli(container, "FLUSHDB");
+});
+
+void describe("unclassified debt", () => {
+  void it("charges unclassified rolling members to both pools until second 3601", async () => {
+    const clock = { now: HOUR };
+    const legacy = Array.from({ length: 69 }, (_, i) => [String(HOUR), `old-${String(i)}`]);
+    await redisCli(container, "ZADD", WINDOW_KEY, ...legacy.flat());
+    const ceiling = ceilingOn(container, 100, clock);
+    const data = { kind: "data", bangumiId: "1" } as const;
+    const thumb = { kind: "thumb" } as const;
+    assert.equal(await ceiling.tryAcquire(data), "granted");
+    assert.equal(await ceiling.tryAcquire(data), "exhausted");
+    assert.equal(await ceiling.tryAcquire(thumb), "exhausted");
+    clock.now += 3600;
+    assert.equal(await ceiling.tryAcquire(thumb), "exhausted");
+    clock.now++;
+    assert.equal(await ceiling.tryAcquire(thumb), "granted");
+    assert.equal(await ceiling.tryAcquire(data), "granted");
+  });
+
+  void it("reserves both pools for fixed-hour debt too", async () => {
+    await redisCli(container, "SET", counter(HOUR), "30");
+    const ceiling = ceilingOn(container, 100, { now: HOUR });
+    assert.equal(await ceiling.tryAcquire({ kind: "thumb" }), "exhausted");
+    assert.equal(await ceiling.tryAcquire({ kind: "data", bangumiId: "1" }), "granted");
+  });
+});
+
 void describe("the first request after the switch from the fixed hour", () => {
-  let container: StartedTestContainer;
-
-  before(async () => {
-    container = await startRedis();
-  });
-
-  after(async () => {
-    await container.stop();
-  });
-
-  beforeEach(async () => {
-    await redisCli(container, "FLUSHDB");
-  });
-
   void it("honours what the old service counted in this hour and the last, until a full window has passed", async () => {
     await redisCli(container, "SET", counter(HOUR - 3600), "7");
     await redisCli(container, "SET", counter(HOUR), "2");

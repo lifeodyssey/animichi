@@ -1,213 +1,183 @@
-import crypto from "node:crypto";
 import assert from "node:assert/strict";
-import { after, before, describe, it } from "node:test";
-import { createServer as createHttpServer, type Server } from "node:http";
+import crypto from "node:crypto";
+import { createServer, get, type Server } from "node:http";
+import { before, after, beforeEach, describe, it } from "node:test";
 import { startEgressServer } from "../src/start-egress-server.ts";
-import { ANITABI_UPSTREAM_ORIGIN } from "../src/upstream-operations.ts";
-import type { CeilingStore } from "../src/upstream-ceiling.ts";
+import type { AdmissionRequest, CeilingStore } from "../src/upstream-ceiling.ts";
 
-/**
- * The service end to end over real loopback HTTP (#1792): the two operations
- * work, signed requests are honored, everything else is refused. The only
- * "upstream" is a stub bound to 127.0.0.1 that this test controls: the
- * service still builds and names the real anitabi URL, and the test's
- * transport shim — the same injectable-fetch seam the unit tests and the
- * catalog caller use — moves the bytes to the stub. No test reaches the real
- * anitabi API.
- *
- * The ceiling is injected here as a window that admits, because this suite's
- * subject is the route/sign/relay surface. What the service sends a real store
- * over real HTTP — and what it does when that store stops answering — is
- * `ceiling-store.integration.test.ts` (#1810).
- */
-
+// Exercise raw HTTP targets, including paths a fetch client would normalize before sending.
 const KEY = crypto.randomBytes(48).toString("base64");
+const NOW = 1_700_000_000;
+const LITE = "/anitabi/lite/10380";
+const POINTS = "/anitabi/points/2461";
+const SHOT = "/shots/a.1/_-~";
 
-/** One response, reduced to what the assertions read. */
-interface AnswerShape {
-  status: number;
-  body: string;
-  marker: string | null;
-  refusal: string | null;
+function thumb(plan: string, asset = SHOT): string {
+  return `/anitabi/thumb/${plan}/${Buffer.from(asset).toString("base64url")}`;
 }
 
-/** Signed request headers for `path` at `at`. */
-function signedHeaders(path: string, at: number): Record<string, string> {
-  return { "x-egress-timestamp": String(at), "x-egress-signature": sign(path, at) };
+function signedHeaders(path: string): Record<string, string> {
+  const signature = crypto.createHmac("sha256", KEY).update(`${String(NOW)}\n${path}`).digest("hex");
+  return { "x-egress-timestamp": String(NOW), "x-egress-signature": signature };
 }
 
-/** Ask the running service over real loopback HTTP. */
-function ask(port: number, path: string, headers: Record<string, string>): Promise<AnswerShape> {
-  return fetch(`http://127.0.0.1:${String(port)}${path}`, { headers })
-    .then(async (res) => ({
-      status: res.status,
-      body: await res.text(),
-      marker: res.headers.get("x-egress-response"),
-      refusal: res.headers.get("x-egress-refusal"),
-    }));
+function ask(port: number, path: string, signed: string | null = path): Promise<Response> {
+  const headers = signed === null ? {} : signedHeaders(signed);
+  return new Promise((resolve, reject) => {
+    get({ host: "127.0.0.1", port, path, headers }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      const received = new Headers();
+      for (const [key, values] of Object.entries(res.headersDistinct)) {
+        for (const value of values ?? []) received.append(key, value);
+      }
+      res.on("end", () => { resolve(new Response(Buffer.concat(chunks), { status: res.statusCode ?? 500, headers: received })); });
+      res.on("error", reject);
+    }).on("error", reject);
+  });
 }
 
-function sign(path: string, at: number): string {
-  return crypto.createHmac("sha256", KEY).update(`${String(at)}\n${path}`).digest("hex");
+async function listen(server: Server): Promise<string> {
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const address = server.address();
+  assert.ok(address !== null && typeof address === "object");
+  return `http://127.0.0.1:${String(address.port)}`;
 }
 
-/** A ceiling that grants: the store is not this suite's subject, and the limit here is 100. */
-function grantingStore(): CeilingStore {
-  return { admit: () => Promise.resolve("admitted") };
-}
-
-/** The stub upstream, plus the fetch shim that serves anitabi URLs from it. */
-interface StubUpstream {
-  server: Server;
-  shim: typeof fetch;
-  requests: string[];
-  /** Arm this stub to answer with a 302 to `target`; `null` restores the ordinary answer. */
-  answerWithRedirect(target: string | null): void;
-}
-
-async function startStubUpstream(): Promise<StubUpstream> {
+function loopbackService() {
   const requests: string[] = [];
-  let redirectTo: string | null = null;
-  const server = createHttpServer((_request, response) => {
-    if (redirectTo !== null) {
-      response.writeHead(302, { location: redirectTo });
-      response.end();
-      return;
-    }
-    response.writeHead(200, { "content-type": "application/json" });
-    response.end('{"points":[{"id":"p1"}],"pointsLength":1}');
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  assert.ok(address !== null && typeof address === "object");
-  const stubBase = `http://127.0.0.1:${String(address.port)}`;
-  const shim: typeof fetch = (input, init) => {
-    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    // The service must still be naming the real upstream — only the
-    // transport moves, never the destination the service built.
-    assert.ok(url.startsWith(`${ANITABI_UPSTREAM_ORIGIN}/`), `the service built ${url}`);
-    requests.push(url);
-    return fetch(`${stubBase}${new URL(url).pathname}${new URL(url).search}`, init);
-  };
-  return { server, shim, requests, answerWithRedirect: (target) => { redirectTo = target; } };
-}
-
-/** A second destination, standing in for whatever an upstream `Location` might name. */
-interface SecondDestination {
-  server: Server;
-  url: string;
-  contacted: string[];
-}
-
-async function startSecondDestination(): Promise<SecondDestination> {
-  const contacted: string[] = [];
-  const server = createHttpServer((request, response) => {
-    contacted.push(request.url ?? "/");
-    response.writeHead(200, { "content-type": "text/plain" });
-    response.end("not the upstream");
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const address = server.address();
-  assert.ok(address !== null && typeof address === "object");
-  return { server, url: `http://127.0.0.1:${String(address.port)}/second-destination`, contacted };
-}
-
-void describe("the egress service over real HTTP", () => {
+  const admissions: AdmissionRequest[] = [];
   let service: { server: Server; port: number };
-  let stub: Awaited<ReturnType<typeof startStubUpstream>>;
-  const nowSeconds = () => 1_700_000_000;
+  let store: CeilingStore;
+  let redirect: string | undefined;
+  const stub = createServer((req, res) => {
+    if (redirect !== undefined) res.writeHead(302, { location: redirect });
+    else if (req.url?.startsWith("/shots/")) res.writeHead(200, { "content-type": "image/jpeg" });
+    else res.writeHead(200, { "content-type": "application/json" });
+    res.end(req.url?.startsWith("/shots/") ? "shot" : '{"points":[{"id":"p1"}],"pointsLength":1}');
+  });
 
   before(async () => {
-    stub = await startStubUpstream();
+    const loopback = await listen(stub);
     service = await startEgressServer({
       env: { INGEST_SIGNING_KEY: KEY, UPSTREAM_REQUEST_CEILING_PER_HOUR: "100" },
       port: 0,
-      nowSeconds,
-      upstreamFetch: stub.shim,
-      ceilingStore: grantingStore(),
+      nowSeconds: () => NOW,
+      upstreamFetch: (url, init) => {
+        requests.push(url);
+        assert.equal(init?.headers?.["user-agent"], "Animichi/1.0 (https://github.com/lifeodyssey/animichi)");
+        assert.ok(init.signal instanceof AbortSignal);
+        const { pathname, search } = new URL(url);
+        return fetch(`${loopback}${pathname}${search}`, init);
+      },
+      ceilingStore: { admit: (request) => { admissions.push(request); return store.admit(request); } },
     });
   });
-
-  after(() => {
-    service.server.close();
-    stub.server.close();
+  beforeEach(() => {
+    requests.length = 0;
+    admissions.length = 0;
+    redirect = undefined;
+    store = { admit: () => Promise.resolve("admitted") };
   });
+  after(() => { service.server.close(); stub.close(); });
 
-  function request(path: string, signIt: boolean): Promise<AnswerShape> {
-    return ask(service.port, path, signIt ? signedHeaders(path, nowSeconds()) : {});
+  return {
+    requests, admissions,
+    ask: (target: string, signed: string | null = target) => ask(service.port, target, signed),
+    redirectTo: (url: string) => { redirect = url; },
+    useStore: (replacement: CeilingStore) => { store = replacement; },
+  };
+}
+
+void describe("one signed request per operation", () => {
+  const { requests, admissions, ask: request } = loopbackService();
+  for (const [path, url, id] of [
+    [POINTS, "https://api.anitabi.cn/bangumi/2461/points/detail?haveImage=true", "2461"],
+    [LITE, "https://api.anitabi.cn/bangumi/10380/lite", "10380"],
+  ] as const) {
+    void it(`relays ${path} once and charges its work`, async () => {
+      const answer = await request(path);
+      assert.equal(answer.status, 200);
+      assert.equal(answer.headers.get("x-egress-response"), "relayed-upstream");
+      assert.deepEqual(await answer.json(), { points: [{ id: "p1" }], pointsLength: 1 });
+      assert.deepEqual(requests, [url]);
+      assert.deepEqual(admissions.map((a) => a.charge), [{ kind: "data", bangumiId: id }]);
+    });
   }
 
-  void it("serves the points operation, signed, end to end", async () => {
-    const answer = await request("/anitabi/points/2461", true);
-    assert.equal(answer.status, 200);
-    assert.equal(answer.marker, "relayed-upstream");
-    assert.match(answer.body, /"points":\[/);
-    assert.deepEqual(
-      stub.requests,
-      ["https://api.anitabi.cn/bangumi/2461/points/detail?haveImage=true"],
-    );
+  for (const plan of ["h160", "h360"]) {
+    void it(`relays one ${plan} thumbnail`, async () => {
+      const answer = await request(thumb(plan));
+      assert.equal(answer.status, 200);
+      assert.equal(answer.headers.get("x-egress-response"), "relayed-upstream");
+      assert.equal(answer.headers.get("content-type"), "image/jpeg");
+      assert.equal(await answer.text(), "shot");
+      assert.deepEqual(requests, [`https://image.anitabi.cn${SHOT}?plan=${plan}`]);
+      assert.deepEqual(admissions.map((a) => a.charge), [{ kind: "thumb" }]);
+    });
+  }
+});
+
+void describe("rejection before admission", () => {
+  const { requests, admissions, ask: request } = loopbackService();
+  void it("refuses missing signatures and changes to either signed segment before admission", async () => {
+    const path = thumb("h160");
+    for (const [target, signature] of [[LITE, null], [path, null], [thumb("h360"), path], [thumb("h160", "/x"), path]] as const) {
+      const answer = await request(target, signature);
+      assert.equal(answer.status, 401);
+      assert.equal(answer.headers.get("x-egress-refusal"), "auth");
+      assert.equal(answer.headers.get("x-egress-response"), "refused-here");
+    }
+    assert.deepEqual([requests, admissions], [[], []]);
   });
 
-  void it("serves the lite operation, signed, end to end", async () => {
-    const answer = await request("/anitabi/lite/10380", true);
-    assert.equal(answer.status, 200);
-    assert.equal(answer.marker, "relayed-upstream");
-    assert.match(answer.body, /"pointsLength":1/);
-    assert.deepEqual(stub.requests, [
-      "https://api.anitabi.cn/bangumi/2461/points/detail?haveImage=true",
-      "https://api.anitabi.cn/bangumi/10380/lite",
-    ]);
-  });
-
-  void it("refuses an unsigned request without touching the upstream", async () => {
-    const answer = await request("/anitabi/lite/2461", false);
-    assert.equal(answer.status, 401);
-    assert.equal(answer.marker, "refused-here");
-    assert.equal(answer.refusal, "auth");
-    assert.equal(stub.requests.length, 2, "the refusal must not have reached the stub");
+  void it("never charges or relays a noncanonical target or unsafe asset", async () => {
+    const path = thumb("h160");
+    for (const target of [`/x/..${path}`, `/x/%2e%2e${path}`, path.replace("/h160", "\\h160"), `${path}?`, `${path}?plan=h360`, `${path}#`]) {
+      assert.equal((await request(target, path)).status, 404, target);
+    }
+    for (const asset of ["https://image.anitabi.cn/a", "//evil/a", "/user@evil", "/a:443", "/./x", "/a/../x", "/a\\b", "/%252f", "/x?", "/x#"]) {
+      assert.equal((await request(thumb("h160", asset))).status, 404, asset);
+    }
+    assert.deepEqual([requests, admissions], [[], []]);
   });
 });
 
-/**
- * The service reaches ONE URL, built from its own capture. A `Location` header
- * is the upstream naming a second destination this repository never reviewed,
- * and global `fetch` follows redirects by default — so the hop has to be
- * refused, and only the real transport can show that it is.
- */
-void describe("the redirect the upstream may not send us through", () => {
-  const nowSeconds = () => 1_700_000_000;
-  const path = "/anitabi/lite/2461";
-  let service: { server: Server; port: number };
-  let stub: StubUpstream;
-
-  before(async () => {
-    stub = await startStubUpstream();
-    service = await startEgressServer({
-      env: { INGEST_SIGNING_KEY: KEY, UPSTREAM_REQUEST_CEILING_PER_HOUR: "100" },
-      port: 0,
-      nowSeconds,
-      upstreamFetch: stub.shim,
-      ceilingStore: grantingStore(),
+void describe("refusals after authentication", () => {
+  const { requests, admissions, ask: request, redirectTo, useStore } = loopbackService();
+  for (const path of [LITE, thumb("h160")]) {
+    void it(`charges each failed ${path} attempt without following a redirect`, async (t) => {
+      const contacted: string[] = [];
+      const second = createServer((req, res) => { contacted.push(req.url ?? ""); res.end(); });
+      t.after(() => { second.close(); });
+      redirectTo(await listen(second));
+      for (const attempt of [1, 2]) {
+        const answer = await request(path);
+        assert.equal(answer.status, 504);
+        assert.equal(answer.headers.get("x-egress-response"), "refused-here");
+        assert.equal(answer.headers.get("x-egress-refusal"), "upstream-timeout");
+        assert.equal(admissions.length, attempt);
+        assert.equal(requests.length, attempt);
+        assert.deepEqual(contacted, []);
+      }
     });
+  }
+
+  void it("marks an exhausted thumbnail as unavailable without reaching the upstream", async () => {
+    useStore({ admit: () => Promise.resolve("refused") });
+    const answer = await request(thumb("h160"));
+    assert.equal(answer.status, 503);
+    assert.equal(answer.headers.get("x-egress-response"), "refused-here");
+    assert.equal(answer.headers.get("x-egress-refusal"), "ceiling");
+    assert.deepEqual(await answer.json(), { refusedBy: "anitabi-egress", reason: "ceiling", detail: "unavailable" });
+    assert.deepEqual(requests, []);
   });
 
-  after(() => {
-    service.server.close();
-    stub.server.close();
-  });
-
-  void it("is refused, and the second destination is never contacted", async () => {
-    const second = await startSecondDestination();
-    try {
-      stub.answerWithRedirect(second.url);
-      const answer = await ask(service.port, path, signedHeaders(path, nowSeconds()));
-      assert.equal(answer.status, 504, "a redirect the service may not follow answers as ours, not as relayed");
-      assert.equal(answer.marker, "refused-here");
-      assert.equal(answer.refusal, "upstream-timeout");
-      assert.deepEqual(second.contacted, [], "the redirect target must never be contacted");
-    } finally {
-      stub.answerWithRedirect(null);
-      second.server.close();
-    }
+  void it("fails closed on store loss even for a valid signed thumbnail", async () => {
+    useStore({ admit: () => Promise.reject(new Error("offline")) });
+    const answer = await request(thumb("h360"));
+    assert.equal(answer.headers.get("x-egress-refusal"), "ceiling");
+    assert.match(await answer.text(), /ceiling-store-unavailable/);
+    assert.deepEqual(requests, []);
   });
 });

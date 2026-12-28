@@ -85,9 +85,11 @@ class AnitabiEgressSurfaceTest < Minitest::Test
   REQUEST_BUILDERS = ["apps/anitabi-egress/src", "workers/catalog/src/ingest", "workers/catalog/src/media"].freeze
   ATTRIBUTION = /license\s*:/
 
-  def test_the_capture_is_exactly_the_two_documented_operations
+  def test_the_capture_separates_data_routes_from_the_thumbnail_route
     assert_equal OPERATIONS, capture["operations"],
-                 "#{CAPTURE} must declare the two operations the API document describes, and no third"
+                 "#{CAPTURE} must declare exactly two data operations"
+    assert_equal({ "name" => "thumb", "egressPathTemplate" => "/anitabi/thumb/{plan}/{asset}" },
+                 capture.fetch("imageOperation"))
   end
 
   def test_the_capture_records_the_image_plans_the_document_permits
@@ -107,7 +109,10 @@ class AnitabiEgressSurfaceTest < Minitest::Test
     source = read(SERVICE_BUILDER)
     assert_includes source, "surface.operations",
                     "#{SERVICE_BUILDER} must build its routes from the capture, not from literals"
-    refute_match %r{"/anitabi/(?:points|lite)/}, source,
+    assert_includes source, "surface.imageOperation"
+    assert_includes source, "surface.imagePlans"
+    refute_includes source, capture.fetch("imageOrigin")
+    refute_match %r{"/anitabi/(?:points|lite|thumb)/}, source,
                  "#{SERVICE_BUILDER} hardcodes a route the capture is supposed to own"
     refute_includes source, capture["apiOrigin"],
                     "#{SERVICE_BUILDER} hardcodes the upstream origin; it belongs to the capture"

@@ -22,8 +22,8 @@ import {
  * destination the capture does not name.
  */
 
-void describe("the permitted surface is exactly the two operations the document describes", () => {
-  void it("declares the two operations, and no third", () => {
+void describe("the data and image APIs", () => {
+  void it("declares only points and lite on the data API", () => {
     assert.deepEqual(
       ANITABI_API_SURFACE.operations.map((operation) => operation.name),
       ["points", "lite"],
@@ -66,15 +66,15 @@ void describe("the permitted surface is exactly the two operations the document 
   });
 });
 
-void describe("resolveOperation — the only two shapes", () => {
+void describe("resolveOperation — data routes", () => {
   void it("resolves /anitabi/points/{id} to the points operation", () => {
     assert.equal(operationName("/anitabi/points/2461"), "points");
-    assert.equal(resolveOperation("/anitabi/points/2461")?.bangumiId, "2461");
+    assert.deepEqual(resolveOperation("/anitabi/points/2461")?.charge, { kind: "data", bangumiId: "2461" });
   });
 
   void it("resolves /anitabi/lite/{id} to the lite operation", () => {
     assert.equal(operationName("/anitabi/lite/10380"), "lite");
-    assert.equal(resolveOperation("/anitabi/lite/10380")?.bangumiId, "10380");
+    assert.deepEqual(resolveOperation("/anitabi/lite/10380")?.charge, { kind: "data", bangumiId: "10380" });
   });
 
   void it("resolves nothing else", () => {
@@ -138,6 +138,26 @@ void describe("upstreamUrlFor — the URL the service itself builds", () => {
     for (const path of ["/anitabi/points/2461", "/anitabi/lite/2461"]) {
       assert.ok(!upstreamUrlFor(operation(path)).startsWith(ANITABI_API_SURFACE.forbiddenMainOrigin));
     }
+  });
+});
+
+void describe("resolveOperation — only canonical thumbnail assets", () => {
+  void it("accepts extensionless paths and both sizes without guessing the layout", () => {
+    for (const plan of ["h160", "h360"]) {
+      const path = `/anitabi/thumb/${plan}/L2E`;
+      assert.equal(upstreamUrlFor(operation(path)), `https://image.anitabi.cn/a?plan=${plan}`);
+    }
+  });
+
+  void it("rejects empty segments, escaped separators, unsafe bytes and ambiguous encodings", () => {
+    const base = "/anitabi/thumb/h160/";
+    for (const asset of ["", "/", "a", "/a/", "/a//b", "/..", "/a%2Fb", "/a%00", "/a b", "/a\n", "/a\0", "/a;b"]) {
+      assert.equal(resolveOperation(base + Buffer.from(asset).toString("base64url")), null, asset);
+    }
+    for (const token of ["L2E=", "L2F", "L2E/", "L2E+", "L2E\n", "L_8", "%4C2E"]) {
+      assert.equal(resolveOperation(base + token), null, token);
+    }
+    assert.equal(resolveOperation("/anitabi/thumb/h720/L2E"), null);
   });
 });
 

@@ -60,7 +60,10 @@ async function answerTo(request: InboundRequest, deps: EgressDeps): Promise<Resp
   if (refused !== null) return refused;
   const target = request.url ?? "";
   if (!target.startsWith("/")) return noSuchOperation();
-  return await handleEgressRequest(lifted(request, target), deps);
+  const inbound = lifted(request, target);
+  // A Web Request normalizes dot segments and backslashes before verification.
+  if (target.split(/[?#]/, 1)[0] !== new URL(inbound.url).pathname) return noSuchOperation();
+  return await handleEgressRequest(inbound, deps);
 }
 
 /** The one Request the handler reads: the target under the constant origin, with the method and headers as sent. GETs carry no body. */
