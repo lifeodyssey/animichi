@@ -42,8 +42,17 @@ function sentValues(sql: string): Record<string, string> {
 
 describe("enrich's points upsert", () => {
   it("leaves both generated coordinates to the database and binds the geography instead", async () => {
-    const seam = recordingCatalogPrisma([{ payload: { name: "Generated Anime" } }],
-      [{ payload: [{ id: "p-1", name: "Shrine", geo: [LATITUDE, LONGITUDE] }] }]);
+    const seam = recordingCatalogPrisma(
+      [{ payload: { name: "Generated Anime" } }],
+      [{ payload: [{ id: "p-1", name: "Shrine", geo: [LATITUDE, LONGITUDE] }] }],
+      [],
+      [{ id: "p-1", bangumi_id: "work-1" }],
+      [
+        { scope: "work", entity_id: "work-1", work_id: "work-1" },
+        { scope: "point", entity_id: "p-1", work_id: "work-1" },
+      ],
+      [],
+    );
     await enrichWork(seam.query, "work-1");
     const { sql, params } = renderedPointsWrite(seam.plans());
     const sent = sentValues(sql);

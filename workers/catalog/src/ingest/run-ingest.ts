@@ -1,11 +1,12 @@
 /**
  * Per-work ingest for the daily run (#1006 AC1/AC4/AC6 production adapter).
  *
- * ingestRunWork runs the fetch -> raw -> history -> provenance -> enrich ->
- * publish pipeline for one work within a run, consuming the run's budget and
- * reporting a source-aware outcome. A failed work never reaches publish, so the
- * run records no published marker for it. Provenance and raw-history capture happen
- * across this request's Prisma runtime so the run is diagnosable after the fact.
+ * ingestRunWork runs the fetch -> raw -> history -> enrich -> publish pipeline
+ * for one work within a run, consuming the run's budget and reporting a
+ * source-aware outcome. A failed work never reaches publish, so the run records
+ * no published marker for it. Provenance is written inside enrich's own
+ * transaction, so a refused enrich rolls it back with the catalog rows while the
+ * raw payloads and raw-history rows written before it stay as evidence.
  *
  * The pass's deadline travels in `upstream.signal` and reaches both fetches.
  * Once it has passed the work reports `exhausted`, as for a spent budget: the
@@ -15,7 +16,6 @@
 import { canSpendWork, spendWork, type Budget } from "./budgets";
 import type { RunSource, RunWorkOutcome } from "./daily-run";
 import { appendRawHistory } from "./raw-history";
-import { captureProvenance, pointFieldMap, type ProvenanceRecord } from "./provenance";
 import type { CatalogPrisma } from "../db/prisma";
 import { saveRawAnitabi, saveRawBangumi } from "./raw-store";
 import { enrichWork } from "../enrich/enrich";
@@ -27,7 +27,6 @@ import {
   type BangumiSubject,
   type UpstreamAccess,
 } from "./sources";
-import { ANITABI_ATTRIBUTION, ANITABI_LICENSE_URL } from "@animichi/contract/anitabi-display";
 
 /** The upstream fetch-outcome for one work, or null when the subject fails. */
 /** The fetch result: an ok payload pair, or the exact source that failed. */
@@ -52,7 +51,6 @@ export async function ingestRunWork(
   if (!fetched.ok) return fetchFailure(fetched, upstream);
   if (fetched.points.length === 0) return { outcome: "empty", source: "anitabi", reason: "no points" };
   await writeRaw(query, runId, bangumiId, fetched);
-  await captureAll(query, bangumiId, fetched.points);
   return publish(query, bangumiId, fetched.points.length);
 }
 
@@ -102,56 +100,6 @@ async function writeRaw(
   await saveRawAnitabi(query, bangumiId, fetched.points);
   await appendRawHistory(query, { workId: bangumiId, source: "bangumi", payload: fetched.subject, runId });
   await appendRawHistory(query, { workId: bangumiId, source: "anitabi", payload: fetched.points, runId });
-}
-
-/** Capture the work's provenance and each point's in one write: its round trips do not grow with the points. */
-async function captureAll(query: CatalogPrisma, bangumiId: string, points: readonly AnitabiPoint[]): Promise<void> {
-  await captureProvenance(query, [workProvenance(bangumiId), ...pointProvenances(bangumiId, points)]);
-}
-
-/** A point-scope row for each point with a usable upstream id; a malformed point is skipped. */
-function pointProvenances(bangumiId: string, points: readonly AnitabiPoint[]): ProvenanceRecord[] {
-  const map = pointFieldMap();
-  return points.flatMap((point) => pointRow(bangumiId, pointIdOf(point), map));
-}
-
-/** The point's row, or none when it has no usable id. */
-function pointRow(bangumiId: string, pointId: string | null, map: Record<string, string>): ProvenanceRecord[] {
-  return pointId ? [pointProvenance(bangumiId, pointId, map)] : [];
-}
-
-/** The work-scope provenance row from the Bangumi subject. */
-function workProvenance(bangumiId: string): ProvenanceRecord {
-  return {
-    scope: "work",
-    entityId: bangumiId,
-    workId: bangumiId,
-    source: "bangumi",
-    upstreamId: bangumiId,
-    attribution: null,
-    license: null,
-    fieldMap: { title: "bangumi", title_cn: "bangumi", cover_url: "bangumi", summary: "bangumi", rating: "bangumi" },
-  };
-}
-
-/** The point-scope provenance row from the Anitabi point. */
-function pointProvenance(bangumiId: string, entityId: string, map: Record<string, string>): ProvenanceRecord {
-  return {
-    scope: "point",
-    entityId,
-    workId: bangumiId,
-    source: "anitabi",
-    upstreamId: entityId,
-    attribution: ANITABI_ATTRIBUTION,
-    license: ANITABI_LICENSE_URL,
-    fieldMap: map,
-  };
-}
-
-/** A point's upstream id, or null when malformed. */
-function pointIdOf(point: AnitabiPoint): string | null {
-  const id = point.id;
-  return typeof id === "string" ? id : typeof id === "number" ? String(id) : null;
 }
 
 /**
