@@ -50,7 +50,7 @@ const CLASSIFIED: readonly Classified[] = [
   ["GET", "/healthz", "anyone", "none", 200, []],
   ["GET", "/tiles/styles/basemap.json", "anyone", "none", 200, ["tiles tiles/styles/basemap.json"]],
   ["GET", "/img/docs/archive/a.png", "anyone", "native", 200, ["coarse img:no-ip", "docs archive/a.png"]],
-  ["GET", "/img/a.jpg?plan=h160", "anyone", "native", 200, ["coarse img:no-ip", "origin https://image.anitabi.cn/a.jpg?plan=h160"]],
+  ["GET", "/img/points/a?plan=h160", "anyone", "native", 200, ["coarse img:no-ip", "catalog GET /catalog/img/a?plan=h160"]],
   ["GET", "/catalog/public/anime-overview/3302", "anyone", "native", 200,
     ["coarse public-read", "catalog GET /catalog/public/anime-overview/3302"]],
   ["GET", "/catalog/public/popular", "a reader at 203.0.113.7", "native", 200,

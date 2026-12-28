@@ -40,12 +40,12 @@ type Neighbour = readonly [method: string, path: string, status: number, body: s
 
 const STYLE = "/tiles/styles/basemap.json";
 const DOCS = "/img/docs/archive/a.png";
-const IMAGE = "/img/a.jpg?plan=h160";
+const IMAGE = "/img/points/a?plan=h160";
 const DOCS_VARIANT = "/img/Docs/archive/a.png";
 const POPULAR = "/catalog/public/popular";
 const OVERVIEW = "/catalog/public/anime-overview/3302";
 const USERS = "/v1/users/saved-routes";
-const ORIGIN_READ = ["coarse img:no-ip", "origin https://image.anitabi.cn/a.jpg?plan=h160"];
+const POINT_READ = ["coarse img:no-ip", "catalog GET /catalog/img/a?plan=h160"];
 
 const NEIGHBOURS: readonly Neighbour[] = [
   ["HEAD", "/healthz", 200, "", []],
@@ -66,7 +66,7 @@ const NEIGHBOURS: readonly Neighbour[] = [
   ["PUT", DOCS, 405, IMAGE_METHOD_NOT_ALLOWED, []],
   ["PATCH", DOCS, 405, IMAGE_METHOD_NOT_ALLOWED, []],
   ["DELETE", DOCS, 405, IMAGE_METHOD_NOT_ALLOWED, []],
-  ["HEAD", IMAGE, 200, "", ORIGIN_READ],
+  ["HEAD", IMAGE, 200, "", POINT_READ],
   ["OPTIONS", IMAGE, 204, "", []],
   ["POST", IMAGE, 405, METHOD_NOT_ALLOWED, []],
   ["PUT", IMAGE, 405, METHOD_NOT_ALLOWED, []],

@@ -52,7 +52,7 @@ const REQUESTS: readonly RecordedRequest[] = [
   served("the readiness probe", "GET", "/healthz", "landing"),
   served("a HEAD of the readiness probe", "HEAD", "/healthz", "landing"),
   served("a tile", "GET", "/tiles/styles/basemap.json", "landing"),
-  served("an Anitabi image", "GET", "/img/a.jpg?plan=h160", "landing"),
+  served("an Anitabi image", "GET", "/img/points/a?plan=h160", "landing"),
   served("an anime overview read", "GET", "/catalog/public/anime-overview/3302", "public-catalog"),
   served("a popular read", "GET", "/catalog/public/popular", "public-catalog"),
   served("a users read", "GET", "/v1/users/saved-routes", "users"),

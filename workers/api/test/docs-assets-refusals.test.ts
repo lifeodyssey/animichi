@@ -62,18 +62,13 @@ for (const path of REFUSED_URLS) {
 }
 
 void test("a two-level encoded climb is resolved before the Worker and never reaches a docs key", async (t) => {
-  // The review's F1 form. WHATWG URL resolution — which workerd applies to the
-  // request line itself, so the Worker only ever sees the result (raw-socket
-  // probe recorded in the round-1 fix report) — turns `/img/docs/archive/` +
-  // `%2e%2e/%2e%2e/` + `<asset>` into `/img/<asset>`: no docs namespace is left
-  // to escape, the asset is never looked up in the docs bucket, and the path the
-  // origin is asked for is one any client could have requested outright.
+  // WHATWG resolution leaves /img/secret.png, which neither arm serves.
   const reads: string[] = [];
   const requested: string[] = [];
   const response = await withCacheDouble(noHitCache(() => Promise.resolve()), () =>
     withRecordingOrigin(t, requested, () =>
       edgeAppRequest("/img/docs/archive/%2e%2e/%2e%2e/secret.png?plan=h160", docsAssetBinding(reads))));
-  assert.equal(response.status, 200);
+  assert.equal(response.status, 400);
   assert.deepEqual(reads, []);
-  assert.deepEqual(requested, ["https://image.anitabi.cn/secret.png?plan=h160"]);
+  assert.deepEqual(requested, []);
 });

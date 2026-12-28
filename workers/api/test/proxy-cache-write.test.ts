@@ -17,7 +17,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { collectingCtx } from "./doubles/entry-env.ts";
 import { cacheWrite } from "../src/proxy/cache-write.ts";
-import { withImageOrigin } from "./doubles/docs-asset-doubles.ts";
+import { withoutImageOrigin } from "./doubles/docs-asset-doubles.ts";
 import { noHitCache, withCacheDouble, type CachePut } from "./doubles/cache-api-double.ts";
 import { edgeAppRequest } from "./doubles/edge-app-request.ts";
 
@@ -76,10 +76,10 @@ void test("a tile whose cache write fails is still served, and the failure is lo
 void test("an image whose cache write fails is still served, and the failure is logged", async (t) => {
   const settled: Promise<unknown>[] = [];
   const upstreamFetch = () =>
-    Promise.resolve(new Response("jpeg-bytes", { status: 200, headers: { "Content-Type": "image/jpeg" } }));
+    Promise.resolve(new Response("jpeg-bytes", { status: 200, headers: { "Content-Type": "image/jpeg", "Cache-Control": "public, max-age=600" } }));
   const { value: requestId, lines } = await withWarnSpy(async () => {
     const response = await withCacheDouble(noHitCache(rejectingPut), () =>
-      withImageOrigin(t, upstreamFetch, () => edgeAppRequest("/img/p1.jpg?plan=h160", {}, {}, collectingCtx(settled))));
+      withoutImageOrigin(t, () => edgeAppRequest("/img/points/p1?plan=h160", { CATALOG: { fetch: upstreamFetch } }, {}, collectingCtx(settled))));
     assert.equal(response.status, 200);
     await Promise.all(settled);
     return response.headers.get("X-Request-Id");
