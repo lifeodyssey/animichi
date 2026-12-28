@@ -130,7 +130,9 @@ overrides:
   ws: ">=8.23.0"
   qs: ">=6.16.1"
   fast-uri: ">=4.2.3"
-  hono: ">=4.13.16"
+  # 4.13.26 is the fixed release for GHSA-fchq-xxfc-3c5m; `<5` keeps the
+  # override on the hono 4.x line the catalog declares.
+  hono: ">=4.13.26 <5"
   esbuild: "0.28.2"
   "@vitest/expect": "^4.1.12"
   "@vitest/spy": "^4.1.12"
@@ -154,6 +156,16 @@ overrides:
   cross-spawn: ">=7.1.0 <8"
   node-forge: ">=1.4.4"
   terser: ">=5.51.3"
+  # 1.53.1 is the fixed release for GHSA-mc5p-3gj7-h877; `^1` is the range the
+  # commitlint family declares, so the floor stays inside it.
+  es-toolkit: ">=1.53.1 <2"
+  # 4.1.0 is the fixed release for the domutils advisories (GHSA-42h4-gpjh-8xhf
+  # and the rest of the 4.1.0 batch). The vulnerable 3.x copy only enters
+  # through htmlparser2 8's declared ^3 range, which no fixed 3.x release
+  # satisfies; html-to-text itself never imports domutils, and htmlparser2 uses
+  # it solely to re-export getFeed, which nothing in this tree calls, so the
+  # forced 4.x copy is inert where the ranges disagree.
+  domutils: ">=4.1.0 <5"
   # neon (neonctl's CLI) pins diff 5.2.0 exactly, which GHSA-73rr-hh4g-fpgx covers; 5.2.2 fixes
   # it. Scoped to neon's 5.2.0 spec, so the 8.x and 9.x consumers stay put, and it stops applying
   # by itself once neon's diff range no longer admits 5.2.0.
