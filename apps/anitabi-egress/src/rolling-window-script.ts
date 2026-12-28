@@ -44,10 +44,14 @@
  * also what makes a return to the fixed hour and back safe, while the window is
  * empty at the return.
  */
+import surface from "../anitabi-api-surface.json";
 import type { AdmissionRequest } from "./upstream-ceiling.ts";
 
 /** The window's length, in the unit the agreement with the upstream is written in. */
 const WINDOW_SECONDS = 60 * 60;
+const UTC_DAY_SECONDS = 24 * WINDOW_SECONDS;
+const WORKS_TTL_SECONDS = 2 * UTC_DAY_SECONDS;
+const { dataPerHour, thumbPerHour, worksPerUtcDay } = surface.limits;
 
 /**
  * How long the window's key outlives its last admission: two windows, so the
@@ -61,6 +65,7 @@ const WINDOW_TTL_SECONDS = 2 * WINDOW_SECONDS;
  * key, which is the whole mechanism.
  */
 export const WINDOW_KEY = "anitabi-egress:upstream-requests:rolling";
+const WORKS_KEY = "anitabi-egress:upstream-requests:utc-works";
 
 /** The fixed-hour counter the service before the window kept for the clock hour holding `seconds`. */
 function hourlyCounterAt(seconds: number): string {
@@ -82,13 +87,29 @@ export const STORE_CLOCK: ScriptClock = {
   argumentsAt: () => [],
 };
 
-/**
- * The window itself: drop what aged out, count what is left — the old hourly
- * counters' placeholders, when it is empty — and admit while the count is under
- * the limit. `KEYS` is the window, then this clock hour's counter and the last
- * one's; `ARGV` is the limit, the admission's member and the key's life.
- */
+// A classified request prepends the work ID or "thumb" to the window arguments.
+// Consume it before either clock runs so the injected clock keeps its argument positions.
+const READ_CHARGE = "local charge = table.remove(ARGV, 1)\n";
+
+// Count the opposite pool out. Unclassified UUIDs and fixed-hour placeholders
+// count against both pools. The scan is bounded by the global ceiling.
 export const WINDOW_BODY = `local window, limit = KEYS[1], tonumber(ARGV[1])
+local works = KEYS[4]
+local day = math.floor(now / ${String(UTC_DAY_SECONDS)})
+local function roomFor(pool)
+  local used = 0
+  for _, member in ipairs(redis.call('ZRANGE', window, 0, -1)) do
+    local tag = string.sub(member, 1, 2)
+    if tag == pool or (tag ~= 'd:' and tag ~= 'i:') then used = used + 1 end
+  end
+  if pool == 'i:' then return used < ${String(thumbPerHour)} end
+  return used < ${String(dataPerHour)}
+end
+local function roomForWork(id)
+  redis.call('ZREMRANGEBYSCORE', works, '-inf', '(' .. string.format('%d', day))
+  if redis.call('ZCOUNT', works, '(' .. string.format('%d', day), '+inf') > 0 then return false end
+  return redis.call('ZSCORE', works, id) or redis.call('ZCARD', works) < ${String(worksPerUtcDay)}
+end
 local stamp = string.format('%d', now)
 local function honoured(room)
   local placeholders = {}
@@ -108,11 +129,26 @@ redis.call('ZREMRANGEBYSCORE', window, '-inf', '(' .. string.format('%d', now - 
 local count = redis.call('ZCARD', window)
 if count == 0 then count = honoured(limit) end
 if count >= limit then return 0 end
-if redis.call('ZADD', window, 'NX', stamp, ARGV[2]) ~= 1 then
+local member = ARGV[2]
+if works then
+  local pool = charge == 'thumb' and 'i:' or 'd:'
+  if not roomFor(pool) then return 0 end
+  if pool == 'd:' and not roomForWork(charge) then return 0 end
+  member = pool .. member
+elseif not roomFor('i:') or not roomFor('d:') then
+  return 0
+end
+if redis.call('ZADD', window, 'NX', stamp, member) ~= 1 then
   return redis.error_reply('MEMBER the admission was already counted')
 end
 if redis.call('EXPIRE', window, ARGV[3]) ~= 1 then
   return redis.error_reply('EXPIRY the window was left without an expiry')
+end
+if works and charge ~= 'thumb' then
+  redis.call('ZADD', works, string.format('%d', day), charge)
+  if redis.call('EXPIRE', works, ${String(WORKS_TTL_SECONDS)}) ~= 1 then
+    return redis.error_reply('EXPIRY the work ledger was left without an expiry')
+  end
 end
 return 1
 `;
@@ -120,6 +156,12 @@ return 1
 /** The EVAL that runs the window for one request: the script on `clock`, its keys, and its arguments. */
 export function windowCommand(clock: ScriptClock, request: AdmissionRequest, member: string): string[] {
   const keys = [WINDOW_KEY, hourlyCounterAt(request.nowSeconds), hourlyCounterAt(request.nowSeconds - WINDOW_SECONDS)];
-  const args = [String(request.limit), member, String(WINDOW_TTL_SECONDS), ...clock.argumentsAt(request.nowSeconds)];
-  return ["EVAL", clock.prologue + WINDOW_BODY, String(keys.length), ...keys, ...args];
+  const limit = Math.min(request.limit, surface.agreedUpstreamRequestsPerHour);
+  const args = [String(limit), member, String(WINDOW_TTL_SECONDS), ...clock.argumentsAt(request.nowSeconds)];
+  const script = clock.prologue + WINDOW_BODY;
+  const { charge } = request;
+  if (!charge) return ["EVAL", script, String(keys.length), ...keys, ...args];
+  keys.push(WORKS_KEY);
+  const cost = charge.kind === "thumb" ? "thumb" : charge.bangumiId;
+  return ["EVAL", READ_CHARGE + script, String(keys.length), ...keys, cost, ...args];
 }

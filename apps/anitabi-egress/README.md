@@ -3,7 +3,7 @@
 The fixed-address egress service the catalog fetches anitabi through (#1792).
 One Fly app, `animichi-anitabi-egress`, in Tokyo; TypeScript on Node, no
 runtime dependencies, no product data, no data-plane credential, and no write
-path beyond the ceiling's own window (#1810).
+path beyond Redis quota accounting.
 
 The operations, the checks and the hostname are all public — the repository is
 public and the design never depended on hiding them. The only things that stay
@@ -16,15 +16,16 @@ allowlists it; see the guard below).
 ```
 GET /anitabi/points/{bangumiId}   → https://api.anitabi.cn/bangumi/{id}/points/detail?haveImage=true
 GET /anitabi/lite/{bangumiId}     → https://api.anitabi.cn/bangumi/{id}/lite
+GET /anitabi/thumb/{plan}/{asset} → https://image.anitabi.cn{decodedPath}?plan={plan}
 ```
 
-There is no third operation and no way to express one: the upstream URL is
-built inside `src/upstream-operations.ts` from the parsed route alone. No
-parameter, header, or path segment names a destination — this is the control
-that survives a leaked key. The connection set is the same one URL: a
-`Location` header on the upstream's answer is refused rather than followed
-(`redirect: "error"`), because global `fetch` follows redirects by default and
-that is a second destination this repository never reviewed (#1806).
+The catalog signs the whole pathname, including `h160` or `h360` and the
+unpadded canonical base64url encoding of a persisted screenshot path. The
+service checks the raw target before URL normalization can disguise a path.
+Decoded paths start with one slash. Each segment contains only ASCII letters,
+digits or `._~-`, excluding empty segments, `.` and `..`. No extension is
+required. No query, fragment, escape or authority is accepted. The service
+adds only the selected plan and follows no redirects on any route.
 
 ## Authentication: signed requests, never a token
 
@@ -43,7 +44,7 @@ That shape is the whole check, and it is all a check on a string can be —
 nothing readable from one measures a key's randomness or says which generator
 produced it, so 64 characters of `a` passes it and must never be used as a
 key. A value outside the shape fails both sides closed: the service boots
-without a usable configuration and refuses both operations with
+without a usable configuration and refuses all operations with
 `configuration`, and the catalog resolves no key, so an anitabi fetch refuses
 rather than sign with a value the service will not accept. A previous key
 outside the shape reads as absent, not as an accepted one.
@@ -53,19 +54,22 @@ when there is a reason.
 
 ## The ceiling
 
-`UPSTREAM_REQUEST_CEILING_PER_HOUR` (fly.toml `[env]`, the one place in the
-repository that states the number) caps upstream requests in any 60 minutes. It
-is a promise to the upstream, not a tuning knob: changing it means changing the
-agreement. The service refuses past it with a response marked as its own, so
-the caller never mistakes our ceiling for an upstream refusal.
+The 70/30 allocation takes effect only after owner approval and the Fly rollout.
+The global limit is the lower of `UPSTREAM_REQUEST_CEILING_PER_HOUR` and 100.
+All callers share up to 70 data requests (points and lite combined) and 30
+thumbnails per rolling hour. Neither pool can borrow. Each attempt counts,
+including failed calls and retries. Up to 35 distinct work IDs may spend data
+slots each UTC day. See the [cutover procedure](../../docs/ops/anitabi-egress.md#rate-ceiling)
+before enabling traffic on a service without a daily ledger.
 
 The window is the **last 3600 seconds, rolling**: an admission at second `s`
 still counts at `s + 3600` and frees its slot at `s + 3601`, so no 60 minutes
 hold more than the ceiling, and a burst can no longer spend it at the end of one
 clock hour and again at the start of the next. The window lives in an external
 store — the Redis `fly redis create` provisions, reached over TCP with RESP at
-`CEILING_STORE_URL` (#1810, #1824) — as one sorted set: a second and a random id
-for each admission, and nothing for a refusal. Each request is one `EVAL` of a
+`CEILING_STORE_URL` (#1810, #1824) — in two sorted sets. One records the
+second and tagged random ID of each admission. The other records work IDs
+by UTC day. Unclassified old admissions count in both pools until they expire. Each request is one `EVAL` of a
 short script (`src/rolling-window-script.ts`) that trims, counts and admits as
 one step, on the store's own clock (`TIME`), so every instance spends from one
 window on one clock. `CEILING_STORE_URL` is the store's **Private URL**: a
@@ -81,8 +85,10 @@ count in memory. A `CEILING_STORE_URL` that is missing, that still carries the
 refused at boot the same way, as `configuration`. A ceiling that is not enforced
 is not a ceiling.
 
-The body says which of the two ceiling refusals it was; *why* the store could
-not be read goes to the service's own log stream instead — one JSON line per
+A data limit returns 429. Thumbnail exhaustion returns 503 with
+`x-egress-response: refused-here`, `x-egress-refusal: ceiling` and body
+`detail: unavailable`. The catalog should serve an uncached placeholder and
+avoid retrying until capacity returns. Store diagnostics go to the service log — one JSON line per
 failed admission, carrying the store's own message and a `code` naming which
 reply-set guard fired or how the connection ended. `fly logs` reads it, and
 [`docs/ops/anitabi-egress.md`](../../docs/ops/anitabi-egress.md) lists the
@@ -101,7 +107,7 @@ Every response but one carries `x-egress-response`:
   refusal caused by an unreachable store says so in the body's `detail`
   rather than in a seventh reason. `upstream-timeout` covers every upstream
   answer the relay could not deliver: none within ten seconds, a broken
-  connection or body, a redirect, a body past 8 MiB (reading stops there), or
+  connection or body, a redirect, an oversized body (8 MiB data, 2 MiB thumbnail), or
   a status a response cannot carry. The last two arrived and are named the
   same way, in the body's `detail`: `upstream-body-over-limit` and
   `upstream-status-not-relayable`. A status below 200 never reaches the relay
