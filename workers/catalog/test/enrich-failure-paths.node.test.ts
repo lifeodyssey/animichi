@@ -86,6 +86,35 @@ describe("enrichWork before its transaction opens", () => {
   });
 });
 
+describe("enrichWork when a non-empty point list has no publishable point", () => {
+  it("returns zero points before opening its transaction", async () => {
+    const answers: PlanAnswers = {
+      ...ANSWERS,
+      "select raw_anitabi": [{ payload: [{ id: "ghost", name: "Ghost" }] }],
+    };
+    const pass = publishPass((into) => tracingExecutor(answers, into));
+
+    await expect(enrichWork(pass.query, WORK)).resolves.toEqual({ pointCount: 0 });
+    expect(pass.trace).toEqual(READS);
+  });
+});
+
+describe("enrichWork with duplicate normalized point ids", () => {
+  it("rejects before opening its transaction", async () => {
+    const answers: PlanAnswers = {
+      ...ANSWERS,
+      "select raw_anitabi": [{ payload: [
+        { id: "x", name: "ok", geo: [35, 139] },
+        { id: " x ", name: "no geo" },
+      ] }],
+    };
+    const pass = publishPass((into) => tracingExecutor(answers, into));
+
+    await expect(enrichWork(pass.query, WORK)).rejects.toThrow(/duplicate point id x/i);
+    expect(pass.trace).toEqual(READS);
+  });
+});
+
 interface RefusedStatementRow {
   readonly row: string;
   /** The refused statement, counting every statement of the pass from 1. */

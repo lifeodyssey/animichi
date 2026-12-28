@@ -18,6 +18,9 @@
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { upsert } from "../db/plans";
+import { OwnershipConflictError } from "../enrich/ownership-conflict";
+
+export { OwnershipConflictError };
 
 /** The entity scope of a provenance record. */
 export type ProvenanceScope = "point" | "work";
@@ -42,14 +45,6 @@ export interface ProvenanceRecord {
 const PROVENANCE_UPDATE_COLUMNS = [
   "source", "upstream_id", "attribution", "license", "field_map", "captured_at",
 ] as const;
-
-/** A conflict when a write would change a row's owning work or leave ownership ambiguous. */
-export class OwnershipConflictError extends Error {
-  constructor(message: string) {
-    super(message);
-    this.name = "OwnershipConflictError";
-  }
-}
 
 /** The ownership columns an UPSERT returns for every row it inserted or updated. */
 export interface ProvenanceOwnerRow {
@@ -102,26 +97,31 @@ export function assertProvenanceOwnership(
   records: readonly ProvenanceRecord[],
   returned: readonly ProvenanceOwnerRow[],
 ): void {
-  const expected = latestByKey(records);
-  const expectedByKey = new Map(expected.map((record) => [provenanceKey(record.scope, record.entityId), record]));
-  const seen = new Set<string>();
-  for (const row of returned) {
-    const key = provenanceKey(row.scope, row.entity_id);
-    if (seen.has(key)) throw new OwnershipConflictError(`Provenance ownership conflict: duplicate returned row for ${key}`);
-    const want = expectedByKey.get(key);
-    if (want === undefined) throw new OwnershipConflictError(`Provenance ownership conflict: unexpected returned row for ${key}`);
-    if (row.work_id !== want.workId) {
+  const expected = new Map(latestByKey(records).map((record) => [provenanceKey(record.scope, record.entityId), record]));
+  const actual = returnedOwners(returned);
+  if (actual.size !== expected.size) {
+    throw new OwnershipConflictError(
+      `Provenance ownership conflict: expected ${String(expected.size)} returned rows, got ${String(actual.size)}`,
+    );
+  }
+  for (const [key, record] of expected) {
+    if (actual.get(key) !== record.workId) {
       throw new OwnershipConflictError(
-        `Provenance ownership conflict for ${want.scope} ${want.entityId}: expected work_id ${want.workId}, found ${row.work_id ?? "null"}`,
+        `Provenance ownership conflict for ${record.scope} ${record.entityId}: expected work_id ${record.workId}, found ${String(actual.get(key))}`,
       );
     }
-    seen.add(key);
   }
-  for (const want of expected) {
-    if (!seen.has(provenanceKey(want.scope, want.entityId))) {
-      throw new OwnershipConflictError(`Provenance ownership conflict: no returned row for ${want.scope} ${want.entityId}`);
-    }
+}
+
+/** Index returned ownership rows by key, refusing a duplicate key. */
+function returnedOwners(returned: readonly ProvenanceOwnerRow[]): Map<string, string | null> {
+  const owners = new Map<string, string | null>();
+  for (const row of returned) {
+    const key = provenanceKey(row.scope, row.entity_id);
+    if (owners.has(key)) throw new OwnershipConflictError(`Provenance ownership conflict: duplicate returned row for ${key}`);
+    owners.set(key, row.work_id);
   }
+  return owners;
 }
 
 /** One record per (scope, entity_id): the last one the capture lists for it. */

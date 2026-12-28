@@ -23,7 +23,9 @@
  * `catalog_provenance` UPSERTs never overwrite the ownership column
  * (`bangumi_id` / `work_id`) and return the actual owner: a row already owned
  * by another work is a conflict that rolls the whole work back, so a point id
- * never changes owner.
+ * never changes owner. A non-empty upstream answer with no publishable point
+ * returns zero before any catalog row (bangumi, points, provenance, aliases) is
+ * written, leaving raw/history as the evidence.
  *
  * Statements are builder plans run on the request's runtime ({@link
  * CatalogPrisma}). The UPSERTs add the conflict clause the builder does not model
@@ -53,11 +55,11 @@ import { rankAliases, Source, type RawAlias } from "../domain/model/alias";
 import {
   assertProvenanceOwnership,
   captureProvenance,
-  OwnershipConflictError,
   pointFieldMap,
   type ProvenanceRecord,
 } from "../ingest/provenance";
-import { parseAnitabiPoints, parseBangumi, pointItems, type BangumiRow, type PointRow } from "./parse";
+import { OwnershipConflictError } from "./ownership-conflict";
+import { parseAnitabiPoints, parseBangumi, type BangumiRow, type PointRow } from "./parse";
 
 /** Outcome of enriching one work: how many points it wrote. */
 export interface EnrichResult {
@@ -67,10 +69,10 @@ export interface EnrichResult {
 /** Enrich one work from its raw zone into the catalog, in one transaction. */
 export async function enrichWork(query: CatalogPrisma, bangumiId: string): Promise<EnrichResult> {
   const bangumi = parseBangumi(bangumiId, await readRaw(query, "raw_bangumi", bangumiId));
-  const rawAnitabi = await readRaw(query, "raw_anitabi", bangumiId);
-  const points = parseAnitabiPoints(bangumiId, rawAnitabi);
+  const points = parseAnitabiPoints(bangumiId, await readRaw(query, "raw_anitabi", bangumiId));
   logClusters(bangumiId, points);
-  const provenance = provenanceRecords(bangumiId, rawAnitabi);
+  if (points.length === 0) return { pointCount: 0 };
+  const provenance = provenanceRecords(bangumiId, points);
   await query.transaction((tx) => writeWork(tx, bangumiId, bangumi, points, provenance));
   return { pointCount: points.length };
 }
@@ -80,50 +82,43 @@ async function writeWork(
   query: CatalogPrisma, bangumiId: string, bangumi: BangumiRow, points: PointRow[], provenance: readonly ProvenanceRecord[],
 ): Promise<void> {
   await query.executor.query(upsertBangumi(query, bangumi));
-  if (points.length > 0) await writePoints(query, bangumiId, points);
+  await writePoints(query, points);
   await writeProvenance(query, provenance);
   await query.executor.query(upsertAliases(query, bangumiId, bangumi));
 }
 
 /** UPSERT the work's points and verify every returned row still belongs to this work. */
-async function writePoints(query: CatalogPrisma, bangumiId: string, rows: PointRow[]): Promise<void> {
-  assertUniquePointIds(bangumiId, rows);
+async function writePoints(query: CatalogPrisma, rows: PointRow[]): Promise<void> {
   const returned = await query.executor.query(upsertPoints(query, rows));
   assertPointOwnership(rows, returned);
 }
 
-/** A point id listed twice in one work is an ambiguous owner, refused before the statement runs. */
-function assertUniquePointIds(bangumiId: string, rows: readonly PointRow[]): void {
-  const seen = new Set<string>();
-  for (const row of rows) {
-    if (seen.has(row.id)) {
-      throw new OwnershipConflictError(`Point ownership conflict for work ${bangumiId}: duplicate point id ${row.id}`);
+/** Compare every returned point row with the work that proposed it. */
+function assertPointOwnership(expected: readonly PointRow[], returned: readonly PointOwnerRow[]): void {
+  const expectedOwners = new Map(expected.map((row) => [row.id, row.bangumi_id]));
+  const actualOwners = returnedPointOwners(returned);
+  if (actualOwners.size !== expectedOwners.size) {
+    throw new OwnershipConflictError(
+      `Point ownership conflict: expected ${String(expectedOwners.size)} returned rows, got ${String(actualOwners.size)}`,
+    );
+  }
+  for (const [id, owner] of expectedOwners) {
+    if (actualOwners.get(id) !== owner) {
+      throw new OwnershipConflictError(
+        `Point ownership conflict for point ${id}: expected bangumi_id ${owner}, found ${String(actualOwners.get(id))}`,
+      );
     }
-    seen.add(row.id);
   }
 }
 
-/** Compare every returned point row with the work that proposed it. */
-function assertPointOwnership(expected: readonly PointRow[], returned: readonly PointOwnerRow[]): void {
-  const byId = new Map(expected.map((row) => [row.id, row]));
-  if (returned.length !== expected.length) {
-    throw new OwnershipConflictError(`Point ownership conflict: expected ${String(expected.length)} returned rows, got ${String(returned.length)}`);
-  }
-  const seen = new Set<string>();
+/** Index returned point ownership rows by id, refusing a duplicate id. */
+function returnedPointOwners(returned: readonly PointOwnerRow[]): Map<string, string | null> {
+  const owners = new Map<string, string | null>();
   for (const row of returned) {
-    if (seen.has(row.id)) throw new OwnershipConflictError(`Point ownership conflict: duplicate returned row for point ${row.id}`);
-    const want = byId.get(row.id);
-    if (want === undefined) throw new OwnershipConflictError(`Point ownership conflict: unexpected returned row for point ${row.id}`);
-    if (row.bangumi_id !== want.bangumi_id) {
-      throw new OwnershipConflictError(
-        `Point ownership conflict for point ${want.id}: expected bangumi_id ${want.bangumi_id}, found ${row.bangumi_id ?? "null"}`,
-      );
-    }
-    seen.add(row.id);
+    if (owners.has(row.id)) throw new OwnershipConflictError(`Point ownership conflict: duplicate returned row for point ${row.id}`);
+    owners.set(row.id, row.bangumi_id);
   }
-  for (const want of expected) {
-    if (!seen.has(want.id)) throw new OwnershipConflictError(`Point ownership conflict: no returned row for point ${want.id}`);
-  }
+  return owners;
 }
 
 /** UPSERT the work's provenance rows and verify their owning work. */
@@ -207,9 +202,9 @@ function pointValues(row: PointRow) {
   };
 }
 
-/** The work's provenance rows, derived from the raw payloads in the same transaction as the catalog rows. */
-function provenanceRecords(workId: string, rawAnitabi: unknown): ProvenanceRecord[] {
-  return [workProvenance(workId), ...pointProvenances(workId, rawAnitabi)];
+/** The work's provenance rows, derived from the same publishable points written to `points`. */
+function provenanceRecords(workId: string, points: readonly PointRow[]): ProvenanceRecord[] {
+  return [workProvenance(workId), ...pointProvenances(workId, points)];
 }
 
 /** The work-scope provenance row from the Bangumi subject. */
@@ -226,27 +221,19 @@ function workProvenance(workId: string): ProvenanceRecord {
   };
 }
 
-/** A point-scope provenance row for each raw point with a usable upstream id. */
-function pointProvenances(workId: string, rawAnitabi: unknown): ProvenanceRecord[] {
+/** A point-scope provenance row for each publishable point written to `points`. */
+function pointProvenances(workId: string, points: readonly PointRow[]): ProvenanceRecord[] {
   const map = pointFieldMap();
-  return pointItems(rawAnitabi).flatMap((item) => {
-    const id = upstreamPointId(item.id);
-    return id === null ? [] : [{
-      scope: "point",
-      entityId: id,
-      workId,
-      source: "anitabi",
-      upstreamId: id,
-      attribution: ANITABI_ATTRIBUTION,
-      license: ANITABI_LICENSE_URL,
-      fieldMap: map,
-    }];
-  });
-}
-
-/** A point's upstream id, or null when malformed. */
-function upstreamPointId(id: unknown): string | null {
-  return typeof id === "string" ? id : typeof id === "number" ? String(id) : null;
+  return points.map((point) => ({
+    scope: "point",
+    entityId: point.id,
+    workId,
+    source: "anitabi",
+    upstreamId: point.id,
+    attribution: ANITABI_ATTRIBUTION,
+    license: ANITABI_LICENSE_URL,
+    fieldMap: map,
+  }));
 }
 
 /** Compute 50m clusters (no cluster_id column to persist) and log the count. */

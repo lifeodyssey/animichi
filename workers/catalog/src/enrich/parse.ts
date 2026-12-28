@@ -16,6 +16,7 @@
 
 import { parseHttpUrl } from "@animichi/contract/anitabi-display";
 import { asNum } from "./finite-number";
+import { OwnershipConflictError } from "./ownership-conflict";
 import { pointCoordinates } from "./point-coordinates";
 
 const IMAGE_BASE = "https://image.anitabi.cn";
@@ -120,12 +121,26 @@ function ratingScore(rating: unknown): number | null {
 /** Parse a raw Anitabi points payload into `points` rows, skipping bad items. */
 export function parseAnitabiPoints(bangumiId: string, payload: unknown): PointRow[] {
   const items = pointItems(payload);
+  assertUniquePointIds(items);
   const rows: PointRow[] = [];
   for (const item of items) {
     const row = tryParsePoint(bangumiId, item);
     if (row) rows.push(row);
   }
   return rows;
+}
+
+/** Reject duplicate non-empty trimmed ids before coordinate/name filtering drops anything. */
+function assertUniquePointIds(items: readonly Record<string, unknown>[]): void {
+  const seen = new Set<string>();
+  for (const item of items) {
+    const id = asStr(item.id);
+    if (id === null) continue;
+    if (seen.has(id)) {
+      throw new OwnershipConflictError(`Duplicate point id ${id}: ambiguous point ownership`);
+    }
+    seen.add(id);
+  }
 }
 
 /** Narrow the Anitabi payload to its point-object list (legacy or official). */

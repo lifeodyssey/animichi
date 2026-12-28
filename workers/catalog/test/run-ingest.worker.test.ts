@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ANITABI_EGRESS_BASE_URL } from "../src/ingest/anitabi-egress";
 import { Budget } from "../src/ingest/budgets";
+import { parseAnitabiPoints } from "../src/enrich/parse";
 import { ingestRunWork } from "../src/ingest/run-ingest";
 import type { AnitabiPoint, UpstreamAccess } from "../src/ingest/sources";
 import { stubEgressSigningKey } from "./egress-stub";
@@ -70,9 +71,30 @@ describe("ingestRunWork's provenance write", () => {
     expect([one.length, fifty.length]).toEqual([1, 1]);
   });
 
-  it("writes the work and each point with a usable id once, skipping a point without one", async () => {
-    const plans = await provenancePlans([{ id: "a" }, { id: 7 }, { id: "a" }, { name: "no id" }]);
+  it("writes provenance only for the publishable points actually written", async () => {
+    const plans = await provenancePlans([
+      { id: "a", name: "A", geo: [35, 139] },
+      { id: 7, name: "B", geo: [36, 140] },
+      { id: "no-geo", name: "missing" },
+    ]);
     expect(boundEntityIds(plans)).toEqual([WORK, "a", "7"]);
+  });
+
+  it("rejects duplicate normalized ids before any catalog write", async () => {
+    const listed: AnitabiPoint[] = [
+      { id: "dup", name: "ok", geo: [35, 139] },
+      { id: " dup ", name: "missing geo" },
+    ];
+    vi.stubGlobal("fetch", upstreamListing(listed));
+    const recording = recordingCatalogPrisma(
+      [], [], [], [], [{ payload: { name: "work" } }], [{ payload: listed }],
+    );
+    const outcome = await ingestRunWork(recording.query, WORK, "daily-x", new Budget(budgetLimits({})), access());
+
+    expect(outcome).toMatchObject({
+      outcome: "pipelineFailed", stage: "enrich", reason: "Duplicate point id dup: ambiguous point ownership",
+    });
+    expect(recording.plans().filter((plan) => isCatalogWrite(planTable(plan)))).toEqual([]);
   });
 
   it("reports a provenance refusal as a pipeline failure after raw is written", async () => {
@@ -94,6 +116,7 @@ async function provenancePlans(listed: readonly AnitabiPoint[]): Promise<readonl
     [{ payload: { name: "work" } }],
     [{ payload: listed }],
     [],
+    pointOwnerRows(listed),
     ownershipRows(listed),
     [],
   );
@@ -101,22 +124,23 @@ async function provenancePlans(listed: readonly AnitabiPoint[]): Promise<readonl
   return seam.plans().filter((plan) => planTable(plan) === "catalog_provenance");
 }
 
-/** The ownership rows the provenance upsert returns for the work and its usable point ids. */
+/** The rows the points upsert returns for the publishable points of `listed`. */
+function pointOwnerRows(listed: readonly AnitabiPoint[]): readonly Record<string, unknown>[] {
+  return parseAnitabiPoints(WORK, listed).map((row) => ({ id: row.id, bangumi_id: WORK }));
+}
+
+/** The ownership rows the provenance upsert returns for the work and its publishable points. */
 function ownershipRows(listed: readonly AnitabiPoint[]): readonly Record<string, unknown>[] {
-  const ids = [...new Set(listed.flatMap((point) => {
-    const id = point.id;
-    return typeof id === "string" ? [id] : typeof id === "number" ? [String(id)] : [];
-  }))];
   return [
     { scope: "work", entity_id: WORK, work_id: WORK },
-    ...ids.map((id) => ({ scope: "point", entity_id: id, work_id: WORK })),
+    ...parseAnitabiPoints(WORK, listed).map((row) => ({ scope: "point", entity_id: row.id, work_id: WORK })),
   ];
 }
 
 /** A seam that answers the raw writes/reads and refuses the provenance upsert. */
 function provenanceFailingSeam(listed: readonly AnitabiPoint[], error: Error): CatalogPrisma {
   const answers: readonly (readonly unknown[])[] = [
-    [], [], [], [], [{ payload: { name: "work" } }], [{ payload: listed }], [],
+    [], [], [], [], [{ payload: { name: "work" } }], [{ payload: listed }], [], pointOwnerRows(listed),
   ];
   let calls = 0;
   const seam: CatalogPrisma = {
@@ -132,6 +156,10 @@ function provenanceFailingSeam(listed: readonly AnitabiPoint[], error: Error): C
   return seam;
 }
 
+function isCatalogWrite(table: string): boolean {
+  return ["bangumi", "points", "aliases", "catalog_provenance"].includes(table);
+}
+
 /** The work's upstreams: Bangumi answers its subject, and the egress service relays Anitabi's points. */
 function upstreamListing(listed: readonly AnitabiPoint[]): (input: unknown) => Promise<Response> {
   return (input) => Promise.resolve(String(input).startsWith(ANITABI_EGRESS_BASE_URL) ? relayed(listed) : Response.json({ name: "work" }));
@@ -143,7 +171,7 @@ function relayed(body: unknown): Response {
 }
 
 function points(count: number): AnitabiPoint[] {
-  return Array.from({ length: count }, (_, index) => ({ id: `p-${String(index)}` }));
+  return Array.from({ length: count }, (_, index) => ({ id: `p-${String(index)}`, name: "spot", lat: 35, lng: 135 }));
 }
 
 function access(): UpstreamAccess {

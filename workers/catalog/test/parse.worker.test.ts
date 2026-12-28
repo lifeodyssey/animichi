@@ -80,3 +80,26 @@ describe("parseAnitabiPoints position handling", () => {
     expect(ingested).toEqual([[BASE.id, ...BASE.geo], ["legacy", 35.1, 139.2]]);
   });
 });
+
+describe("parseAnitabiPoints point identity", () => {
+  it("trims ids and rejects duplicate normalized ids before coordinate/name filtering", () => {
+    expect(() => parseAnitabiPoints("10380", [
+      { ...BASE, id: " x " },
+      { id: "x", name: "no geo" },
+    ])).toThrow(/duplicate point id x/i);
+    expect(() => parseAnitabiPoints("10380", [
+      { id: "dup", name: "missing geo" },
+      { id: " dup ", name: "also missing" },
+    ])).toThrow(/duplicate point id dup/i);
+  });
+
+  it("uses the trimmed id and skips empty or whitespace-only ids", () => {
+    const rows = parseAnitabiPoints("10380", [
+      { ...BASE, id: " x " },
+      { ...BASE, id: "   " },
+      { ...BASE, id: "" },
+      { ...BASE, id: "other" },
+    ]);
+    expect(rows.map((row) => row.id)).toEqual(["x", "other"]);
+  });
+});

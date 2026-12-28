@@ -4,6 +4,7 @@ import { enrichWork } from "../src/enrich/enrich";
 import { saveRawAnitabi, saveRawBangumi } from "../src/ingest/raw-store";
 import { enrichedRows } from "./enriched-rows";
 import { LUCKY_STAR_ROWS, RAW_ANITABI, RAW_BANGUMI } from "./fixtures/lucky-star-enrich";
+import { withHeldTransaction } from "./postgres-lock";
 import {
   databaseDescribe,
   openPlanePrisma,
@@ -52,40 +53,17 @@ afterAll(async () => {
   await seams.dispose();
 });
 
-/** How many sessions in this database are waiting on a lock. */
-async function lockWaiters(): Promise<number> {
-  const { rows } = await pool.query<{ n: number }>(
-    "SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
-  );
-  return rows[0]?.n ?? 0;
-}
-
-async function awaitLockWaiters(count: number): Promise<void> {
-  for (let i = 0; i < 500; i++) {
-    if ((await lockWaiters()) >= count) return;
-    await new Promise((r) => setTimeout(r, 10));
-  }
-  throw new Error(`fewer than ${String(count)} sessions ever waited on the work's key`);
-}
-
 /**
  * Start `publishes` while a third session holds the work's `bangumi` key, let
- * the key go once both wait on it, and settle them. The holder's connection is
- * destroyed rather than returned, so a failed wait never leaves its
- * transaction open on the pool.
+ * the key go once both wait on it, and settle them.
  */
 async function overlapOnKey(publishes: () => Promise<unknown>[]): Promise<PromiseSettledResult<unknown>[]> {
-  const holder = await pool.connect();
-  try {
-    await holder.query("BEGIN");
-    await holder.query("INSERT INTO bangumi (id, title) VALUES ($1, 'key holder')", [WORK]);
-    const settled = Promise.allSettled(publishes());
-    await awaitLockWaiters(2);
-    await holder.query("ROLLBACK");
-    return await settled;
-  } finally {
-    holder.release(true);
-  }
+  return withHeldTransaction(
+    pool,
+    async (holder) => { await holder.query("INSERT INTO bangumi (id, title) VALUES ($1, 'key holder')", [WORK]); },
+    () => Promise.allSettled(publishes()),
+    2,
+  );
 }
 
 databaseDescribe("enrichWork under two overlapping publishes of one work", () => {

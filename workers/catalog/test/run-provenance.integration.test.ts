@@ -7,6 +7,7 @@ import type { AnitabiPoint } from "../src/ingest/sources";
 import { stubEgressSigningKey } from "./egress-stub";
 import { databaseDescribe, planeDatabaseUrl, planePool, truncateCatalogPool } from "./integration-db";
 import { jsonResponse, relayedResponse, stubFetch } from "./integration-upstream-stubs";
+import { catalogCounts, countRows } from "./point-owner-fixtures";
 import { openStatementCapture, type StatementCapture } from "./statement-capture";
 
 /**
@@ -17,11 +18,11 @@ import { openStatementCapture, type StatementCapture } from "./statement-capture
  * (`statement-capture.ts`), counted per call.
  *
  * What these cases hold: a work's provenance is one statement however many
- * points it has; a point the upstream lists twice keeps one row rather than
- * failing the statement; when Postgres refuses one row, none of that
- * statement's rows is written and an earlier capture of the same keys keeps its
- * values; and a capture past the protocol's 65,535 bound values is split into
- * statements Postgres accepts.
+ * points it has; a point id the upstream lists twice is rejected before any
+ * catalog write, leaving raw/history as evidence; when Postgres refuses one row,
+ * none of that statement's rows is written and an earlier capture of the same
+ * keys keeps its values; and a capture past the protocol's 65,535 bound values
+ * is split into statements Postgres accepts.
  */
 
 let capture: StatementCapture;
@@ -129,6 +130,37 @@ databaseDescribe("Provenance ownership across works", () => {
     expect(rows).toEqual([{ entity_id: "same-owner-point", work_id: "same-owner", license: "later" }]);
   });
 });
+
+databaseDescribe("Provenance-only ownership", () => {
+  it("keeps a provenance-only owner intact when another work submits a valid point with its id", async () => {
+    await captureProvenance(capture.prisma, [{
+      scope: "point", entityId: "prov-only-point", workId: "930001", source: "anitabi",
+      upstreamId: "prov-only-point", attribution: "Original attribution", license: "original-license",
+      fieldMap: { name: "anitabi", latitude: "anitabi" },
+    }]);
+    const before = await provenancePointRow("prov-only-point");
+    expect(await countRows(planePool(), "points", "id", "prov-only-point")).toBe(0);
+
+    const outcome = await ingest("930002", [{ id: "prov-only-point", name: "Claimant spot", lat: 35, lng: 139 }]);
+
+    expect(outcome).toMatchObject({ outcome: "pipelineFailed", stage: "enrich" });
+    expect(pipelineReason(outcome)).toMatch(/ownership conflict/i);
+    expect(pipelineReason(outcome)).toContain("prov-only-point");
+    expect(await provenancePointRow("prov-only-point")).toEqual(before);
+    expect(await countRows(planePool(), "points", "id", "prov-only-point")).toBe(0);
+    expect(await catalogCounts(planePool(), "930002")).toEqual({ bangumi: 0, points: 0, aliases: 0, provenance: 0 });
+    expect(await rawRows("930002")).toEqual({ rawBangumi: 1, rawAnitabi: 1, history: 2 });
+  });
+});
+
+/** The provenance row of one point id, every field compared. */
+async function provenancePointRow(id: string): Promise<Record<string, unknown> | undefined> {
+  const { rows } = await planePool().query<Record<string, unknown>>(
+    "SELECT scope, entity_id, work_id, source, upstream_id, attribution, license, field_map, captured_at::text AS captured_at"
+    + " FROM catalog_provenance WHERE scope = 'point' AND entity_id = $1", [id],
+  );
+  return rows[0];
+}
 
 /** The raw-zone and history evidence one work kept. */
 async function rawRows(workId: string): Promise<{ rawBangumi: number; rawAnitabi: number; history: number }> {
