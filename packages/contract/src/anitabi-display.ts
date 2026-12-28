@@ -37,6 +37,28 @@ export function parseAnitabiImagePlan(raw: string | null | undefined): AnitabiIm
   return null;
 }
 
+const MAX_POINT_ID_CHARS = 128;
+export const POINT_IMAGE_PREFIX = "/img/points/";
+
+export function isPointImageId(id: string): boolean {
+  return id.length <= MAX_POINT_ID_CHARS && /^[A-Za-z0-9_-]+$/.test(id);
+}
+
+// Recognize catalog image fields before URL normalization can hide a traversal.
+// Old snapshots also contain bare screenshot/ keys. Only the row ID is public.
+const SCREENSHOT_SOURCE = /^(?:https:\/\/image\.anitabi\.cn(?::443)?|http:\/\/image\.anitabi\.cn(?::80)?|screenshot)?\/([^?#]+)/i;
+const ASSET_SEGMENT = /^[A-Za-z0-9._~-]+$/;
+
+function safeSegment(segment: string): boolean {
+  return segment !== "." && segment !== ".." && ASSET_SEGMENT.test(segment);
+}
+
+export function proxiedScreenshotUrl(url: string, pointId: string): string {
+  const path = SCREENSHOT_SOURCE.exec(url)?.[1];
+  if (!path || !path.split("/").every(safeSegment)) return "";
+  return isPointImageId(pointId) ? POINT_IMAGE_PREFIX + encodeURIComponent(pointId) : "";
+}
+
 /** Return the trimmed `http:` or `https:` URL, or `null` for disallowed schemes or malformed input. */
 export function parseHttpUrl(raw: string | null | undefined): string | null {
   const candidate = raw?.trim();
@@ -49,11 +71,16 @@ export function parseHttpUrl(raw: string | null | undefined): string | null {
   }
 }
 
-/** Remove invalid persisted origin_url fields before a legacy payload is schema-validated. */
+/** Clean legacy URLs before validating a saved answer. Older chat rows stored
+ * a proxy path with the upstream filename, sometimes with an obsolete plan. */
 export function sanitizePersistedOriginUrls(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(sanitizePersistedOriginUrls);
   if (!isRecord(value)) return value;
-  return Object.fromEntries(Object.entries(value).flatMap(sanitizePersistedEntry));
+  const clean = Object.fromEntries(Object.entries(value).flatMap(sanitizePersistedEntry));
+  if (typeof value.id === "string" && typeof value.screenshot_url === "string" && value.screenshot_url.startsWith("/img/")) {
+    clean.screenshot_url = proxiedScreenshotUrl(value.screenshot_url, value.id);
+  }
+  return clean;
 }
 
 function sanitizePersistedEntry([key, value]: [string, unknown]): [string, unknown][] {

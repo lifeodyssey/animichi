@@ -19,6 +19,10 @@ describe("public display image pulls", () => {
     expect(originPullUrl("/2024/p.jpg", "h360")).toBe(flyUrl("/2024/p.jpg", "h360"));
   });
 
+  it.each(["h160", "h360"] as const)("restores the leading slash of a bare screenshot key for %s", (plan) => {
+    expect(originPullUrl("screenshot/bridge.jpg", plan)).toBe(flyUrl("/screenshot/bridge.jpg", plan));
+  });
+
   it("uses the same user agent as every other Anitabi request", () => {
     expect(ANITABI_USER_AGENT).toBe("Animichi/1.0 (https://github.com/lifeodyssey/animichi)");
   });
@@ -45,7 +49,13 @@ describe("a stored image that names no URL on the image origin", () => {
     { case: "a host that only begins with the image host", stored: "https://image.anitabi.cn.invalid/p.jpg" },
     { case: "a port on the image host", stored: "https://image.anitabi.cn:8443/p.jpg" },
     { case: "a scheme other than http and https", stored: "ftp://image.anitabi.cn/p.jpg" },
-    { case: "a slash-less relative path", stored: "screenshot/p.jpg" },
+    { case: "an unrelated relative path", stored: "other/bridge.jpg" },
+    { case: "a bare traversal", stored: "screenshot/../evil.jpg" },
+    { case: "a bare dot segment", stored: "screenshot/./bridge.jpg" },
+    { case: "a bare backslash", stored: "screenshot\\bridge.jpg" },
+    { case: "a bare query", stored: "screenshot/bridge.jpg?x=1" },
+    { case: "a bare fragment", stored: "screenshot/bridge.jpg#scene" },
+    { case: "a bare encoded separator", stored: "screenshot/a%2Fbridge.jpg" },
   ])("gives no pull URL for $case: $stored", ({ stored }) => {
     expect(originPullUrl(stored, "h160")).toBeNull();
   });

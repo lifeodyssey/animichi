@@ -61,7 +61,7 @@ const ENVELOPES: readonly Envelope[] = [
   envelope("a client session id on adoption", "POST", "/v1/sessions/adopt?session_id=s-1", 400, CLIENT_SESSION_ID,
     { headers: HUMAN }),
   envelope("an image path the proxy refuses", "GET", "/img/a..b", 400, IMAGE_PATH_INVALID),
-  envelope("an image with no size plan", "GET", "/img/a.jpg", 400, IMAGE_PLAN_REQUIRED),
+  envelope("an image with no size plan", "GET", "/img/points/a", 400, IMAGE_PLAN_REQUIRED),
   envelope("a tile outside the key grammar", "GET", "/tiles/unknown.txt", 404, TILE_NOT_FOUND, ASSET_REFUSAL),
   envelope("a tile asked with POST", "POST", "/tiles/styles/basemap.json", 405, TILE_METHOD_NOT_ALLOWED, ASSET_REFUSAL),
   envelope("a tile with its bucket unbound", "GET", "/tiles/styles/basemap.json", 503, TILE_STORAGE_UNAVAILABLE,

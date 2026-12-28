@@ -31,7 +31,7 @@ const ANSWERS: readonly Answer[] = [
   ["a forward", "GET", "/v1/users/saved-routes", HUMAN, {}, UNLIMITED, 200],
   ["an agent-tier answer", "POST", "/v1/chat", HUMAN, {}, UNLIMITED, 200],
   ["a new visitor's turn, whose answer gains an aid", "POST", "/v1/chat", SOLVED, {}, UNLIMITED, 200],
-  ["an origin answer that carried its own ID", "GET", "/img/a.jpg?plan=h160", {}, {}, UNLIMITED, 200],
+  ["an origin answer that carried its own ID", "GET", "/img/points/a?plan=h160", {}, {}, UNLIMITED, 200],
   ["an empty tile", "GET", "/tiles/14/135/893.mvt", {}, {}, UNLIMITED, 204],
   ["a verification with no body", "POST", "/v1/turnstile/verify", HUMAN, {}, UNLIMITED, 204],
   ["a 404", "GET", "/unknown", {}, {}, UNLIMITED, 404],

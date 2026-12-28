@@ -9,9 +9,8 @@
  * preflight asks for, `Vary: Origin` always, the exposed range headers only to a
  * caller that named an origin, and the arm's cache lifetime on a preflight. The
  * Anitabi arm adds `Access-Control-Allow-Origin: *` to an image it served and
- * answers a preflight exactly as the docs arm does, the two sharing one URL
- * space and one cache lifetime; its refusals carry no CORS header. No other
- * surface answers any CORS header. The users prefix answers OPTIONS itself, a
+ * answers the same preflight with a shorter lifetime. Its refusals carry no
+ * CORS header. The users prefix answers OPTIONS itself, a
  * 204 that names in `Allow` the methods the users contract declares; any other
  * surface answers a preflight as that route answers OPTIONS. There is no origin
  * allowlist, so the web app's origin and any other origin get identical sets.
@@ -59,7 +58,11 @@ const DOCS_GET: HeaderSet = [["accept-ranges", "bytes"], ["access-control-allow-
 const DOCS_PREFLIGHT: HeaderSet = [["access-control-allow-headers", "Range"], ["access-control-allow-methods", "GET, HEAD, OPTIONS"],
   ["access-control-allow-origin", "*"], ["access-control-expose-headers", "Accept-Ranges, Content-Length, Content-Range, ETag"],
   ["cache-control", "public, max-age=604800, s-maxage=2592000"], ["vary", "Origin"]];
-const IMAGE: HeaderSet = [["access-control-allow-origin", "*"], ["cache-control", "public, max-age=604800, s-maxage=2592000"],
+const POINT_CACHE = "public, max-age=300, s-maxage=300";
+const POINT_PREFLIGHT: HeaderSet = [["access-control-allow-headers", "Range"], ["access-control-allow-methods", "GET, HEAD, OPTIONS"],
+  ["access-control-allow-origin", "*"], ["access-control-expose-headers", "Accept-Ranges, Content-Length, Content-Range, ETag"],
+  ["cache-control", POINT_CACHE], ["vary", "Origin"]];
+const IMAGE: HeaderSet = [["access-control-allow-origin", "*"], ["cache-control", POINT_CACHE],
   ["content-security-policy", "sandbox"], ["content-type", "image/jpeg"], ["x-content-type-options", "nosniff"]];
 const JSON_ONLY: HeaderSet = [["content-type", "application/json"]];
 /** The methods `usersContract` (`packages/contract/src/users-contract.ts`) declares under `/v1/users/`
@@ -83,12 +86,12 @@ const ANSWERED: readonly Answered[] = [
   ["a docs asset, to the web app's origin", "GET", "/img/docs/archive/a.png", ALLOWED, 200, DOCS_GET],
   ["a docs asset, to another origin", "GET", "/img/docs/archive/a.png", DISALLOWED, 200, DOCS_GET],
   ["a docs preflight asking for Range", "OPTIONS", "/img/docs/archive/a.png", { ...ALLOWED, ...ASK_RANGE }, 204, DOCS_PREFLIGHT],
-  ["an Anitabi image, to the web app's origin", "GET", "/img/a.jpg?plan=h160", ALLOWED, 200, IMAGE],
-  ["an Anitabi image, to another origin", "GET", "/img/a.jpg?plan=h160", DISALLOWED, 200, IMAGE],
-  ["an Anitabi image, to no origin", "GET", "/img/a.jpg?plan=h160", {}, 200, IMAGE],
-  ["an Anitabi image preflight, answered as a docs asset's", "OPTIONS", "/img/a.jpg?plan=h160", { ...ALLOWED, ...ASK_RANGE }, 204,
-    DOCS_PREFLIGHT],
-  ["an Anitabi refusal", "GET", "/img/a.jpg", ALLOWED, 400, JSON_ONLY],
+  ["an Anitabi image, to the web app's origin", "GET", "/img/points/a?plan=h160", ALLOWED, 200, IMAGE],
+  ["an Anitabi image, to another origin", "GET", "/img/points/a?plan=h160", DISALLOWED, 200, IMAGE],
+  ["an Anitabi image, to no origin", "GET", "/img/points/a?plan=h160", {}, 200, IMAGE],
+  ["a point image preflight", "OPTIONS", "/img/points/a?plan=h160", { ...ALLOWED, ...ASK_RANGE }, 204,
+    POINT_PREFLIGHT],
+  ["an Anitabi refusal", "GET", "/img/points/a", ALLOWED, 400, JSON_ONLY],
   ["a preflight to the turn", "OPTIONS", "/v1/chat", { ...ALLOWED, ...ASK_MORE }, 404, JSON_ONLY],
   ["a preflight to the turn from another origin", "OPTIONS", "/v1/chat", { ...DISALLOWED, ...ASK_MORE }, 404, JSON_ONLY],
   ["a verified turn", "POST", "/v1/chat", { ...ALLOWED, ...HUMAN }, 200, JSON_ONLY],

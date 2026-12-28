@@ -115,11 +115,10 @@ void test("a bucket read that fails is a retryable 503, not an origin fallback",
   assert.deepEqual(await response.json(), { error: { code: "image_storage_unavailable" } });
 });
 
-void test("a path outside the reserved namespace still proxies to the image origin", async (t) => {
+void test("an arbitrary image path outside docs never reaches the origin", async (t) => {
   const requested: string[] = [];
   const response = await withCacheDouble(noHitCache(() => Promise.resolve()), () =>
     withRecordingOrigin(t, requested, () => edgeAppRequest("/img/image/1234/point-1.jpg?plan=h160", {})));
-  assert.equal(response.status, 200);
-  assert.equal(await response.text(), "jpeg-bytes");
-  assert.deepEqual(requested, ["https://image.anitabi.cn/image/1234/point-1.jpg?plan=h160"]);
+  assert.equal(response.status, 400);
+  assert.deepEqual(requested, []);
 });
