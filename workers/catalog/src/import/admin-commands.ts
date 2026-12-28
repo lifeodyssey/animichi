@@ -13,7 +13,8 @@
 import type { CatalogPrisma } from "../db/prisma";
 import { catalogDailyRun } from "../ingest/catalog-daily-run";
 import { buildDailyInventory, type SeasonalResolver } from "../ingest/daily-discovery";
-import { dailyPolicy } from "../operational-config";
+import { dailyPolicy, utcDateOf } from "../operational-config";
+import { distinctReservation } from "../ingest/daily-distinct";
 import type { DailyRunInputs } from "../ingest/catalog-daily-run";
 import type { RunPolicy } from "../ingest/daily-run";
 import { publishAfterRun, type DailyPublishPorts } from "../publish/daily-snapshot";
@@ -73,7 +74,7 @@ export async function fullIngest(
   seasonalResolver: SeasonalResolver = bangumiSeasonResolver(),
   upstream: UpstreamAccess,
 ): Promise<DailyRunOutcome> {
-  const outcome = controlledDailyRun(query, epochMs, seasonalResolver, upstream);
+  const outcome = controlledDailyRun(query, epochMs, seasonalResolver, countedUpstream(query, epochMs, upstream));
   const ports: DailyPublishPorts = {
     runDailyIngest: () => outcome,
     publishRun: (s, sourceRunId, createdAt) =>
@@ -116,7 +117,17 @@ export async function runCanaryCommand(
     knownIds: new Set(tiered.map((work) => work.bangumiId)),
     tiered,
   };
-  return catalogDailyRun(query, epochMs, inputs, canaryPolicy(), upstream, canaryRunKey(epochMs));
+  return catalogDailyRun(query, epochMs, inputs, canaryPolicy(), countedUpstream(query, epochMs, upstream), canaryRunKey(epochMs));
+}
+
+/**
+ * The upstream access of an operator-driven daily pipeline: the distinct-work
+ * reservation at floor 0, keyed to the run's own UTC day. These ARE the daily
+ * pipeline — the reserve protects them, so they are counted on the ledger but
+ * never starved out of it.
+ */
+function countedUpstream(query: CatalogPrisma, epochMs: number, upstream: UpstreamAccess): UpstreamAccess {
+  return { ...upstream, reserveWork: distinctReservation(query, utcDateOf(epochMs), 0) };
 }
 
 /**

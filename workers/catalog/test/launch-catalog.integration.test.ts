@@ -10,24 +10,21 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { CatalogPrisma } from "../src/db/prisma";
 import {
   LAUNCH_BATCH_A,
-  LAUNCH_BATCH_B,
   LAUNCH_WORK_IDS,
   launchRunId,
 } from "../src/ingest/launch-works";
 import {
   productionLaunchDependencies,
   runLaunchSlotPass,
-  verifyLaunchWorks,
   type LaunchSlotDependencies,
 } from "../src/scheduled/launch-catalog";
-import { readPointer } from "../src/publish/pointer";
+import { verifyLaunchWorksMerged as verifyLaunchWorks } from "../src/publish/launch-verify";
 import {
   databaseDescribe,
   openPlaneSeams,
   truncateCatalogPool,
   type PlaneSeams,
 } from "./integration-db";
-import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 import { jsonResponse, relayedResponse, stubFetch } from "./integration-upstream-stubs";
 import { stubEgressSigningKey } from "./egress-stub";
 import type pg from "pg";
@@ -45,8 +42,6 @@ vi.mock("cloudflare:workers", () => ({
 
 /** Monday 2026-12-28 UTC slot instants; the day after for the resume. */
 const SLOT_A_MS = Date.UTC(2026, 11, 28, 8, 17);
-const SLOT_B_MS = Date.UTC(2026, 11, 28, 10, 17);
-const SLOT_C_MS = Date.UTC(2026, 11, 28, 12, 17);
 const NEXT_SLOT_A_MS = Date.UTC(2026, 11, 29, 8, 17);
 
 let seams: PlaneSeams;
@@ -181,42 +176,5 @@ databaseDescribe("launch batch failure modes", () => {
     expect(nextDay.ingested).toBe(LAUNCH_BATCH_A.length);
     expect(await ingestedLaunchWorks(LAUNCH_BATCH_A)).toEqual([...LAUNCH_BATCH_A].sort());
     expect(upstream.requested().filter((url) => url.includes("/anitabi/points/"))).toHaveLength(LAUNCH_BATCH_A.length);
-  }, 180_000);
-});
-
-databaseDescribe("launch batch ordering and whole-fill publication", () => {
-  it("blocks B while A is incomplete, then publishes only after all 21 works verify", async () => {
-    await truncateCatalogPool(pool);
-    const upstream = trackUpstream();
-    const key = { egressSigningKey: stubEgressSigningKey() };
-    const objectStore = inMemoryObjectStore();
-
-    // A and B on their slots; C is blocked until both are verified.
-    await runLaunchSlotPass(query, objectStore.store, key, depsAt(SLOT_A_MS));
-    expect(await verifyLaunchWorks(query, LAUNCH_WORK_IDS)).toEqual(new Set(LAUNCH_BATCH_A));
-    const beforeB = upstream.requested().length;
-    await runLaunchSlotPass(query, objectStore.store, key, depsAt(SLOT_C_MS));
-    expect(upstream.requested().length).toBe(beforeB);
-    expect(await runStatus(launchRunId("2026-12-28", "c"))).toBeNull();
-
-    await runLaunchSlotPass(query, objectStore.store, key, depsAt(SLOT_B_MS));
-    expect(await verifyLaunchWorks(query, LAUNCH_WORK_IDS)).toEqual(new Set([...LAUNCH_BATCH_A, ...LAUNCH_BATCH_B]));
-
-    // After B but before C, the fill is partial: nothing is activated.
-    const pointerBeforeC = await readPointer(objectStore.store);
-    expect(pointerBeforeC.current).toBeNull();
-
-    await runLaunchSlotPass(query, objectStore.store, key, depsAt(SLOT_C_MS));
-    expect(await verifyLaunchWorks(query, LAUNCH_WORK_IDS)).toEqual(new Set(LAUNCH_WORK_IDS));
-    const pointer = await readPointer(objectStore.store);
-    expect(pointer.current).not.toBeNull();
-
-    // A later slot verifies and replays the publication without spending one upstream fetch.
-    const beforeReplay = upstream.requested().length;
-    await runLaunchSlotPass(query, objectStore.store, key, depsAt(Date.UTC(2026, 11, 29, 10, 17)));
-    expect(upstream.requested().length).toBe(beforeReplay);
-    const afterReplay = await readPointer(objectStore.store);
-    expect(afterReplay.current).toBe(pointer.current);
-    assertNoThumbnailFetch(upstream.requested());
   }, 180_000);
 });

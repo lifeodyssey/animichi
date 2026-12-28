@@ -27,7 +27,7 @@ import { SEED_BANGUMI, SEED_BANGUMI_IDS } from "../ingest/seed-works";
 import { selectTtlAdmission, type DistinctLedgerState } from "../ingest/daily-distinct";
 import type { SourceConfig, UpstreamAccess } from "../ingest/sources";
 import type { DailyRunOutcome } from "../publish/daily-snapshot";
-import { dailyPolicy, hourlyIngestBudget } from "../operational-config";
+import { dailyPolicy, hourlyIngestBudget, utcDateOf } from "../operational-config";
 import type { CatalogPrisma } from "../db/prisma";
 import type { CronJobResult } from "./ingest-schedule";
 
@@ -48,12 +48,14 @@ export interface SeedJobDependencies extends WorkIngestDependencies {
 export interface TtlJobDependencies extends WorkIngestDependencies {
   listStaleBangumiIds: (query: CatalogPrisma, cap: number) => Promise<readonly string[]>;
   /**
-   * The distinct-work UTC ledger read (`../ingest/daily-distinct`): present
-   * in production wiring, where it coordinates the refresh against the 06:00
-   * daily run's share of the egress service's 35-distinct-works ceiling.
-   * Absent in tests that exercise the job's batch shape alone.
+   * The distinct-work UTC ledger read (`../ingest/daily-distinct`) for one
+   * day key: present in production wiring, where it coordinates the refresh
+   * against the 06:00 daily run's share of the egress service's 35-distinct-works
+   * ceiling — both as this admission read and as the atomic reservation the
+   * dispatcher binds onto the pass's upstream access. Absent in tests that
+   * exercise the job's batch shape alone.
    */
-  distinctLedger?: (query: CatalogPrisma) => Promise<DistinctLedgerState>;
+  distinctLedger?: (query: CatalogPrisma, dayKey: string) => Promise<DistinctLedgerState>;
 }
 
 /** The pending drain loads eligible jobs and runs their ingest. */
@@ -97,11 +99,12 @@ export async function runTtlJob(
   dependencies: TtlJobDependencies,
   budget = new Budget(hourlyIngestBudget()),
   upstream: UpstreamAccess = {},
+  dayKey = utcDateOf(Date.now()),
 ): Promise<CronJobResult> {
   const stale = await dependencies.listStaleBangumiIds(query, TTL_BATCH_CAP);
   const admitted = dependencies.distinctLedger === undefined
     ? stale
-    : selectTtlAdmission(stale, await dependencies.distinctLedger(query));
+    : selectTtlAdmission(stale, await dependencies.distinctLedger(query, dayKey));
   return ingestBatch({ query, dependencies, bangumiIds: admitted.slice(0, TTL_BATCH_CAP), budget, upstream });
 }
 

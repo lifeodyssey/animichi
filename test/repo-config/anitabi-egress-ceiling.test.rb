@@ -57,8 +57,8 @@ class AnitabiEgressCeilingTest < Minitest::Test
     assert_operator audit.launch_work_ids.length, :<=, policy.fetch("worksPerUtcDay"),
                     "the 21-work launch fill must fit the service's #{policy.fetch('worksPerUtcDay')}-distinct-works UTC ledger"
     audit.launch_batches.each_value do |works|
-      assert_operator works.length, :<=, policy.fetch("dataPerHour"),
-                      "one launch batch must fit the #{policy.fetch('dataPerHour')}-request hourly data pool"
+      assert_operator works.length * audit.requests_per_work, :<=, policy.fetch("dataPerHour"),
+                      "one launch batch in egress requests must fit the #{policy.fetch('dataPerHour')}-request hourly data pool"
     end
   end
 

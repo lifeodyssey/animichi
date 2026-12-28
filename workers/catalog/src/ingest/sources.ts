@@ -23,6 +23,9 @@
 
 import type { RetryOptions } from "./retry";
 import { requireEgressSigningKey, signedEgressFetch, type AnitabiOperation } from "./anitabi-egress";
+import type { ReserveDistinctWork } from "./daily-distinct";
+
+export type { ReserveDistinctWork };
 import { fetchJson, postJson } from "./upstream-call";
 import type { UpstreamRequest } from "./upstream-requests";
 
@@ -49,8 +52,17 @@ export interface SourceConfig {
   signal?: AbortSignal;
 }
 
-/** What a caller hands every upstream call it makes: the egress signing key and its own cancellation. */
-export type UpstreamAccess = Pick<SourceConfig, "egressSigningKey" | "signal">;
+/**
+ * What a caller hands every upstream call it makes: the egress signing key,
+ * its own cancellation, and the optional retry policy + distinct-work
+ * reservation the pass carries. The reservation closure (`./daily-distinct`)
+ * is present on the production cron composition, where a work's spend must be
+ * counted before the egress is ever called; it is absent in tests, which
+ * exercise the pipeline without a ledger.
+ */
+export type UpstreamAccess = Pick<SourceConfig, "egressSigningKey" | "signal" | "retry"> & {
+  readonly reserveWork?: ReserveDistinctWork;
+};
 
 /** Search-specific Bangumi knobs; `limit` is sent as a query parameter. */
 export interface BangumiSearchConfig extends SourceConfig {

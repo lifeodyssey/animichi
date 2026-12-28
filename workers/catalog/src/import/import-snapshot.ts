@@ -200,9 +200,32 @@ function checkProvenance(
   return { valid: true };
 }
 
-/** A valid source run id is produced only by a complete production run (#1006/#1012). */
-function isSourceRunId(value: string): boolean {
+/**
+ * A valid source run id is produced only by a complete production run
+ * (#1006/#1012), and during the launch first-fill by the fill's FINAL batch
+ * run — the `launch-YYYY-MM-DD-c` row the whole-fill publication keys itself
+ * to (`../scheduled/launch-catalog`, `docs/ops/anitabi-egress.md` §"Production's first catalog seed"). Intermediate batches `-a` and `-b` never publish, so
+ * their ids can never validly name a snapshot's source run; a malformed date
+ * or any other shape is rejected exactly as before.
+ */
+export function isSourceRunId(value: string): boolean {
+  return isDailyRunId(value) || isLaunchFinalRunId(value);
+}
+
+/** The resumable daily run's key shape. */
+function isDailyRunId(value: string): boolean {
   return /^daily-\d{4}-\d{2}-\d{2}$/.test(value);
+}
+
+/** The launch fill's final-batch key shape, with a real calendar date. */
+function isLaunchFinalRunId(value: string): boolean {
+  const match = /^launch-(\d{4})-(\d{2})-(\d{2})-c$/.exec(value);
+  if (match === null) return false;
+  const [, year, month, day] = match;
+  const date = new Date(Date.UTC(Number(year), Number(month) - 1, Number(day)));
+  return date.getUTCFullYear() === Number(year)
+    && date.getUTCMonth() === Number(month) - 1
+    && date.getUTCDate() === Number(day);
 }
 
 /** Serialize parsed rows back to the exact JSON bytes needed for hash verification. */

@@ -37,7 +37,17 @@ type FetchResult =
 /** The narrowed ok sub-variant used after the failure guard. */
 type OkFetch = Extract<FetchResult, { ok: true }>;
 
-/** Ingest a work within a run; consumes budget and returns a source outcome. */
+/**
+ * Ingest a work within a run; consumes budget and returns a source outcome.
+ *
+ * When the pass carries the distinct-work reservation (`upstream.reserveWork`
+ * — the production cron composition's atomic UTC ledger, `./daily-distinct`),
+ * the spend is counted BEFORE the first fetch: an admitted-but-empty answer,
+ * a failed fetch and an aborted attempt all cost the ledger exactly what the
+ * egress charges. A denied reservation reads exactly like a spent budget —
+ * `exhausted`, so the run stops cleanly and stays resumable — because the
+ * next work could not be admitted either.
+ */
 export async function ingestRunWork(
   query: CatalogPrisma,
   bangumiId: string,
@@ -46,6 +56,9 @@ export async function ingestRunWork(
   upstream: UpstreamAccess = {},
 ): Promise<RunWorkOutcome> {
   if (passOver(upstream) || !canSpendWork(budget)) return { outcome: "exhausted" };
+  if (upstream.reserveWork !== undefined && (await upstream.reserveWork(bangumiId)) === "denied") {
+    return { outcome: "exhausted" };
+  }
   spendWork(budget, 2);
   const fetched = await fetchSources(bangumiId, upstream);
   if (!fetched.ok) return fetchFailure(fetched, upstream);
@@ -67,7 +80,7 @@ function fetchFailure(fetched: Extract<FetchResult, { ok: false }>, upstream: Up
 
 /** Fetch both sources; a failure names the source that threw. */
 async function fetchSources(bangumiId: string, upstream: UpstreamAccess): Promise<FetchResult> {
-  const subject = await fetchBangumiSubject(bangumiId, { signal: upstream.signal }).then(
+  const subject = await fetchBangumiSubject(bangumiId, { signal: upstream.signal, retry: upstream.retry }).then(
     (value) => ({ ok: true as const, subject: value }),
     (reason: unknown) => failedResult("bangumi", reason, ["bangumi"]),
   );

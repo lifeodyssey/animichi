@@ -58,11 +58,6 @@ export function launchRunId(dateUtc: string, slot: LaunchSlot): string {
   return "launch-" + dateUtc + "-" + slot;
 }
 
-/** The UTC date part of an epoch, in the same form `dailyRunKey` stamps. */
-export function utcDateOf(epochMs: number): string {
-  return new Date(epochMs).toISOString().slice(0, 10);
-}
-
 /** The batch whose UTC slot the epoch falls into: `:17` of the batch's hour, or null outside every slot. */
 export function launchSlotAt(epochMs: number): LaunchBatch | null {
   const date = new Date(epochMs);

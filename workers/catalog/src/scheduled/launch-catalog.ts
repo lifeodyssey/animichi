@@ -1,7 +1,6 @@
 /**
  * The launch first-fill release mode and its resumable batch executor
- * (owner decision 2026-12-28, `docs/ops/anitabi-egress.md` §"Production's
- * first catalog seed").
+ * (owner decision 2026-12-28, `docs/ops/anitabi-egress.md` §"Production's first catalog seed").
  *
  * THE RELEASE MODE SWITCH IS THIS FILE. `LAUNCH_RELEASE_MODE` is the single
  * source of truth every production ingest door reads — the cron dispatcher
@@ -14,49 +13,71 @@
  *
  * In `"launch-first-fill"` mode, production's hourly `:17` cron does not drain
  * pending work or refresh stale rows. At the three launch slots it runs at
- * most ONE batch — A at 08:17, B at 10:17, C at 12:17 UTC (`../ingest/launch-works`)
- * — and every other `:17` firing is a no-op. The batch reuses the daily run's
- * durable machinery (`runDailyIngestWith` over `catalogPorts`): the run id is
- * stable for its date and slot, so a duplicate cron delivery converges on one
- * row, and the singleflight claim is the deduplication. A row that exists at
- * all for today's slot means the slot already fired — partial and failed runs
- * do not re-hammer the same UTC day. The next UTC day's matching slot mints a
- * fresh run id, verifies which of the batch's works are still missing
- * (committed catalog rows + provenance, not the old run's ledger) and fills
- * only those.
+ * most ONE batch — A at 08:17, B at 10:17, C at 12:17 UTC, resolved from the
+ * cron event's own `scheduledTime`, never the execution wall clock
+ * (`../ingest/launch-works`) — and every other `:17` firing is a no-op the
+ * dispatcher short-circuits before opening any connection.
+ *
+ * THE EXACTLY-ONCE DISCIPLINE. A slot batch is claimed strictly by atomic
+ * first insert (`../ingest/run-store` `claimRunRowExclusive`): the first
+ * delivery inserts the day's row and owns it, and EVERY later delivery —
+ * duplicate cron, manual replay, retry after a mid-fill crash — loses the
+ * insert because the row exists, in ANY status. A row that exists at all for
+ * today's slot means the slot already fired: partial and failed runs do not
+ * re-hammer the same UTC day, and a crashed batch's `running` row is never
+ * reclaimed in place — its verified works survive in the catalog, and the
+ * next UTC day's matching slot mints a fresh run id, verifies which of the
+ * batch's works are still missing (committed catalog rows + provenance, not
+ * the old run's ledger) and fills only those. This is deliberately NOT the
+ * daily run's UPDATE takeover: `daily-*` rows are resumable on the same day,
+ * launch slots are not.
+ *
+ * THE SINGLE-ATTEMPT DISCIPLINE. The batch runs its upstreams with a
+ * zero-retry policy — one attempt per request, for the Bangumi subject and
+ * the egress points alike. The egress service relays `Retry-After: 0` on an
+ * upstream 429 as the retry poisoning alarm, and a launch batch that retried
+ * would hammer exactly what the relay is protecting against; a failed work
+ * simply waits for the next UTC day's slot, so nothing is lost by backing
+ * off. Normal-mode retries are untouched: the policy lives only in this
+ * module's run composition.
  *
  * Publication is the final state of the same pass: only when every one of the
  * 21 manifest works verifies does the pass publish, keyed to the FINAL batch
  * (C) run's own id and start time so a retry replays rather than re-publishes.
- * The validation the publish passes refuses any candidate in which a launch
- * work carries no publishable point, any of the six object kinds is missing,
- * or a point/provenance row references a work the export does not carry.
- * Once all 21 works verify, later slots attempt nothing upstream: they only
- * verify and retry the publication, which costs the egress nothing.
+ * Verification is unified with what the publish pipeline will export
+ * (`../publish/launch-verify`): the cross-work duplicate merge that can erase
+ * a work's points at publish time decides survival here too, so a work can
+ * never verify against rows the candidate would not carry. The validation
+ * (`../publish/launch-validation`) refuses any candidate in which a launch
+ * work carries no point, any of the six object kinds is missing or empty, a
+ * work lacks its work-scope provenance, or any row references a work or
+ * point the export does not carry — the export path itself prunes references
+ * to gated-away points (`../publish/export-prune`), so a legitimate gate
+ * casualty can never deadlock the publication. Once all 21 works verify,
+ * later slots attempt nothing upstream: they only verify and retry the
+ * publication, which costs the egress nothing.
  */
 import type { CatalogPrisma } from "../db/prisma";
-import { catalogPorts } from "../ingest/catalog-daily-run";
-import { runDailyIngestWith, type RunPolicy, type RunPorts } from "../ingest/daily-run";
 import type { UpstreamAccess } from "../ingest/sources";
-import type { TieredWork } from "../ingest/tiers";
+import { utcDateOf, type RuntimeEnvironment } from "../operational-config";
 import {
-  LAUNCH_BATCH_DEADLINE_MS,
   LAUNCH_WORK_IDS,
   launchRunId,
   launchSlotAt,
   priorBatchesOf,
-  utcDateOf,
   type LaunchBatch,
 } from "../ingest/launch-works";
-import { readRunRow } from "../ingest/run-store";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
-import type { ExportKind } from "../publish/candidate-export";
-import { isPublishableSpotCoordinates } from "../publish/spot-coordinates";
 import type { ObjectStore } from "../publish/object-store";
-import { publishSnapshot, validateExport, type PublishResult, type ValidationVerdict } from "../publish/snapshot";
+import { publishSnapshot, type PublishResult } from "../publish/snapshot";
+import { launchValidation } from "../publish/launch-validation";
+import { verifyLaunchWorksMerged } from "../publish/launch-verify";
 import { gcSnapshots } from "../publish/snapshot-gc";
 import { SNAPSHOT_KEEP } from "./cron-jobs";
-import type { RuntimeEnvironment } from "../operational-config";
+
+export { launchValidation } from "../publish/launch-validation";
+import { runLaunchBatch } from "./launch-batch";
+export { launchBatchSignal, readLaunchSlotStatus, runLaunchBatch } from "./launch-batch";
 
 /** The release modes the catalog's production ingest surface can be in. */
 export type CatalogReleaseMode = "normal" | "launch-first-fill";
@@ -82,24 +103,25 @@ export interface LaunchSlotResult {
   readonly failed: number;
 }
 
-/** The launch batch run's policy: only its own works, one pass of the batch, bounded like a cron pass. */
-const LAUNCH_RUN_POLICY: RunPolicy = {
-  staleRunningMs: 6 * 60 * 60 * 1000,
-  tierIntervals: { high: 24 * 60 * 60 * 1000, medium: 7 * 24 * 60 * 60 * 1000, low: 30 * 24 * 60 * 60 * 1000 },
-  newWorkCap: 0,
-  keepHistory: 2,
-  budget: { workLimit: 7, requestLimit: 14 },
-};
+/**
+ * The clock a launch pass resolves its slot and run keys from. `eventMs` is
+ * the cron event's own scheduled time — the slot is resolved from it, so a
+ * delayed or retried delivery still binds to the slot Cloudflare fired it
+ * for; `execMs` is the execution time, the fallback for paths (tests, manual
+ * invocations) that carry no event time.
+ */
+export interface LaunchClock {
+  readonly eventMs: number;
+  readonly execMs: number;
+}
 
 /** The injectable seams one launch slot pass uses; production binds the durable defaults below. */
 export interface LaunchSlotDependencies {
-  /** Verify which launch works already carry committed points + provenance. */
+  /** Verify which launch works already carry committed points + provenance, unified with the publish merge. */
   readonly verifyWorks: (query: CatalogPrisma, bangumiIds: readonly string[]) => Promise<ReadonlySet<string>>;
-  /** Read a launch slot's durable run row status, or null when the slot never fired. */
-  readonly readSlotStatus: (query: CatalogPrisma, runId: string) => Promise<string | null>;
   /** The final batch's most recent run identity (id + persisted start), or null while C never ran. */
   readonly readFinalRun: (query: CatalogPrisma) => Promise<{ runId: string; startedAt: string } | null>;
-  /** Ingest one batch's missing works through the durable run machinery. */
+  /** Ingest one batch's missing works through the durable run machinery, atomically claimed once per day. */
   readonly runBatch: (query: CatalogPrisma, runId: string, missing: readonly string[], upstream: UpstreamAccess) => Promise<LaunchSlotResult>;
   /** Publish the launch snapshot through the launch validator. */
   readonly publish: (query: CatalogPrisma, store: ObjectStore, sourceRunId: string, createdAt: string) => Promise<PublishResult>;
@@ -112,8 +134,7 @@ export interface LaunchSlotDependencies {
 /** The production seams: the durable queries and runners this module implements. */
 export function productionLaunchDependencies(): LaunchSlotDependencies {
   return {
-    verifyWorks: verifyLaunchWorks,
-    readSlotStatus: readLaunchSlotStatus,
+    verifyWorks: verifyLaunchWorksMerged,
     readFinalRun: readLatestLaunchRun,
     runBatch: runLaunchBatch,
     publish: publishLaunchSnapshot,
@@ -123,19 +144,25 @@ export function productionLaunchDependencies(): LaunchSlotDependencies {
 }
 
 /**
- * One `:17` pass in launch mode. Silent no-op outside the three slots. Inside
- * a slot: verify first — a complete fill never re-ingests — then run today's
- * batch once for the works still missing, then publish when the fill is whole.
+ * One `:17` pass in launch mode. Silent no-op outside the three slots —
+ * resolved from the event's scheduled time first, so a delayed redelivery of
+ * the slot's firing still runs the slot, and a duplicate delivery of the same
+ * firing converges on the atomic claim rather than the wall clock. Inside a
+ * slot: verify first — a complete fill never re-ingests — then run today's
+ * batch once for the works still missing, then publish when the fill is
+ * whole.
  */
 export async function runLaunchSlotPass(
   query: CatalogPrisma,
   store: ObjectStore | null,
   upstream: UpstreamAccess,
   deps: LaunchSlotDependencies,
+  clock?: LaunchClock,
 ): Promise<LaunchSlotResult> {
-  const epochMs = deps.nowMs();
-  const batch = launchSlotAt(epochMs);
+  const resolved = clock ?? { eventMs: deps.nowMs(), execMs: deps.nowMs() };
+  const batch = launchSlotForClock(resolved);
   if (batch === null) return noWork();
+  const epochMs = resolved.eventMs;
   const verified = await deps.verifyWorks(query, LAUNCH_WORK_IDS);
   let result = noWork();
   if (verified.size < LAUNCH_WORK_IDS.length && priorsComplete(batch, verified)) {
@@ -144,6 +171,18 @@ export async function runLaunchSlotPass(
   const after = await deps.verifyWorks(query, LAUNCH_WORK_IDS);
   if (after.size === LAUNCH_WORK_IDS.length) await publishWhenWhole(query, store, deps);
   return result;
+}
+
+/**
+ * The batch this pass binds to, resolved from the event's own scheduled time
+ * ONLY: a firing delayed past its minute still runs the slot Cloudflare fired
+ * it for (the lateness tolerance is the delivery's, not ours — matching the
+ * wall clock would misplace a late delivery into no slot at all), and a
+ * duplicate delivery of the same firing resolves to the same slot, where the
+ * atomic claim converges it.
+ */
+export function launchSlotForClock(clock: LaunchClock): LaunchBatch | null {
+  return launchSlotAt(clock.eventMs);
 }
 
 /** A slot pass that changed nothing reports zeroes; a batch that ran reports its own counts. */
@@ -157,10 +196,11 @@ function priorsComplete(batch: LaunchBatch, verified: ReadonlySet<string>): bool
 }
 
 /**
- * Run today's batch for its missing works — once. Any existing row for this
- * date+slot means the slot already fired: a duplicate delivery converges on
- * the claim, and a partial or failed run waits for tomorrow's slot rather
- * than re-hammering the day.
+ * Run today's batch for its missing works — once. The exactly-once claim is
+ * the atomic first insert inside `runBatch`: no pre-read participates, so two
+ * deliveries that both read nothing cannot both proceed — the second insert
+ * hits the existing row and the delivery reports a slot already fired with
+ * ZERO upstream calls, whatever status the row carries.
  */
 async function fillBatch(
   query: CatalogPrisma,
@@ -173,11 +213,6 @@ async function fillBatch(
   const missing = batch.bangumiIds.filter((id) => !verified.has(id));
   if (missing.length === 0) return noWork();
   const runId = launchRunId(utcDateOf(epochMs), batch.slot);
-  const existing = await deps.readSlotStatus(query, runId);
-  if (existing !== null) {
-    console.log(`[launch] slot ${batch.slot} already ran today as ${runId} (${existing}); missing works wait for the next UTC day`);
-    return noWork();
-  }
   const result = await deps.runBatch(query, runId, missing, upstream);
   console.log(
     `[launch] batch ${batch.slot} run ${runId}: attempted=${String(result.attempted)} ingested=${String(result.ingested)} failed=${String(result.failed)}`,
@@ -210,67 +245,6 @@ async function publishWhenWhole(
 }
 
 /**
- * The works carrying committed publishable points: one grouped read over the
- * points table, valid coordinates only — the same specification the publish
- * quality gate applies (`../publish/spot-coordinates`), so a work that
- * verifies here cannot come back empty from the gate later.
- */
-export async function verifyLaunchWorks(
-  query: CatalogPrisma,
-  bangumiIds: readonly string[],
-): Promise<ReadonlySet<string>> {
-  if (bangumiIds.length === 0) return new Set();
-  const pointRows = await query.executor.query(pointCoordinatesPlan(query, bangumiIds));
-  const provenanceRows = await query.executor.query(provenancePlan(query, bangumiIds));
-  const withProvenance = new Set(provenanceRows.map((row) => row.work_id).filter((id): id is string => id !== null));
-  const withPoints = worksWithValidPoints(pointRows);
-  return new Set([...withPoints].filter((id) => withProvenance.has(id)));
-}
-
-/** The works owning at least one point whose coordinates are publishable. */
-function worksWithValidPoints(rows: readonly PointCoordinateRow[]): ReadonlySet<string> {
-  const owners = new Set<string>();
-  for (const row of rows) {
-    if (row.bangumi_id !== null && isPublishableSpotCoordinates({ latitude: row.latitude, longitude: row.longitude })) {
-      owners.add(row.bangumi_id);
-    }
-  }
-  return owners;
-}
-
-/** One point row's owner and generated coordinates, the verification's read shape. */
-interface PointCoordinateRow {
-  readonly bangumi_id: string | null;
-  readonly latitude: number;
-  readonly longitude: number;
-}
-
-/** The launch works' point coordinates; validity is applied per row in the caller, against the gate's own specification. */
-function pointCoordinatesPlan(query: CatalogPrisma, bangumiIds: readonly string[]): SqlOrmPlan<PointCoordinateRow> {
-  return query.builder.public.points
-    .select((fields) => ({ bangumi_id: fields.bangumi_id, latitude: fields.latitude, longitude: fields.longitude }))
-    .where((fields, match) => match.in(fields.bangumi_id, [...bangumiIds]))
-    .build();
-}
-
-/** The launch works carrying a work-scoped provenance row (raw, history and enrich evidence committed). */
-function provenancePlan(query: CatalogPrisma, bangumiIds: readonly string[]): SqlOrmPlan<{ work_id: string | null }> {
-  return query.builder.public.catalog_provenance
-    .select("work_id")
-    .where((fields, match) => match.and(
-      match.eq(fields.scope, "work"),
-      match.in(fields.work_id, [...bangumiIds]),
-    ))
-    .build();
-}
-
-/** A launch slot's durable run status, or null when its row does not exist. */
-export async function readLaunchSlotStatus(query: CatalogPrisma, runId: string): Promise<string | null> {
-  const snapshot = await readRunRow(query, runId);
-  return snapshot === null ? null : snapshot.status;
-}
-
-/**
  * The final batch's most recent durable run: batch C rows carry the `-c`
  * suffix, and the latest by start time is the publication's stable key.
  * `started_at` reads back through the timestamptz codec's ISO form, which is
@@ -298,66 +272,6 @@ function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string;
     .build();
 }
 
-/**
- * Ingest one batch's missing works through the durable daily-run machinery.
- *
- * The batch is SERIAL per work, bounded by the batch deadline the pass hands
- * in, and it stops cleanly on the first failure: a source refusal, an empty
- * or unverifiable answer, an ownership conflict or the deadline means the
- * fill waits for the next day rather than burning the batch into partial
- * rows. The run protocol's own accounting records what happened; the stop is
- * an `exhausted` outcome for every work after the failure, which the protocol
- * treats exactly like a spent budget — a stop, never a failure of the works
- * that never started.
- */
-export async function runLaunchBatch(
-  query: CatalogPrisma,
-  runId: string,
-  missing: readonly string[],
-  upstream: UpstreamAccess,
-  epochMs: number = Date.now(),
-): Promise<LaunchSlotResult> {
-  const tiered: readonly TieredWork[] = missing.map((bangumiId) => ({ bangumiId, tier: "high" as const, lastIngestedAtMs: null }));
-  const bounded: UpstreamAccess = { ...upstream, signal: launchBatchSignal(upstream.signal) };
-  const ports = stopAfterFirstFailure(catalogPorts(query, runId, LAUNCH_RUN_POLICY.keepHistory, bounded, LAUNCH_RUN_POLICY.staleRunningMs));
-  const snapshot = await runDailyIngestWith(ports, {
-    runId,
-    epochMs,
-    discovery: [],
-    knownIds: new Set<string>(),
-    tiered,
-    policy: LAUNCH_RUN_POLICY,
-  });
-  return tallyOf(snapshot);
-}
-
-/** Wrap the run ports so the first failed or empty work stops the batch. */
-function stopAfterFirstFailure(ports: RunPorts): RunPorts {
-  let stopped = false;
-  return {
-    ...ports,
-    ingestWork: async (bangumiId, tier, budget) => {
-      if (stopped) return { outcome: "exhausted" };
-      const outcome = await ports.ingestWork(bangumiId, tier, budget);
-      if (outcome.outcome !== "ingested") stopped = true;
-      return outcome;
-    },
-  };
-}
-
-/**
- * Fold a finished batch snapshot into the dispatcher's accounting shape. The
- * attempt count is the budget the batch spent — the run protocol spends its
- * work dimension once per started work, however the work ended — because a
- * fetch-level failure is not a ledger failure (it is the source's tally, not
- * the pipeline's), and counting ledger entries would undercount the batch.
- */
-function tallyOf(snapshot: { published: Record<string, number>; failures: readonly unknown[]; budgetUsed: { workUsed: number } }): LaunchSlotResult {
-  const ingested = Object.keys(snapshot.published).length;
-  const attempted = snapshot.budgetUsed.workUsed;
-  return { attempted, ingested, skipped: 0, failed: Math.max(attempted - ingested, 0) };
-}
-
 /** The launch publication: the publish pipeline under the launch validator. */
 export async function publishLaunchSnapshot(
   query: CatalogPrisma,
@@ -368,81 +282,5 @@ export async function publishLaunchSnapshot(
   return publishSnapshot({ query, store }, { sourceRunId, createdAt }, launchValidation);
 }
 
-/**
- * The launch candidate validation: the publish pipeline's own allowlist and
- * object checks, plus the fill's three guarantees —
- *
- *   1. every one of the 21 launch works carries at least one point row IN THE
- *      CANDIDATE — the export is already past the quality gate, so a work
- *      whose rows the gate rejected is empty here and the publish refuses;
- *   2. all six exported object kinds are present;
- *   3. referential integrity: no point or provenance row references a work
- *      the candidate does not export.
- */
-export async function launchValidation(
-  export_: Parameters<typeof validateExport>[0],
-): Promise<ValidationVerdict> {
-  const base = await validateExport(export_);
-  if (!base.valid) return base;
-  const kinds = new Set(export_.objects.map((object) => object.kind));
-  const missing = REQUIRED_KINDS.filter((kind) => !kinds.has(kind));
-  if (missing.length > 0) return { valid: false, reason: "candidate missing object kinds: " + missing.join(", ") };
-  return Promise.resolve(verifyLaunchCandidateRows(export_));
-}
-
-/** The six object kinds every snapshot carries. */
-const REQUIRED_KINDS: readonly ExportKind[] = ["works", "points", "aliases", "series", "provenance", "media"];
-
-/** The row-level launch guarantees over the candidate's own objects. */
-function verifyLaunchCandidateRows(
-  export_: Parameters<typeof validateExport>[0],
-): ValidationVerdict {
-  const workIds = new Set(rowsOf(export_, "works").map((row) => row.id).filter(isString));
-  const pointOwners = rowsOf(export_, "points").map((row) => row.bangumiId).filter(isString);
-  const provenanceOwners = rowsOf(export_, "provenance").map((row) => row.workId).filter(isString);
-  for (const id of LAUNCH_WORK_IDS) {
-    if (!workIds.has(id)) return { valid: false, reason: "launch work missing from candidate: " + id };
-    if (!pointOwners.includes(id)) {
-      return { valid: false, reason: "launch work carries no publishable point in candidate: " + id };
-    }
-  }
-  const strayPoint = pointOwners.find((owner) => !workIds.has(owner));
-  if (strayPoint !== undefined) return { valid: false, reason: "point references unexported work: " + strayPoint };
-  const strayProvenance = provenanceOwners.find((owner) => !workIds.has(owner));
-  if (strayProvenance !== undefined) return { valid: false, reason: "provenance references unexported work: " + strayProvenance };
-  return { valid: true };
-}
-
-/** Narrow an exported row field to a string reference (ids are strings throughout the catalog). */
-function isString(value: unknown): value is string {
-  return typeof value === "string";
-}
-
-/** Decode one object kind's rows from the candidate's bytes at this boundary. */
-function rowsOf(export_: Parameters<typeof validateExport>[0], kind: ExportKind): readonly Record<string, unknown>[] {
-  const object = export_.objects.find((entry) => entry.kind === kind);
-  if (object === undefined) return [];
-  return JSON.parse(new TextDecoder().decode(object.body)) as readonly Record<string, unknown>[];
-}
-
-/** The batch deadline signal: the pass's own deadline combined with the per-batch one. */
-export function launchBatchSignal(passSignal: AbortSignal | undefined): AbortSignal {
-  const batchDeadline = AbortSignal.timeout(LAUNCH_BATCH_DEADLINE_MS);
-  if (passSignal === undefined) return batchDeadline;
-  return anySignal([passSignal, batchDeadline]);
-}
-
-/** Abort when either input aborts; `AbortSignal.any` where the runtime has it, a manual relay otherwise. */
-function anySignal(signals: readonly AbortSignal[]): AbortSignal {
-  const anyFn = (AbortSignal as unknown as { any?: (inputs: readonly AbortSignal[]) => AbortSignal }).any;
-  if (typeof anyFn === "function") return anyFn(signals);
-  const controller = new AbortController();
-  for (const signal of signals) {
-    if (signal.aborted) {
-      controller.abort(signal.reason);
-      break;
-    }
-    signal.addEventListener("abort", () => { controller.abort(signal.reason); }, { once: true });
-  }
-  return controller.signal;
-}
+/** The launch slot arithmetic re-exported for the dispatcher's non-slot short-circuit. */
+export { launchSlotAt } from "../ingest/launch-works";

@@ -63,8 +63,10 @@ import {
   type AnitabiPoint,
   type BangumiSubject,
   type FetchLike,
+  type ReserveDistinctWork,
   UpstreamFetchError,
 } from "./sources";
+export type { ReserveDistinctWork } from "./sources";
 
 /**
  * Negative-cache TTLs: retry ordinary failures hourly, recheck empties weekly.
@@ -87,6 +89,15 @@ export interface IngestBangumiOptions {
   fetchImpl?: FetchLike;
   /** The caller's cancellation: it aborts the upstream requests in flight; the module header says what a run it stops has written. */
   signal?: AbortSignal;
+  /**
+   * The distinct-work reservation the production cron composition carries
+   * (`./daily-distinct`): the spend is counted before the first fetch, and a
+   * denial means the pass defers the work to the next UTC day — never fetched,
+   * never parked — so a TTL or drain pass cannot take a slot the resumable
+   * daily publication still needs. Absent in tests and on paths with no
+   * ceiling exposure of their own.
+   */
+  reserveWork?: ReserveDistinctWork;
 }
 
 /**
@@ -144,8 +155,18 @@ export class IngestBangumi {
     this.runtime = { source, store, publisher, ttl, alarm };
   }
 
-  /** Only the singleflight winner runs the pipeline. A loser reads the existing outcome. */
+  /**
+   * Only the singleflight winner runs the pipeline. A loser reads the
+   * existing outcome. When the caller carries the distinct-work reservation,
+   * the spend is counted BEFORE the claim: a denied admission defers the work
+   * (reported as held elsewhere — nothing for this pass to ingest) with no
+   * claim taken, no fetch sent and nothing parked.
+   */
   async ingest(bangumiId: string, opts: IngestBangumiOptions = {}): Promise<IngestResult> {
+    if (opts.reserveWork !== undefined && (await opts.reserveWork(bangumiId)) === "denied") {
+      console.warn(`[ingest] work ${bangumiId} deferred: the distinct-work UTC ledger denied admission`);
+      return { status: "in_progress" };
+    }
     const claim = await this.runtime.store.acquire(bangumiId);
     if (claim !== null) return runSafely(this.runtime, claim, opts);
     const guard = await this.runtime.store.guard(bangumiId);
