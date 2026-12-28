@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { createServer, get, type Server } from "node:http";
+import { createServer, get, type Server, type ServerResponse } from "node:http";
 import { before, after, beforeEach, describe, it } from "node:test";
 import { startEgressServer } from "../src/start-egress-server.ts";
 import type { AdmissionRequest, CeilingStore } from "../src/upstream-ceiling.ts";
@@ -21,8 +21,7 @@ function signedHeaders(path: string): Record<string, string> {
   return { "x-egress-timestamp": String(NOW), "x-egress-signature": signature };
 }
 
-function ask(port: number, path: string, signed: string | null = path): Promise<Response> {
-  const headers = signed === null ? {} : signedHeaders(signed);
+function ask(port: number, path: string, headers: Record<string, string>): Promise<Response> {
   return new Promise((resolve, reject) => {
     get({ host: "127.0.0.1", port, path, headers }, (res) => {
       const chunks: Buffer[] = [];
@@ -44,18 +43,22 @@ async function listen(server: Server): Promise<string> {
   return `http://127.0.0.1:${String(address.port)}`;
 }
 
-function loopbackService() {
+function dataResponse(res: ServerResponse): void {
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end('{"points":[{"id":"p1"}],"pointsLength":1}');
+}
+
+function thumbnailResponse(res: ServerResponse): void {
+  res.writeHead(200, { "content-type": "image/jpeg" });
+  res.end("shot");
+}
+
+function loopbackService(respond: (res: ServerResponse) => void) {
   const requests: string[] = [];
   const admissions: AdmissionRequest[] = [];
   let service: { server: Server; port: number };
   let store: CeilingStore;
-  let redirect: string | undefined;
-  const stub = createServer((req, res) => {
-    if (redirect !== undefined) res.writeHead(302, { location: redirect });
-    else if (req.url?.startsWith("/shots/")) res.writeHead(200, { "content-type": "image/jpeg" });
-    else res.writeHead(200, { "content-type": "application/json" });
-    res.end(req.url?.startsWith("/shots/") ? "shot" : '{"points":[{"id":"p1"}],"pointsLength":1}');
-  });
+  const stub = createServer((_req, res) => { respond(res); });
 
   before(async () => {
     const loopback = await listen(stub);
@@ -76,21 +79,19 @@ function loopbackService() {
   beforeEach(() => {
     requests.length = 0;
     admissions.length = 0;
-    redirect = undefined;
     store = { admit: () => Promise.resolve("admitted") };
   });
   after(() => { service.server.close(); stub.close(); });
 
   return {
     requests, admissions,
-    ask: (target: string, signed: string | null = target) => ask(service.port, target, signed),
-    redirectTo: (url: string) => { redirect = url; },
+    ask: (target: string, headers = signedHeaders(target)) => ask(service.port, target, headers),
     useStore: (replacement: CeilingStore) => { store = replacement; },
   };
 }
 
-void describe("one signed request per operation", () => {
-  const { requests, admissions, ask: request } = loopbackService();
+void describe("signed data requests", () => {
+  const { requests, admissions, ask: request } = loopbackService(dataResponse);
   for (const [path, url, id] of [
     [POINTS, "https://api.anitabi.cn/bangumi/2461/points/detail?haveImage=true", "2461"],
     [LITE, "https://api.anitabi.cn/bangumi/10380/lite", "10380"],
@@ -104,7 +105,10 @@ void describe("one signed request per operation", () => {
       assert.deepEqual(admissions.map((a) => a.charge), [{ kind: "data", bangumiId: id }]);
     });
   }
+});
 
+void describe("signed thumbnail requests", () => {
+  const { requests, admissions, ask: request } = loopbackService(thumbnailResponse);
   for (const plan of ["h160", "h360"]) {
     void it(`relays one ${plan} thumbnail`, async () => {
       const answer = await request(thumb(plan));
@@ -119,11 +123,12 @@ void describe("one signed request per operation", () => {
 });
 
 void describe("rejection before admission", () => {
-  const { requests, admissions, ask: request } = loopbackService();
+  const { requests, admissions, ask: request } = loopbackService(dataResponse);
   void it("refuses missing signatures and changes to either signed segment before admission", async () => {
     const path = thumb("h160");
-    for (const [target, signature] of [[LITE, null], [path, null], [thumb("h360"), path], [thumb("h160", "/x"), path]] as const) {
-      const answer = await request(target, signature);
+    const signed = signedHeaders(path);
+    for (const [target, headers] of [[LITE, {}], [path, {}], [thumb("h360"), signed], [thumb("h160", "/x"), signed]] as const) {
+      const answer = await request(target, headers);
       assert.equal(answer.status, 401);
       assert.equal(answer.headers.get("x-egress-refusal"), "auth");
       assert.equal(answer.headers.get("x-egress-response"), "refused-here");
@@ -134,7 +139,7 @@ void describe("rejection before admission", () => {
   void it("never charges or relays a noncanonical target or unsafe asset", async () => {
     const path = thumb("h160");
     for (const target of [`/x/..${path}`, `/x/%2e%2e${path}`, path.replace("/h160", "\\h160"), `${path}?`, `${path}?plan=h360`, `${path}#`]) {
-      assert.equal((await request(target, path)).status, 404, target);
+      assert.equal((await request(target, signedHeaders(path))).status, 404, target);
     }
     for (const asset of ["https://image.anitabi.cn/a", "//evil/a", "/user@evil", "/a:443", "/./x", "/a/../x", "/a\\b", "/%252f", "/x?", "/x#"]) {
       assert.equal((await request(thumb("h160", asset))).status, 404, asset);
@@ -143,14 +148,18 @@ void describe("rejection before admission", () => {
   });
 });
 
-void describe("refusals after authentication", () => {
-  const { requests, admissions, ask: request, redirectTo, useStore } = loopbackService();
+void describe("upstream redirects", () => {
+  const contacted: string[] = [];
+  const second = createServer((req, res) => { contacted.push(req.url ?? ""); res.end(); });
+  let location: string;
+  before(async () => { location = await listen(second); });
+  after(() => { second.close(); });
+  const { requests, admissions, ask: request } = loopbackService((res) => {
+    res.writeHead(302, { location });
+    res.end();
+  });
   for (const path of [LITE, thumb("h160")]) {
-    void it(`charges each failed ${path} attempt without following a redirect`, async (t) => {
-      const contacted: string[] = [];
-      const second = createServer((req, res) => { contacted.push(req.url ?? ""); res.end(); });
-      t.after(() => { second.close(); });
-      redirectTo(await listen(second));
+    void it(`charges each failed ${path} attempt without following a redirect`, async () => {
       for (const attempt of [1, 2]) {
         const answer = await request(path);
         assert.equal(answer.status, 504);
@@ -162,7 +171,10 @@ void describe("refusals after authentication", () => {
       }
     });
   }
+});
 
+void describe("refusals after authentication", () => {
+  const { requests, ask: request, useStore } = loopbackService(thumbnailResponse);
   void it("marks an exhausted thumbnail as unavailable without reaching the upstream", async () => {
     useStore({ admit: () => Promise.resolve("refused") });
     const answer = await request(thumb("h160"));
