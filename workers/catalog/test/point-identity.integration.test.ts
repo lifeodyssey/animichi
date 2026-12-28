@@ -9,7 +9,7 @@ import {
 } from "./integration-db";
 import {
   catalogCounts,
-  countRows,
+  countProvenanceByEntity,
   dailyIngest,
   evidenceCounts,
   normalIngest,
@@ -53,7 +53,7 @@ databaseDescribe("point provenance follows only the publishable points written",
     ]);
     await expect(enrichWork(seams.query, "460001")).resolves.toEqual({ pointCount: 1 });
     await pool.query("DELETE FROM catalog_provenance WHERE scope = 'point' AND entity_id = $1", ["shared-point"]);
-    expect(await countRows(pool, "catalog_provenance", "entity_id", "shared-point")).toBe(0);
+    expect(await countProvenanceByEntity(pool, "shared-point")).toBe(0);
 
     const claimant = await dailyIngest(seams.query, "460002", [
       { id: "other", name: "Other spot", geo: [36, 140] },
@@ -67,7 +67,7 @@ databaseDescribe("point provenance follows only the publishable points written",
       { scope: "point", entity_id: "other", work_id: "460002" },
       { scope: "work", entity_id: "460002", work_id: "460002" },
     ]);
-    expect(await countRows(pool, "catalog_provenance", "entity_id", "shared-point")).toBe(0);
+    expect(await countProvenanceByEntity(pool, "shared-point")).toBe(0);
     expect(await evidenceCounts(pool, "460002")).toEqual({ rawBangumi: 1, rawAnitabi: 1, history: 2 });
 
     const rerun = await dailyIngest(seams.query, "460001", [
@@ -105,7 +105,7 @@ databaseDescribe("point id normalization", () => {
     await seedWork(seams.query, "460021", "Trim Owner", [{ id: " x ", name: "X spot", geo: [35, 139] }]);
     await expect(enrichWork(seams.query, "460021")).resolves.toEqual({ pointCount: 1 });
     expect(await pointSnapshot(pool, "x")).toMatchObject({ id: "x", bangumi_id: "460021" });
-    expect(await countRows(pool, "catalog_provenance", "entity_id", " x ")).toBe(0);
+    expect(await countProvenanceByEntity(pool, " x ")).toBe(0);
     expect(await provenanceOf(pool, "460021")).toMatchObject([
       { scope: "point", entity_id: "x", work_id: "460021" },
       { scope: "work", entity_id: "460021", work_id: "460021" },
@@ -122,7 +122,7 @@ databaseDescribe("point id normalization", () => {
     await seedWork(seams.query, "460023", "Foo Owner", [{ id: " foo ", name: "Foo spot", geo: [35, 139] }]);
     await expect(enrichWork(seams.query, "460023")).resolves.toEqual({ pointCount: 1 });
     expect(await pointSnapshot(pool, "foo")).toMatchObject({ id: "foo", bangumi_id: "460023" });
-    expect(await countRows(pool, "catalog_provenance", "entity_id", " foo ")).toBe(0);
+    expect(await countProvenanceByEntity(pool, " foo ")).toBe(0);
     expect(await provenanceOf(pool, "460023")).toMatchObject([
       { scope: "point", entity_id: "foo", work_id: "460023" },
       { scope: "work", entity_id: "460023", work_id: "460023" },
@@ -152,8 +152,8 @@ databaseDescribe("empty and whitespace-only point ids", () => {
     expect(second).toEqual({ outcome: "ingested" });
     expect(await pointSnapshot(pool, "valid-a")).toMatchObject({ bangumi_id: "460031" });
     expect(await pointSnapshot(pool, "valid-b")).toMatchObject({ bangumi_id: "460032" });
-    expect(await countRows(pool, "catalog_provenance", "entity_id", "")).toBe(0);
-    expect(await countRows(pool, "catalog_provenance", "entity_id", "   ")).toBe(0);
+    expect(await countProvenanceByEntity(pool, "")).toBe(0);
+    expect(await countProvenanceByEntity(pool, "   ")).toBe(0);
     expect(await provenanceOf(pool, "460031")).toMatchObject([
       { scope: "point", entity_id: "valid-a", work_id: "460031" },
       { scope: "work", entity_id: "460031", work_id: "460031" },

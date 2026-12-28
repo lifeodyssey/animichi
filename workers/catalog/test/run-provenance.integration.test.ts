@@ -7,12 +7,12 @@ import type { AnitabiPoint } from "../src/ingest/sources";
 import { stubEgressSigningKey } from "./egress-stub";
 import { databaseDescribe, planeDatabaseUrl, planePool, truncateCatalogPool } from "./integration-db";
 import { jsonResponse, relayedResponse, stubFetch } from "./integration-upstream-stubs";
-import { catalogCounts, countRows } from "./point-owner-fixtures";
+import { catalogCounts, countPointsById } from "./point-owner-fixtures";
 import { openStatementCapture, type StatementCapture } from "./statement-capture";
 
 /**
  * SUT: the daily run's provenance write (`captureProvenance` in
- * `src/ingest/provenance.ts`), reached through the per-work ingest
+ * `src/enrich/provenance.ts`), reached through the per-work ingest
  * (`ingestRunWork`) and on its own, against the committed Prisma chain's schema.
  * A round trip is a statement the runtime sent to Postgres
  * (`statement-capture.ts`), counted per call.
@@ -139,7 +139,7 @@ databaseDescribe("Provenance-only ownership", () => {
       fieldMap: { name: "anitabi", latitude: "anitabi" },
     }]);
     const before = await provenancePointRow("prov-only-point");
-    expect(await countRows(planePool(), "points", "id", "prov-only-point")).toBe(0);
+    expect(await countPointsById(planePool(), "prov-only-point")).toBe(0);
 
     const outcome = await ingest("930002", [{ id: "prov-only-point", name: "Claimant spot", lat: 35, lng: 139 }]);
 
@@ -147,7 +147,7 @@ databaseDescribe("Provenance-only ownership", () => {
     expect(pipelineReason(outcome)).toMatch(/ownership conflict/i);
     expect(pipelineReason(outcome)).toContain("prov-only-point");
     expect(await provenancePointRow("prov-only-point")).toEqual(before);
-    expect(await countRows(planePool(), "points", "id", "prov-only-point")).toBe(0);
+    expect(await countPointsById(planePool(), "prov-only-point")).toBe(0);
     expect(await catalogCounts(planePool(), "930002")).toEqual({ bangumi: 0, points: 0, aliases: 0, provenance: 0 });
     expect(await rawRows("930002")).toEqual({ rawBangumi: 1, rawAnitabi: 1, history: 2 });
   });
@@ -171,7 +171,7 @@ async function rawRows(workId: string): Promise<{ rawBangumi: number; rawAnitabi
   return { rawBangumi: await count("raw_bangumi"), rawAnitabi: await count("raw_anitabi"), history: await count("raw_payload_history") };
 }
 
-/** Why a work failed its pipeline, or null when it did not. */
+/** Why a work failed its pipeline, or an empty string when it did not. */
 function pipelineReason(outcome: RunWorkOutcome): string {
   return outcome.outcome === "pipelineFailed" ? outcome.reason : "";
 }

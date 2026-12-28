@@ -92,9 +92,32 @@ export async function aliasesOf(pool: pg.Pool, workId: string): Promise<Record<s
   return rows;
 }
 
-export async function countRows(pool: pg.Pool, table: string, column: string, value: string): Promise<number> {
+/** Literal work-scoped count queries; no identifier is interpolated into SQL. */
+const WORK_COUNT_SQL = {
+  raw_bangumi: "SELECT COUNT(*)::int AS n FROM raw_bangumi WHERE work_id = $1",
+  raw_anitabi: "SELECT COUNT(*)::int AS n FROM raw_anitabi WHERE work_id = $1",
+  raw_payload_history: "SELECT COUNT(*)::int AS n FROM raw_payload_history WHERE work_id = $1",
+  bangumi: "SELECT COUNT(*)::int AS n FROM bangumi WHERE id = $1",
+  points: "SELECT COUNT(*)::int AS n FROM points WHERE bangumi_id = $1",
+  aliases: "SELECT COUNT(*)::int AS n FROM aliases WHERE bangumi_id = $1",
+  catalog_provenance: "SELECT COUNT(*)::int AS n FROM catalog_provenance WHERE work_id = $1",
+} as const;
+
+async function countForWork(pool: pg.Pool, table: keyof typeof WORK_COUNT_SQL, workId: string): Promise<number> {
+  const { rows } = await pool.query<{ n: number }>(WORK_COUNT_SQL[table], [workId]);
+  return rows[0]?.n ?? 0;
+}
+
+export async function countPointsById(pool: pg.Pool, pointId: string): Promise<number> {
   const { rows } = await pool.query<{ n: number }>(
-    `SELECT COUNT(*)::int AS n FROM ${table} WHERE ${column} = $1`, [value],
+    "SELECT COUNT(*)::int AS n FROM points WHERE id = $1", [pointId],
+  );
+  return rows[0]?.n ?? 0;
+}
+
+export async function countProvenanceByEntity(pool: pg.Pool, entityId: string): Promise<number> {
+  const { rows } = await pool.query<{ n: number }>(
+    "SELECT COUNT(*)::int AS n FROM catalog_provenance WHERE entity_id = $1", [entityId],
   );
   return rows[0]?.n ?? 0;
 }
@@ -103,18 +126,18 @@ export async function evidenceCounts(
   pool: pg.Pool, workId: string,
 ): Promise<{ rawBangumi: number; rawAnitabi: number; history: number }> {
   return {
-    rawBangumi: await countRows(pool, "raw_bangumi", "work_id", workId),
-    rawAnitabi: await countRows(pool, "raw_anitabi", "work_id", workId),
-    history: await countRows(pool, "raw_payload_history", "work_id", workId),
+    rawBangumi: await countForWork(pool, "raw_bangumi", workId),
+    rawAnitabi: await countForWork(pool, "raw_anitabi", workId),
+    history: await countForWork(pool, "raw_payload_history", workId),
   };
 }
 
 export async function catalogCounts(pool: pg.Pool, workId: string): Promise<CatalogCounts> {
   return {
-    bangumi: await countRows(pool, "bangumi", "id", workId),
-    points: await countRows(pool, "points", "bangumi_id", workId),
-    aliases: await countRows(pool, "aliases", "bangumi_id", workId),
-    provenance: await countRows(pool, "catalog_provenance", "work_id", workId),
+    bangumi: await countForWork(pool, "bangumi", workId),
+    points: await countForWork(pool, "points", workId),
+    aliases: await countForWork(pool, "aliases", workId),
+    provenance: await countForWork(pool, "catalog_provenance", workId),
   };
 }
 

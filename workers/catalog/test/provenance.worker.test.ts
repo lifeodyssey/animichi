@@ -3,7 +3,7 @@ import { captureProvenance, pointFieldMap, ROWS_PER_STATEMENT, type ProvenanceRe
 import { planParams, recordingCatalogPrisma } from "./fakes/plan-inspection";
 
 /**
- * SUT: the provenance write (`src/ingest/provenance.ts`) as the worker pool sees
+ * SUT: the provenance write (`src/enrich/provenance.ts`) as the worker pool sees
  * it — the plans it builds and how many. That Postgres accepts them, and what a
  * refused row leaves behind, is `run-provenance.integration.test.ts`.
  */

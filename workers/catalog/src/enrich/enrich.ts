@@ -52,14 +52,14 @@ import type { CatalogPrisma } from "../db/prisma";
 import { generatedByTheDatabase, upsert } from "../db/plans";
 import { clusterByLocation } from "../domain/clustering/cluster";
 import { rankAliases, Source, type RawAlias } from "../domain/model/alias";
+import { OwnershipConflictError } from "./ownership-conflict";
+import { parseAnitabiPoints, parseBangumi, type BangumiRow, type PointRow } from "./parse";
 import {
   assertProvenanceOwnership,
   captureProvenance,
   pointFieldMap,
   type ProvenanceRecord,
-} from "../ingest/provenance";
-import { OwnershipConflictError } from "./ownership-conflict";
-import { parseAnitabiPoints, parseBangumi, type BangumiRow, type PointRow } from "./parse";
+} from "./provenance";
 
 /** Outcome of enriching one work: how many points it wrote. */
 export interface EnrichResult {

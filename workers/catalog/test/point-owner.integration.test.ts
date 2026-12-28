@@ -18,7 +18,6 @@ import {
   aliasesOf,
   assertOwnerIntact,
   catalogCounts,
-  countRows,
   dailyIngest,
   evidenceCounts,
   normalIngest,
@@ -136,7 +135,7 @@ databaseDescribe("point ownership on a same-owner re-run", () => {
       ["point", SHARED, OWNER_WORK],
       ["work", OWNER_WORK, OWNER_WORK],
     ]);
-    expect(await countRows(pool, "points", "bangumi_id", OWNER_WORK)).toBe(1);
+    expect((await catalogCounts(pool, OWNER_WORK)).points).toBe(1);
     expect(await catalogCounts(pool, CLAIMANT_WORK)).toEqual({ bangumi: 0, points: 0, aliases: 0, provenance: 0 });
     expect(await aliasesOf(pool, OWNER_WORK)).toEqual(first.aliases);
   });
