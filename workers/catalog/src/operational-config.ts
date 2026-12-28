@@ -59,6 +59,11 @@ export function allowsIngestCron(environment: RuntimeEnvironment): boolean {
   return environment === "production";
 }
 
+/** The UTC date key of an epoch (`YYYY-MM-DD`), shared by run keys and the distinct-work ledger. */
+export function utcDateOf(epochMs: number): string {
+  return new Date(epochMs).toISOString().slice(0, 10);
+}
+
 /** Whether the daily import cron may run in the given environment. */
 export function allowsImportCron(environment: RuntimeEnvironment): boolean {
   return environment === "staging";

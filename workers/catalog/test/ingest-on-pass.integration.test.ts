@@ -11,7 +11,7 @@ import { databaseDescribe, openPlaneSeams, truncateCatalogPool, type PlaneSeams 
  * SUT: one work's ingest on a cron pass (`ingestOnPass`), the production
  * `IngestBangumi` over the global fetch, run under the pass's deadline signal.
  *
- * When that signal aborts mid-fetch, the requests in flight are aborted with
+ * When that signal aborts mid-fetch, the request in flight is aborted with
  * its reason and the run records nothing: no failure parked behind a negative
  * cache, the claim left to lapse after RUNNING_TTL like a stopped holder's.
  */
@@ -61,15 +61,17 @@ afterAll(async () => {
 });
 
 databaseDescribe("a cron pass's ingest when the pass's deadline passes mid-fetch", () => {
-  it("aborts both requests in flight with the pass's reason and parks nothing", async () => {
-    const upstream = heldUpstream(2);
+  // The pipeline's fetches are serial in egress order (subject first, then
+  // the reservation at the Anitabi boundary, then the points request), so at
+  // most one request is ever in flight: the abort reaches exactly that one.
+  it("aborts the subject request in flight with the pass's reason and parks nothing", async () => {
+    const upstream = heldUpstream(1);
     const pass = new AbortController();
     const reason = new DOMException("The operation timed out.", "TimeoutError");
     const ingest = ingestOnPass(query, "460500", { egressSigningKey: stubEgressSigningKey(), signal: pass.signal });
     await upstream.allReached;
     pass.abort(reason);
     expect(upstream.signals[0]?.reason).toBe(reason);
-    expect(upstream.signals[1]?.reason).toBe(reason);
     await expect(ingest).rejects.toBe(reason);
     expect(await jobRow("460500")).toEqual({ status: "running", error_code: null, negative_cached_until: null });
   });

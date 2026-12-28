@@ -19,6 +19,9 @@ import { mountAdminRoutes, type AdminConnection } from "./import/admin-routes";
 import { connectionString } from "./db/connections";
 import { prismaAccess } from "./db/prisma-first-use";
 import { createScheduledHandler } from "./scheduled/ingest-schedule";
+import { LAUNCH_RELEASE_MODE, launchBlocksManualIngest, type CatalogReleaseMode } from "./scheduled/launch-catalog";
+import { runtimeEnvironment } from "./operational-config";
+import { distinctReservation } from "./ingest/daily-distinct";
 import { egressSigningKeyFromEnv } from "./ingest/anitabi-egress";
 import { segmentTimer, serverTiming } from "./server-timing";
 import { handleGuestItineraryV2, type GuestItineraryV2Connection } from "./adapters/inbound/http/v2-itinerary";
@@ -183,16 +186,36 @@ app.use("/catalog/*", async (c: Context<{ Bindings: Env }, "/catalog/*">, next) 
   await next();
 });
 
+/**
+ * The launch-mode guard the service-binding entrypoint applies; extracted so
+ * the mode matrix is unit-testable without constructing the entrypoint.
+ * Throws the same fail-closed refusal every other manual write gets.
+ */
+export function assertIngestEntrypointAllowed(environment: string | undefined, mode: CatalogReleaseMode = LAUNCH_RELEASE_MODE): void {
+  if (launchBlocksManualIngest(runtimeEnvironment(environment), mode)) {
+    throw new Error("manual ingest is disabled while production is in launch first-fill mode");
+  }
+}
+
 /** Internal-only ingest door via Cloudflare service binding (#540). */
 export class IngestEntrypoint extends WorkerEntrypoint<Env> {
   async ingestBangumi(bangumiId: string): Promise<IngestResult> {
+    assertIngestEntrypointAllowed(this.env.ENVIRONMENT);
     const connStr = await connectionString(this.env);
     if (!connStr) throw new Error("catalog database not configured");
     // One runtime for this invocation, given back when the entrypoint returns
     // — the same per-request shape the `/catalog/*` boundary uses (spec §4.2).
     const { acquireCatalogRuntime, catalogPrisma } = await prismaAccess();
     await using runtime = await acquireCatalogRuntime(connStr);
-    return await catalogIngestBangumi(catalogPrisma(runtime), await egressSigningKeyFromEnv(this.env)).ingest(bangumiId);
+    const query = catalogPrisma(runtime);
+    // A manual ingest spends from the same distinct-work ledger the cron
+    // passes draw on — floor 0: like the daily run itself, an explicit
+    // operator ingest is counted but never starved out of the ledger.
+    // The UTC day is resolved per reservation, not once here: a long-running
+    // operator ingest crossing midnight charges the day its upstream calls
+    // actually land in, exactly as the egress service's own ledger does.
+    const reserveWork = distinctReservation(query, { reserveFloor: 0 });
+    return await catalogIngestBangumi(query, await egressSigningKeyFromEnv(this.env)).ingest(bangumiId, { reserveWork });
   }
 }
 

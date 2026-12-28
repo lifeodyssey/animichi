@@ -19,32 +19,41 @@ import { catalogIngestBangumi } from "../ingest/ingest-bangumi";
 import type { IngestResult } from "../ingest/ingest-bangumi";
 import { egressSigningKeyFromEnv } from "../ingest/anitabi-egress";
 import { listDoneBangumiIds, listDrainableBangumiIds, listStaleBangumiIds } from "../ingest/cron-queries";
-import { Budget } from "../ingest/budgets";
 import type { ObjectStore } from "../publish/object-store";
 import { r2ObjectStore } from "../publish/object-store";
 import { publishSnapshot, type PublishResult } from "../publish/snapshot";
 import { gcSnapshots, type GcResult } from "../publish/snapshot-gc";
-import { publishAfterRun, type DailyRunOutcome } from "../publish/daily-snapshot";
+import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import { snapshotSourceFor, type SnapshotSource } from "../import/snapshot-source";
 import { cronKind, guardCron, runImportJob, type CronKind } from "../import/schedule";
 import type { ImportResult } from "../import/import-snapshot";
-import { hourlyIngestBudget, runtimeEnvironment } from "../operational-config";
+import { runtimeEnvironment } from "../operational-config";
 import { CRON_PASS_DEADLINE_MS } from "../cron-config";
 import type { UpstreamAccess } from "../ingest/sources";
 import type { Env } from "../index";
 import {
   SNAPSHOT_KEEP,
   runDailyJob,
-  runPendingDrainJob,
-  runSeedJob,
-  runTtlJob,
   type PendingDrainJobDependencies,
   type SeedJobDependencies,
   type TtlJobDependencies,
 } from "./cron-jobs";
+import { resolveLaunchSlot } from "../ingest/launch-works";
+import {
+  LAUNCH_RELEASE_MODE,
+  type CatalogReleaseMode,
+  type LaunchClock,
+  type LaunchSlotDependencies,
+} from "./launch-catalog";
+import { readDistinctLedgerState } from "../ingest/ttl-admission";
+import { runCron, logCronCompletion, type CronContext } from "./cron-pass";
+export { NO_BATCH } from "./cron-pass";
+import { NO_BATCH } from "./cron-pass";
 
 interface ScheduledInput {
   readonly cron: string;
+  /** The event's own schedule time in ms epoch; the launch slot is resolved from it, never the wall clock. */
+  readonly scheduledTime?: number;
 }
 
 export type ScheduledEnvironment = Partial<Env>;
@@ -68,7 +77,7 @@ export interface CronJobResult {
 }
 
 /** The summary of a pass that ran no ingest batch: denied, or a daily publish or import. */
-const NO_BATCH: CronJobResult = { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
+
 
 /** The daily discover pass's dependencies: the run, then the snapshot publish and the pool's GC. */
 export interface DailyDiscoverDependencies {
@@ -84,7 +93,7 @@ export interface DailyImportDependencies {
 }
 
 /** The production hourly pass drains pending work, then refreshes stale work. */
-type HourlyJobDependencies = PendingDrainJobDependencies & TtlJobDependencies;
+export type HourlyJobDependencies = PendingDrainJobDependencies & TtlJobDependencies;
 
 /**
  * Injectable seams for the scheduled handler; tests substitute every one.
@@ -104,11 +113,24 @@ export interface CronDependencies
   snapshotStore: (bucket: R2Bucket | undefined) => ObjectStore | null;
   /** Build the read-only snapshot source, or null when no import binding exists (AC2). */
   importSource: (env: ScheduledEnvironment) => SnapshotSource | null;
+  /** The release mode this deployment runs in; absent = the checked-in switch. */
+  releaseMode?: CatalogReleaseMode;
+  /** The launch slot pass's seams; absent = the production launch dependencies. */
+  launch?: LaunchSlotDependencies;
+  /**
+   * The execution clock the pass's slot resolution and day keys read. Tests
+   * pin it so the delivery-lateness check is exercised deterministically;
+   * absent = the wall clock.
+   */
+  nowMs?: () => number;
 }
 
 /** One work's ingest on a cron pass: the production `IngestBangumi`, under the pass's upstream access. */
 export function ingestOnPass(query: CatalogPrisma, bangumiId: string, upstream: UpstreamAccess): Promise<IngestResult> {
-  return catalogIngestBangumi(query, upstream.egressSigningKey).ingest(bangumiId, { signal: upstream.signal });
+  return catalogIngestBangumi(query, upstream.egressSigningKey).ingest(
+    bangumiId,
+    { signal: upstream.signal, reserveWork: upstream.reserveWork },
+  );
 }
 
 const DEFAULT_DEPENDENCIES: CronDependencies = {
@@ -123,32 +145,69 @@ const DEFAULT_DEPENDENCIES: CronDependencies = {
   gcSnapshots: (store) => gcSnapshots(store, SNAPSHOT_KEEP),
   importSource: (env) => snapshotSourceFor(env),
   runImport: (query, source) => runImportJob(query, source),
+  distinctLedger: (query, dayKey) => readDistinctLedgerState(query, dayKey),
 };
 
 export function createScheduledHandler(
   dependencies: CronDependencies = DEFAULT_DEPENDENCIES,
 ): ScheduledHandler {
   return async (controller, env) => {
+    const kind = cronKind(controller.cron);
+    if (kind === "unknown") throw new Error("Unknown catalog cron: " + controller.cron);
+    const mode = dependencies.releaseMode ?? LAUNCH_RELEASE_MODE;
+    const environment = runtimeEnvironment(env.ENVIRONMENT);
     const deadline = AbortSignal.timeout(CRON_PASS_DEADLINE_MS);
     const connStr = await connectionString(env);
     if (!connStr) throw new Error("catalog database not configured");
-    const kind = cronKind(controller.cron);
-    if (kind === "unknown") throw new Error("Unknown catalog cron: " + controller.cron);
-    if (guardCron(kind, runtimeEnvironment(env.ENVIRONMENT)).denied) {
+    if (guardCron(kind, environment).denied || launchDenies(kind, mode, environment)) {
+      logCronCompletion(kind, NO_BATCH);
+      return;
+    }
+    const passClock = dependencies.nowMs ?? (() => Date.now());
+    const execMs = passClock();
+    const clock: LaunchClock = { eventMs: controller.scheduledTime ?? execMs, execMs, nowMs: passClock };
+    if (isNonSlotLaunchFiring(kind, mode, clock)) {
+      // Twenty-one of the day's twenty-four hourly firings land here: a
+      // non-slot hour in launch mode has no work at all, so it must cost no
+      // signing key read and no Prisma connection.
       logCronCompletion(kind, NO_BATCH);
       return;
     }
     const store = dependencies.snapshotStore(env.SNAPSHOT_BUCKET);
     const source = dependencies.importSource(env);
     const upstream = { egressSigningKey: await egressSigningKeyFromEnv(env), signal: deadline };
-    const context: CronContext = { store, importSource: source, upstream };
-    const result = await runCron(kind, connStr, dependencies, context);
+    const context: CronContext = { store, importSource: source, upstream, environment, clock };
+    const result = await runCron(kind, connStr, dependencies, context, mode);
     logCronCompletion(kind, result);
   };
 }
 
+/**
+ * Whether this firing is a non-launch delivery of launch mode's `:17` carrier
+ * — no work, no signing key read, no Prisma connection. The check is THE
+ * unified slot resolution (`../ingest/launch-works` `resolveLaunchSlot`), the
+ * same one the slot pass itself runs: an event that is not an exact slot, a
+ * next-day redelivery, or a delivery past the lateness bound all end here.
+ */
+function isNonSlotLaunchFiring(kind: ScheduledCronKind, mode: CatalogReleaseMode, clock: LaunchClock): boolean {
+  if (kind !== "ttl" || mode !== "launch-first-fill") return false;
+  return resolveLaunchSlot(clock.eventMs, clock.execMs) === null;
+}
+
+/**
+ * The launch-mode ingest guard (production only): the seed, daily discovery
+ * and pending-drain passes do not run while production is filling its first
+ * catalog. The hourly `:17` pass is NOT denied — it is the launch batches'
+ * carrier, and `runIngestKind` routes it to the slot pass instead. Staging
+ * keeps every schedule it ever had.
+ */
+function launchDenies(kind: ScheduledCronKind, mode: CatalogReleaseMode, environment: ReturnType<typeof runtimeEnvironment>): boolean {
+  if (mode !== "launch-first-fill" || environment !== "production") return false;
+  return kind === "seed" || kind === "dailyDiscover" || kind === "pendingDrain";
+}
+
 /** The cron kinds that survive `cronKind`'s "unknown" arm. */
-type ScheduledCronKind = Exclude<CronKind, "unknown">;
+export type ScheduledCronKind = Exclude<CronKind, "unknown">;
 
 /** This cron pass's Prisma seam, plus the disposal that gives its connection back. */
 export interface CronPrisma {
@@ -164,127 +223,4 @@ async function defaultCronPrisma(connStr: string): Promise<CronPrisma> {
     query: catalogPrisma(runtime),
     dispose: async () => { await runtime[Symbol.asyncDispose](); },
   };
-}
-
-/** What one cron pass resolved from the environment before it starts. */
-interface CronContext {
-  readonly store: ObjectStore | null;
-  readonly importSource: SnapshotSource | null;
-  /** The egress signing key and the pass's deadline signal, handed to every upstream call. */
-  readonly upstream: UpstreamAccess;
-}
-
-/** Every cron run leaves an "it finished, here's what it did" signal. */
-function logCronCompletion(kind: CronKind, result: CronJobResult): void {
-  console.log(
-    `${kind} cron: attempted=${String(result.attempted)} ingested=${String(result.ingested)}`
-      + ` skipped=${String(result.skipped)} failed=${String(result.failed)}`,
-  );
-}
-
-/**
- * Run one cron pass on the ONE runtime its kind needs, disposed on scope exit.
- *
- * `dailyDiscover` runs its ingest AND its snapshot publish on that seam, and
- * since #1633 `dailyImport` takes it too: the staging import was the last job
- * with a client of its own, and it had one only because it still wrote the
- * pre-Prisma column set.
- */
-async function runCron(
-  kind: ScheduledCronKind,
-  connStr: string,
-  dependencies: CronDependencies,
-  context: CronContext,
-): Promise<CronJobResult> {
-  const seam = await dependencies.connectPrisma(connStr);
-  try {
-    return await runCronKind(kind, seam.query, dependencies, context);
-  } finally {
-    await seam.dispose();
-  }
-}
-
-/** The pass itself, once its seam is open: the two publishing kinds, then ingest. */
-async function runCronKind(
-  kind: ScheduledCronKind,
-  query: CatalogPrisma,
-  dependencies: CronDependencies,
-  context: CronContext,
-): Promise<CronJobResult> {
-  if (kind === "dailyImport") {
-    await runDailyImport(query, dependencies, context.importSource);
-    return NO_BATCH;
-  }
-  if (kind === "dailyDiscover") {
-    await publishDailyDiscover(query, dependencies, context.store, context.upstream);
-    return NO_BATCH;
-  }
-  return runIngestKind(kind, query, dependencies, context.upstream);
-}
-
-/** The three kinds that only ever run ingest batches. */
-function runIngestKind(
-  kind: Exclude<CronKind, "unknown" | "dailyDiscover" | "dailyImport">,
-  query: CatalogPrisma,
-  dependencies: CronDependencies,
-  upstream: UpstreamAccess,
-): Promise<CronJobResult> {
-  if (kind === "seed") return runSeedJob(query, dependencies, upstream);
-  if (kind === "ttl") return runProductionHourlyJob(query, dependencies, upstream);
-  return runPendingDrainJob(query, dependencies, undefined, upstream);
-}
-
-/** The daily run, then the snapshot publish, both on this pass's one seam. */
-async function publishDailyDiscover(
-  query: CatalogPrisma,
-  dependencies: DailyDiscoverDependencies,
-  store: ObjectStore | null,
-  upstream: UpstreamAccess,
-): Promise<void> {
-  await publishAfterRun(store, {
-    runDailyIngest: () => dependencies.runDailyIngest(query, upstream),
-    publishRun: (snapshotStore, sourceRunId, createdAt) => dependencies.publishRun(query, snapshotStore, sourceRunId, createdAt),
-    gcSnapshots: (snapshotStore) => dependencies.gcSnapshots(snapshotStore),
-  });
-}
-
-/** Production reuses the existing hourly event: durable intent first, TTL second. */
-async function runProductionHourlyJob(
-  query: CatalogPrisma,
-  dependencies: HourlyJobDependencies,
-  upstream: UpstreamAccess,
-): Promise<CronJobResult> {
-  const budget = new Budget(hourlyIngestBudget());
-  const pending = await runPendingDrainJob(query, dependencies, budget, upstream);
-  const stale = await runTtlJob(query, dependencies, budget, upstream);
-  return combineResults(pending, stale);
-}
-
-function combineResults(left: CronJobResult, right: CronJobResult): CronJobResult {
-  return {
-    attempted: left.attempted + right.attempted,
-    ingested: left.ingested + right.ingested,
-    skipped: left.skipped + right.skipped,
-    failed: left.failed + right.failed,
-  };
-}
-
-/** The daily staging import's own result never carried a batch count
- * (`CronJobResult` above stays zeroed for it); log its outcome directly so a
- * validation/activation failure is not a silent no-op. */
-async function runDailyImport(
-  query: CatalogPrisma,
-  dependencies: DailyImportDependencies,
-  importSource: SnapshotSource | null,
-): Promise<void> {
-  logImportOutcome(await dependencies.runImport(query, importSource));
-}
-
-/** The import's own failure reason is the signal; success logs the snapshot id. */
-function logImportOutcome(result: ImportResult): void {
-  if (result.status === "invalid") {
-    console.error("[dailyImport] " + result.reason);
-    return;
-  }
-  console.log("[dailyImport] imported snapshot " + result.snapshotId);
 }

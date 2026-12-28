@@ -37,6 +37,7 @@ import { spotCountsByWork, type WorkSpotCounts } from "./spot-count-drift";
 import {
   consoleSpotQualityAlerts, gateSpotRows, type SpotQualityAlerts,
 } from "./spot-quality-gate";
+import { pruneMediaToPoints, pruneProvenanceToPoints, type MediaAssetRow, type PointScopedProvenanceRow } from "./export-prune";
 
 /** Collaborators for publishing and reading snapshots. */
 export interface SnapshotDeps {
@@ -83,13 +84,24 @@ export async function publishSnapshot(
   return activateCandidate(deps.store, candidate, manifest, input);
 }
 
-/** The candidate export through the spot quality gate (X15 #285): only gated rows are bundled. */
+/**
+ * The candidate export through the spot quality gate (X15 #285): only gated
+ * rows are bundled — and the kinds that reference points are pruned to the
+ * ids the gate kept (`./export-prune`), so a rejected or merged-away spot
+ * leaves no dangling provenance or media reference in the activated snapshot.
+ */
 async function gatedCandidate(deps: SnapshotDeps, snapshotId: string): Promise<CandidateExport> {
   const rows = await readPublicRows(deps.query);
   const gated = gateSpotRows(
     rows.points, await publishedSpotCounts(deps.store), deps.alerts ?? consoleSpotQualityAlerts(),
   );
-  return candidateFromRows({ ...rows, points: gated.publishable }, dataPrefix(snapshotId));
+  const keptPointIds = new Set(gated.publishable.map((row) => row.id));
+  return candidateFromRows({
+    ...rows,
+    points: gated.publishable,
+    provenance: pruneProvenanceToPoints(rows.provenance as readonly PointScopedProvenanceRow[], keptPointIds),
+    media: pruneMediaToPoints(rows.media as readonly MediaAssetRow[], keptPointIds),
+  }, dataPrefix(snapshotId));
 }
 
 /** Per-work spot counts of the current snapshot — the drift baseline; empty before any snapshot exists. */

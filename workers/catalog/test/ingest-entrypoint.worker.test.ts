@@ -39,7 +39,13 @@ describe("IngestEntrypoint", () => {
     });
 
     await expect(entrypoint.ingestBangumi("10380")).resolves.toEqual(result);
-    expect(mocks.ingest).toHaveBeenCalledExactlyOnceWith("10380");
+    // The delegation now carries the distinct-work reservation the ledger
+    // coordination requires: the entrypoint hands the use case the id plus
+    // the reservation closure, and nothing else.
+    expect(mocks.ingest).toHaveBeenCalledExactlyOnceWith(
+      "10380",
+      expect.objectContaining({ reserveWork: expect.any(Function) as unknown }) as unknown,
+    );
   });
 
   it("rejects without touching the use case when no database is configured", async () => {

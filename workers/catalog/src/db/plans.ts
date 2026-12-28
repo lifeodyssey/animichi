@@ -46,6 +46,18 @@ export function upsert<Row>(insert: SqlOrmPlan<Row>, conflict: ConflictUpdate): 
   return planFromAst<Row>(insertAstOf(insert).withOnConflict(clause), planContract());
 }
 
+/**
+ * Add `ON CONFLICT DO NOTHING` to a builder-built INSERT plan: the row is
+ * created if absent and left exactly as it is otherwise, with no error and no
+ * overwrite. The distinct-work UTC ledger creates its day row this way
+ * (`../ingest/daily-distinct`): the existence claim and the admission are two
+ * separate atomic steps, so a first-of-day race can never produce the
+ * false-denial a read-then-decide branch would.
+ */
+export function insertOrIgnore<Row>(insert: SqlOrmPlan<Row>): SqlOrmPlan<Row> {
+  return planFromAst<Row>(insertAstOf(insert).withOnConflict(InsertOnConflict.doNothing()), planContract());
+}
+
 /** Assign `now()` — the transaction timestamp — to the named columns of a write plan. */
 export function atServerNow<Row>(plan: SqlOrmPlan<Row>, columns: readonly string[]): SqlOrmPlan<Row> {
   assertNamed(columns);
@@ -154,4 +166,31 @@ export function appendJsonbEntries<Row>(plan: SqlOrmPlan<Row>, column: string, e
     returns: { codecId: "pg/jsonb@1", nullable: false },
   });
   return planFromAst<Row>(ast.withSet({ ...ast.set, [column]: append }), planContract());
+}
+
+/**
+ * Re-point an UPDATE's assignment of one jsonb OBJECT column at an atomic
+ * single-key merge — `coalesce(col, '{}') || jsonb_build_object($key, 1)` —
+ * rather than a bound whole-object replacement. The distinct-work UTC ledger
+ * (`../ingest/daily-distinct`) admits a work id and records it in one
+ * statement, so the merge must apply to whatever the row carries at the
+ * instant it executes, exactly like the array append above: a replacement
+ * write would silently drop a concurrent pass's keys, and a dropped key is a
+ * distinct-work spend the ceiling never sees.
+ */
+export function mergeJsonbKey<Row>(plan: SqlOrmPlan<Row>, column: string, key: string): SqlOrmPlan<Row> {
+  const ast = plan.ast;
+  if (ast.kind !== "update") throw new Error(`expected an UPDATE plan, received ${ast.kind}`);
+  const merge = new RawExpr({
+    // `jsonb_build_object` is variadic-"any": it gives PostgreSQL nothing to
+    // infer the parameter's type from, so the cast is part of the fragment —
+    // the same shape the lease comparison's `::timestamptz` already carries
+    // (`../ingest/run-store`).
+    parts: [
+      "coalesce(", new IdentifierRef(column), ", '{}'::jsonb) || jsonb_build_object(",
+      param(key, { codecId: "pg/text@1" }), "::text, 1)",
+    ],
+    returns: { codecId: "pg/jsonb@1", nullable: false },
+  });
+  return planFromAst<Row>(ast.withSet({ ...ast.set, [column]: merge }), planContract());
 }

@@ -25,6 +25,8 @@ import { fullIngest, runCanaryCommand } from "./admin-commands";
 import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import type { ObjectStore } from "../publish/object-store";
 import { bearerGuard } from "../adapters/inbound/http/bearer-guard";
+import { LAUNCH_RELEASE_MODE, launchBlocksManualIngest, type CatalogReleaseMode } from "../scheduled/launch-catalog";
+import { runtimeEnvironment } from "../operational-config";
 
 /** The seam one admin command runs on, resolved from the environment. */
 export interface AdminSeams {
@@ -83,6 +85,8 @@ export interface AdminRouteOptions {
   resolveDb?: ResolveDb | null;
   resolveStore?: ResolveStore | null;
   acquirePrisma?: AcquirePrisma;
+  /** The release mode the launch guard reads; absent = the checked-in switch. */
+  releaseMode?: CatalogReleaseMode;
 }
 
 /** Build the production admin runner. */
@@ -103,9 +107,10 @@ export function mountAdminRoutes(
   const resolveDb = options.resolveDb ?? null;
   const resolveStore = options.resolveStore ?? null;
   const acquire = options.acquirePrisma ?? defaultAdminPrisma;
+  const mode = options.releaseMode ?? LAUNCH_RELEASE_MODE;
   const guard = bearerGuard((env) => env.CATALOG_ADMIN_TOKEN);
-  app.post("/catalog/admin/full-ingest", guard, adminHandler(deps.runFull, nowClock, resolveDb, resolveStore, acquire));
-  app.post("/catalog/admin/canary", guard, adminHandler(deps.runCanary, nowClock, resolveDb, null, acquire));
+  app.post("/catalog/admin/full-ingest", guard, adminHandler(deps.runFull, nowClock, resolveDb, resolveStore, acquire, mode));
+  app.post("/catalog/admin/canary", guard, adminHandler(deps.runCanary, nowClock, resolveDb, null, acquire, mode));
 }
 
 /** One admin route behind its guard: resolve deps, run the injected pipeline. */
@@ -115,8 +120,15 @@ function adminHandler(
   resolveDb: ResolveDb | null,
   resolveStore: ResolveStore | null,
   acquire: AcquirePrisma,
+  mode: CatalogReleaseMode,
 ): (c: Context<{ Bindings: Env }>) => Promise<Response> {
   return async (c) => {
+    // The launch first-fill owns production's upstream writes: a manual ingest
+    // would spend the same 21-attempts-a-day budget the batches are accounted
+    // against, so both commands refuse while production is in launch mode.
+    if (launchBlocksManualIngest(runtimeEnvironment(c.env.ENVIRONMENT), mode)) {
+      return c.json({ error: "manual ingest is disabled while production is in launch first-fill mode" }, 403);
+    }
     const connection = resolveDb === null ? null : await resolveDb(c.env);
     if (connection === null) return c.json({ error: "catalog database not configured" }, 503);
     // Fail closed before the pipeline is touched: a run without the egress

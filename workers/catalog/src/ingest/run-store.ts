@@ -60,6 +60,20 @@ export async function beginRunRow(query: CatalogPrisma, runId: string): Promise<
   return insertRun(query, runId);
 }
 
+/**
+ * Claim a run row STRICTLY by first insert: the caller wins only when no row
+ * of this id exists in any state, and loses the moment one does — running,
+ * partial, failed or complete alike. This is the launch slot batch's
+ * exactly-once-per-day claim (`../scheduled/launch-catalog`): a slot that
+ * fired at all today never runs again today, so the UPDATE takeover of
+ * `beginRunRow` — correct for the resumable daily run — is exactly what this
+ * path must NOT do. Same-day resume semantics for `daily-*` rows are
+ * untouched: nothing else calls this.
+ */
+export async function claimRunRowExclusive(query: CatalogPrisma, runId: string): Promise<RunClaim | false> {
+  return insertRun(query, runId);
+}
+
 /** The authoritative claim of a row the takeover wrote: lease plus the content it must plan from. */
 function claimOf(row: { started_at: string | null; published_versions: unknown; failures: unknown }): RunClaim {
   return {
