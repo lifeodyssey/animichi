@@ -61,6 +61,82 @@ it.each([
   expect(validRaster(view(bytes.subarray(0, -1)), mime, "h160")).toBe(false);
 });
 
+// iloc covers just the first 41 bytes at 997. stsc maps both samples
+// (41 and 62 bytes) to that one chunk, so only stbl can detect the lost tail.
+it.each([
+  { length: 1100, accepted: true },
+  { length: 1099, accepted: false },
+  { length: 1038, accepted: false },
+])("checks both samples of an EOF-sized avis at $length bytes", ({ length, accepted }) => {
+  const sequence = avif.slice();
+  view(sequence).setUint32(989, 0);
+  expect(validRaster(view(sequence.subarray(0, length)), "image/avif", "h160")).toBe(accepted);
+});
+
+it.each([
+  { offset: 283, value: "free", defect: "missing movie" },
+  { offset: 411, value: "free", defect: "no track" },
+  { offset: 716, value: "free", defect: "missing sample table" },
+  { offset: 925, value: "stz2", defect: "compact sizes" },
+  { offset: 925, value: "free", defect: "no sizes" },
+  { offset: 953, value: "co64", defect: "short 64-bit offsets" },
+  { offset: 953, value: "free", defect: "no offsets" },
+  { offset: 897, value: "free", defect: "no chunk mapping" },
+])("rejects an EOF-sized sequence with $defect", ({ offset, value }) => {
+  const bytes = avif.slice();
+  view(bytes).setUint32(989, 0);
+  bytes.set(new TextEncoder().encode(value), offset);
+  expect(validRaster(view(bytes), "image/avif", "h160")).toBe(false);
+});
+
+it.each([
+  { offset: 905, value: 2, defect: "missing mapping row" },
+  { offset: 909, value: 2, defect: "unmapped first chunk" },
+  { offset: 913, value: 0, defect: "empty chunk" },
+  { offset: 913, value: 1, defect: "unmapped last sample" },
+  { offset: 913, value: 3, defect: "too many samples" },
+  { offset: 917, value: 0, defect: "zero description index" },
+  { offset: 937, value: 3, defect: "short size table" },
+  { offset: 941, value: 0, defect: "empty sample" },
+  { offset: 945, value: 63, defect: "sample beyond EOF" },
+  { offset: 961, value: 2, defect: "short offset table" },
+  { offset: 965, value: 998, defect: "shifted chunk" },
+])("rejects a sequence with $defect", ({ offset, value }) => {
+  const bytes = avif.slice();
+  view(bytes).setUint32(offset, value);
+  expect(validRaster(view(bytes), "image/avif", "h160")).toBe(false);
+});
+
+it("supports co64 offsets and constant-size samples, rejecting an unsafe 64-bit offset", () => {
+  const bytes = avif.slice();
+  const fields = view(bytes);
+  fields.setUint32(921, 20);
+  fields.setUint32(933, 51);
+  bytes.copyWithin(941, 949, 969);
+  fields.setUint32(941, 24);
+  bytes.set(new TextEncoder().encode("co64"), 945);
+  fields.setBigUint64(957, 997n);
+  fields.setUint32(965, 24);
+  bytes.set(new TextEncoder().encode("free"), 969);
+  expect(validRaster(fields, "image/avif", "h160")).toBe(true);
+  fields.setBigUint64(957, 2n ** 63n);
+  expect(validRaster(fields, "image/avif", "h160")).toBe(false);
+});
+
+it("follows stsc runs across chunks and checks the last sample of the second run", () => {
+  const bytes = avif.slice();
+  const fields = view(bytes);
+  const rows = [
+    40, 0x73747363, 0, 2, 1, 1, 1, 2, 2, 1, // stsc
+    20, 0x7374737a, 0, 30, 3, // stsz
+    24, 0x7374636f, 0, 2, 997, 1040, 12, 0x66726565, 0, // stco, free
+  ];
+  rows.forEach((value, i) => { fields.setUint32(893 + 4 * i, value); });
+  expect(validRaster(fields, "image/avif", "h160")).toBe(true);
+  fields.setUint32(973, 1041);
+  expect(validRaster(fields, "image/avif", "h160")).toBe(false);
+});
+
 it("recognizes an avis sequence without a compatible avif brand", () => {
   const sequence = avif.slice();
   sequence.set(new TextEncoder().encode("mif1"), 16);

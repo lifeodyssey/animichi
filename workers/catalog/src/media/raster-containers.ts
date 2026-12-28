@@ -1,3 +1,4 @@
+import { validItems, validSamples } from "./avif-ranges";
 import type { Dimensions } from "./raster";
 
 function tag(b: DataView, offset: number): string {
@@ -61,14 +62,18 @@ function animation(b: DataView, start: number, canvas: Size, fits: Dimensions): 
   let control = false;
   let frame = false;
   for (const { type, data } of chunks(b, start)) {
-    if (type === "ANIM" && (control || data.byteLength !== 6)) return false;
-    if (type === "ANIM") control = true;
+    if (type === "ANIM") control = animationControl(data, control);
     if (["VP8X", "VP8 ", "VP8L", "ALPH"].includes(type)) return false;
     if (type !== "ANMF") continue;
     if (!control || !animationFrame(data, canvas, fits)) return false;
     frame = true;
   }
   return frame;
+}
+
+function animationControl(data: DataView, previous: boolean): boolean {
+  if (previous || data.byteLength !== 6) throw new RangeError("invalid animation control");
+  return true;
 }
 
 // ANMF stores the origin in two-pixel units, dimensions minus one, then
@@ -121,32 +126,84 @@ function* boxes(bytes: DataView, topLevel = false) {
   }
 }
 
-function avifHeader(b: DataView): boolean {
+function avifBrand(b: DataView): "avif" | "avis" | null {
   const end = b.getUint32(0);
-  if (end < 16 || end > b.byteLength || end % 4 !== 0 || tag(b, 4) !== "ftyp") return false;
-  // major_brand at 8, minor_version at 12, then aligned compatible_brands.
-  if (avifBrand(tag(b, 8))) return true;
-  for (let pos = 16; pos < end; pos += 4) {
-    if (avifBrand(tag(b, pos))) return true;
-  }
-  return false;
+  if (end < 16 || end > b.byteLength || end % 4 !== 0 || tag(b, 4) !== "ftyp") return null;
+  return compatibleBrand(b, end);
 }
 
-function avifBrand(brand: string): boolean {
-  return brand === "avif" || brand === "avis";
+// An avis sequence can also advertise a decodable still preview.
+function compatibleBrand(b: DataView, end: number): "avif" | "avis" | null {
+  let still = false;
+  for (let pos = 8; pos < end; pos += 4) {
+    if (pos === 12) continue; // minor_version
+    const brand = tag(b, pos);
+    if (brand === "avis") return "avis";
+    if (brand === "avif") still = true;
+  }
+  return still ? "avif" : null;
 }
 
 export function avif(b: DataView, fits: Dimensions): boolean {
-  if (!avifHeader(b)) return false;
-  let pixels = false;
-  let dimensions = false;
+  const brand = avifBrand(b);
+  if (!brand) return false;
+  const { meta, movie, fileBytes } = mediaBoxes(b);
+  if (!meta || !validMeta(slice(meta, 4), fits, fileBytes)) return false;
+  return movie ? validMovie(movie, fileBytes) : brand === "avif";
+}
+
+function mediaBoxes(b: DataView) {
+  let fileBytes = 0;
+  let meta: DataView | undefined;
+  let movie: DataView | undefined;
   for (const { type, data } of boxes(b, true)) {
-    if (type === "mdat" && data.byteLength > 0) pixels = true;
-    if (type !== "meta") continue;
-    if (!validProperties(slice(data, 4), fits)) return false;
-    dimensions = true;
+    if (type === "moof") throw new RangeError("unsupported fragmented AVIF");
+    if (type === "mdat" && data.byteLength) fileBytes = b.byteLength;
+    if (type === "meta") meta = unique(meta, data);
+    if (type === "moov") movie = unique(movie, data);
   }
-  return pixels && dimensions;
+  return { meta, movie, fileBytes };
+}
+
+function unique(previous: DataView | undefined, data: DataView): DataView {
+  if (previous) throw new RangeError("duplicate AVIF box");
+  return data;
+}
+
+function uniqueBoxes(parent: DataView, kinds: string[]) {
+  const result = new Map<string, DataView>();
+  for (const { type, data } of boxes(parent)) {
+    if (!kinds.includes(type)) continue;
+    result.set(type, unique(result.get(type), data));
+  }
+  return result;
+}
+
+function validMeta(meta: DataView, fits: Dimensions, fileBytes: number): boolean {
+  const items = uniqueBoxes(meta, ["iloc", "idat"]);
+  const locations = items.get("iloc");
+  if (!locations || !validItems(locations, fileBytes, items.get("idat")?.byteLength ?? 0)) return false;
+  return validProperties(meta, fits);
+}
+
+function validMovie(movie: DataView, fileBytes: number): boolean {
+  let found = false;
+  for (const track of children(movie, "trak")) {
+    const table = sampleTable(track);
+    if (!table || !validSamples(table, fileBytes)) return false;
+    found = true;
+  }
+  return found;
+}
+
+function sampleTable(track: DataView) {
+  let parent = track;
+  for (const type of ["mdia", "minf", "stbl"]) {
+    const child = uniqueBoxes(parent, [type]).get(type);
+    if (!child) return null;
+    parent = child;
+  }
+  return uniqueBoxes(parent, ["stco", "co64", "stsc", "stsz", "stz2"]);
 }
 
 function validProperties(meta: DataView, fits: Dimensions): boolean {
