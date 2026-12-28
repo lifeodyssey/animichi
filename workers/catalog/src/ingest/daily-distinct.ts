@@ -32,8 +32,7 @@
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { asJsonValue } from "../db/json";
-import { mergeJsonbKey } from "../db/plans";
-import { isUniqueViolation } from "../db/pg-error";
+import { insertOrIgnore, mergeJsonbKey } from "../db/plans";
 import { DAILY_WORK_CAP } from "../cron-config";
 
 /** The egress service's distinct-work ledger size per UTC day — the hard ceiling this module coordinates under. */
@@ -66,15 +65,26 @@ export function distinctReservation(
 }
 
 /**
- * Atomically reserve `workId` on the UTC day's ledger.
+ * Atomically reserve `workId` on the UTC day's ledger, in two steps that are
+ * each atomic and together race-free:
  *
- * One statement, three outcomes: the row does not exist yet (this pass races
- * the day's first reservation), the id is already counted (nothing to do,
- * admitted), or the conditional UPDATE either writes the id or refuses it —
- * `count < cap - floor` evaluated against the row as the statement locks it,
- * so two concurrent passes cannot both admit the final slot. A new id whose
- * admission would overshoot the ceiling-plus-reserve is denied BEFORE the
- * egress is ever called, which is the whole point of the coordination.
+ *   1. ensure the day's ledger row EXISTS — `INSERT … ON CONFLICT DO NOTHING`
+ *      carrying an empty key set, so every concurrent first-of-day reserver
+ *      either creates the row or harmlessly loses to whoever did, with no
+ *      error and no key written by either;
+ *   2. the single conditional UPDATE — `already present OR count < cap - floor`
+ *      evaluated against the row as the statement locks it, so the admission
+ *      and the write are one indivisible decision and concurrent reservers
+ *      cannot both take the final slot.
+ *
+ * There is deliberately no "row exists?" read anywhere: the r2 shape answered
+ * an UPDATE's zero rows with a row-existence read, and a concurrent inserter
+ * could make that read witness a freshly created row — turning "the UPDATE
+ * ran before the row existed" into a false denial even at floor 0. Because
+ * the row is guaranteed by step 1, zero rows now means exactly one thing: the
+ * condition refused. At floor 35 the same statement still re-admits every
+ * already-counted id (the key-existence half of the OR) while refusing every
+ * new one — including on an empty ledger, where nothing is ever written.
  */
 export async function reserveDistinctWork(
   query: CatalogPrisma,
@@ -84,58 +94,15 @@ export async function reserveDistinctWork(
 ): Promise<ReserveOutcome> {
   assertFloor(reserveFloor);
   const runId = distinctLedgerRunId(dayKey);
-  const first = await tryConditionalUpdate(query, runId, workId, reserveFloor);
-  if (first !== null) return first;
-  return insertThenUpdate(query, runId, workId, reserveFloor);
+  await query.executor.query(ledgerRowInsert(query, runId));
+  const rows = await query.executor.query(reservationUpdate(query, runId, workId, reserveFloor));
+  return rows.length > 0 ? "admitted" : "denied";
 }
 
 function assertFloor(reserveFloor: number): void {
-  if (!Number.isInteger(reserveFloor) || reserveFloor < 0 || reserveFloor >= EGRESS_DISTINCT_WORKS_PER_UTC_DAY) {
-    throw new Error("reserveFloor must be an integer in [0, " + String(EGRESS_DISTINCT_WORKS_PER_UTC_DAY) + ")");
+  if (!Number.isInteger(reserveFloor) || reserveFloor < 0 || reserveFloor > EGRESS_DISTINCT_WORKS_PER_UTC_DAY) {
+    throw new Error("reserveFloor must be an integer in [0, " + String(EGRESS_DISTINCT_WORKS_PER_UTC_DAY) + "]");
   }
-}
-
-/** The conditional UPDATE; null means no ledger row exists yet. */
-async function tryConditionalUpdate(
-  query: CatalogPrisma,
-  runId: string,
-  workId: string,
-  reserveFloor: number,
-): Promise<ReserveOutcome | null> {
-  const rows = await query.executor.query(reservationUpdate(query, runId, workId, reserveFloor));
-  if (rows.length === 0) {
-    return (await rowExists(query, runId)) ? "denied" : null;
-  }
-  return "admitted";
-}
-
-/** Create the day's ledger row with this id as its first entry, or lose the race and retry the UPDATE. */
-async function insertThenUpdate(
-  query: CatalogPrisma,
-  runId: string,
-  workId: string,
-  reserveFloor: number,
-): Promise<ReserveOutcome> {
-  try {
-    await query.executor.query(ledgerInsert(query, runId, workId));
-    return "admitted";
-  } catch (error) {
-    if (!isUniqueViolation(error)) throw error;
-  }
-  const retried = await tryConditionalUpdate(query, runId, workId, reserveFloor);
-  return retried ?? "denied";
-}
-
-/** Whether the day's ledger row exists (the UPDATE matched nothing). */
-async function rowExists(query: CatalogPrisma, runId: string): Promise<boolean> {
-  const rows = await query.executor.query(
-    query.builder.public.catalog_runs
-      .select("run_id")
-      .where((fields, match) => match.eq(fields.run_id, runId))
-      .limit(1)
-      .build(),
-  );
-  return rows.length > 0;
 }
 
 /**
@@ -175,15 +142,23 @@ function reservationUpdate(
   return mergeJsonbKey(update, "published_versions", workId);
 }
 
-/** The first reservation of a UTC day creates its ledger row already carrying the id. */
-function ledgerInsert(query: CatalogPrisma, runId: string, workId: string): SqlOrmPlan {
-  return query.builder.public.catalog_runs
-    .insert([{
-      run_id: runId,
-      status: "ledger",
-      published_versions: asJsonValue({ [workId]: 1 }),
-    }])
-    .build();
+/**
+ * The day's empty ledger row, created if absent and never overwritten. It
+ * carries NO key: the admission of the first id belongs to the conditional
+ * UPDATE alone, so an insert that wins its race cannot smuggle a new id past
+ * a floor that leaves no room — at floor 35 the ledger opens empty and stays
+ * empty for every new id, exactly as the ceiling demands.
+ */
+function ledgerRowInsert(query: CatalogPrisma, runId: string): SqlOrmPlan {
+  return insertOrIgnore(
+    query.builder.public.catalog_runs
+      .insert([{
+        run_id: runId,
+        status: "ledger",
+        published_versions: asJsonValue({}),
+      }])
+      .build(),
+  );
 }
 
 /** The ids the day's ledger row currently counts. */
@@ -221,8 +196,13 @@ function ledgerKeysPlan(query: CatalogPrisma, dayKey: string): SqlOrmPlan<{ publ
 export async function dailyReserveNeeded(query: CatalogPrisma, dayKey: string): Promise<number> {
   const rows = await query.executor.query(dailyReservePlan(query, dayKey));
   const row = rows[0];
-  if (row === undefined || row.status === "complete") return 0;
-  if (row.status === "running") return DAILY_WORK_CAP;
+  // Only `complete` releases the reserve: a row that does not exist yet —
+  // every UTC day before the 06:00 discovery fires — is a run whose whole
+  // budget is still owed, exactly like a `running` one. Returning 0 here was
+  // the starvation hole: pre-06:00 TTL and drain passes would admit new
+  // distinct ids into slots the not-yet-started daily publication needs.
+  if (row?.status === "complete") return 0;
+  if (row === undefined || row.status === "running") return DAILY_WORK_CAP;
   return Math.max(0, DAILY_WORK_CAP - workUsedOf(row.budget_used));
 }
 

@@ -46,6 +46,18 @@ export function upsert<Row>(insert: SqlOrmPlan<Row>, conflict: ConflictUpdate): 
   return planFromAst<Row>(insertAstOf(insert).withOnConflict(clause), planContract());
 }
 
+/**
+ * Add `ON CONFLICT DO NOTHING` to a builder-built INSERT plan: the row is
+ * created if absent and left exactly as it is otherwise, with no error and no
+ * overwrite. The distinct-work UTC ledger creates its day row this way
+ * (`../ingest/daily-distinct`): the existence claim and the admission are two
+ * separate atomic steps, so a first-of-day race can never produce the
+ * false-denial a read-then-decide branch would.
+ */
+export function insertOrIgnore<Row>(insert: SqlOrmPlan<Row>): SqlOrmPlan<Row> {
+  return planFromAst<Row>(insertAstOf(insert).withOnConflict(InsertOnConflict.doNothing()), planContract());
+}
+
 /** Assign `now()` — the transaction timestamp — to the named columns of a write plan. */
 export function atServerNow<Row>(plan: SqlOrmPlan<Row>, columns: readonly string[]): SqlOrmPlan<Row> {
   assertNamed(columns);

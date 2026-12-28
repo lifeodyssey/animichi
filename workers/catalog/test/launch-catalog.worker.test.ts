@@ -159,12 +159,19 @@ describe("launch slot publication", () => {
     expect(deps.publish).not.toHaveBeenCalled();
   });
 
-  it("reports a publication refusal without throwing", async () => {
+  it("invokes publish for a whole fill and reports its refusal without throwing", async () => {
+    // Explicit both ways: the pass MUST call publish once the fill is whole
+    // (a skipped publish can no longer pass this test as a silent success),
+    // and a refusal is logged rather than thrown or garbage-collected.
+    const publish = vi.fn<LaunchSlotDependencies["publish"]>().mockResolvedValue({ status: "invalid", reason: "gate" });
     const deps = launchDeps({
       verifyWorks: vi.fn<LaunchSlotDependencies["verifyWorks"]>().mockResolvedValue(allVerified()),
-      publish: vi.fn<LaunchSlotDependencies["publish"]>().mockResolvedValue({ status: "invalid", reason: "gate" }),
+      publish,
     });
     await expect(runLaunchSlotPass(query, {} as never, {}, deps)).resolves.toBeDefined();
+    expect(publish).toHaveBeenCalledTimes(1);
+    const [, , sourceRunId] = publish.mock.calls[0] ?? [];
+    expect(sourceRunId).toBe("launch-2026-12-28-c");
     expect(deps.gc).not.toHaveBeenCalled();
   });
 });

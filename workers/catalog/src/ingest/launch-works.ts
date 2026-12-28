@@ -1,6 +1,11 @@
 /**
- * The launch first-fill work manifest (owner decision 2026-12-28, pinned in
- * `docs/ops/anitabi-egress.md` §"Production's first catalog seed").
+ * The launch first-fill work manifest (owner decision 2026-12-28). This file
+ * IS the manifest's source of truth: the operations document
+ * (`docs/ops/anitabi-egress.md` §"Production's first catalog seed") pins the
+ * fill's rules — 21 work attempts per UTC day, retries through shared
+ * admission, stop on refusal or an incomplete batch, publish only after all
+ * works pass validation — and does not list the ids, so nothing here cites it
+ * for them.
  *
  * Production's first catalog fill is exactly these 21 Bangumi ids, ingested
  * in three fixed batches of seven keyed to the UTC slots the hourly `:17`
@@ -67,13 +72,47 @@ export function launchSlotAt(epochMs: number): LaunchBatch | null {
   return LAUNCH_BATCHES.find((batch) => batch.hourUtc === hour) ?? null;
 }
 
+/**
+ * How late after its scheduled instant a launch slot delivery may still run —
+ * the per-batch deadline itself (14 minutes) plus the scheduling slack the
+ * cron platform adds. A delivery older than this belongs to a firing the fill
+ * has already written off: letting it start would spend the NEW day's work
+ * attempts on the OLD day's batch.
+ */
+export const LAUNCH_SLOT_MAX_LATENESS_MS = 15 * 60 * 1000;
+
+/**
+ * THE unified launch slot resolution — the one check every launch door runs
+ * before opening anything. A delivery binds to its batch only when ALL of
+ * these hold:
+ *
+ *   - the event's own scheduled time is an exact UTC slot (08:17, 10:17 or
+ *     12:17 — the wall clock never decides, so a delayed delivery still runs
+ *     the slot it was fired for);
+ *   - the execution happens on the SAME UTC date as the event, so a
+ *     next-day redelivery of yesterday's firing can never consume today's
+ *     batch attempts;
+ *   - the delay is within `LAUNCH_SLOT_MAX_LATENESS_MS` — never negative
+ *     (a clock skew backward is not a delivery either).
+ *
+ * Anything else resolves to no batch: no slot, no date, too late.
+ */
+export function resolveLaunchSlot(eventMs: number, execMs: number): LaunchBatch | null {
+  const batch = launchSlotAt(eventMs);
+  if (batch === null) return null;
+  if (new Date(eventMs).toISOString().slice(0, 10) !== new Date(execMs).toISOString().slice(0, 10)) return null;
+  const lateness = execMs - eventMs;
+  if (lateness < 0 || lateness > LAUNCH_SLOT_MAX_LATENESS_MS) return null;
+  return batch;
+}
+
 /** The batches that must have completed before `batch` may run, in order (none for A). */
 export function priorBatchesOf(batch: LaunchBatch): readonly LaunchBatch[] {
   const index = LAUNCH_BATCHES.indexOf(batch);
   return LAUNCH_BATCHES.slice(0, index);
 }
 
-/** The manifest shape the repo-config audit and the worker boot both pin: 21 unique positive ids in three batches of seven. */
+/** The manifest shape the repo-config audit and the worker test suite both pin: 21 unique positive ids in three batches of seven. */
 export function launchManifestProblems(): readonly string[] {
   const problems: string[] = [];
   const seen = new Set<string>();

@@ -1,6 +1,8 @@
 /**
- * The launch fill's candidate validation (`docs/ops/anitabi-egress.md`
- * §"Production's first catalog seed", PR #2299 r2).
+ * The launch fill's candidate validation: the operations document
+ * (`docs/ops/anitabi-egress.md` §"Production's first catalog seed") pins the
+ * publication rule — publish only after all works pass validation — and this
+ * module is what "pass validation" means.
  *
  * Built on the publish pipeline's own `validateExport` — allowlist and
  * object-hash checks — the launch validation adds the fill's guarantees, over

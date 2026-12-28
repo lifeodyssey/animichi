@@ -38,9 +38,9 @@ import {
   type SeedJobDependencies,
   type TtlJobDependencies,
 } from "./cron-jobs";
+import { resolveLaunchSlot } from "../ingest/launch-works";
 import {
   LAUNCH_RELEASE_MODE,
-  launchSlotAt,
   type CatalogReleaseMode,
   type LaunchClock,
   type LaunchSlotDependencies,
@@ -117,6 +117,12 @@ export interface CronDependencies
   releaseMode?: CatalogReleaseMode;
   /** The launch slot pass's seams; absent = the production launch dependencies. */
   launch?: LaunchSlotDependencies;
+  /**
+   * The execution clock the pass's slot resolution and day keys read. Tests
+   * pin it so the delivery-lateness check is exercised deterministically;
+   * absent = the wall clock.
+   */
+  nowMs?: () => number;
 }
 
 /** One work's ingest on a cron pass: the production `IngestBangumi`, under the pass's upstream access. */
@@ -157,7 +163,7 @@ export function createScheduledHandler(
       logCronCompletion(kind, NO_BATCH);
       return;
     }
-    const execMs = Date.now();
+    const execMs = (dependencies.nowMs ?? Date.now)();
     const clock: LaunchClock = { eventMs: controller.scheduledTime ?? execMs, execMs };
     if (isNonSlotLaunchFiring(kind, mode, clock)) {
       // Twenty-one of the day's twenty-four hourly firings land here: a
@@ -175,10 +181,16 @@ export function createScheduledHandler(
   };
 }
 
-/** Whether this firing is a non-slot hour of launch mode's `:17` carrier — no work, no connections. */
+/**
+ * Whether this firing is a non-launch delivery of launch mode's `:17` carrier
+ * — no work, no signing key read, no Prisma connection. The check is THE
+ * unified slot resolution (`../ingest/launch-works` `resolveLaunchSlot`), the
+ * same one the slot pass itself runs: an event that is not an exact slot, a
+ * next-day redelivery, or a delivery past the lateness bound all end here.
+ */
 function isNonSlotLaunchFiring(kind: ScheduledCronKind, mode: CatalogReleaseMode, clock: LaunchClock): boolean {
   if (kind !== "ttl" || mode !== "launch-first-fill") return false;
-  return launchSlotAt(clock.eventMs) === null && launchSlotAt(clock.execMs) === null;
+  return resolveLaunchSlot(clock.eventMs, clock.execMs) === null;
 }
 
 /**

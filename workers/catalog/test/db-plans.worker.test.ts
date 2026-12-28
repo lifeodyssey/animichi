@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { catalogClient } from "../src/db/prisma";
-import { appendJsonbEntries, atServerClock, atServerNow, upsert } from "../src/db/plans";
+import { appendJsonbEntries, atServerClock, atServerNow, insertOrIgnore, mergeJsonbKey, upsert } from "../src/db/plans";
 
 /**
  * The two plan repairs (#1630), at the level they are stated.
@@ -115,5 +115,75 @@ describe("appendJsonbEntries", () => {
   it("refuses a plan that is not an UPDATE", () => {
     expect(() => appendJsonbEntries(insertPlan() as never, "failures", []))
       .toThrow(/expected an UPDATE plan/);
+  });
+});
+
+describe("mergeJsonbKey", () => {
+  it("re-points the column's assignment at an atomic key merge of the row's own object", () => {
+    const plan = mergeJsonbKey(updatePlan(), "published_versions", "1042");
+
+    const setJson = JSON.stringify((plan.ast as { set?: unknown }).set);
+    // coalesce(col, '{}') || jsonb_build_object($key::text, 1): the row's own
+    // object leads, the key travels as one bound text parameter — never a
+    // whole-object replacement of a stale read, and never a value in SQL text.
+    expect(setJson).toContain("coalesce");
+    expect(setJson).toContain("jsonb_build_object");
+    expect(setJson).toContain("pg/jsonb@1");
+    expect((plan.ast as { kind: string }).kind).toBe("update");
+  });
+
+  it("binds the work id as a parameter value, never rendered", () => {
+    const plan = mergeJsonbKey(updatePlan(), "published_versions", "1042");
+
+    const setJson = JSON.stringify((plan.ast as { set?: unknown }).set);
+    // The bound key keeps its text codec and its cast into the fragment —
+    // jsonb_build_object is variadic, so the cast is what types the parameter.
+    expect(setJson).toContain("param-ref");
+    expect(setJson).toContain("pg/text@1");
+    expect(setJson).toContain("::text");
+    expect(planParamsOf(plan)).toContain("1042");
+  });
+
+  it("refuses a plan that is not an UPDATE", () => {
+    expect(() => mergeJsonbKey(insertPlan() as never, "published_versions", "1042"))
+      .toThrow(/expected an UPDATE plan/);
+    const select = sql.public.ingest_jobs.select("work_id").build();
+    expect(() => mergeJsonbKey(select as never, "published_versions", "1042"))
+      .toThrow(/expected an UPDATE plan/);
+  });
+});
+
+/** Every value the plan binds, collected out of the AST — the shape the executor sends. */
+function planParamsOf(plan: { readonly ast: unknown }): unknown[] {
+  const collected: unknown[] = [];
+  walkNode(plan.ast, collected);
+  return collected;
+}
+
+/** Walk one AST node tree, gathering every parameter's bound value. */
+function walkNode(node: unknown, collected: unknown[]): void {
+  if (typeof node !== "object" || node === null) return;
+  if (Array.isArray(node)) {
+    for (const child of node) walkNode(child, collected);
+    return;
+  }
+  const record = node as Record<string, unknown>;
+  if (record.kind === "param-ref") collected.push(record.value);
+  for (const value of Object.values(record)) walkNode(value, collected);
+}
+
+describe("insertOrIgnore", () => {
+  it("adds ON CONFLICT DO NOTHING with no update assignments", () => {
+    const plan = insertOrIgnore(insertPlan());
+
+    const ast = plan.ast as { kind: string; onConflict?: unknown };
+    expect(ast.kind).toBe("insert");
+    expect(ast.onConflict).toBeDefined();
+    const clause = JSON.stringify(ast.onConflict);
+    expect(clause).not.toContain("excluded");
+  });
+
+  it("refuses a plan that is not an INSERT", () => {
+    expect(() => insertOrIgnore(updatePlan() as never)).toThrow(/expected an INSERT plan/);
   });
 });

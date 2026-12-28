@@ -118,10 +118,11 @@ async function runIngestKind(
   // new distinct ids are admitted only inside what the resumable daily run
   // leaves. The seed pass is a bounded one-shot list, so like the daily run
   // itself it reserves at floor 0 — counted, never starved out.
+  const dayKey = utcDateOf(context.clock.execMs);
   const floor = kind === "seed" ? 0 : await reserveFloor(query, dependencies, context);
   const upstream = distinctUpstream(query, dependencies, context, floor);
   if (kind === "seed") return runSeedJob(query, dependencies, upstream);
-  if (kind === "ttl") return runProductionHourlyJob(query, dependencies, upstream);
+  if (kind === "ttl") return runProductionHourlyJob(query, dependencies, upstream, dayKey);
   return runPendingDrainJob(query, dependencies, undefined, upstream);
 }
 
@@ -167,15 +168,21 @@ async function publishDailyDiscover(
   });
 }
 
-/** Production reuses the existing hourly event: durable intent first, TTL second. */
+/**
+ * Production reuses the existing hourly event: durable intent first, TTL
+ * second. Both jobs coordinate against the ONE day key the pass opened with:
+ * a pass straddling UTC midnight must read its admission state and reserve
+ * its works on the same ledger row, never split across two days.
+ */
 async function runProductionHourlyJob(
   query: CatalogPrisma,
   dependencies: HourlyJobDependencies,
   upstream: UpstreamAccess,
+  dayKey: string,
 ): Promise<CronJobResult> {
   const budget = new Budget(hourlyIngestBudget());
   const pending = await runPendingDrainJob(query, dependencies, budget, upstream);
-  const stale = await runTtlJob(query, dependencies, budget, upstream);
+  const stale = await runTtlJob(query, dependencies, budget, upstream, dayKey);
   return combineResults(pending, stale);
 }
 

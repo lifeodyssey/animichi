@@ -20,6 +20,7 @@ import type { LaunchSlotDependencies } from "../src/scheduled/launch-catalog";
 
 const query = unreachableCatalogPrisma();
 const SLOT_B_MS = Date.UTC(2026, 11, 28, 10, 17);
+const SLOT_A_MS = Date.UTC(2026, 11, 28, 8, 17);
 
 beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -78,35 +79,71 @@ describe("release mode switch", () => {
   });
 });
 
+/** A cron dependency set with the execution clock pinned to one instant. */
+function cronDepsAt(execMs: number, overrides: Partial<CronDependencies> = {}): CronDependencies {
+  return cronDeps({ nowMs: () => execMs, ...overrides });
+}
+
+/** Assert a firing opens no Prisma connection and runs no batch. */
+async function expectNoConnection(execMs: number, eventMs: number): Promise<void> {
+  const launch = launchDeps();
+  const deps = cronDepsAt(execMs, { releaseMode: "launch-first-fill", launch });
+  await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON, scheduledTime: eventMs }, ENV);
+  expect(deps.connectPrisma).not.toHaveBeenCalled();
+  expect(launch.verifyWorks).not.toHaveBeenCalled();
+  expect(launch.runBatch).not.toHaveBeenCalled();
+}
+
 describe("launch-mode cron routing", () => {
   it("denies the seed and daily discovery crons in production launch mode", async () => {
-    const deps = cronDeps({ releaseMode: "launch-first-fill", launch: launchDeps() });
+    const deps = cronDepsAt(SLOT_B_MS, { releaseMode: "launch-first-fill", launch: launchDeps() });
     await createScheduledHandler(deps)({ cron: SEED_CRON }, ENV);
     await createScheduledHandler(deps)({ cron: DAILY_DISCOVER_CRON }, ENV);
     expect(deps.listDoneBangumiIds).not.toHaveBeenCalled();
     expect(deps.runDailyIngest).not.toHaveBeenCalled();
   });
 
-  it("routes a slot-hour :17 firing to the launch slot pass instead of the TTL job", async () => {
+  it("routes a slot firing delivered one minute late to the launch slot pass instead of the TTL job", async () => {
     const launch = launchDeps();
-    const deps = cronDeps({ releaseMode: "launch-first-fill", launch });
-    await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON, scheduledTime: SLOT_B_MS }, ENV);
-    expect(launch.verifyWorks).toHaveBeenCalled();
+    const oneMinuteLate = SLOT_A_MS + 60_000;
+    const deps = cronDepsAt(oneMinuteLate, { releaseMode: "launch-first-fill", launch });
+    await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON, scheduledTime: SLOT_A_MS }, ENV);
+    // 08:17 delivered at 08:18 still runs batch A — the slot binds to the
+    // event's own time, inside the lateness bound.
+    expect(launch.runBatch).toHaveBeenCalledWith(expect.anything(), "launch-2026-12-28-a", expect.anything(), expect.anything());
     expect(deps.listStaleBangumiIds).not.toHaveBeenCalled();
     expect(deps.listDrainableBangumiIds).not.toHaveBeenCalled();
   });
 
   it("short-circuits a non-slot :17 firing before opening any Prisma connection", async () => {
     const launch = launchDeps();
-    const deps = cronDeps({ releaseMode: "launch-first-fill", launch });
     const offSlot = Date.UTC(2026, 11, 28, 15, 17);
+    const deps = cronDepsAt(offSlot, { releaseMode: "launch-first-fill", launch });
     await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON, scheduledTime: offSlot }, ENV);
     expect(deps.connectPrisma).not.toHaveBeenCalled();
     expect(launch.verifyWorks).not.toHaveBeenCalled();
   });
 
+  it("a non-slot event delayed into a slot hour opens no Prisma connection and runs no batch", async () => {
+    // The r2 gap: the event itself is not a slot, so 07:17 delivered at
+    // 08:17 is nobody's slot however the wall clock reads.
+    const slotAms = Date.UTC(2026, 11, 28, 8, 17);
+    await expectNoConnection(slotAms, Date.UTC(2026, 11, 28, 7, 17));
+  });
+
+  it("a previous-day slot event delivered the next morning opens no Prisma connection and runs no batch", async () => {
+    // Yesterday's 08:17 firing arriving today at 07:59: the UTC dates
+    // differ, so the resolution returns no slot before anything is opened.
+    await expectNoConnection(Date.UTC(2026, 11, 29, 7, 59), Date.UTC(2026, 11, 28, 8, 17));
+  });
+
+  it("a slot event delivered past the lateness bound opens no Prisma connection", async () => {
+    const slotAms = Date.UTC(2026, 11, 28, 8, 17);
+    await expectNoConnection(slotAms + 16 * 60_000, slotAms);
+  });
+
   it("keeps normal-mode routing untouched when the mode stays normal", async () => {
-    const deps = cronDeps({ launch: launchDeps() });
+    const deps = cronDepsAt(SLOT_B_MS, { launch: launchDeps() });
     await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON, scheduledTime: SLOT_B_MS }, ENV);
     expect(deps.listDrainableBangumiIds).toHaveBeenCalled();
     expect(deps.launch?.verifyWorks).not.toHaveBeenCalled();

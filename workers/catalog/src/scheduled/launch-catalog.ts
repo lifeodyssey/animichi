@@ -63,8 +63,8 @@ import { utcDateOf, type RuntimeEnvironment } from "../operational-config";
 import {
   LAUNCH_WORK_IDS,
   launchRunId,
-  launchSlotAt,
   priorBatchesOf,
+  resolveLaunchSlot,
   type LaunchBatch,
 } from "../ingest/launch-works";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
@@ -174,15 +174,14 @@ export async function runLaunchSlotPass(
 }
 
 /**
- * The batch this pass binds to, resolved from the event's own scheduled time
- * ONLY: a firing delayed past its minute still runs the slot Cloudflare fired
- * it for (the lateness tolerance is the delivery's, not ours — matching the
- * wall clock would misplace a late delivery into no slot at all), and a
- * duplicate delivery of the same firing resolves to the same slot, where the
- * atomic claim converges it.
+ * The batch this pass binds to: the unified slot resolution
+ * (`../ingest/launch-works` `resolveLaunchSlot`) — exact event-time slot,
+ * same UTC date, within the lateness bound. The dispatcher's pre-connection
+ * short-circuit and this pass read the SAME resolution, so a delivery the
+ * short-circuit lets through is never re-decided differently here.
  */
 export function launchSlotForClock(clock: LaunchClock): LaunchBatch | null {
-  return launchSlotAt(clock.eventMs);
+  return resolveLaunchSlot(clock.eventMs, clock.execMs);
 }
 
 /** A slot pass that changed nothing reports zeroes; a batch that ran reports its own counts. */
