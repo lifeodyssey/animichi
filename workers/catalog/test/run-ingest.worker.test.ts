@@ -4,7 +4,9 @@ import { Budget } from "../src/ingest/budgets";
 import { ingestRunWork } from "../src/ingest/run-ingest";
 import type { AnitabiPoint, UpstreamAccess } from "../src/ingest/sources";
 import { stubEgressSigningKey } from "./egress-stub";
-import { failingCatalogPrisma, planTable, unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
+import type { CatalogPrisma } from "../src/db/prisma";
+import { catalogClient } from "../src/db/prisma";
+import { planTable, unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
 import { recordingCatalogPrisma } from "./fakes/plan-inspection";
 import { unanswered } from "./fakes/unanswered-request";
 import type { BudgetLimits } from "../src/ingest/budgets";
@@ -73,11 +75,12 @@ describe("ingestRunWork's provenance write", () => {
     expect(boundEntityIds(plans)).toEqual([WORK, "a", "7"]);
   });
 
-  it("rejects with the provenance write's own error rather than reaching enrich", async () => {
+  it("reports a provenance refusal as a pipeline failure after raw is written", async () => {
     vi.stubGlobal("fetch", upstreamListing(points(3)));
     const refused = new Error("provenance refused");
-    const failing = failingCatalogPrisma({ onTable: "catalog_provenance", error: refused });
-    await expect(ingestRunWork(failing, WORK, "daily-x", new Budget(budgetLimits({})), access())).rejects.toBe(refused);
+    const failing = provenanceFailingSeam(points(3), refused);
+    await expect(ingestRunWork(failing, WORK, "daily-x", new Budget(budgetLimits({})), access()))
+      .resolves.toEqual({ outcome: "pipelineFailed", stage: "enrich", reason: "provenance refused" });
   });
 });
 
@@ -86,9 +89,47 @@ const WORK = "101";
 /** The statements that wrote `catalog_provenance` while one work whose upstream lists `listed` was ingested. */
 async function provenancePlans(listed: readonly AnitabiPoint[]): Promise<readonly { readonly ast: unknown }[]> {
   vi.stubGlobal("fetch", upstreamListing(listed));
-  const seam = recordingCatalogPrisma();
+  const seam = recordingCatalogPrisma(
+    [], [], [], [],
+    [{ payload: { name: "work" } }],
+    [{ payload: listed }],
+    [],
+    ownershipRows(listed),
+    [],
+  );
   await ingestRunWork(seam.query, WORK, "daily-x", new Budget(budgetLimits({})), access());
   return seam.plans().filter((plan) => planTable(plan) === "catalog_provenance");
+}
+
+/** The ownership rows the provenance upsert returns for the work and its usable point ids. */
+function ownershipRows(listed: readonly AnitabiPoint[]): readonly Record<string, unknown>[] {
+  const ids = [...new Set(listed.flatMap((point) => {
+    const id = point.id;
+    return typeof id === "string" ? [id] : typeof id === "number" ? [String(id)] : [];
+  }))];
+  return [
+    { scope: "work", entity_id: WORK, work_id: WORK },
+    ...ids.map((id) => ({ scope: "point", entity_id: id, work_id: WORK })),
+  ];
+}
+
+/** A seam that answers the raw writes/reads and refuses the provenance upsert. */
+function provenanceFailingSeam(listed: readonly AnitabiPoint[], error: Error): CatalogPrisma {
+  const answers: readonly (readonly unknown[])[] = [
+    [], [], [], [], [{ payload: { name: "work" } }], [{ payload: listed }], [],
+  ];
+  let calls = 0;
+  const seam: CatalogPrisma = {
+    builder: catalogClient().sql,
+    executor: {
+      query: (plan) => {
+        if (planTable(plan) === "catalog_provenance") return Promise.reject(error);
+        return Promise.resolve((answers[calls++] ?? []) as readonly never[]);
+      },
+    },
+    transaction: (fn) => Promise.resolve(fn(seam)),
+  };
+  return seam;
 }
 
 /** The work's upstreams: Bangumi answers its subject, and the egress service relays Anitabi's points. */

@@ -38,10 +38,25 @@ export interface ProvenanceRecord {
   fieldMap: FieldSourceMap;
 }
 
-/** The columns a re-capture overwrites on an existing provenance row. */
+/** The columns a re-capture overwrites on an existing provenance row; `work_id` belongs to the first owner. */
 const PROVENANCE_UPDATE_COLUMNS = [
-  "work_id", "source", "upstream_id", "attribution", "license", "field_map", "captured_at",
+  "source", "upstream_id", "attribution", "license", "field_map", "captured_at",
 ] as const;
+
+/** A conflict when a write would change a row's owning work or leave ownership ambiguous. */
+export class OwnershipConflictError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "OwnershipConflictError";
+  }
+}
+
+/** The ownership columns an UPSERT returns for every row it inserted or updated. */
+export interface ProvenanceOwnerRow {
+  readonly scope: string;
+  readonly entity_id: string;
+  readonly work_id: string | null;
+}
 
 /** The most values one statement can bind: the wire protocol counts them in 16 bits. */
 const MAX_BOUND_VALUES = 65_535;
@@ -70,15 +85,53 @@ export const ROWS_PER_STATEMENT = Math.floor(MAX_BOUND_VALUES / VALUES_PER_ROW);
 export async function captureProvenance(
   query: CatalogPrisma,
   records: readonly ProvenanceRecord[],
-): Promise<void> {
+): Promise<ProvenanceOwnerRow[]> {
+  const captured: ProvenanceOwnerRow[] = [];
   for (const rows of statementRows(latestByKey(records))) {
-    await query.executor.query(capturePlan(query, rows));
+    captured.push(...await query.executor.query(capturePlan(query, rows)));
+  }
+  return captured;
+}
+
+/**
+ * Compare every returned ownership row with the record it was written for.
+ * A row owned by another work, a missing return or a duplicate key is refused
+ * here so the caller's transaction rolls back the whole work.
+ */
+export function assertProvenanceOwnership(
+  records: readonly ProvenanceRecord[],
+  returned: readonly ProvenanceOwnerRow[],
+): void {
+  const expected = latestByKey(records);
+  const expectedByKey = new Map(expected.map((record) => [provenanceKey(record.scope, record.entityId), record]));
+  const seen = new Set<string>();
+  for (const row of returned) {
+    const key = provenanceKey(row.scope, row.entity_id);
+    if (seen.has(key)) throw new OwnershipConflictError(`Provenance ownership conflict: duplicate returned row for ${key}`);
+    const want = expectedByKey.get(key);
+    if (want === undefined) throw new OwnershipConflictError(`Provenance ownership conflict: unexpected returned row for ${key}`);
+    if (row.work_id !== want.workId) {
+      throw new OwnershipConflictError(
+        `Provenance ownership conflict for ${want.scope} ${want.entityId}: expected work_id ${want.workId}, found ${row.work_id ?? "null"}`,
+      );
+    }
+    seen.add(key);
+  }
+  for (const want of expected) {
+    if (!seen.has(provenanceKey(want.scope, want.entityId))) {
+      throw new OwnershipConflictError(`Provenance ownership conflict: no returned row for ${want.scope} ${want.entityId}`);
+    }
   }
 }
 
 /** One record per (scope, entity_id): the last one the capture lists for it. */
 function latestByKey(records: readonly ProvenanceRecord[]): ProvenanceRecord[] {
-  return [...new Map(records.map((record) => [JSON.stringify([record.scope, record.entityId]), record])).values()];
+  return [...new Map(records.map((record) => [provenanceKey(record.scope, record.entityId), record])).values()];
+}
+
+/** The unique key of a provenance record. */
+function provenanceKey(scope: string, entityId: string): string {
+  return JSON.stringify([scope, entityId]);
 }
 
 /** The records cut into runs of at most {@link ROWS_PER_STATEMENT}, one run per statement. */
@@ -89,9 +142,10 @@ function statementRows(records: readonly ProvenanceRecord[]): ProvenanceRecord[]
 }
 
 /** The UPSERT ... ON CONFLICT (scope, entity_id) DO UPDATE plan for one statement's rows. */
-function capturePlan(query: CatalogPrisma, records: readonly ProvenanceRecord[]): SqlOrmPlan {
+function capturePlan(query: CatalogPrisma, records: readonly ProvenanceRecord[]): SqlOrmPlan<ProvenanceOwnerRow> {
   const insert = query.builder.public.catalog_provenance
     .insert(records.map(provenanceValues))
+    .returning("scope", "entity_id", "work_id")
     .build();
   return upsert(insert, { target: ["scope", "entity_id"], update: PROVENANCE_UPDATE_COLUMNS });
 }

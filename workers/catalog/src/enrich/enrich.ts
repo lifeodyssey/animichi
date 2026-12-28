@@ -18,8 +18,12 @@
  * gone, and the `drop_cluster_version_tables` migration dropped the table.
  *
  * The whole pass runs in ONE transaction, which is what the deleted `db.batch`
- * was for: the work's bangumi row, points and aliases commit together, and a
- * failed enrich leaves none of them written.
+ * was for: the work's bangumi row, points, provenance and aliases commit
+ * together, and a failed enrich leaves none of them written. The `points` and
+ * `catalog_provenance` UPSERTs never overwrite the ownership column
+ * (`bangumi_id` / `work_id`) and return the actual owner: a row already owned
+ * by another work is a conflict that rolls the whole work back, so a point id
+ * never changes owner.
  *
  * Statements are builder plans run on the request's runtime ({@link
  * CatalogPrisma}). The UPSERTs add the conflict clause the builder does not model
@@ -40,12 +44,20 @@
  * quality-isolation of low-confidence points.
  */
 import { geographyPoint } from "@animichi/prisma-geography";
+import { ANITABI_ATTRIBUTION, ANITABI_LICENSE_URL } from "@animichi/contract/anitabi-display";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { generatedByTheDatabase, upsert } from "../db/plans";
 import { clusterByLocation } from "../domain/clustering/cluster";
 import { rankAliases, Source, type RawAlias } from "../domain/model/alias";
-import { parseAnitabiPoints, parseBangumi, type BangumiRow, type PointRow } from "./parse";
+import {
+  assertProvenanceOwnership,
+  captureProvenance,
+  OwnershipConflictError,
+  pointFieldMap,
+  type ProvenanceRecord,
+} from "../ingest/provenance";
+import { parseAnitabiPoints, parseBangumi, pointItems, type BangumiRow, type PointRow } from "./parse";
 
 /** Outcome of enriching one work: how many points it wrote. */
 export interface EnrichResult {
@@ -55,19 +67,69 @@ export interface EnrichResult {
 /** Enrich one work from its raw zone into the catalog, in one transaction. */
 export async function enrichWork(query: CatalogPrisma, bangumiId: string): Promise<EnrichResult> {
   const bangumi = parseBangumi(bangumiId, await readRaw(query, "raw_bangumi", bangumiId));
-  const points = parseAnitabiPoints(bangumiId, await readRaw(query, "raw_anitabi", bangumiId));
+  const rawAnitabi = await readRaw(query, "raw_anitabi", bangumiId);
+  const points = parseAnitabiPoints(bangumiId, rawAnitabi);
   logClusters(bangumiId, points);
-  await query.transaction((tx) => writeWork(tx, bangumiId, bangumi, points));
+  const provenance = provenanceRecords(bangumiId, rawAnitabi);
+  await query.transaction((tx) => writeWork(tx, bangumiId, bangumi, points, provenance));
   return { pointCount: points.length };
 }
 
 /** Every write the pass owns, in its mandatory order, inside the caller's transaction. */
 async function writeWork(
-  query: CatalogPrisma, bangumiId: string, bangumi: BangumiRow, points: PointRow[],
+  query: CatalogPrisma, bangumiId: string, bangumi: BangumiRow, points: PointRow[], provenance: readonly ProvenanceRecord[],
 ): Promise<void> {
   await query.executor.query(upsertBangumi(query, bangumi));
-  if (points.length > 0) await query.executor.query(upsertPoints(query, points));
+  if (points.length > 0) await writePoints(query, bangumiId, points);
+  await writeProvenance(query, provenance);
   await query.executor.query(upsertAliases(query, bangumiId, bangumi));
+}
+
+/** UPSERT the work's points and verify every returned row still belongs to this work. */
+async function writePoints(query: CatalogPrisma, bangumiId: string, rows: PointRow[]): Promise<void> {
+  assertUniquePointIds(bangumiId, rows);
+  const returned = await query.executor.query(upsertPoints(query, rows));
+  assertPointOwnership(rows, returned);
+}
+
+/** A point id listed twice in one work is an ambiguous owner, refused before the statement runs. */
+function assertUniquePointIds(bangumiId: string, rows: readonly PointRow[]): void {
+  const seen = new Set<string>();
+  for (const row of rows) {
+    if (seen.has(row.id)) {
+      throw new OwnershipConflictError(`Point ownership conflict for work ${bangumiId}: duplicate point id ${row.id}`);
+    }
+    seen.add(row.id);
+  }
+}
+
+/** Compare every returned point row with the work that proposed it. */
+function assertPointOwnership(expected: readonly PointRow[], returned: readonly PointOwnerRow[]): void {
+  const byId = new Map(expected.map((row) => [row.id, row]));
+  if (returned.length !== expected.length) {
+    throw new OwnershipConflictError(`Point ownership conflict: expected ${String(expected.length)} returned rows, got ${String(returned.length)}`);
+  }
+  const seen = new Set<string>();
+  for (const row of returned) {
+    if (seen.has(row.id)) throw new OwnershipConflictError(`Point ownership conflict: duplicate returned row for point ${row.id}`);
+    const want = byId.get(row.id);
+    if (want === undefined) throw new OwnershipConflictError(`Point ownership conflict: unexpected returned row for point ${row.id}`);
+    if (row.bangumi_id !== want.bangumi_id) {
+      throw new OwnershipConflictError(
+        `Point ownership conflict for point ${want.id}: expected bangumi_id ${want.bangumi_id}, found ${row.bangumi_id ?? "null"}`,
+      );
+    }
+    seen.add(row.id);
+  }
+  for (const want of expected) {
+    if (!seen.has(want.id)) throw new OwnershipConflictError(`Point ownership conflict: no returned row for point ${want.id}`);
+  }
+}
+
+/** UPSERT the work's provenance rows and verify their owning work. */
+async function writeProvenance(query: CatalogPrisma, records: readonly ProvenanceRecord[]): Promise<void> {
+  const returned = await captureProvenance(query, records);
+  assertProvenanceOwnership(records, returned);
 }
 
 /** Read a raw-zone payload for the work; throw if the row is absent. */
@@ -112,18 +174,24 @@ function upsertBangumi(query: CatalogPrisma, row: BangumiRow): SqlOrmPlan {
   });
 }
 
+/** The ownership columns an UPSERT returns for every point row it inserted or updated. */
+interface PointOwnerRow {
+  readonly id: string;
+  readonly bangumi_id: string | null;
+}
+
 /** UPSERT every point row in one statement; the caller skips an empty point set. */
-function upsertPoints(query: CatalogPrisma, rows: PointRow[]): SqlOrmPlan {
+function upsertPoints(query: CatalogPrisma, rows: PointRow[]): SqlOrmPlan<PointOwnerRow> {
   const insert = query.builder.public.points
     .insert(rows.map(pointValues))
-    .returning("id")
+    .returning("id", "bangumi_id")
     .build();
   return upsert(generatedByTheDatabase(insert, "points"), { target: ["id"], update: POINT_UPDATE_COLUMNS });
 }
 
-/** The columns a re-enrich overwrites on an existing point. */
+/** The columns a re-enrich overwrites on an existing point; `bangumi_id` belongs to the first owner. */
 const POINT_UPDATE_COLUMNS = [
-  "bangumi_id", "name", "name_cn", "location", "image", "episode", "time_seconds", "origin", "origin_url",
+  "name", "name_cn", "location", "image", "episode", "time_seconds", "origin", "origin_url",
 ] as const;
 
 /**
@@ -137,6 +205,48 @@ function pointValues(row: PointRow) {
     location: geographyPoint(row.longitude, row.latitude), latitude: row.latitude, longitude: row.longitude,
     image: row.image, episode: row.episode, time_seconds: row.time_seconds, origin: row.origin, origin_url: row.origin_url,
   };
+}
+
+/** The work's provenance rows, derived from the raw payloads in the same transaction as the catalog rows. */
+function provenanceRecords(workId: string, rawAnitabi: unknown): ProvenanceRecord[] {
+  return [workProvenance(workId), ...pointProvenances(workId, rawAnitabi)];
+}
+
+/** The work-scope provenance row from the Bangumi subject. */
+function workProvenance(workId: string): ProvenanceRecord {
+  return {
+    scope: "work",
+    entityId: workId,
+    workId,
+    source: "bangumi",
+    upstreamId: workId,
+    attribution: null,
+    license: null,
+    fieldMap: { title: "bangumi", title_cn: "bangumi", cover_url: "bangumi", summary: "bangumi", rating: "bangumi" },
+  };
+}
+
+/** A point-scope provenance row for each raw point with a usable upstream id. */
+function pointProvenances(workId: string, rawAnitabi: unknown): ProvenanceRecord[] {
+  const map = pointFieldMap();
+  return pointItems(rawAnitabi).flatMap((item) => {
+    const id = upstreamPointId(item.id);
+    return id === null ? [] : [{
+      scope: "point",
+      entityId: id,
+      workId,
+      source: "anitabi",
+      upstreamId: id,
+      attribution: ANITABI_ATTRIBUTION,
+      license: ANITABI_LICENSE_URL,
+      fieldMap: map,
+    }];
+  });
+}
+
+/** A point's upstream id, or null when malformed. */
+function upstreamPointId(id: unknown): string | null {
+  return typeof id === "string" ? id : typeof id === "number" ? String(id) : null;
 }
 
 /** Compute 50m clusters (no cluster_id column to persist) and log the count. */

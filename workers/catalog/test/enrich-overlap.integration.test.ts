@@ -96,3 +96,44 @@ databaseDescribe("enrichWork under two overlapping publishes of one work", () =>
     expect(await enrichedRows(pool, WORK)).toEqual(LUCKY_STAR_ROWS);
   });
 });
+
+databaseDescribe("two works whose point ids share a suffix but not their full id", () => {
+  it("coexist and each keeps its own ownership", async () => {
+    await truncateCatalogPool(pool);
+    await seedRaw(seams.query, "work-a", "Work A", [{ id: "a-shared-tail", name: "A spot", geo: [35, 139] }]);
+    await seedRaw(seams.query, "work-b", "Work B", [{ id: "b-shared-tail", name: "B spot", geo: [36, 140] }]);
+
+    await enrichWork(seams.query, "work-a");
+    await enrichWork(seams.query, "work-b");
+
+    const { rows: points } = await pool.query<{ id: string; bangumi_id: string; name: string }>(
+      "SELECT id, bangumi_id, name FROM points ORDER BY id",
+    );
+    expect(points).toEqual([
+      { id: "a-shared-tail", bangumi_id: "work-a", name: "A spot" },
+      { id: "b-shared-tail", bangumi_id: "work-b", name: "B spot" },
+    ]);
+    const { rows: provenance } = await pool.query<{ scope: string; entity_id: string; work_id: string }>(
+      "SELECT scope, entity_id, work_id FROM catalog_provenance ORDER BY scope, entity_id",
+    );
+    expect(provenance).toEqual([
+      { scope: "point", entity_id: "a-shared-tail", work_id: "work-a" },
+      { scope: "point", entity_id: "b-shared-tail", work_id: "work-b" },
+      { scope: "work", entity_id: "work-a", work_id: "work-a" },
+      { scope: "work", entity_id: "work-b", work_id: "work-b" },
+    ]);
+    const { rows: aliases } = await pool.query<{ bangumi_id: string; alias: string }>(
+      "SELECT bangumi_id, alias FROM aliases ORDER BY bangumi_id",
+    );
+    expect(aliases).toEqual([
+      { bangumi_id: "work-a", alias: "Work A" },
+      { bangumi_id: "work-b", alias: "Work B" },
+    ]);
+  });
+});
+
+/** Seed one work's raw subject and raw points, the raw zone enrich reads. */
+async function seedRaw(query: PlaneSeams["query"], workId: string, title: string, points: unknown[]): Promise<void> {
+  await saveRawBangumi(query, workId, { name: title });
+  await saveRawAnitabi(query, workId, points);
+}

@@ -83,14 +83,66 @@ databaseDescribe("The provenance write of the daily run's per-work ingest", () =
     expect(await recordedLicenses("910040")).toHaveLength(41);
   });
 
-  it("keeps one row for a point the upstream lists twice, and still returns the work's outcome", async () => {
+  it("refuses a point the upstream lists twice, rolling the whole work back and keeping raw/history as evidence", async () => {
     const listed = [...points("twice", 2), ...points("twice", 1)];
 
-    await expect(ingest("910002", listed)).resolves.toHaveProperty("outcome");
+    const outcome = await ingest("910002", listed);
 
-    expect((await recordedLicenses("910002")).map(([entityId]) => entityId)).toEqual(["910002", "twice-0", "twice-1"]);
+    expect(outcome).toMatchObject({ outcome: "pipelineFailed", stage: "enrich" });
+    expect(pipelineReason(outcome)).toMatch(/duplicate point id twice-0/i);
+    expect(await recordedLicenses("910002")).toEqual([]);
+    expect(await rawRows("910002")).toEqual({ rawBangumi: 1, rawAnitabi: 1, history: 2 });
   });
 });
+
+databaseDescribe("Provenance ownership across works", () => {
+  it("keeps the original work_id and rolls the claiming work back, with raw/history left as evidence", async () => {
+    await expect(ingest("920001", [{ id: "shared-prov", name: "Owner spot", lat: 35, lng: 139 }]))
+      .resolves.toEqual({ outcome: "ingested" });
+
+    const outcome = await ingest("920002", [{ id: "shared-prov", name: "Claimant spot", lat: 36, lng: 140 }]);
+
+    expect(outcome).toMatchObject({ outcome: "pipelineFailed", stage: "enrich" });
+    expect(pipelineReason(outcome)).toMatch(/ownership conflict/i);
+    expect(pipelineReason(outcome)).toContain("shared-prov");
+    const { rows: provenance } = await planePool().query<{ entity_id: string; work_id: string; license: string | null }>(
+      "SELECT entity_id, work_id, license FROM catalog_provenance WHERE entity_id = $1 ORDER BY entity_id", ["shared-prov"],
+    );
+    expect(provenance).toHaveLength(1);
+    expect(provenance[0]?.work_id).toBe("920001");
+    expect(provenance[0]?.license).not.toBeNull();
+    expect(await recordedLicenses("920002")).toEqual([]);
+    const { rows: points } = await planePool().query<{ bangumi_id: string | null; name: string }>(
+      "SELECT bangumi_id, name FROM points WHERE id = $1", ["shared-prov"],
+    );
+    expect(points).toEqual([{ bangumi_id: "920001", name: "Owner spot" }]);
+    expect(await rawRows("920002")).toEqual({ rawBangumi: 1, rawAnitabi: 1, history: 2 });
+  });
+
+  it("re-captures the same owner idempotently and keeps work_id", async () => {
+    await captureProvenance(capture.prisma, [pointRecord("same-owner", "same-owner-point", "earlier")]);
+    await captureProvenance(capture.prisma, [pointRecord("same-owner", "same-owner-point", "later")]);
+
+    const { rows } = await planePool().query<{ entity_id: string; work_id: string; license: string | null }>(
+      "SELECT entity_id, work_id, license FROM catalog_provenance WHERE work_id = $1", ["same-owner"],
+    );
+    expect(rows).toEqual([{ entity_id: "same-owner-point", work_id: "same-owner", license: "later" }]);
+  });
+});
+
+/** The raw-zone and history evidence one work kept. */
+async function rawRows(workId: string): Promise<{ rawBangumi: number; rawAnitabi: number; history: number }> {
+  const count = async (table: string): Promise<number> => {
+    const { rows } = await planePool().query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM ${table} WHERE work_id = $1`, [workId]);
+    return rows[0]?.n ?? 0;
+  };
+  return { rawBangumi: await count("raw_bangumi"), rawAnitabi: await count("raw_anitabi"), history: await count("raw_payload_history") };
+}
+
+/** Why a work failed its pipeline, or null when it did not. */
+function pipelineReason(outcome: RunWorkOutcome): string {
+  return outcome.outcome === "pipelineFailed" ? outcome.reason : "";
+}
 
 databaseDescribe("captureProvenance against what Postgres refuses", () => {
   it("writes none of a statement's rows when Postgres refuses one of them, and keeps an earlier capture", async () => {
