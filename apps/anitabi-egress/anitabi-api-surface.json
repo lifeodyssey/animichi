@@ -7,6 +7,15 @@
   "bangumiBasePath": "/bangumi",
   "userAgent": "Animichi/1.0 (https://github.com/lifeodyssey/animichi)",
   "agreedUpstreamRequestsPerHour": 100,
+  "limits": {
+    "dataPerHour": 70,
+    "thumbPerHour": 30,
+    "worksPerUtcDay": 35
+  },
+  "imageOperation": {
+    "name": "thumb",
+    "egressPathTemplate": "/anitabi/thumb/{plan}/{asset}"
+  },
   "imagePlans": {
     "queryParameter": "plan",
     "values": ["h160", "h360"],

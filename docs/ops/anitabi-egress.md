@@ -1,6 +1,6 @@
 # Anitabi egress service
 
-How the catalog reaches `api.anitabi.cn` from an address the upstream can allowlist, and how to
+How the catalog reaches `api.anitabi.cn` and `image.anitabi.cn` from an address the upstream can allowlist, and how to
 operate that service. Companion to [`deployment.md`](./deployment.md) (which covers everything else that
 deploys) and [`secrets.md`](./secrets.md).
 
@@ -79,7 +79,13 @@ It exposes named operations only:
 ```
 GET /anitabi/points/{bangumiId}
 GET /anitabi/lite/{bangumiId}
+GET /anitabi/thumb/{h160|h360}/{asset}
 ```
+
+For thumbnails, sign the plan and asset as part of the path. The asset is the canonical
+unpadded base64url encoding of the screenshot's root-relative path. The catalog must derive it
+from a published point. Fly checks the raw target and decoded segments, fixes the HTTPS image
+origin and adds only `?plan=h160` or `?plan=h360`. No caller query, fragment or redirect is allowed.
 
 The service builds the upstream URL itself. There is no "target" parameter anywhere in it. This
 is the control that survives a leaked credential: with the key in hand, the worst an attacker can
@@ -109,7 +115,23 @@ more than it protects. The two-key window exists so rotation is painless when th
 **100 upstream requests in any 60 minutes**, enforced by the service regardless of what the caller
 asks.
 
-This is a promise to the upstream, not a tuning knob. Changing it means changing an agreement.
+**The 70/30 split and daily ledger take effect only after the owner approves the allocation
+and upgrades Fly.** Stop all scheduled and manual fetches in both environments before cutover.
+The previous release recorded no daily IDs. Keep traffic stopped until the next UTC day and
+until all machines run the approved release. Repeat this pause after a rollback to a release
+without a ledger. Preserve the Redis store throughout.
+
+Production and staging, manual and scheduled requests, and every instance share the same
+100 slots. Points and lite together may spend 70, thumbnails 30, without borrowing. Each attempt
+consumes a slot before sending, including failures and retries. The same Lua invocation limits
+data operations to 35 distinct work IDs per UTC day. Repeated IDs spend another hourly slot.
+The original rolling key remains in use. Unclassified members and fixed-hour placeholders count
+once toward the total and against both pools until they age out.
+
+An exhausted data request keeps the marked 429 `ceiling`. Thumbnail exhaustion returns 503
+with `x-egress-response: refused-here`, `x-egress-refusal: ceiling` and JSON `detail: unavailable`.
+The catalog should immediately serve a no-store placeholder and avoid retries until the window
+reopens. Neither response represents an upstream 403 or 429.
 
 The window is the **last 3600 seconds, rolling**. An admission at second `s` still counts at
 `s + 3600` and frees its slot at `s + 3601`, so no 3600 seconds hold more than the ceiling. A fixed
@@ -126,10 +148,13 @@ service shares one clock, and a machine whose clock is wrong cannot move the win
 
 **What a request costs the store.** Upstash, which runs Fly's Redis, bills a script as one command
 plus one for each command it runs, and does not bill `AUTH`
-([billing](https://upstash.com/docs/redis/overall/billing)). An admitted request is six billed
-commands (`EVAL`, `TIME`, `ZREMRANGEBYSCORE`, `ZCARD`, `ZADD`, `EXPIRE`) and a refused one four
-(`EVAL`, `TIME`, `ZREMRANGEBYSCORE`, `ZCARD`); the fixed hour's counter was two (`INCR`, `EXPIRE`).
-A request that finds the window empty adds two (`GET`, `GET`, below).
+([billing](https://upstash.com/docs/redis/overall/billing)). The global check costs four commands
+(`EVAL`, `TIME`, `ZREMRANGEBYSCORE`, `ZCARD`). When space remains, `ZRANGE` reads at most
+100 members to check the pool. Recording an admission adds `ZADD` and `EXPIRE`. A thumbnail
+therefore costs seven commands. Data also trims and checks the daily ledger
+(`ZREMRANGEBYSCORE`, `ZCOUNT`, `ZSCORE`, plus `ZCARD` for a new ID), then writes it
+(`ZADD`, `EXPIRE`), for 12 commands on a repeat or 13 on a new ID. Refusals stop at the
+failed check. An empty window adds two reads (`GET`, `GET`, below).
 
 **Switching from the fixed hour.** The service before the window counted each clock hour in a key of
 its own (`anitabi-egress:upstream-requests:<hour start>`), refusals included. When the window finds
@@ -147,7 +172,7 @@ side for the length of the deploy, and neither sees the other's admissions.
 
 **Going back to the fixed hour.** The old code reads only its own clock-hour counter, never the
 window, so in the clock hour of a return it can admit up to the ceiling on top of what the window
-admitted in the hour before. Return outside 05:00–08:00 UTC. Coming forward again is covered by the
+admitted in the hour before. Pause traffic through the next UTC day and wait at least 3601 seconds after the last admission. Coming forward again is covered by the
 same copy only if the window is empty at that moment: if it still holds admissions under an hour
 old, what the old code admitted in between is not read.
 
@@ -157,8 +182,8 @@ upstream's original one while this file stated the ceiling as enforced. The wind
 three, and a second instance spends from the same budget as the first.
 
 The store is the Redis that `fly redis create` provisions — one small instance in the app's own
-primary region, holding **one sorted set: a second and a random id for each admission of the last
-hour**. It is reached over TCP with RESP at
+primary region, holding two sorted sets. The rolling window records the second and a tagged random
+ID for each admission. The daily ledger records public work IDs scored by UTC day. It is reached over TCP with RESP at
 `CEILING_STORE_URL`, which is the store's **Private URL** and nothing else: a `redis` address with
 the store's own password inside it, set as one `fly secrets` value on this app. It is required at
 boot — without a store it can dial, the service has no ceiling to enforce and refuses every request
@@ -180,12 +205,9 @@ the reason header cannot:
 
 `x-egress-refusal` still says `ceiling` on purpose. That header is a vocabulary the caller classifies
 by — `workers/catalog` knows six reasons and reads an unknown one as `unmarked`, "this answer did not
-come from the egress service", which would be false. Whose refusal it is travels in the header; which
-of the two ceiling refusals it was is in the body.
+come from the egress service", which would be false. The body distinguishes quota exhaustion from a store failure.
 
-**Why the store could not answer is on `fly logs`, not in that body.** The body says one of two things
-because the caller's vocabulary holds exactly that much, so the failure itself goes to the service's
-own log stream — one JSON line per failed admission:
+**Store diagnostics** appear in `fly logs` as one JSON line per failed admission.
 
 ```json
 {"event":"ceiling-store-failure","code":"expiry","message":"the ceiling store did not give the window an expiry"}
@@ -203,21 +225,17 @@ the others, which in this service is the dial, its own socket error travelling i
 `message` is the store's own words. The line carries **no address and no credential**: the Private URL
 holds a password, and a diagnostic that printed it would leak the credential it was added to debug.
 
-**Why not the data plane.** The constraint this service exists under is *"No Neon credential. No user
-data. No write path."* and it still holds. The store is not Neon and holds no product data: it is a
-window of counts, reachable with its own credential, holding a second and a random id per admission
-under one key named for this service. Its token opens that window and nothing else, so a compromised
-egress service can spend the ceiling — a denial of service it already has by construction — and
-cannot read or write a row of user data. A Neon credential here would change that sentence and the
-blast radius with it, which is why the window is a store and the data plane is not.
+**Why a dedicated store.** The service has no Neon credentials and cannot read or write user
+data. Redis holds only the rolling admission window and UTC work ledger. A compromised caller
+can spend quota, so preserve both sets when rotating the store credential.
 
-It also defends against us: #1784 found a refused job being re-queued hourly for six hours. The
+The ceiling also protects against caller errors. #1784 found a refused job being re-queued hourly for six hours. The
 ceiling is what stops a caller-side bug from spending the relationship.
 
-The ceiling counts **requests**; `workers/catalog/src/cron-config.ts`'s caps count **works**, and
+The hourly ceiling counts **requests** and the daily ledger counts distinct IDs. Meanwhile, `workers/catalog/src/cron-config.ts`'s caps count **works**, and
 a work's egress cost is derived from the scheduled ingest code. A contract test converts between
 them across every rolling 60-minute window so raising a work cap, shifting a cron, or adding an
-egress call cannot silently exceed the ceiling.
+egress call cannot silently exceed the 70-request data pool.
 
 ## Three ways a fetch fails, and they are not interchangeable
 
@@ -225,17 +243,17 @@ egress call cannot silently exceed the ceiling.
 |---|---|---|
 | upstream | they said no (401/403) | talk to them |
 | upstream | they failed (5xx/408/429) | wait; it retries |
-| **this service** | rate ceiling — or the store behind it — or auth | **raise the ceiling, fix the caller, or fix the store — do not contact the upstream** |
+| **this service** | rate ceiling — or the store behind it — or auth | **wait for capacity, fix the caller or restore the store** |
 
 The third is the one that misleads: if our own ceiling looked like an upstream refusal, we would
 believe we had been blocked again and spend the relationship asking about it. The service marks
 its own refusals distinguishably, and `workers/catalog` maps the three onto distinct failure
-codes. Their retry behaviour differs too — the ceiling clears within the hour, a 403 does not.
+codes. Their retry behaviour differs too — hourly capacity returns as requests age out, while new work IDs may have to wait for UTC midnight.
 
 The service's own `upstream-timeout` (504) is the relay failing to deliver the upstream's answer: none
 within ten seconds, a broken connection or body, or a redirect. Two answers that did arrive are refused
 the same way, and the body's `detail` says which, for the reason the ceiling's detail travels there:
-`upstream-body-over-limit` (the body passed 8 MiB, and reading stopped there) or
+`upstream-body-over-limit` (8 MiB for data, 2 MiB for thumbnails) or
 `upstream-status-not-relayable` (a status a response cannot carry). `workers/catalog` records the
 reason, not the body, so the detail is for whoever reads the answer itself.
 
@@ -291,8 +309,8 @@ The store's password is the provider's value, not one this repository generates,
 the signing key's 64-character shape: a value the store will not open is refused by the store
 (`NOAUTH`/`WRONGPASS`), which the ceiling turns into the same refusal an unreachable store produces.
 Rotate it the way you set it, alone in one release — nothing else holds it, so there is no ordering to
-keep. A fresh store starts with an empty window, so it can admit a full ceiling at once, whatever the
-old store admitted in the hour before: rotate it at a quiet time.
+keep. Keep the same store. If the store must be replaced, pause all traffic until both the next UTC
+day and at least 3601 seconds after the last admission. An empty store has neither ledger.
 
 **The live store is operator-provisioned, and this change provisions none.** No store is created by
 the repository: the values are the operator's, set on the Fly app as above, in the same category as
@@ -331,35 +349,16 @@ for a value the service already holds — and the stack's create would fail rath
 The caller's copy is `pulumiConfig.animichi-neon-secrets:INGEST_SIGNING_KEY` in
 `lifeodyssey/animichi/staging` or `…/prod` (`fn::secret`), applied by Pulumi, never by CI.
 
-## Production's first catalog seed (owner decision, 2026-12-19)
+## Production's first catalog seed (owner decision, 2026-12-28)
 
-The owner's ruling on the open launch question — whether production's first fill is the
-scheduled upstream ingest or a snapshot import — is the import. On production's first release
-the catalog is seeded by **exporting the snapshot staging has already ingested, enriched and
-validated, and importing that copy into the production database**: zero requests to
-`api.anitabi.cn` for the fill itself. After the seed, freshness comes from the scheduled
-low-frequency sync that already exists — production's crons (`workers/catalog/wrangler.toml`:
-04:00 seed, 06:00 daily discover, hourly :17 TTL refresh) reaching the upstream only through
-this service, inside the 100-requests-per-60-minutes ceiling and the per-day work caps
-(`workers/catalog/src/cron-config.ts`).
+Production fetches fresh source data through Fly, validates the complete catalog and publishes
+a public snapshot to R2. Staging imports that snapshot with read-only access to the production
+source. Keep staging upstream ingest off. Never seed production from staging or copy old points.
 
-What exists today, and the one gap this decision exposes:
-
-- **The import pipeline exists** (`workers/catalog/src/import/import-snapshot.ts`): it loads a
-  snapshot's manifest and objects, validates schema compatibility, object hashes, row counts and
-  provenance, and only then activates the candidate atomically in one transaction; an invalid
-  import activates nothing. What is imported is therefore already the validated dataset — that
-  property is structural, not a launch-day promise.
-- **Every entry point into it is staging-sided.** `guardCron`
-  (`workers/catalog/src/import/schedule.ts`) no-ops the import cron outside staging, the
-  production wrangler triggers carry no import cron, and the admin command routes
-  (`POST /catalog/admin/full-ingest`, `/catalog/admin/canary`) run the upstream-ingest pipeline
-  only. Nothing in the repository today runs an import against production.
-- **So the launch-day import itself needs a path that does not exist yet** — a production-facing
-  way to run `importSnapshot` against the exported staging snapshot — plus the operational
-  detail of where the export is read from. That work item and its execution are part of the
-  production launch preparation, not of this document; this section records the decision they
-  implement, and the decision stands independently of which path is built.
+This is the launch sequence. The catalog rollout must separately enable the production batches
+and staging import. Limit the first fill to 21 work attempts per UTC day. Every retry still goes
+through shared admission. Stop on upstream refusal or an incomplete batch, and publish only
+after all works pass validation.
 
 ## If ingest starts failing
 
@@ -394,12 +393,6 @@ Work in this order; the first two are free and rule out most of it.
 
 ## What this service must never have
 
-No Neon credential. No user data. No write path. No parameter naming a destination. If a proposed
-change would let an attacker who had read the entire (public) repository do more than request
-public landmark data until the ceiling refuses them, that change is wrong.
-
-The ceiling's window (#1810) is the one thing this service writes, and it is not an exception to
-that list so much as an instance of it: a second and a random id per admission of the last hour,
-under one key named for this service and nothing else, in a store no product code reads and whose
-credential opens nothing but that window. It holds no user data, names no destination the service
-could be asked for, and is never the data plane — see "Why not the data plane" above.
+No Neon credential, user data, product writes or caller-selected host. The service writes only
+quota records in Redis. Its rolling window stores times and tagged random IDs, and its UTC daily
+ledger stores public work IDs. Neither set contains image paths, credentials or catalog payloads.
