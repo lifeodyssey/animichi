@@ -24,7 +24,7 @@ import {
   type PlaneSeams,
 } from "./integration-db";
 import { stubEgressSigningKey } from "./egress-stub";
-import { BEFORE_MIDNIGHT, DAY_ONE, DAY_TWO, fillLedger, midnightClock, retryingUpstream } from "./distinct-retry-midnight-helpers";
+import { BEFORE_MIDNIGHT, DAY_ONE, DAY_TWO, fillLedger, midnightClock, retryingUpstream } from "./distinct-retry-midnight-fixtures";
 import type pg from "pg";
 
 let seams: PlaneSeams;
