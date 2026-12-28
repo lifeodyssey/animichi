@@ -12,11 +12,8 @@
  * more than a redeploy does. The one variable the caller has is the signing
  * key, which is a secret and cannot live in the tree.
  *
- * The two operations are an enumeration, not strings: the egress path is built
- * here from the operation name and an already-validated bangumi id, so no
- * caller can name a path. The service builds the upstream URL from its own
- * capture of the API document; what crosses this boundary is the bangumi id
- * and nothing else.
+ * The two data operations take a bangumi id. The media path signs the
+ * same way, with its plan and canonical asset inside the pathname.
  *
  * The adapter signs each request the way the service verifies it
  * (`${timestamp}\n${path}`, HMAC-SHA256, WebCrypto — the key never crosses the
@@ -32,7 +29,7 @@ import type { FetchLike } from "./sources";
 /** The egress service's address: committed, because the hostname is not a secret. */
 export const ANITABI_EGRESS_BASE_URL = "https://animichi-anitabi-egress.fly.dev";
 
-/** The two operations the service exposes. There is no third, and no way to express one. */
+/** The two data operations. */
 export type AnitabiOperation = "points" | "lite";
 
 /** The egress path for an operation and an already-validated bangumi id. */
@@ -94,10 +91,10 @@ export function requireEgressSigningKey(cfg: { egressSigningKey?: string }): str
   return cfg.egressSigningKey;
 }
 
-const RESPONSE_MARKER = "x-egress-response";
-const RELAYED = "relayed-upstream";
-const REFUSED = "refused-here";
-const REFUSAL_REASON = "x-egress-refusal";
+export const RESPONSE_MARKER = "x-egress-response";
+export const RELAYED = "relayed-upstream";
+export const REFUSED = "refused-here";
+export const REFUSAL_REASON = "x-egress-refusal";
 
 /**
  * Wrap a fetch so it signs egress requests and polices the response markers.
@@ -117,7 +114,7 @@ export function signedEgressFetch(
 }
 
 /** The two signature headers over the request path, keyed HMAC-SHA256. */
-async function signedHeaders(key: string, path: string, nowMs: number): Promise<Record<string, string>> {
+export async function signedHeaders(key: string, path: string, nowMs: number): Promise<Record<string, string>> {
   const timestampSeconds = Math.floor(nowMs / 1000);
   const message = `${String(timestampSeconds)}\n${path}`;
   const encoded = new TextEncoder().encode(message);

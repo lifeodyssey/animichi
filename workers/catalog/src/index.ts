@@ -10,6 +10,7 @@ import { connectedCatalogRouter } from "./request-connection";
 import { catalogIngestBangumi } from "./ingest/ingest-bangumi";
 import type { IngestResult } from "./ingest/ingest-bangumi";
 import { serveImage } from "./media/img";
+import { placeholder } from "./media/image-response";
 import { parseAnitabiImagePlan } from "@animichi/contract/anitabi-display";
 import { mountSnapshotRoutes } from "./adapters/inbound/http/snapshot";
 import { r2SnapshotSource, type SnapshotReadService, type SnapshotSource } from "./import/snapshot-source";
@@ -127,16 +128,16 @@ app.get("/catalog/img/:pointId", async (c) => {
   if (plan === null) return c.json({ error: "image plan required" }, 400);
   const connStr = await connectionString(c.env);
   const bucket = c.env.MEDIA_BUCKET;
-  if (!connStr || !bucket) {
-    return c.json({ error: "catalog media not configured" }, 503);
-  }
+  if (!connStr || !bucket) return placeholder();
   // The image path acquires and disposes its own runtime, like `/catalog/*`
   // below: the bytes are already in memory when `serveImage` resolves, so the
   // response survives the scope that gave the connection back.
   const { acquireCatalogRuntime, catalogPrisma } = await prismaAccess();
   await using runtime = await acquireCatalogRuntime(connStr);
+  const signingKey = await egressSigningKeyFromEnv(c.env).catch(() => undefined);
   return await serveImage(
-    { query: catalogPrisma(runtime), bucket, fetchImpl: fetch, signal: c.req.raw.signal }, c.req.param("pointId"), plan,
+    { query: catalogPrisma(runtime), bucket, signingKey, fetchImpl: fetch, signal: c.req.raw.signal },
+    c.req.param("pointId"), plan,
   );
 });
 
