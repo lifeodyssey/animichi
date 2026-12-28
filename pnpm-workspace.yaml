@@ -154,7 +154,9 @@ overrides:
   # `<8` keeps cross-spawn on the 7.x line every parent declares; 8.0.0 is
   # outside those ranges.
   cross-spawn: ">=7.1.0 <8"
-  node-forge: ">=1.4.4"
+  # 1.5.0 is the fixed release for GHSA-4f24-j528-49r3; `<2` keeps the
+  # override on the node-forge 1.x line its parent declares.
+  node-forge: ">=1.5.0 <2.0.0"
   terser: ">=5.51.3"
   # 1.53.1 is the fixed release for GHSA-mc5p-3gj7-h877; `^1` is the range the
   # commitlint family declares, so the floor stays inside it.
