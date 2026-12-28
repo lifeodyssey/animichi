@@ -197,3 +197,98 @@ hand one to the deploy lane.
 | `.github/scripts/release/verify-evidence.mjs` | the seat's verifier: guard, binding checks, recomputed verdicts, triage |
 | `.github/workflows/verify-deploy-evidence.yml` | the dispatchable lane: started by a dispatcher with Actions write, judged by a read-only job |
 | `.github/test/post-deploy-evidence*.test.rb` | the end-to-end runs, the seat's lookups and scoping, the refusals, and the mutations |
+
+## Structured catalog telemetry (media, origin, settlement, rate-limit)
+
+The catalog and edge Workers emit four single-line JSON events through `console.log`/`console.warn`,
+which the Cloudflare-native OTLP log export delivers to Logfire as `kind = 'log'` records the sentinel
+collector queries with `json_get_str`/`json_get_int`/`json_get_bool` on the message. The field names
+below ARE the contract: the collector parses them byte-for-byte, so renaming one is a cross-repository
+change, never a refactor. Every event is emitted exactly once per logical occurrence, and the emission
+is failure-isolated — a throwing or dropped transport can never corrupt a media response, a database
+commit or a snapshot activation (the settlement drivers swallow their own verification failures rather
+than fabricate a line).
+
+**Strict redaction, all four schemas:** no request headers, URLs, query strings, image paths, work
+titles, prompts, emails, SQL parameters, cookies, tokens, DSNs or user identifiers. The only
+identifiers any event may carry are the ones the contract itself declares — the run id and snapshot id
+of a settlement, whose shapes are the pipeline's own keys (`daily-YYYY-MM-DD`, `launch-YYYY-MM-DD-a|b|c`,
+`canary-YYYY-MM-DD`, `import-YYYY-MM-DD`, `snap-<run>-<nonce>`).
+
+### `media_read` — one per valid logical image read in the catalog Worker
+
+Emitted inside `serveImage` only once the read is a *valid logical read* — an enabled point whose
+stored image resolves to an origin URL — never for edge hits, docs assets, invalid input or disabled
+points. Fields: `env` (`production`/`staging`), `plan` (`h160`/`h360`), `hit` (true only when the
+initial R2 read returned valid verified bytes), `miss` (`!hit`; a coalesced waiter therefore reports
+`miss: true, hit: false` even when the winner's fill serves it), `coalesced` (the read waited on
+another instance's lease), `pull_started` (only the lease winner that initiated the upstream pull),
+`refused`/`expected` (a refusal by ceiling or policy, expected for the thumb-pool exhaustion window
+and the known-gone negative cache), `placeholder` (the built-in raster placeholder answered),
+`bad_body` (R2 or upstream bytes failed size/magic/header/EOF verification), `cold_start` (true on
+the isolate's first `media_read`, false thereafter).
+
+### `media_origin` — one per Fly egress origin pull attempt
+
+Fields: `env`, `plan`, `relayed` (true ONLY when the egress answered with its own `relayed-upstream`
+marker — a local ceiling refusal never counts as upstream traffic), `status` (the HTTP status, or `0`
+on network failure), `refused`/`expected` (the thumb pool's `detail: "unavailable"` ceiling
+exhaustion and the upstream's relayed 404/410 are the expected refusals; relayed 403/429 — what the
+collector reads as `upstream_denied` — and every other egress refusal are unexpected).
+
+### `catalog_settlement` — one summary per settled run
+
+Emitted by the cron passes and the admin canary/full-ingest when a real candidate scan executed:
+`scanned: true` is only ever the truth of a genuine scan, so a reused complete row, a lost claim or a
+denied cron emits nothing (a `NO_BATCH` pass has no settlement at all). Fields: `env`, `kind`
+(`daily`/`first_fill`/`import`/`canary` — the canary can never satisfy any other kind), `runId`,
+`utcDay`, `batch` (UPPERCASE `A`/`B`/`C` for `first_fill` only, null otherwise), `due` (works due at
+scan time; the launch batches report the works verified missing), `attempted` (works the attempt
+started, excluding the never-started `exhausted` stop), `committedWorks`/`points`/`provenance`,
+`failures` (the durable run ledger's entries), `scanned`, `activated`, `imported`, `snapshotId`,
+`sourceRunId`, `durationMs`.
+
+**Truthfulness of the counts.** Nothing trusts the run's memory: the counts are read back from the
+database after the commit, and the activation from the live pointer plus the active snapshot's own
+manifest. A rolled-back transaction reports zeros; a real update that leaves table totals unchanged
+still reports its real counts. Two scopes, on purpose:
+
+- A `first_fill` batch verifies against the batch's fixed seven works (a clean batch reads
+  `committedWorks: 7`), and only batch C can carry `activated: true` with `sourceRunId` equal to its
+  own run id — the batches A and B never publish, so theirs read `activated: false`.
+- An activated `daily` run reports the active manifest's exported counts, which is exactly what the
+  staging import commits row-for-row: the staging `import` settlement reports whole-table counts read
+  back after the activation transaction, so production `committed`/`points`/`provenance` and the
+  import's are equal by construction when the shadow is healthy, which is what the collector's
+  `shadowMatches` compares. A `daily` run that did not activate reports its own committed rows
+  instead. A `canary` is ingest-only: no store is threaded, so it can never report an activation.
+- An `import` that validates or activates nothing settles with `imported: false`, zero counts and one
+  failure; its `runId` keys to the UTC day (`import-YYYY-MM-DD`), which is what the collector's
+  `(env, kind, utcDay, runId)` deduplication keys on.
+
+### `edge_gateway_request` — the completion record's `rate_limit_triggered`
+
+The edge completion record now carries `rate_limit_triggered: boolean`: true ONLY when the edge's own
+burst limiter wrote the answer — the typed `rate_limited` 429 envelope only `rateLimitedResponse`
+produces — and false for every other completion, including upstream quota 429s the gateway merely
+forwarded, so the collector's `unclassified_429` count carries no false positives. The verdict reads
+a clone of the response; the body the client receives is never consumed.
+
+### Staging/production verification checklist
+
+1. `workers/catalog/wrangler.toml` — both deployed environments export logs with
+   `head_sampling_rate = 1`, `persist = true`, `invocation_logs = false` and
+   `redact_query_string = true` to their own Logfire destinations
+   (`animichi-staging-logfire-logs` / `animichi-prod-logfire-logs`); the staging `:37` hourly drain
+   cron is untouched.
+2. After a deploy, one real read of a cached image in each environment yields exactly one
+   `media_read` with `hit: true` and no `media_origin`; the first read of an uncached point yields
+   one `media_read` with `miss: true, pull_started: true` plus exactly one `media_origin`.
+3. After the production daily run settles, exactly one `catalog_settlement` with `kind: "daily"`
+   carries `scanned: true` and, once published, `activated: true` with `sourceRunId === runId`;
+   after the staging import, one `kind: "import"` line matches its counts.
+4. Redaction spot-check: no emitted line in any environment contains a point id, work id, title,
+   path, URL, token or user identifier — the worker tests pin this for the media and settlement
+   events, and a manual Logfire query for the same strings must return zero rows.
+5. A blocked burst on the edge yields `rate_limit_triggered: true`; an upstream quota verdict the
+   gateway forwards (429 with a `quota_*` envelope) yields `rate_limit_triggered: false`.

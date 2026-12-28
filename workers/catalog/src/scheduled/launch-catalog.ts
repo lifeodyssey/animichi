@@ -58,6 +58,7 @@
  * publication, which costs the egress nothing.
  */
 import type { CatalogPrisma } from "../db/prisma";
+import { fillBatch } from "./launch-batch";
 import type { UpstreamAccess } from "../ingest/sources";
 import { utcDateOf, type RuntimeEnvironment } from "../operational-config";
 import {
@@ -101,6 +102,18 @@ export interface LaunchSlotResult {
   readonly ingested: number;
   readonly skipped: number;
   readonly failed: number;
+  /**
+   * The batch scan of THIS pass — the batch it bound to, its run id, the
+   * works verified missing at scan time and the batch's fixed work ids.
+   * Present only when a slot actually resolved in this pass (the candidate
+   * scan the settlement telemetry reports); absent for a non-slot firing.
+   */
+  readonly scan?: {
+    readonly batch: "A" | "B" | "C";
+    readonly runId: string;
+    readonly missing: number;
+    readonly works: readonly string[];
+  };
 }
 
 /**
@@ -178,7 +191,8 @@ export async function runLaunchSlotPass(
   }
   const after = await deps.verifyWorks(query, LAUNCH_WORK_IDS);
   if (after.size === LAUNCH_WORK_IDS.length) await publishWhenWhole(query, store, deps);
-  return result;
+  const scan = scanEvidence(batch, utcDateOf(epochMs), batch.bangumiIds.filter((id) => !verified.has(id)).length);
+  return { ...result, scan };
 }
 
 /**
@@ -192,6 +206,16 @@ export function launchSlotForClock(clock: LaunchClock): LaunchBatch | null {
   return resolveLaunchSlot(clock.eventMs, clock.execMs);
 }
 
+/** What one slot's scan reports: the batch letter uppercased, the run the slot claims, the works verified missing and the batch's fixed list. */
+function scanEvidence(batch: LaunchBatch, date: string, missingCount: number): NonNullable<LaunchSlotResult["scan"]> {
+  return {
+    batch: batch.slot.toUpperCase() as "A" | "B" | "C",
+    runId: launchRunId(date, batch.slot),
+    missing: missingCount,
+    works: batch.bangumiIds,
+  };
+}
+
 /** A slot pass that changed nothing reports zeroes; a batch that ran reports its own counts. */
 function noWork(): LaunchSlotResult {
   return { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
@@ -200,31 +224,6 @@ function noWork(): LaunchSlotResult {
 /** Whether every work of every batch before this one is verified (batch A gates on nothing). */
 function priorsComplete(batch: LaunchBatch, verified: ReadonlySet<string>): boolean {
   return priorBatchesOf(batch).every((prior) => prior.bangumiIds.every((id) => verified.has(id)));
-}
-
-/**
- * Run today's batch for its missing works — once. The exactly-once claim is
- * the atomic first insert inside `runBatch`: no pre-read participates, so two
- * deliveries that both read nothing cannot both proceed — the second insert
- * hits the existing row and the delivery reports a slot already fired with
- * ZERO upstream calls, whatever status the row carries.
- */
-async function fillBatch(
-  query: CatalogPrisma,
-  batch: LaunchBatch,
-  verified: ReadonlySet<string>,
-  upstream: UpstreamAccess,
-  deps: LaunchSlotDependencies,
-  epochMs: number,
-): Promise<LaunchSlotResult> {
-  const missing = batch.bangumiIds.filter((id) => !verified.has(id));
-  if (missing.length === 0) return noWork();
-  const runId = launchRunId(utcDateOf(epochMs), batch.slot);
-  const result = await deps.runBatch(query, runId, missing, upstream);
-  console.log(
-    `[launch] batch ${batch.slot} run ${runId}: attempted=${String(result.attempted)} ingested=${String(result.ingested)} failed=${String(result.failed)}`,
-  );
-  return result;
 }
 
 /** Publish when the fill is whole: keyed to the final batch's durable run so a retry replays. */

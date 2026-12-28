@@ -9,10 +9,11 @@ import { catalogPorts } from "../ingest/catalog-daily-run";
 import { runDailyIngestWith, type RunClaim, type RunPolicy, type RunPorts } from "../ingest/daily-run";
 import type { UpstreamAccess } from "../ingest/sources";
 import type { TieredWork } from "../ingest/tiers";
-import { dailyPolicy } from "../operational-config";
-import { LAUNCH_BATCH_DEADLINE_MS } from "../ingest/launch-works";
+import { dailyPolicy, utcDateOf } from "../operational-config";
+import { LAUNCH_BATCH_DEADLINE_MS, launchRunId } from "../ingest/launch-works";
 import { claimRunRowExclusive, readRunRow } from "../ingest/run-store";
-import type { LaunchSlotResult } from "./launch-catalog";
+import type { LaunchBatch } from "../ingest/launch-works";
+import type { LaunchSlotDependencies, LaunchSlotResult } from "./launch-catalog";
 
 /**
  * The launch batch run's policy, derived from the daily run's production
@@ -32,6 +33,31 @@ const LAUNCH_UPSTREAM_RETRY = { attempts: 1 };
 /** A declined or empty batch reports zeroes — the dispatcher's no-op accounting shape. */
 function noWork(): LaunchSlotResult {
   return { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
+}
+
+/**
+ * Run today's batch for its missing works — once. The exactly-once claim is
+ * the atomic first insert inside `runBatch`: no pre-read participates, so two
+ * deliveries that both read nothing cannot both proceed — the second insert
+ * hits the existing row and the delivery reports a slot already fired with
+ * ZERO upstream calls, whatever status the row carries.
+ */
+export async function fillBatch(
+  query: CatalogPrisma,
+  batch: LaunchBatch,
+  verified: ReadonlySet<string>,
+  upstream: UpstreamAccess,
+  deps: LaunchSlotDependencies,
+  epochMs: number,
+): Promise<LaunchSlotResult> {
+  const missing = batch.bangumiIds.filter((id) => !verified.has(id));
+  if (missing.length === 0) return { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
+  const runId = launchRunId(utcDateOf(epochMs), batch.slot);
+  const result = await deps.runBatch(query, runId, missing, upstream);
+  console.log(
+    `[launch] batch ${batch.slot} run ${runId}: attempted=${String(result.attempted)} ingested=${String(result.ingested)} failed=${String(result.failed)}`,
+  );
+  return result;
 }
 
 /**

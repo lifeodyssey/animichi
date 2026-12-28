@@ -21,6 +21,7 @@ import { prismaAccess } from "./db/prisma-first-use";
 import { createScheduledHandler } from "./scheduled/ingest-schedule";
 import { LAUNCH_RELEASE_MODE, launchBlocksManualIngest, type CatalogReleaseMode } from "./scheduled/launch-catalog";
 import { runtimeEnvironment } from "./operational-config";
+import { mediaTelemetry, telemetryEnvironment } from "./media/telemetry";
 import { distinctReservation } from "./ingest/daily-distinct";
 import { egressSigningKeyFromEnv } from "./ingest/anitabi-egress";
 import { segmentTimer, serverTiming } from "./server-timing";
@@ -139,7 +140,10 @@ app.get("/catalog/img/:pointId", async (c) => {
   await using runtime = await acquireCatalogRuntime(connStr);
   const signingKey = await egressSigningKeyFromEnv(c.env).catch(() => undefined);
   return await serveImage(
-    { query: catalogPrisma(runtime), bucket, signingKey, fetchImpl: fetch, signal: c.req.raw.signal },
+    {
+      query: catalogPrisma(runtime), bucket, signingKey, fetchImpl: fetch, signal: c.req.raw.signal,
+      telemetry: mediaTelemetry(telemetryEnvironment(runtimeEnvironment(c.env.ENVIRONMENT))),
+    },
     c.req.param("pointId"), plan,
   );
 });

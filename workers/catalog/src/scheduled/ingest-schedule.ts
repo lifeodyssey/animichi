@@ -123,6 +123,12 @@ export interface CronDependencies
    * absent = the wall clock.
    */
   nowMs?: () => number;
+  /**
+   * The settlement telemetry sink the pass's `catalog_settlement` emissions
+   * write through; absent = the console transport. Explicitly null means no
+   * settlement emission at all (tests that pin console output verbatim).
+   */
+  settlementSink?: ((line: string) => void) | null;
 }
 
 /** One work's ingest on a cron pass: the production `IngestBangumi`, under the pass's upstream access. */

@@ -26,13 +26,18 @@ import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import type { ObjectStore } from "../publish/object-store";
 import { bearerGuard } from "../adapters/inbound/http/bearer-guard";
 import { LAUNCH_RELEASE_MODE, launchBlocksManualIngest, type CatalogReleaseMode } from "../scheduled/launch-catalog";
-import { runtimeEnvironment } from "../operational-config";
+import { runtimeEnvironment, type RuntimeEnvironment } from "../operational-config";
+import { consoleTelemetrySink, type TelemetrySink } from "../media/telemetry";
 
 /** The seam one admin command runs on, resolved from the environment. */
 export interface AdminSeams {
   readonly query: CatalogPrisma;
   /** The egress signing key the run's upstream calls sign with — the manual entry holds the pipeline to the same rule the cron does: no key, no run. */
   readonly upstream: UpstreamAccess;
+  /** The deployment's own environment, which the settlement telemetry names. */
+  readonly environment: RuntimeEnvironment;
+  /** The settlement telemetry sink; the console transport in production wiring. */
+  readonly settlementSink: TelemetrySink;
 }
 
 /** The injectable admin pipeline runner (defaults to the production path). */
@@ -92,8 +97,10 @@ export interface AdminRouteOptions {
 /** Build the production admin runner. */
 export function createAdminDeps(): AdminDeps {
   return {
-    runFull: (seams, epochMs, store) => fullIngest(seams.query, epochMs, store, undefined, seams.upstream),
-    runCanary: (seams, epochMs) => runCanaryCommand(seams.query, epochMs, seams.upstream),
+    runFull: (seams, epochMs, store) => fullIngest(seams.query, epochMs, store, undefined, seams.upstream,
+      { environment: seams.environment, sink: seams.settlementSink }),
+    runCanary: (seams, epochMs) => runCanaryCommand(seams.query, epochMs, seams.upstream,
+      { environment: seams.environment, sink: seams.settlementSink }),
   };
 }
 
@@ -140,7 +147,12 @@ function adminHandler(
     // One runtime for this request, given back when the handler returns.
     const prisma = await acquire(connection.connStr);
     try {
-      const seams: AdminSeams = { query: prisma.query, upstream: { egressSigningKey } };
+      const seams: AdminSeams = {
+        query: prisma.query,
+        upstream: { egressSigningKey },
+        environment: runtimeEnvironment(c.env.ENVIRONMENT),
+        settlementSink: consoleTelemetrySink(),
+      };
       return c.json(await runner(seams, nowClock(), store));
     } finally {
       await prisma.dispose();

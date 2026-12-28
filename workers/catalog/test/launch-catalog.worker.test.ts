@@ -128,7 +128,12 @@ describe("launch slot resume keys", () => {
     vi.mocked(deps.runBatch).mockResolvedValue(declined);
     const result = await runLaunchSlotPass(query, null, {}, deps);
     expect(deps.runBatch).toHaveBeenCalledTimes(1);
-    expect(result).toEqual(declined);
+    // The batch accounting is untouched; the scan record the settlement
+    // telemetry reads is the pass's own, naming today's batch and its works.
+    expect(result).toEqual({
+      ...declined,
+      scan: { batch: "A", runId: "launch-2026-12-28-a", missing: 7, works: LAUNCH_BATCH_A },
+    });
   });
 
   it("mints a new run id for the next UTC day's matching slot", async () => {

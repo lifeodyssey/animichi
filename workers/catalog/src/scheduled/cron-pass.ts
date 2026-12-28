@@ -27,6 +27,9 @@ import {
 } from "./launch-catalog";
 import type { CronKind } from "../import/schedule";
 import type { CronJobResult, CronPrisma, DailyDiscoverDependencies, DailyImportDependencies, HourlyJobDependencies, ScheduledCronKind } from "./ingest-schedule";
+import { consoleTelemetrySink } from "../media/telemetry";
+import { emitFirstFillSettlement, emitRunSettlement, type SettlementTelemetry } from "../settlement/emit";
+import { emitImportSettlement } from "../settlement/import-settlement";
 
 /** The batch accounting of a pass that did no ingest work at all. */
 export const NO_BATCH: CronJobResult = { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
@@ -83,14 +86,14 @@ async function runCronKind(
   mode: CatalogReleaseMode,
 ): Promise<CronJobResult> {
   if (kind === "dailyImport") {
-    await runDailyImport(query, dependencies, context.importSource);
+    await runDailyImport(query, dependencies, context.importSource, context);
     return NO_BATCH;
   }
   if (kind === "dailyDiscover") {
     const upstream = dependencies.distinctLedger === undefined
       ? context.upstream
       : { ...context.upstream, reserveWork: distinctReservation(query, { nowMs: context.clock.nowMs, reserveFloor: 0 }) };
-    await publishDailyDiscover(query, dependencies, context.store, upstream);
+    await publishDailyDiscover(query, dependencies, context.store, upstream, context);
     return NO_BATCH;
   }
   return runIngestKind(kind, query, dependencies, context, mode);
@@ -112,7 +115,12 @@ async function runIngestKind(
 ): Promise<CronJobResult> {
   if (kind === "ttl" && mode === "launch-first-fill") {
     const upstream = distinctUpstream(query, dependencies, context, kind, mode);
-    return runLaunchSlotPass(query, context.store, upstream, dependencies.launch ?? productionLaunchDependencies(), context.clock);
+    const result = await runLaunchSlotPass(query, context.store, upstream, dependencies.launch ?? productionLaunchDependencies(), context.clock);
+    if (result.scan !== undefined && dependencies.settlementSink !== null) {
+      await emitFirstFillSettlement(query, settlementTelemetry(context, dependencies), context.store, result.scan,
+        result.attempted, elapsedMs(context));
+    }
+    return result;
   }
   // The admission pre-filter still reads the pass's opening day (a snapshot
   // optimization — the reservation is the authority), while the reservations
@@ -173,18 +181,33 @@ async function reserveFloorForDay(
   return state.reserveNeeded;
 }
 
+/** The pass's settlement telemetry seam; the sink is null where the pass wires none. */
+function settlementTelemetry(context: CronContext, dependencies: CronDependencies): SettlementTelemetry {
+  return { environment: context.environment, sink: dependencies.settlementSink ?? consoleTelemetrySink() };
+}
+
+/** The pass's elapsed time in whole non-negative milliseconds, measured on its own clock seam. */
+function elapsedMs(context: CronContext): number {
+  const nowMs = context.clock.nowMs ?? (() => Date.now());
+  return Math.max(0, Math.floor(nowMs() - context.clock.execMs));
+}
+
 /** The daily run, then the snapshot publish, both on this pass's one seam. */
 async function publishDailyDiscover(
   query: CatalogPrisma,
   dependencies: DailyDiscoverDependencies,
   store: ObjectStore | null,
   upstream: UpstreamAccess,
+  context?: CronContext,
 ): Promise<void> {
-  await publishAfterRun(store, {
+  const outcome = await publishAfterRun(store, {
     runDailyIngest: () => dependencies.runDailyIngest(query, upstream),
     publishRun: (snapshotStore, sourceRunId, createdAt) => dependencies.publishRun(query, snapshotStore, sourceRunId, createdAt),
     gcSnapshots: (snapshotStore) => dependencies.gcSnapshots(snapshotStore),
   });
+  if (context !== undefined) {
+    await emitRunSettlement(query, settlementTelemetry(context, dependencies as CronDependencies), store, "daily", outcome, elapsedMs(context));
+  }
 }
 
 /**
@@ -223,8 +246,13 @@ async function runDailyImport(
   query: CatalogPrisma,
   dependencies: DailyImportDependencies,
   importSource: SnapshotSource | null,
+  context?: CronContext,
 ): Promise<void> {
-  logImportOutcome(await dependencies.runImport(query, importSource));
+  const result = await dependencies.runImport(query, importSource);
+  logImportOutcome(result);
+  if (context !== undefined && importSource !== null) {
+    await emitImportSettlement(query, settlementTelemetry(context, dependencies as CronDependencies), importSource, result, elapsedMs(context));
+  }
 }
 
 /** The import's own failure reason is the signal; success logs the snapshot id. */
