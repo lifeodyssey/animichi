@@ -24,7 +24,7 @@ import { fetchCurrentSeason } from "../ingest/season";
 import { PENDING_DRAIN_BATCH_CAP, TTL_BATCH_CAP } from "../cron-config";
 import type { IngestResult } from "../ingest/ingest-bangumi";
 import { SEED_BANGUMI, SEED_BANGUMI_IDS } from "../ingest/seed-works";
-import { selectTtlAdmission, type DistinctLedgerState } from "../ingest/daily-distinct";
+import { selectTtlAdmission, type DistinctLedgerState } from "../ingest/ttl-admission";
 import type { SourceConfig, UpstreamAccess } from "../ingest/sources";
 import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import { dailyPolicy, hourlyIngestBudget, utcDateOf } from "../operational-config";

@@ -33,6 +33,7 @@ import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { asJsonValue } from "../db/json";
 import { insertOrIgnore, mergeJsonbKey } from "../db/plans";
+import { utcDateOf } from "../operational-config";
 import { DAILY_WORK_CAP } from "../cron-config";
 
 /** The egress service's distinct-work ledger size per UTC day — the hard ceiling this module coordinates under. */
@@ -50,18 +51,65 @@ export type ReserveOutcome = "admitted" | "denied";
 export type ReserveDistinctWork = (bangumiId: string) => Promise<ReserveOutcome>;
 
 /**
- * The reservation closure for one pass: the day key is the caller's clock at
- * the moment the pass opens, so every work of the pass lands on one row even
- * across a midnight boundary. A pass that needs no reserve (the daily run
- * itself, manual ingests, the launch batches) takes floor 0 — its spend is
- * still counted, it just cannot be starved out of the ledger.
+ * How the reserve floor is known at each reservation: either a fixed value
+ * (the daily run itself, manual ingests, the launch batches — counted, never
+ * starved out), or a per-day resolver read against the RESOLVED UTC day of
+ * that reservation. The resolver's answer is cached per day for the closure's
+ * lifetime: within one UTC day the reserve can only ever shrink (the daily
+ * run completes or spends budget — both make MORE room), so a pass-opening
+ * read is the conservative value the coordination needs, and re-reading it
+ * per work would cost a round trip to learn nothing actionable.
+ */
+export type ReservationFloor = number | ((dayKey: string) => Promise<number>);
+
+/** The configuration a reservation closure binds. */
+export interface DistinctReservationConfig {
+  /**
+   * The clock each reservation resolves its UTC day from; absent = the wall
+   * clock. It is called PER RESERVATION — never captured once — because the
+   * egress service's own ledger keys on its Redis `TIME` at the moment the
+   * request arrives: a long-running pass that crosses UTC midnight must
+   * charge the NEW day's row (and obey the new day's reserve), since those
+   * are the slots the upstream calls actually spend.
+   */
+  readonly nowMs?: () => number;
+  /** The reserve floor, fixed or resolved per UTC day; absent = 0. */
+  readonly reserveFloor?: ReservationFloor;
+}
+
+/**
+ * The reservation closure for one pass. Each call resolves the CURRENT UTC
+ * day from the configured clock, so a pass straddling midnight charges
+ * pre-midnight works to the opening day and post-midnight works to the next
+ * — matching the egress service's own ledger exactly — instead of letting a
+ * stale opening-day string spend the new day's real capacity uncounted.
  */
 export function distinctReservation(
   query: CatalogPrisma,
-  dayKey: string,
-  reserveFloor: number,
+  config: DistinctReservationConfig = {},
 ): ReserveDistinctWork {
-  return (workId) => reserveDistinctWork(query, dayKey, workId, reserveFloor);
+  const nowMs = config.nowMs ?? (() => Date.now());
+  const floors = new Map<string, number>();
+  return async (workId) => {
+    const dayKey = utcDateOf(nowMs());
+    const floor = await floorForDay(query, dayKey, config.reserveFloor ?? 0, floors);
+    return reserveDistinctWork(query, dayKey, workId, floor);
+  };
+}
+
+/** The floor one reservation charges against: fixed values need no lookup; resolvers are cached per day. */
+async function floorForDay(
+  query: CatalogPrisma,
+  dayKey: string,
+  floor: ReservationFloor,
+  cache: Map<string, number>,
+): Promise<number> {
+  if (typeof floor === "number") return floor;
+  const cached = cache.get(dayKey);
+  if (cached !== undefined) return cached;
+  const resolved = await floor(dayKey);
+  cache.set(dayKey, resolved);
+  return resolved;
 }
 
 /**
@@ -219,55 +267,4 @@ function workUsedOf(budgetUsed: unknown): number {
   if (typeof budgetUsed !== "object" || budgetUsed === null) return 0;
   const used = (budgetUsed as { workUsed?: unknown }).workUsed;
   return typeof used === "number" && Number.isFinite(used) ? Math.max(0, Math.floor(used)) : 0;
-}
-
-/** The durable state TTL coordination reads once per pass. */
-export interface DistinctLedgerState {
-  /** Work ids the day's ledger already counts. */
-  readonly distinctToday: ReadonlySet<string>;
-  /** The distinct slots still owed to the day's resumable daily run. */
-  readonly reserveNeeded: number;
-}
-
-/** The production ledger read for one UTC day, two round trips. */
-export async function readDistinctLedgerState(query: CatalogPrisma, dayKey: string): Promise<DistinctLedgerState> {
-  const [distinctToday, reserveNeeded] = await Promise.all([
-    listLedgerWorkIds(query, dayKey),
-    dailyReserveNeeded(query, dayKey),
-  ]);
-  return { distinctToday, reserveNeeded };
-}
-
-/**
- * The pure admission rule: which of the pass's candidates the batch may
- * ingest. `newAdmissions` counts the works of THIS pass already admitted as
- * new distinct ids, so a serial batch cannot overspend the remainder within
- * itself; the atomic reservation remains the authority across passes.
- *
- *   - a work the ledger already counts is always admitted: its refresh costs
- *     the ceiling nothing new;
- *   - a new id is admitted only while `count + reserve + admissions` leaves
- *     room for the next one inside the 35 — the reserve is the daily run's
- *     unspent budget, so a pre-completion refresh can never take a slot the
- *     publication still needs.
- */
-export function selectTtlAdmission(
-  candidates: readonly string[],
-  state: DistinctLedgerState,
-): readonly string[] {
-  const admitted: string[] = [];
-  let newAdmissions = 0;
-  for (const workId of candidates) {
-    if (state.distinctToday.has(workId)) {
-      admitted.push(workId);
-      continue;
-    }
-    const projected = state.distinctToday.size + state.reserveNeeded + newAdmissions + 1;
-    // A full remainder closes only NEW admissions: a later candidate the day
-    // already counts still costs nothing, so the scan must not stop here.
-    if (projected > EGRESS_DISTINCT_WORKS_PER_UTC_DAY) continue;
-    newAdmissions += 1;
-    admitted.push(workId);
-  }
-  return admitted;
 }

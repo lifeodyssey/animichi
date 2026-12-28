@@ -88,6 +88,19 @@ export class JobStore {
     return fencedOutcome(await this.query.executor.query(markFailedPlan(this.query, claim, opts)));
   }
 
+  /**
+   * Hand the claim back without settling it: the row returns to `pending`
+   * with no failure, no error and NO negative cache. This is the release a
+   * caller uses when it took the gate but then decided not to run — the
+   * distinct-work ledger denying admission is the case — so the work stays
+   * immediately drainable rather than looking failed, and a concurrent
+   * reclaimer's restamped claim is never released out from under it (the
+   * write is fenced on this claim's own stamp exactly like the outcomes).
+   */
+  async release(claim: JobClaim): Promise<ClaimWrite> {
+    return fencedOutcome(await this.query.executor.query(releasePlan(this.query, claim)));
+  }
+
   /** Whether any live parked row of `code` for this source is on record: the alarm's ledger. */
   async hasLiveFailure(code: IngestErrorCode, upstream: UpstreamName): Promise<boolean> {
     const rows = await this.query.executor.query(liveFailurePlan(this.query, code, upstream));
@@ -138,13 +151,19 @@ function claimableUpdate(query: CatalogPrisma, bangumiId: string): SqlOrmPlan<St
   return atServerNow(update, ["started_at"]);
 }
 
-/** The fields a completion or failure writes. */
+/** The fields a completion, failure or release writes. */
 interface JobValues {
   status: string;
   error?: string | null;
   error_code?: string | null;
   stage?: string | null;
   negative_cached_until?: string | null;
+  started_at?: string | null;
+}
+
+/** The claim release: pending again, no stamp, and no negative cache written anywhere. */
+function releasePlan(query: CatalogPrisma, claim: JobClaim): SqlOrmPlan<{ work_id: string }> {
+  return fencedUpdate(query, claim, { status: "pending", started_at: null });
 }
 
 /**

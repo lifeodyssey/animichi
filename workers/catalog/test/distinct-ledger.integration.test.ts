@@ -12,9 +12,9 @@ import {
   EGRESS_DISTINCT_WORKS_PER_UTC_DAY,
   distinctReservation,
   listLedgerWorkIds,
-  readDistinctLedgerState,
   reserveDistinctWork,
 } from "../src/ingest/daily-distinct";
+import { readDistinctLedgerState } from "../src/ingest/ttl-admission";
 import { ingestRunWork } from "../src/ingest/run-ingest";
 import { Budget } from "../src/ingest/budgets";
 import {
@@ -144,7 +144,7 @@ async function ingestOne(workId: string, points: readonly unknown[]): Promise<st
     if (url.includes("/anitabi/points/")) return relayedResponse(points);
     throw new Error(`unexpected upstream url: ${url}`);
   });
-  const reserveWork = distinctReservation(query, DAY, 0);
+  const reserveWork = distinctReservation(query, { nowMs: () => Date.parse(DAY + "T12:00:00.000Z") });
   const budget = new Budget({ workLimit: 1, requestLimit: 4 });
   const outcome = await ingestRunWork(query, workId, "daily-" + DAY, budget, {
     egressSigningKey: stubEgressSigningKey(),
@@ -169,7 +169,7 @@ databaseDescribe("the counted-spend invariant through the real ingest path", () 
       }
       throw new Error(`unexpected upstream url: ${url}`);
     });
-    const reserveWork = distinctReservation(query, DAY, 0);
+    const reserveWork = distinctReservation(query, { nowMs: () => Date.parse(DAY + "T12:00:00.000Z") });
     const outcome = await ingestRunWork(query, "2002", "daily-" + DAY, new Budget({ workLimit: 1, requestLimit: 4 }), {
       egressSigningKey: stubEgressSigningKey(),
       reserveWork,
@@ -187,7 +187,7 @@ databaseDescribe("the counted-spend invariant through the real ingest path", () 
       fetches += 1;
       throw new Error("must never be called: " + url);
     });
-    const reserveWork = distinctReservation(query, DAY, 0);
+    const reserveWork = distinctReservation(query, { nowMs: () => Date.parse(DAY + "T12:00:00.000Z") });
     const outcome = await ingestRunWork(query, "2003", "daily-" + DAY, new Budget({ workLimit: 1, requestLimit: 4 }), {
       egressSigningKey: stubEgressSigningKey(),
       reserveWork,

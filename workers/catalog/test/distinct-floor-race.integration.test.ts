@@ -14,7 +14,7 @@
  *     INSERT ON CONFLICT DO NOTHING before the conditional UPDATE, so two
      concurrent first reservations on independent connections both admit.
  */
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { CatalogPrisma } from "../src/db/prisma";
 import {
   EGRESS_DISTINCT_WORKS_PER_UTC_DAY,
@@ -46,7 +46,12 @@ vi.mock("cloudflare:workers", () => ({
   },
 }));
 
-const DAY = new Date().toISOString().slice(0, 10);
+// The suite's one pinned UTC day: freezing ONLY `Date` (never the timers
+// Testcontainers and the Prisma driver need) keeps the ledger keys,
+// the seeded rows and the assertions on one instant — computing the day at
+// module load against a live clock is a midnight-boundary flake.
+const FROZEN_INSTANT = "2026-12-28T12:00:00.000Z";
+const DAY = FROZEN_INSTANT.slice(0, 10);
 let seams: PlaneSeams;
 let pool: pg.Pool;
 let query: CatalogPrisma;
@@ -60,7 +65,13 @@ beforeAll(async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 }, 120_000);
 
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(FROZEN_INSTANT));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 

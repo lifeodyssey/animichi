@@ -10,7 +10,8 @@
  */
 import { describe, expect, it, vi } from "vitest";
 import { TTL_BATCH_CAP } from "../src/cron-config";
-import { EGRESS_DISTINCT_WORKS_PER_UTC_DAY, selectTtlAdmission, type DistinctLedgerState } from "../src/ingest/daily-distinct";
+import { EGRESS_DISTINCT_WORKS_PER_UTC_DAY } from "../src/ingest/daily-distinct";
+import { selectTtlAdmission, type DistinctLedgerState } from "../src/ingest/ttl-admission";
 import type { IngestResult } from "../src/ingest/ingest-bangumi";
 import { runTtlJob, type TtlJobDependencies } from "../src/scheduled/cron-jobs";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";

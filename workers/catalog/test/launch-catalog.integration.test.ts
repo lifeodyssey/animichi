@@ -15,6 +15,7 @@ import {
 } from "../src/ingest/launch-works";
 import {
   productionLaunchDependencies,
+  readLatestLaunchRun,
   runLaunchSlotPass,
   type LaunchSlotDependencies,
 } from "../src/scheduled/launch-catalog";
@@ -177,4 +178,23 @@ databaseDescribe("launch batch failure modes", () => {
     expect(await ingestedLaunchWorks(LAUNCH_BATCH_A)).toEqual([...LAUNCH_BATCH_A].sort());
     expect(upstream.requested().filter((url) => url.includes("/anitabi/points/"))).toHaveLength(LAUNCH_BATCH_A.length);
   }, 180_000);
+});
+
+databaseDescribe("the final launch run's persisted start stamp", () => {
+  it("reads back as strict ISO-8601 UTC through the timestamptz codec, not Postgres display text", async () => {
+    await truncateCatalogPool(pool);
+    // The row the publish replay keys on: batch C's durable run.
+    await pool.query(
+      "INSERT INTO catalog_runs (run_id, status, started_at) VALUES ('launch-2026-12-28-c', 'complete', timestamptz '2026-12-28 12:17:03.456+00')",
+    );
+
+    const latest = await readLatestLaunchRun(query);
+    expect(latest).not.toBeNull();
+    expect(latest?.runId).toBe("launch-2026-12-28-c");
+    // Strict ISO-8601 with a Z suffix — the shape a replayed publish's
+    // createdAt must carry. The r3 `started_at::text` cast returned
+    // Postgres' display form ("2026-12-28 12:17:03.456+00") instead.
+    expect(latest?.startedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
+    expect(latest?.startedAt.startsWith("2026-12-28T12:17:")).toBe(true);
+  }, 60_000);
 });

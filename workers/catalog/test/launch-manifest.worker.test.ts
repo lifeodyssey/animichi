@@ -33,7 +33,7 @@ describe("launch manifest", () => {
     ]);
   });
 
-  it("carries the exact launch first-fill ids the operations document pins", () => {
+  it("carries the exact launch first-fill ids the code manifest is the source of truth for", () => {
     expect([...LAUNCH_BATCH_A]).toEqual(["160209", "259", "485", "927", "1424", "1608", "27364"]);
     expect([...LAUNCH_BATCH_B]).toEqual(["55113", "58949", "115908", "152091", "211089", "216371", "216372"]);
     expect([...LAUNCH_BATCH_C]).toEqual(["240038", "269235", "280837", "283643", "362577", "386195", "404480"]);

@@ -13,7 +13,7 @@
 import type { CatalogPrisma } from "../db/prisma";
 import { catalogDailyRun } from "../ingest/catalog-daily-run";
 import { buildDailyInventory, type SeasonalResolver } from "../ingest/daily-discovery";
-import { dailyPolicy, utcDateOf } from "../operational-config";
+import { dailyPolicy } from "../operational-config";
 import { distinctReservation } from "../ingest/daily-distinct";
 import type { DailyRunInputs } from "../ingest/catalog-daily-run";
 import type { RunPolicy } from "../ingest/daily-run";
@@ -127,7 +127,7 @@ export async function runCanaryCommand(
  * never starved out of it.
  */
 function countedUpstream(query: CatalogPrisma, epochMs: number, upstream: UpstreamAccess): UpstreamAccess {
-  return { ...upstream, reserveWork: distinctReservation(query, utcDateOf(epochMs), 0) };
+  return { ...upstream, reserveWork: distinctReservation(query, { nowMs: () => Date.now(), reserveFloor: 0 }) };
 }
 
 /**

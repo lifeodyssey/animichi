@@ -89,7 +89,7 @@ async function runCronKind(
   if (kind === "dailyDiscover") {
     const upstream = dependencies.distinctLedger === undefined
       ? context.upstream
-      : { ...context.upstream, reserveWork: distinctReservation(query, utcDateOf(context.clock.execMs), 0) };
+      : { ...context.upstream, reserveWork: distinctReservation(query, { nowMs: context.clock.nowMs, reserveFloor: 0 }) };
     await publishDailyDiscover(query, dependencies, context.store, upstream);
     return NO_BATCH;
   }
@@ -111,47 +111,66 @@ async function runIngestKind(
   mode: CatalogReleaseMode,
 ): Promise<CronJobResult> {
   if (kind === "ttl" && mode === "launch-first-fill") {
-    const upstream = distinctUpstream(query, dependencies, context, 0);
+    const upstream = distinctUpstream(query, dependencies, context, kind, mode);
     return runLaunchSlotPass(query, context.store, upstream, dependencies.launch ?? productionLaunchDependencies(), context.clock);
   }
-  // The hourly and drain passes reserve against the day's publication: their
-  // new distinct ids are admitted only inside what the resumable daily run
-  // leaves. The seed pass is a bounded one-shot list, so like the daily run
-  // itself it reserves at floor 0 — counted, never starved out.
+  // The admission pre-filter still reads the pass's opening day (a snapshot
+  // optimization — the reservation is the authority), while the reservations
+  // themselves resolve day and floor per call through the pass's clock.
   const dayKey = utcDateOf(context.clock.execMs);
-  const floor = kind === "seed" ? 0 : await reserveFloor(query, dependencies, context);
-  const upstream = distinctUpstream(query, dependencies, context, floor);
+  const upstream = distinctUpstream(query, dependencies, context, kind, mode);
   if (kind === "seed") return runSeedJob(query, dependencies, upstream);
   if (kind === "ttl") return runProductionHourlyJob(query, dependencies, upstream, dayKey);
   return runPendingDrainJob(query, dependencies, undefined, upstream);
 }
 
-/**
- * The distinct-work reserve floor for a TTL or drain pass: the slots the
- * day's resumable daily run is still owed. Only production has a daily run
- * to protect, so other environments coordinate at floor 0 — their ledger
- * still counts every spend, the ceiling just does not partition.
- */
-async function reserveFloor(
-  query: CatalogPrisma,
-  dependencies: CronDependencies,
-  context: CronContext,
-): Promise<number> {
-  if (context.environment !== "production" || dependencies.distinctLedger === undefined) return 0;
-  const state = await dependencies.distinctLedger(query, utcDateOf(context.clock.execMs));
-  return state.reserveNeeded;
-}
 
-/** The pass's upstream access with its atomic distinct-work reservation bound, when the ledger seam exists. */
+/**
+ * The pass's upstream access with its atomic distinct-work reservation bound,
+ * when the ledger seam exists. The UTC day AND the floor resolve per
+ * reservation through the pass's own clock: a pass straddling midnight
+ * charges the day its upstream calls actually land in — matching the egress
+ * service's Redis-`TIME` ledger — and obeys that day's own reserve, so the
+ * fresh day is never silently spent against a stale opening-day string.
+ */
 function distinctUpstream(
   query: CatalogPrisma,
   dependencies: CronDependencies,
   context: CronContext,
-  reserveFloorValue: number,
+  kind: ScheduledCronKind,
+  mode: CatalogReleaseMode,
 ): UpstreamAccess {
   if (dependencies.distinctLedger === undefined) return context.upstream;
-  const reserveWork: ReserveDistinctWork = distinctReservation(query, utcDateOf(context.clock.execMs), reserveFloorValue);
+  const reserveWork: ReserveDistinctWork = distinctReservation(query, {
+    nowMs: context.clock.nowMs,
+    reserveFloor: (dayKey) => reserveFloorForDay(query, dependencies, context, kind, mode, dayKey),
+  });
   return { ...context.upstream, reserveWork };
+}
+
+/**
+ * The reserve floor for the UTC day ONE reservation is charging: the slots
+ * that day's resumable daily run is still owed, read per day (and cached per
+ * day by the reservation closure). Only production normal mode has a daily
+ * run to protect, and only the TTL/drain passes reserve against it — the
+ * seed pass is a bounded one-shot list and the daily pipeline IS the run, so
+ * both coordinate at floor 0: counted, never starved out.
+ */
+async function reserveFloorForDay(
+  query: CatalogPrisma,
+  dependencies: CronDependencies,
+  context: CronContext,
+  kind: ScheduledCronKind,
+  mode: CatalogReleaseMode,
+  dayKey: string,
+): Promise<number> {
+  // Launch mode has no daily run at all — the batches are the day's only
+  // publication — so reserving against an absent row (which reads as the full
+  // work cap) would starve the fill itself out of the ledger.
+  if (mode === "launch-first-fill" || kind === "seed" || kind === "dailyDiscover") return 0;
+  if (context.environment !== "production" || dependencies.distinctLedger === undefined) return 0;
+  const state = await dependencies.distinctLedger(query, dayKey);
+  return state.reserveNeeded;
 }
 
 /** The daily run, then the snapshot publish, both on this pass's one seam. */
@@ -170,9 +189,11 @@ async function publishDailyDiscover(
 
 /**
  * Production reuses the existing hourly event: durable intent first, TTL
- * second. Both jobs coordinate against the ONE day key the pass opened with:
- * a pass straddling UTC midnight must read its admission state and reserve
- * its works on the same ledger row, never split across two days.
+ * second. The admission pre-filter reads the ONE day key the pass opened
+ * with — a snapshot optimization, since within a day the reserve only ever
+ * shrinks — while the reservations themselves resolve their UTC day per call
+ * through the pass's clock (`../ingest/daily-distinct`), so a straddling pass
+ * charges the day each upstream call actually lands in.
  */
 async function runProductionHourlyJob(
   query: CatalogPrisma,

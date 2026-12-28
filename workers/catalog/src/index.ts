@@ -20,7 +20,7 @@ import { connectionString } from "./db/connections";
 import { prismaAccess } from "./db/prisma-first-use";
 import { createScheduledHandler } from "./scheduled/ingest-schedule";
 import { LAUNCH_RELEASE_MODE, launchBlocksManualIngest, type CatalogReleaseMode } from "./scheduled/launch-catalog";
-import { runtimeEnvironment, utcDateOf } from "./operational-config";
+import { runtimeEnvironment } from "./operational-config";
 import { distinctReservation } from "./ingest/daily-distinct";
 import { egressSigningKeyFromEnv } from "./ingest/anitabi-egress";
 import { segmentTimer, serverTiming } from "./server-timing";
@@ -211,7 +211,10 @@ export class IngestEntrypoint extends WorkerEntrypoint<Env> {
     // A manual ingest spends from the same distinct-work ledger the cron
     // passes draw on — floor 0: like the daily run itself, an explicit
     // operator ingest is counted but never starved out of the ledger.
-    const reserveWork = distinctReservation(query, utcDateOf(Date.now()), 0);
+    // The UTC day is resolved per reservation, not once here: a long-running
+    // operator ingest crossing midnight charges the day its upstream calls
+    // actually land in, exactly as the egress service's own ledger does.
+    const reserveWork = distinctReservation(query, { reserveFloor: 0 });
     return await catalogIngestBangumi(query, await egressSigningKeyFromEnv(this.env)).ingest(bangumiId, { reserveWork });
   }
 }

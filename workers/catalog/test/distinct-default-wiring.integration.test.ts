@@ -9,8 +9,9 @@
  * and the 06:00 daily run then completes its whole 35-work inventory with
  * `status = complete`, the exact outcome the r2 reserve hole made impossible.
  */
-import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { createScheduledHandler } from "../src/scheduled/ingest-schedule";
+import { IngestEntrypoint } from "../src/index";
 import { TTL_REFRESH_CRON, DAILY_DISCOVER_CRON } from "../src/cron-config";
 import {
   databaseDescribe,
@@ -48,7 +49,17 @@ beforeAll(async () => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 }, 120_000);
 
+// The suite pins its own UTC instant — and ONLY `Date` is faked, so
+// Testcontainers and the Prisma driver's real timers are never touched. A
+// live wall clock made the suite one midnight-boundary flake away from the
+// handler reading a different day than the assertions.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-28T12:00:00.000Z"));
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -99,6 +110,46 @@ async function dailyStatus(): Promise<string | null> {
   const { rows } = await pool.query<{ status: string }>("SELECT status FROM catalog_runs WHERE run_id = $1", ["daily-" + day]);
   return rows[0]?.status ?? null;
 }
+
+databaseDescribe("the service-binding ingest's reservation ordering", () => {
+  it("a negative-cached work consumes no ledger slot, then the daily run completes all 35 works", async () => {
+    await seedCatalog();
+    // Work 500 is parked behind a live negative cache from yesterday: any
+    // ingest of it is rejected at the singleflight gate and will never reach
+    // an upstream, so it must not spend one of today's 35 distinct slots.
+    await pool.query(
+      "INSERT INTO ingest_jobs (work_id, status, error_code, negative_cached_until) VALUES ('500', 'failed', 'upstream_refused', now() + interval '20 hours')",
+    );
+    const upstream = healthyUpstream();
+
+    const entrypoint = new IngestEntrypoint(
+      {} as unknown as ExecutionContext,
+      { ENVIRONMENT: "test", DATABASE_URL: planeDatabaseUrl(), INGEST_SIGNING_KEY: stubEgressSigningKey() },
+    );
+    const rejected = await entrypoint.ingestBangumi("500");
+    expect(rejected.status).toBe("in_progress");
+    expect(upstream.count()).toBe(0);
+
+    // The day's ledger carries NOTHING for work 500 — a rejected request is
+    // not a distinct-work spend — so the disjoint 35-work inventory below
+    // faces a completely free ceiling.
+    const day = "2026-12-28";
+    const { rows: ledgerBefore } = await pool.query<{ keys: string[] | null }>(
+      "SELECT (SELECT array_agg(k) FROM jsonb_object_keys(published_versions) k) AS keys FROM catalog_runs WHERE run_id = $1",
+      ["distinct-" + day],
+    );
+    expect(ledgerBefore[0]?.keys ?? null).toBeNull();
+
+    // 06:00: all 35 disjoint works fit exactly inside the untouched ceiling.
+    await createScheduledHandler()({ cron: DAILY_DISCOVER_CRON }, passEnv());
+    expect(await dailyStatus()).toBe("complete");
+    const { rows: ledger } = await pool.query<{ keys: number }>(
+      "SELECT (SELECT count(*) FROM jsonb_object_keys(published_versions))::int AS keys FROM catalog_runs WHERE run_id = $1",
+      ["distinct-" + day],
+    );
+    expect(ledger[0]?.keys).toBe(35);
+  }, 300_000);
+});
 
 databaseDescribe("the default handler's pre-06:00 reserve", () => {
   it("a pre-06:00 TTL pass makes zero upstream requests, then the daily run completes all 35 works", async () => {

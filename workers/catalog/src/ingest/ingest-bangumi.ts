@@ -53,6 +53,7 @@ import type { EgressRefusalReason } from "./egress-refusal";
 import {
   classifyIngestFailure, IngestErrorCode, noCoordinatesFailure, type IngestFailure,
 } from "./ingest-failure";
+import { admitOrRelease, guardOutcome } from "./ingest-admission";
 import { JobStore, type ClaimWrite, type IngestGuard, type JobClaim } from "./jobs";
 import { parkFailure, type IngestTtl, type ParkSink } from "./parked-failure";
 import { consoleUpstreamAlarm, type UpstreamAlarm } from "./upstream-alarm";
@@ -91,11 +92,12 @@ export interface IngestBangumiOptions {
   signal?: AbortSignal;
   /**
    * The distinct-work reservation the production cron composition carries
-   * (`./daily-distinct`): the spend is counted before the first fetch, and a
-   * denial means the pass defers the work to the next UTC day — never fetched,
-   * never parked — so a TTL or drain pass cannot take a slot the resumable
-   * daily publication still needs. Absent in tests and on paths with no
-   * ceiling exposure of their own.
+   * (`./daily-distinct`): the spend is counted only AFTER the singleflight
+   * claim is won — a call the negative cache or a live singleflight rejects
+   * never reaches an upstream, so it must never burn a ledger slot — and a
+   * denial releases the claim back to `pending` with nothing parked, so the
+   * pass defers the work to the next UTC day. Absent in tests and on paths
+   * with no ceiling exposure of their own.
    */
   reserveWork?: ReserveDistinctWork;
 }
@@ -123,6 +125,8 @@ export interface IngestSource {
 export interface IngestStore extends ParkSink {
   acquire(bangumiId: string): Promise<JobClaim | null>;
   guard(bangumiId: string): Promise<IngestGuard>;
+  /** Hand a claim back unsettled — `pending`, no failure, no negative cache — for a caller that took the gate but will not run. */
+  release(claim: JobClaim): Promise<ClaimWrite>;
   markDone(claim: JobClaim): Promise<ClaimWrite>;
   saveRawBangumi(bangumiId: string, payload: RawPayload): Promise<void>;
   saveRawAnitabi(bangumiId: string, payload: RawPayload): Promise<void>;
@@ -156,22 +160,23 @@ export class IngestBangumi {
   }
 
   /**
-   * Only the singleflight winner runs the pipeline. A loser reads the
-   * existing outcome. When the caller carries the distinct-work reservation,
-   * the spend is counted BEFORE the claim: a denied admission defers the work
-   * (reported as held elsewhere — nothing for this pass to ingest) with no
-   * claim taken, no fetch sent and nothing parked.
+   * Only the singleflight winner runs the pipeline, and only the winner ever
+   * touches the distinct-work ledger. The claim comes FIRST: a caller a live
+   * negative cache or an in-flight singleflight rejects was never going to
+   * reach an upstream, so it must not spend a distinct-work slot — those
+   * slots are exactly what a rejected-request reservation would burn while
+   * the day's run still needs them. The winner reserves before its first
+   * fetch; a denied admission releases the claim back to `pending` — no
+   * failure written, no negative cache set — so the work waits drainable for
+   * the next UTC day rather than looking attempted, and a throwing
+   * reservation releases it the same way before the error propagates.
    */
   async ingest(bangumiId: string, opts: IngestBangumiOptions = {}): Promise<IngestResult> {
-    if (opts.reserveWork !== undefined && (await opts.reserveWork(bangumiId)) === "denied") {
-      console.warn(`[ingest] work ${bangumiId} deferred: the distinct-work UTC ledger denied admission`);
-      return { status: "in_progress" };
-    }
     const claim = await this.runtime.store.acquire(bangumiId);
-    if (claim !== null) return runSafely(this.runtime, claim, opts);
-    const guard = await this.runtime.store.guard(bangumiId);
-    if (guard === "empty") return { status: "empty", reason: "no points" };
-    return { status: "in_progress" };
+    if (claim === null) return guardOutcome(await this.runtime.store.guard(bangumiId));
+    if (opts.reserveWork === undefined) return runSafely(this.runtime, claim, opts);
+    const admission = await admitOrRelease(this.runtime.store, claim, bangumiId, opts.reserveWork);
+    return admission ?? runSafely(this.runtime, claim, opts);
   }
 }
 
@@ -253,6 +258,7 @@ export function catalogIngestBangumi(
     {
       acquire: (bangumiId) => jobs.acquire(bangumiId),
       guard: (bangumiId) => jobs.guard(bangumiId),
+      release: (claim) => jobs.release(claim),
       markDone: (claim) => jobs.markDone(claim),
       markFailed: (claim, opts) => jobs.markFailed(claim, opts),
       hasLiveFailure: (code, upstream) => jobs.hasLiveFailure(code, upstream),

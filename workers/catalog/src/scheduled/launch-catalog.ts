@@ -113,6 +113,14 @@ export interface LaunchSlotResult {
 export interface LaunchClock {
   readonly eventMs: number;
   readonly execMs: number;
+  /**
+   * The pass's own clock, called per use — slot resolution and run keys read
+   * the pinned execMs, but the distinct-work reservation resolves its UTC day
+   * through THIS function at each reservation, so a pass crossing UTC
+   * midnight charges the day its upstream calls actually land in. Absent =
+   * the wall clock, which is what the dispatcher always passes.
+   */
+  readonly nowMs?: () => number;
 }
 
 /** The injectable seams one launch slot pass uses; production binds the durable defaults below. */
@@ -246,8 +254,11 @@ async function publishWhenWhole(
 /**
  * The final batch's most recent durable run: batch C rows carry the `-c`
  * suffix, and the latest by start time is the publication's stable key.
- * `started_at` reads back through the timestamptz codec's ISO form, which is
- * the exact createdAt a replayed publish must reproduce.
+ * `started_at` reads back through the column's own `pg/timestamptz-string@1`
+ * codec — strict ISO-8601 — which is the exact createdAt a replayed publish
+ * must reproduce. Casting to `::text` instead returned Postgres' display
+ * form (`"2026-12-28 08:17:00+00"`), a string downstream snapshot readers
+ * cannot parse back into the publish's timestamp shape.
  */
 export async function readLatestLaunchRun(
   query: CatalogPrisma,
@@ -255,15 +266,15 @@ export async function readLatestLaunchRun(
   const rows = await query.executor.query(latestLaunchRunPlan(query));
   const first = rows[0];
   if (first === undefined) return null;
-  return { runId: first.run_id, startedAt: first.started_at };
+  return { runId: first.run_id, startedAt: first.started_at ?? "" };
 }
 
 /** The newest batch-C launch run row, by the database's own start stamp. */
-function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string; started_at: string }> {
+function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
   return query.builder.public.catalog_runs
-    .select((fields, fns) => ({
+    .select((fields) => ({
       run_id: fields.run_id,
-      started_at: fns.raw`coalesce(${fields.started_at}::text, '')`.returns("pg/text@1"),
+      started_at: fields.started_at,
     }))
     .where((fields, fns) => fns.raw`${fields.run_id} like 'launch-%-c'`.returns("pg/bool@1"))
     .orderBy("started_at", { direction: "desc" })

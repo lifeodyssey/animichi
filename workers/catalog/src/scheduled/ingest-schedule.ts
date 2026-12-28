@@ -45,7 +45,7 @@ import {
   type LaunchClock,
   type LaunchSlotDependencies,
 } from "./launch-catalog";
-import { readDistinctLedgerState } from "../ingest/daily-distinct";
+import { readDistinctLedgerState } from "../ingest/ttl-admission";
 import { runCron, logCronCompletion, type CronContext } from "./cron-pass";
 export { NO_BATCH } from "./cron-pass";
 import { NO_BATCH } from "./cron-pass";
@@ -163,8 +163,9 @@ export function createScheduledHandler(
       logCronCompletion(kind, NO_BATCH);
       return;
     }
-    const execMs = (dependencies.nowMs ?? Date.now)();
-    const clock: LaunchClock = { eventMs: controller.scheduledTime ?? execMs, execMs };
+    const passClock = dependencies.nowMs ?? (() => Date.now());
+    const execMs = passClock();
+    const clock: LaunchClock = { eventMs: controller.scheduledTime ?? execMs, execMs, nowMs: passClock };
     if (isNonSlotLaunchFiring(kind, mode, clock)) {
       // Twenty-one of the day's twenty-four hourly firings land here: a
       // non-slot hour in launch mode has no work at all, so it must cost no
