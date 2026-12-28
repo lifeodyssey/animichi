@@ -121,7 +121,7 @@ const WRITTEN: readonly Written[] = [
   ["a verified caller's verification", "POST", "/v1/turnstile/verify", HUMAN, UNLIMITED, 204, []],
   ["a new visitor refused by Turnstile", "POST", "/v1/chat", {}, UNLIMITED, 403, [AID_SET_COOKIE]],
   ["a new visitor refused by the limiter", "POST", "/v1/chat", SOLVED, LIMITED, 429, [AID_SET_COOKIE]],
-  ["an image whose origin set a cookie", "GET", "/img/a.jpg?plan=h160", {}, UNLIMITED, 200, []],
+  ["an image whose origin set a cookie", "GET", "/img/points/a?plan=h160", {}, UNLIMITED, 200, []],
   ["the readiness probe", "GET", "/healthz", {}, UNLIMITED, 200, []],
 ];
 

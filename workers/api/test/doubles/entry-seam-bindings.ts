@@ -3,25 +3,22 @@
  * can reach, each a recording double that writes one line per call into the
  * case's ordered log (the same log `entry-seam.ts` hands the injected seams):
  * the USERS and CATALOG service bindings, the MAP_TILES and DOCS_ASSETS
- * buckets, the edge cache and the global `fetch` the Anitabi image arm calls.
+ * buckets, the edge cache and the global `fetch`.
  * The two limiter bindings are `entry-seam-limiters.ts`.
  *
  * Each answers from a literal table here, so a pin states both what the gateway
- * asked and what it was told. `fetch` answers the image origin only: any other
- * URL is refused, so a request no stub answers fails its case instead of
- * reaching the network.
+ * asked and what it was told. An unbound network call is always refused.
  */
 import type { TestContext } from "node:test";
 import type { Env } from "../../src/env.ts";
 import { guardNamespace, nativeLimiter, type LimiterPlan } from "./entry-seam-limiters.ts";
 
-const IMAGE_ORIGIN = "https://image.anitabi.cn/";
-
-/** The Anitabi origin's answer, with two headers the gateway must not hand on as they are. */
+/** The catalog image binding's answer, with two headers the gateway must not hand on as they are. */
 function imageAnswer(): Response {
   return new Response("jpeg-bytes", {
     headers: {
       "Content-Type": "image/jpeg",
+      "Cache-Control": "public, max-age=604800, s-maxage=2592000",
       "Set-Cookie": "origin=tracking",
       "X-Request-Id": "1e1e1e1e-0000-4000-8000-000000000000",
     },
@@ -32,9 +29,7 @@ function recordingOrigin(log: string[]): typeof fetch {
   return (input) => {
     const url = input instanceof Request ? input.url : String(input);
     log.push(`origin ${url}`);
-    return url.startsWith(IMAGE_ORIGIN)
-      ? Promise.resolve(imageAnswer())
-      : Promise.reject(new TypeError(`no stub answers ${url}`));
+    return Promise.reject(new TypeError(`no stub answers ${url}`));
   };
 }
 
@@ -86,6 +81,7 @@ function catalogBinding(log: string[]): Env["CATALOG"] {
   return {
     fetch: (request) => {
       log.push(`catalog ${request.method} ${pathOf(request)}`);
+      if (pathOf(request).startsWith("/catalog/img/")) return Promise.resolve(imageAnswer());
       return bindingAnswer("application/json", '{"service":"catalog"}');
     },
   };
