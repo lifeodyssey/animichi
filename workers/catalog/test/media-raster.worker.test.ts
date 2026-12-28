@@ -1,30 +1,11 @@
 import { expect, it } from "vitest";
 import { validRaster } from "../src/media/raster";
-import { photos } from "./media-fixtures";
+import { avifSequence as avif, photos } from "./media-fixtures";
 
-// Two 16x16 solid frames (red then blue), encoded offline with img2webp
-// and avifenc. Keep the real frame payloads and AVIF track metadata.
+// Two 16x16 solid frames (red then blue), encoded offline with img2webp.
 const webp = Uint8Array.from(atob(
   "UklGRoQAAABXRUJQVlA4WAoAAAACAAAADwAADwAAQU5JTQYAAAD/////AABBTk1GKAAAAAAAAAAAAA8AAA8AAGQAAAJWUDhM" +
   "DwAAAC8PwAMABxD9j/4HIqL/AQBBTk1GKAAAAAAAAAAAAA8AAA8AAGQAAABWUDhMDwAAAC8PwAMABxDR//4HIqL/AQA=",
-), (c) => c.charCodeAt(0));
-const avif = Uint8Array.from(atob(
-  "AAAALGZ0eXBhdmlzAAAAAGF2aWZhdmlzbXNmMWlzbzhtaWYxbWlhZk1BMUEAAADrbWV0YQAAAAAAAAAhaGRscgAAAAAAAAAA" +
-  "cGljdAAAAAAAAAAAAAAAAAAAAAAOcGl0bQAAAAAAAQAAAB5pbG9jAAAAAEQAAAEAAQAAAAEAAAPlAAAAKQAAAChpaW5mAAAA" +
-  "AAABAAAAGmluZmUCAAAAAAEAAGF2MDFDb2xvcgAAAABqaXBycAAAAEtpcGNvAAAAFGlzcGUAAAAAAAAAEAAAABAAAAAQcGl4" +
-  "aQAAAAADCAgIAAAADGF2MUOBIAAAAAAAE2NvbHJuY2x4AAEADQAGgAAAABdpcG1hAAAAAAAAAAEAAQQBAoMEAAACxm1vb3YA" +
-  "AAB4bXZoZAEAAAAAAAAA51fZSwAAAADnV9lLAAAAHv//////////AAEAAAEAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAA" +
-  "AQAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAJGdHJhawAAAGh0a2hkAQAAAQAAAADn" +
-  "V9lLAAAAAOdX2UsAAAABAAAAAP//////////AAAAAAAAAAAAAAAAAAAAAAABAAAAAAAAAAAAAAAAAAAAAQAAAAAAAAAAAAAA" +
-  "AAAAQAAAAAAQAAAAEAAAAAAALGVkdHMAAAAkZWxzdAEAAAEAAAABAAAAAAAAAAIAAAAAAAAAAAABAAAAAAGqbWRpYQAAACxt" +
-  "ZGhkAQAAAAAAAADnV9lLAAAAAOdX2UsAAAAeAAAAAAAAAAJVxAAAAAAAIWhkbHIAAAAAAAAAAHBpY3QAAAAAAAAAAAAAAAAA" +
-  "AAABVW1pbmYAAAAUdm1oZAAAAAEAAAAAAAAAAAAAACRkaW5mAAAAHGRyZWYAAAAAAAAAAQAAAAx1cmwgAAAAAQAAARVzdGJs" +
-  "AAAAlXN0c2QAAAAAAAAAAQAAAIVhdjAxAAAAAAAAAAEAAAAAAAAAAAAAAAAAAAAAABAAEABIAAAASAAAAAAAAAABCkFPTSBD" +
-  "b2RpbmcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAGP//AAAADGF2MUOBIAAAAAAAE2NvbHJuY2x4AAEADQAGgAAAABBjY3N0AAAA" +
-  "AHwAAAAAAAAYc3R0cwAAAAAAAAABAAAAAgAAAAEAAAAcc3RzYwAAAAAAAAABAAAAAQAAAAIAAAABAAAAHHN0c3oAAAAAAAAA" +
-  "AAAAAAIAAAApAAAAPgAAABRzdGNvAAAAAAAAAAEAAAPlAAAAFHN0c3MAAAAAAAAAAQAAAAEAAABvbWRhdBIACgwgAAABn/m1" +
-  "8kBDQaQyFxAAqgAggggkEEg5UJ82XrDPzEqslZnAEgAyOjADgID9+HqoAOOOOJBAKAACEpyIwNx1hs+4HiMF5//HhMnix2OM" +
-  "9n8goTgdedXYvswdGMQpsBmHfho=",
 ), (c) => c.charCodeAt(0));
 
 function view(bytes: Uint8Array): DataView {
@@ -77,7 +58,7 @@ it.each([
   { offset: 283, value: "free", defect: "missing movie" },
   { offset: 411, value: "free", defect: "no track" },
   { offset: 716, value: "free", defect: "missing sample table" },
-  { offset: 925, value: "stz2", defect: "compact sizes" },
+  { offset: 925, value: "stz2", defect: "stz2 with zero field size" },
   { offset: 925, value: "free", defect: "no sizes" },
   { offset: 953, value: "co64", defect: "short 64-bit offsets" },
   { offset: 953, value: "free", defect: "no offsets" },

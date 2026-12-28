@@ -13,6 +13,7 @@ class Fields {
     const start = this.pos;
     this.pos += width;
     if (width === 0) return 0;
+    if (width === 1) return this.bytes.getUint8(start);
     if (width === 2) return this.bytes.getUint16(start);
     if (width === 4) return this.bytes.getUint32(start);
     const value = Number(this.bytes.getBigUint64(start));
@@ -85,23 +86,50 @@ function table(data: DataView): Fields {
 
 function rowCount(fields: Fields, width: number): number {
   const count = fields.read(4);
-  if (!count || fields.remaining !== count * width) throw new RangeError("invalid sample table length");
+  if (!count || fields.remaining !== Math.ceil(count * width)) throw new RangeError("invalid sample table length");
   return count;
 }
 
-function sampleSizes(data: DataView) {
-  const fields = table(data);
-  const fixed = fields.read(4);
-  const count = rowCount(fields, fixed ? 0 : 4);
-  return { fields, fixed, count };
+interface SampleSizes {
+  count: number;
+  fixed: number;
+  next: () => number;
 }
 
-function fitsChunk(sizes: ReturnType<typeof sampleSizes>, count: number, available: number): boolean {
+function sampleSizes(data: DataView, compact: boolean): SampleSizes {
+  const fields = table(data);
+  if (compact) return compactSizes(fields, data);
+  const fixed = fields.read(4);
+  return { fixed, count: rowCount(fields, fixed ? 0 : 4), next: () => fields.read(4) };
+}
+
+function compactSizes(fields: Fields, data: DataView): SampleSizes {
+  // Reading reserved bits and field_size together also enforces 24 zero bits.
+  const bits = fields.read(4);
+  if (![4, 8, 16].includes(bits)) throw new RangeError("invalid stz2 field size");
+  const count = rowCount(fields, bits / 8);
+  if (bits !== 4) return { count, fixed: 0, next: () => fields.read(bits / 8) };
+  if (count % 2 && (data.getUint8(data.byteLength - 1) & 15)) throw new RangeError("invalid stz2 padding");
+  return { count, fixed: 0, next: nibbleReader(fields) };
+}
+
+function nibbleReader(fields: Fields) {
+  let high = true;
+  let pair = 0;
+  return () => {
+    if (high) pair = fields.read(1);
+    const size = high ? pair >>> 4 : pair & 15;
+    high = !high;
+    return size;
+  };
+}
+
+function fitsChunk(sizes: SampleSizes, count: number, available: number): boolean {
   if (count > sizes.count) return false;
   sizes.count -= count;
   if (sizes.fixed) return count <= Math.floor(available / sizes.fixed);
   for (let i = 0; i < count; i++) {
-    const size = sizes.fields.read(4);
+    const size = sizes.next();
     if (!size || size > available) return false;
     available -= size;
   }
@@ -124,22 +152,20 @@ function* chunkCounts(data: DataView, chunks: number) {
   }
 }
 
-function chunkOffsets(tables: Map<string, DataView>) {
-  const offsets = tables.get("stco") ?? tables.get("co64");
-  if (!offsets || (tables.has("stco") && tables.has("co64"))) throw new RangeError("invalid chunk offsets");
-  const width = tables.has("co64") ? 8 : 4;
-  const fields = table(offsets);
-  return { count: rowCount(fields, width), next: () => fields.read(width) };
+export interface SampleTable {
+  offsets: DataView;
+  offsetWidth: 4 | 8;
+  mapping: DataView;
+  sizes: DataView;
+  compact: boolean;
 }
 
-export function validSamples(tables: Map<string, DataView>, fileBytes: number): boolean {
-  const mapping = tables.get("stsc");
-  const sizes = tables.get("stsz");
-  if (!mapping || !sizes || tables.has("stz2")) return false;
-  const offsets = chunkOffsets(tables);
-  const samples = sampleSizes(sizes);
-  for (const count of chunkCounts(mapping, offsets.count)) {
-    if (!fitsChunk(samples, count, fileBytes - offsets.next())) return false;
+export function validSamples(track: SampleTable, fileBytes: number): boolean {
+  const offsets = table(track.offsets);
+  const chunks = rowCount(offsets, track.offsetWidth);
+  const samples = sampleSizes(track.sizes, track.compact);
+  for (const count of chunkCounts(track.mapping, chunks)) {
+    if (!fitsChunk(samples, count, fileBytes - offsets.read(track.offsetWidth))) return false;
   }
   return samples.count === 0;
 }

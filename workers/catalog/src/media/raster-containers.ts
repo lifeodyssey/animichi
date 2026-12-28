@@ -1,4 +1,4 @@
-import { validItems, validSamples } from "./avif-ranges";
+import { type SampleTable, validItems, validSamples } from "./avif-ranges";
 import type { Dimensions } from "./raster";
 
 function tag(b: DataView, offset: number): string {
@@ -196,14 +196,27 @@ function validMovie(movie: DataView, fileBytes: number): boolean {
   return found;
 }
 
-function sampleTable(track: DataView) {
+function sampleTable(track: DataView): SampleTable | null {
   let parent = track;
   for (const type of ["mdia", "minf", "stbl"]) {
     const child = uniqueBoxes(parent, [type]).get(type);
     if (!child) return null;
     parent = child;
   }
-  return uniqueBoxes(parent, ["stco", "co64", "stsc", "stsz", "stz2"]);
+  return sampleBoxes(uniqueBoxes(parent, ["stco", "co64", "stsc", "stsz", "stz2"]));
+}
+
+function sampleBoxes(boxes: Map<string, DataView>): SampleTable | null {
+  const mapping = boxes.get("stsc");
+  const offsets = exclusiveBox(boxes, "stco", "co64");
+  const sizes = exclusiveBox(boxes, "stsz", "stz2");
+  if (!mapping || !offsets || !sizes) return null;
+  return { mapping, offsets, offsetWidth: boxes.has("co64") ? 8 : 4, sizes, compact: boxes.has("stz2") };
+}
+
+function exclusiveBox(boxes: Map<string, DataView>, first: string, second: string) {
+  if (boxes.has(first) && boxes.has(second)) return null;
+  return boxes.get(first) ?? boxes.get(second);
 }
 
 function validProperties(meta: DataView, fits: Dimensions): boolean {
