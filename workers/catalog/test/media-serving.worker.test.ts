@@ -1,94 +1,150 @@
-import { describe, expect, it } from "vitest";
-import { ANITABI_THUMBNAIL_PLAN } from "@animichi/contract/anitabi-display";
+import { expect, it, vi } from "vitest";
 import { serveImage } from "../src/media/img";
 import { makeImageBucketStub, makeMediaQuery, stubOrigin } from "./media-doubles";
+import { expectPlaceholder, imageKey, photos, relay, signingKey } from "./media-fixtures";
 
-/**
- * Security boundary of `serveImage` (`src/media/img.ts`): raster Content-Type
- * allowlist on origin pulls and cached R2 reads, plus `X-Content-Type-Options:
- * nosniff` and `Content-Security-Policy: sandbox` on every served image.
- */
+function scenario() {
+  return { ...makeMediaQuery(null, "/ok.jpg"), ...makeImageBucketStub(), signingKey };
+}
 
+const key = imageKey("p", "/ok.jpg");
 
-describe("serveImage raster Content-Type allowlist and security headers", () => {
-  it.each([
-    { label: "image/svg+xml", contentType: "image/svg+xml" },
-    { label: "text/html", contentType: "text/html; charset=utf-8" },
-    { label: "missing Content-Type", contentType: null },
-  ])("rejects origin 200 with $label as 502 and stores nothing", async ({ contentType }) => {
-    const { query, writes } = makeMediaQuery(null, "https://image.anitabi.cn/probe.svg");
-    const { bucket, store } = makeImageBucketStub();
-    const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(200, contentType) }, "p-bad", ANITABI_THUMBNAIL_PLAN);
-    expect(res.status).toBe(502);
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(store.size).toBe(0);
-    expect(writes).toHaveLength(0);
-  });
-
-  it.each([
-    { raw: "image/jpeg; charset=binary", normalized: "image/jpeg" },
-    { raw: "IMAGE/PNG", normalized: "image/png" },
-    { raw: "image/webp", normalized: "image/webp" },
-    { raw: "image/gif", normalized: "image/gif" },
-    { raw: "image/avif", normalized: "image/avif" },
-  ])("serves and stores valid raster $raw as $normalized with nosniff and CSP sandbox", async ({ raw, normalized }) => {
-    const { query } = makeMediaQuery(null, "https://image.anitabi.cn/ok.jpg");
-    const { bucket, store } = makeImageBucketStub();
-    const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(200, raw) }, "p-ok", ANITABI_THUMBNAIL_PLAN);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe(normalized);
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
-    expect(store.get("points/p-ok")?.contentType).toBe(normalized);
-  });
+it.each([
+  ["image/svg+xml", photos.png], ["text/html; charset=utf-8", photos.png], [null, photos.png],
+  ["image/png", new TextEncoder().encode("<svg/>")], ["image/png", photos.jpeg],
+  ["image/png", photos.png.slice(0, -1)], ["image/jpeg", photos.jpeg.slice(0, -2)],
+  ["image/gif", photos.gif.slice(0, -1)], ["image/webp", photos.webp.slice(0, -1)],
+  ["image/avif", photos.avif.slice(0, -1)], ["image/jpeg", new Uint8Array([255,216,255,217])],
+  ["image/png", new Uint8Array([...photos.png, 0])],
+] as const)("refuses malformed %s from Fly, no object or row", async (mime, bytes) => {
+  const deps = scenario();
+  const res = await serveImage({ ...deps, fetchImpl: stubOrigin(200, mime, bytes.slice()) }, "p", "h160");
+  await expectPlaceholder(res);
+  expect(deps.images()).toEqual([]);
+  expect(deps.writes).toHaveLength(0);
 });
 
-describe("serveImage cached R2 validation and upstream status handling", () => {
-  it("attaches nosniff and CSP sandbox when serving a valid cached R2 object", async () => {
-    const { query } = makeMediaQuery({ r2_key: "points/p-r2", tombstoned: false }, null);
-    const { bucket, store } = makeImageBucketStub();
-    store.set("points/p-r2", { body: new Uint8Array([7, 8]).buffer, contentType: "image/webp; charset=binary" });
-    const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(500, null) }, "p-r2", ANITABI_THUMBNAIL_PLAN);
-    expect(res.status).toBe(200);
-    expect(res.headers.get("Content-Type")).toBe("image/webp");
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(res.headers.get("Content-Security-Policy")).toBe("sandbox");
+it.each([
+  ["image/jpeg; charset=binary", "image/jpeg", photos.jpeg],
+  ["IMAGE/PNG", "image/png", photos.png],
+  ["image/webp", "image/webp", photos.webp],
+  ["image/webp", "image/webp", photos.lossless],
+  ["image/webp", "image/webp", photos.alpha],
+  ["image/gif", "image/gif", photos.gif],
+  ["image/avif", "image/avif", photos.avif],
+] as const)("serves and caches normalized %s split at every byte", async (raw, normalized, bytes) => {
+  const deps = scenario();
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const byte of bytes) controller.enqueue(new Uint8Array([byte]));
+      controller.close();
+    },
   });
+  const res = await serveImage({ ...deps, fetchImpl: stubOrigin(200, raw, stream) }, "p", "h160");
+  expect(deps.store.get(key)?.contentType).toBe(normalized);
+  const hit = await serveImage({ ...deps, fetchImpl: stubOrigin(500, null) }, "p", "h160");
+  for (const served of [res, hit]) {
+    expect(served.status).toBe(200);
+    expect(served.headers.get("Content-Type")).toBe(normalized);
+    expect(served.headers.get("X-Content-Type-Options")).toBe("nosniff");
+    expect(served.headers.get("Content-Security-Policy")).toBe("sandbox");
+    expect(new Uint8Array(await served.arrayBuffer())).toEqual(bytes);
+  }
+});
 
-  it("never serves a cached R2 object whose stored contentType is disallowed: it re-pulls, and answers 502 when the healing pull fails", async () => {
-    const { query, writes } = makeMediaQuery({ r2_key: "points/p-svg", tombstoned: false }, "https://image.anitabi.cn/retry.jpg");
-    const { bucket, store } = makeImageBucketStub();
-    store.set("points/p-svg", { body: new Uint8Array([1]).buffer, contentType: "image/svg+xml" });
-    const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(500, null) }, "p-svg", ANITABI_THUMBNAIL_PLAN);
-    expect(res.status).toBe(502);
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(writes).toHaveLength(0);
-    // The stored svg bytes were never the answer in any of this: a 502 is the
-    // upstream's failure, not the dirtied object dressed up as a response.
-  });
+it.each([206, 302, 500, 503])("cancels %i even when cancel rejects, with no permanent negative", async (status) => {
+  const deps = scenario();
+  const cancel = vi.fn(() => Promise.reject(new Error("closed")));
+  const fetchImpl = stubOrigin(status, "image/jpeg", new ReadableStream({ cancel }));
+  await expectPlaceholder(await serveImage({ ...deps, fetchImpl }, "p", "h160"));
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(deps.images()).toEqual([]);
+  expect(deps.writes).toEqual([]);
+  const retry = await serveImage({ ...deps, fetchImpl: stubOrigin(200, "image/png") }, "p", "h160");
+  expect(new Uint8Array(await retry.arrayBuffer())).toEqual(photos.png);
+});
 
-  it("tombstones and cancels the body when origin responds 404", async () => {
-    let cancelled = false;
-    const body = { cancel: () => { cancelled = true; return Promise.resolve(); } };
-    const { query, writes } = makeMediaQuery(null, "https://image.anitabi.cn/missing.jpg");
-    const { bucket, store } = makeImageBucketStub();
-    const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(404, "text/html", body) }, "p-404", ANITABI_THUMBNAIL_PLAN);
-    expect(res.status).toBe(404);
-    expect(cancelled).toBe(true);
-    expect(store.size).toBe(0);
-    expect(writes).toHaveLength(1);
-  });
+it.each([404, 410])("cancels a relayed %i and records the negative", async (status) => {
+  const deps = scenario();
+  const cancel = vi.fn();
+  const fetchImpl = stubOrigin(status, "text/html", new ReadableStream({ cancel }));
+  await expectPlaceholder(await serveImage({ ...deps, fetchImpl }, "p", "h160"));
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(deps.images()).toHaveLength(0);
+  expect(deps.writes).toHaveLength(1);
+});
 
-  it("rejects non-2xx origin responses with 502 and swallows body cancel failures", async () => {
-    let cancelled = false;
-    const body = { cancel: () => { cancelled = true; return Promise.reject(new Error("closed")); } };
-    const { query, writes } = makeMediaQuery(null, "https://image.anitabi.cn/redirect.jpg");
-    const { bucket, store } = makeImageBucketStub();
-    const res = await serveImage({ query, bucket, fetchImpl: stubOrigin(302, "image/jpeg", body) }, "p-302", ANITABI_THUMBNAIL_PLAN);
-    expect(res.status).toBe(502);
-    expect(res.headers.get("X-Content-Type-Options")).toBe("nosniff");
-    expect(cancelled).toBe(true);
-    expect(store.size).toBe(0);
-    expect(writes).toHaveLength(0);
+it.each([404, 410, 200])("never treats an unmarked %i as upstream", async (status) => {
+  const deps = scenario();
+  const fetchImpl = () => Promise.resolve(new Response(photos.png, { status, headers: { "content-type": "image/png" } }));
+  await expectPlaceholder(await serveImage({ ...deps, fetchImpl }, "p", "h160"));
+  expect(deps.images()).toEqual([]);
+  expect(deps.writes).toEqual([]);
+});
+
+it.each<Record<string, string>>([{}, { "content-length": "1" }, { "content-length": "2097153" }])("cancels an oversize stream with %j", async (extra) => {
+  const deps = scenario();
+  const cancel = vi.fn();
+  const headers = new Headers({ ...relay, ...extra });
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(2 * 1024 * 1024));
+      controller.enqueue(new Uint8Array([1]));
+    }, cancel,
   });
+  const fetchImpl = () => Promise.resolve(new Response(body, { headers }));
+  await expectPlaceholder(await serveImage({ ...deps, fetchImpl }, "p", "h160"));
+  expect(cancel).toHaveBeenCalledTimes(1);
+  expect(deps.images()).toEqual([]);
+  expect(deps.writes).toEqual([]);
+});
+
+it.each([
+  { sample: photos.lossless, offset: 24, value: 0xf0, defect: "unsupported lossless bitstream version" },
+  { sample: photos.alpha, offset: 27, value: 5, defect: "frame height contradicts the canvas" },
+  { sample: photos.webp, offset: 20, value: 1, defect: "interframe instead of a key frame" },
+])("rejects inconsistent WebP framing ($defect)", async ({ sample, offset, value }) => {
+  const deps = scenario();
+  const bytes = sample.slice();
+  bytes[offset] = value;
+  const fetchImpl = stubOrigin(200, "image/webp", bytes);
+  await expectPlaceholder(await serveImage({ ...deps, fetchImpl }, "p", "h160"));
+  expect(deps.images()).toEqual([]);
+});
+
+it.each([16, 20])("rejects an excessive PNG dimension at offset %i", async (offset) => {
+  const bytes = photos.png.slice();
+  new DataView(bytes.buffer).setUint32(offset, 65535);
+  const deps = scenario();
+  await expectPlaceholder(await serveImage({ ...deps, fetchImpl: stubOrigin(200, "image/png", bytes) }, "p", "h160"));
+  expect(deps.images()).toEqual([]);
+});
+
+it("refuses a complete image with a false length", async () => {
+  const deps = scenario();
+  const headers = { ...relay, "content-length": String(photos.png.length + 1) };
+  const fetchImpl = () => Promise.resolve(new Response(photos.png, { headers }));
+  await expectPlaceholder(await serveImage({ ...deps, fetchImpl }, "p", "h160"));
+  expect(deps.images()).toEqual([]);
+});
+
+it("never pulls without a signing key or a stored image", async () => {
+  const fetchImpl = vi.fn(stubOrigin(200, "image/png"));
+  await expectPlaceholder(await serveImage({ ...scenario(), signingKey: undefined, fetchImpl }, "p", "h160"));
+  await expectPlaceholder(await serveImage({ ...scenario(), ...makeMediaQuery(null, null), fetchImpl }, "p", "h160"));
+  expect(fetchImpl).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["image/jpeg", photos.jpeg, 145], ["image/gif", photos.gif, 9],
+  ["image/webp", photos.webp, 29], ["image/avif", photos.avif, 200],
+] as const)("refuses an oversized %s height on R2 and Fly", async (mime, photo, offset) => {
+  const deps = scenario();
+  const bytes = photo.slice();
+  bytes[offset] = 63;
+  deps.store.set(key, { body: bytes.buffer, contentType: mime });
+  const fetchImpl = vi.fn(stubOrigin(200, mime, bytes));
+  await expectPlaceholder(await serveImage({ ...deps, fetchImpl }, "p", "h160"));
+  expect(fetchImpl).toHaveBeenCalledTimes(1);
+  expect(deps.writes).toHaveLength(0);
 });
