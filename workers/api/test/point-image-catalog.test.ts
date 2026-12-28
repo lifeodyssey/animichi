@@ -13,7 +13,7 @@ import { edgeAppRequest } from "./doubles/edge-app-request.ts";
 const ASSET = "/screenshot/bridge.jpg";
 const POINT = {
   id: "bridge_A-7", name: "Bridge", bangumi_id: "42", latitude: 35, longitude: 139,
-  screenshot_url: `https://image.anitabi.cn${ASSET}`,
+  screenshot_url: "screenshot/bridge.jpg",
 };
 
 // Complete 1 × 160 and 1 × 360 grayscale PNGs. Catalog checks the dimensions and CRCs.
@@ -87,7 +87,7 @@ async function verifyCaches(catalog: Catalog, cache: CacheApiDouble, order: read
 }
 
 for (const order of [["h160", "h360"], ["h360", "h160"]] as const) {
-  void test(`chat photos stay distinct through edge and R2 in order ${order.join(", ")}`, async (t) => {
+  void test(`bare screenshot keys serve real photos through edge and R2 in order ${order.join(", ")}`, async (t) => {
     const network = t.mock.method(globalThis, "fetch", unreachableOrigin);
     const catalog = catalogBinding();
     const cache = storingCache();

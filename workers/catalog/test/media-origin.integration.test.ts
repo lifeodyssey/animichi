@@ -32,6 +32,7 @@ afterAll(async () => {
 /** Stored images on the image origin, each with the size plan requested and the URL that pull fetches. */
 const ON_ORIGIN: readonly { id: string; stored: string; plan: AnitabiImagePlan; pulled: string }[] = [
   { id: "absolute-1", stored: "https://image.anitabi.cn/absolute-1.png", plan: ANITABI_THUMBNAIL_PLAN, pulled: flyUrl("/absolute-1.png", "h160") },
+  { id: "bare-1", stored: "screenshot/bridge.jpg", plan: ANITABI_MOBILE_PLAN, pulled: flyUrl("/screenshot/bridge.jpg", "h360") },
   { id: "path-1", stored: "/2024/path-1.png", plan: ANITABI_THUMBNAIL_PLAN, pulled: flyUrl("/2024/path-1.png", "h160") },
   { id: "query-1", stored: "https://image.anitabi.cn/query-1.png?v=2", plan: ANITABI_THUMBNAIL_PLAN, pulled: flyUrl("/query-1.png", "h160") },
   { id: "plan-1", stored: "https://image.anitabi.cn/plan-1.png?plan=h160", plan: ANITABI_MOBILE_PLAN, pulled: flyUrl("/plan-1.png", "h360") },
@@ -52,7 +53,7 @@ databaseDescribe("serveImage sends the stored image path and plan only to Fly", 
 /** Stored values that name no URL on the image origin. */
 const OFF_ORIGIN = [
   { id: "foreign-1", stored: "https://photos.invalid/foreign-1.png" },
-  { id: "relative-1", stored: "screenshot/relative-1.png" },
+  { id: "relative-1", stored: "other/relative-1.png" },
 ];
 
 databaseDescribe("serveImage refuses a stored image that names no URL on the image origin", () => {
