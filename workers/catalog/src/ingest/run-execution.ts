@@ -98,6 +98,10 @@ async function executeDue(
     if (budget.firstExhausted() !== null) break;
     const outcome = await ports.ingestWork(work.bangumiId, work.tier, budget);
     if (outcome.outcome === "exhausted") {
+      // The stop's own spend is part of the attempt's evidence: a denial at
+      // the egress boundary still cost the subject request, and the snapshot
+      // the run persists must carry it rather than the stale pre-stop usage.
+      snapshot.budgetUsed = budget.usage();
       snapshot.firstExhausted = budget.blockedBy(INGEST_WORK_COST);
       break;
     }

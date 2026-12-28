@@ -53,13 +53,18 @@ afterAll(async () => {
   await seams.dispose();
 });
 
-/** Seed the two days' daily-run rows: day one complete, day two partial with 10 works spent. */
+/**
+ * Seed the two days' daily-run rows: day one complete, day two partial with
+ * ten works PUBLISHED — the reserve reads `published_versions`, never the
+ * budget: ten of the day's thirty-five are settled, twenty-five still owed.
+ */
 async function seedDailyRows(): Promise<void> {
   await truncateCatalogPool(pool);
   await pool.query("INSERT INTO catalog_runs (run_id, status) VALUES ($1, 'complete')", ["daily-" + DAY_ONE]);
+  const versions = JSON.stringify(Object.fromEntries(Array.from({ length: 10 }, (_, index) => ["settled-" + String(index), 1])));
   await pool.query(
-    "INSERT INTO catalog_runs (run_id, status, budget_used) VALUES ($1, 'partial', $2::jsonb)",
-    ["daily-" + DAY_TWO, JSON.stringify({ workUsed: 10, requestUsed: 20 })],
+    "INSERT INTO catalog_runs (run_id, status, published_versions, budget_used) VALUES ($1, 'partial', $2::jsonb, $3::jsonb)",
+    ["daily-" + DAY_TWO, versions, JSON.stringify({ workUsed: 10, requestUsed: 20 })],
   );
 }
 

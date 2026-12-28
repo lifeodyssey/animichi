@@ -20,6 +20,7 @@ import type { CatalogPrisma } from "../db/prisma";
 import { saveRawAnitabi, saveRawBangumi } from "./raw-store";
 import { enrichWork } from "../enrich/enrich";
 import { noCoordinatesCause } from "./ingest-failure";
+import { DistinctAdmissionDeniedError, DistinctReservationError } from "./daily-distinct";
 import {
   fetchAnitabiPoints,
   fetchBangumiSubject,
@@ -108,8 +109,8 @@ function fetchFailure(fetched: Extract<FetchResult, { ok: false }>, upstream: Up
  * A reservation that THROWS propagates (the claim-owning paths release on
  * the same condition).
  */
-async function fetchSources(bangumiId: string, upstream: UpstreamAccess, budget?: Budget): Promise<FetchResult> {
-  const subject = await fetchBangumiSubject(bangumiId, { signal: upstream.signal, retry: upstream.retry }).then(
+async function fetchSources(bangumiId: string, passUpstream: UpstreamAccess, budget?: Budget): Promise<FetchResult> {
+  const subject = await fetchBangumiSubject(bangumiId, { signal: passUpstream.signal, retry: passUpstream.retry }).then(
     (value) => ({ ok: true as const, subject: value }),
     (reason: unknown) => failedResult("bangumi", reason, ["bangumi"]),
   );
@@ -117,17 +118,83 @@ async function fetchSources(bangumiId: string, upstream: UpstreamAccess, budget?
     if (budget !== undefined) spendWork(budget, 1);
     return subject;
   }
-  if (upstream.reserveWork !== undefined && (await upstream.reserveWork(bangumiId)) === "denied") {
-    if (budget !== undefined) spendRequests(budget, 1);
-    return { ok: false, denied: true };
-  }
-  if (budget !== undefined) spendWork(budget, 2);
+  // The reservation lives INSIDE the egress call's retry loop now (it is
+  // consulted per attempt, `upstream-call.ts`): there is deliberately no
+  // pre-call reserve here, so Attempt 0 never reserves twice. The metering
+  // closure charges the budget's work dimension exactly once — on the first
+  // admission, whatever attempt it happens on — because retries of one
+  // logical fetch are still one work ingest. Without a reservation the
+  // budget spends up front exactly as before.
+  const metered = meteredUpstream(passUpstream, budget);
+  if (passUpstream.reserveWork === undefined && budget !== undefined) spendWork(budget, 2);
+  // The egress call sees the METERED access — its reservation charges the
+  // budget once on first admission — under the exact verbatim shape the
+  // egress ceiling audit's mutation anchors pin, so an "improvement" that
+  // detours around it is a red test, never a silent diff.
+  const upstream = metered.upstream;
   const points = await fetchAnitabiPoints(bangumiId, upstream).then(
     (value) => ({ ok: true as const, points: value }),
-    (reason: unknown) => failedResult("anitabi", reason, ["bangumi", "anitabi"]),
+    (reason: unknown) => anitabiFailure(reason, metered, budget),
   );
   if (!points.ok) return points;
   return { ok: true, subject: subject.subject, points: points.points };
+}
+
+/**
+ * The upstream access with its reservation metered: the first "admitted"
+ * verdict — on whatever attempt it arrives — spends the work dimension once,
+ * because the work is committed to its fetch the moment the ledger first
+ * says yes. Retries never double-charge: the flag settles on admission and
+ * stays settled.
+ */
+function meteredUpstream(upstream: UpstreamAccess, budget?: Budget): MeteredAccess {
+  if (upstream.reserveWork === undefined) return { upstream, meter: { admitted: true } };
+  const meter = { admitted: false };
+  const reserveWork = upstream.reserveWork;
+  return {
+    meter,
+    upstream: {
+      ...upstream,
+      reserveWork: async (bangumiId) => {
+        const outcome = await reserveWork(bangumiId);
+        if (outcome === "admitted" && !meter.admitted) {
+          meter.admitted = true;
+          if (budget !== undefined) spendWork(budget, 2);
+        }
+        return outcome;
+      },
+    },
+  };
+}
+
+/** The metered access plus the flag its denial accounting reads. */
+interface MeteredAccess {
+  readonly upstream: UpstreamAccess;
+  readonly meter: { admitted: boolean };
+}
+
+/**
+ * The failure side of the points fetch, told apart three ways. A thrown
+ * reservation unwraps to its exact original error — a ledger outage is not
+ * an upstream failure and is never classified as one. A denial ends the
+ * work: when no attempt was ever admitted (Attempt 0 denied) the subject
+ * request is all the budget charges (`0/1` — no work dimension, exactly like
+ * the pre-retry-loop denial), while a denial AFTER an earlier admission
+ * keeps that admission's `1/2` spend, because the retry's slot was the
+ * same logical fetch the first attempt already paid for. Anything else is
+ * the egress's own failure.
+ */
+function anitabiFailure(
+  reason: unknown,
+  metered: MeteredAccess,
+  budget?: Budget,
+): Extract<FetchResult, { ok: false }> {
+  if (reason instanceof DistinctReservationError) throw reason.cause;
+  if (reason instanceof DistinctAdmissionDeniedError) {
+    if (!metered.meter.admitted && budget !== undefined) spendRequests(budget, 1);
+    return { ok: false, denied: true };
+  }
+  return failedResult("anitabi", reason, ["bangumi", "anitabi"]);
 }
 
 /** A fetch-failure result carrying the source + a stable reason string. */

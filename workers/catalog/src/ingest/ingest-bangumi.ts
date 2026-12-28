@@ -53,7 +53,7 @@ import type { EgressRefusalReason } from "./egress-refusal";
 import {
   classifyIngestFailure, IngestErrorCode, noCoordinatesFailure, type IngestFailure,
 } from "./ingest-failure";
-import { admitOrRelease, guardOutcome, ReservationReleasedError } from "./ingest-admission";
+import { admitOrRelease, fetchPointsAdmitted, guardOutcome, ReservationReleasedError } from "./ingest-admission";
 import { JobStore, type ClaimWrite, type IngestGuard, type JobClaim } from "./jobs";
 import type { RetryOptions } from "./retry";
 import { parkFailure, type IngestTtl, type ParkSink } from "./parked-failure";
@@ -221,7 +221,9 @@ async function runPipeline(runtime: IngestRuntime, claim: JobClaim, call: Ingest
     const admission = await admitOrRelease(runtime.store, claim, claim.workId, call.reserveWork);
     if (admission !== undefined) return admission;
   }
-  const points = await runtime.source.fetchPoints(claim.workId, call);
+  const fetched = await fetchPointsAdmitted(runtime.source, runtime.store, claim, call);
+  if (!fetched.ok) return fetched.deferral;
+  const points = fetched.points;
   if (points.length === 0) return fail(runtime, claim, { code: IngestErrorCode.NotFound, cause: "no points", upstream: null });
   await runtime.store.saveRawBangumi(claim.workId, subject);
   await runtime.store.saveRawAnitabi(claim.workId, points);

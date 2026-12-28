@@ -50,6 +50,13 @@ export interface SourceConfig {
   nowMs?: () => number;
   /** The caller's cancellation (a request's signal, a cron pass's deadline): it aborts the request in flight, and no retry starts after it. */
   signal?: AbortSignal;
+  /**
+   * The distinct-work reservation (`./daily-distinct`): consulted PER ATTEMPT
+   * of an anitabi egress request, immediately before the request leaves, so
+   * a retry crossing UTC midnight charges the day the retried call lands in
+   * — or refuses to leave at all when that day's ledger has no room.
+   */
+  reserveWork?: ReserveDistinctWork;
 }
 
 /**
@@ -60,9 +67,7 @@ export interface SourceConfig {
  * counted before the egress is ever called; it is absent in tests, which
  * exercise the pipeline without a ledger.
  */
-export type UpstreamAccess = Pick<SourceConfig, "egressSigningKey" | "signal" | "retry"> & {
-  readonly reserveWork?: ReserveDistinctWork;
-};
+export type UpstreamAccess = Pick<SourceConfig, "egressSigningKey" | "signal" | "retry" | "reserveWork">;
 
 /** Search-specific Bangumi knobs; `limit` is sent as a query parameter. */
 export interface BangumiSearchConfig extends SourceConfig {

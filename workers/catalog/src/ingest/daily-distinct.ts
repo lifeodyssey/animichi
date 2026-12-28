@@ -39,6 +39,33 @@ import { DAILY_WORK_CAP } from "../cron-config";
 /** The egress service's distinct-work ledger size per UTC day — the hard ceiling this module coordinates under. */
 export const EGRESS_DISTINCT_WORKS_PER_UTC_DAY = 35;
 
+/**
+ * The admission denial surfaced at an egress attempt: the UTC ledger refused
+ * the work, so the request must not leave — never retried, because a retry
+ * inside the same UTC day cannot change the verdict, and the ceiling
+ * forbids the request it would cost. Carrying no upstream shape, it is
+ * neither an upstream failure nor a retryable one.
+ */
+export class DistinctAdmissionDeniedError extends Error {
+  constructor(readonly bangumiId: string) {
+    super(`the distinct-work UTC ledger denied admission for work ${bangumiId}`);
+    this.name = "DistinctAdmissionDeniedError";
+  }
+}
+
+/**
+ * A reservation that itself failed at an egress attempt — the database was
+ * unreachable, the closure threw — carrying the EXACT original error so the
+ * caller can unwrap and rethrow it unclassified: a ledger outage is not an
+ * upstream failure and must never be negative-cached or retried as one.
+ */
+export class DistinctReservationError extends Error {
+  constructor(readonly cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = "DistinctReservationError";
+  }
+}
+
 /** The run id of the UTC day's ledger row. */
 export function distinctLedgerRunId(dateUtc: string): string {
   return "distinct-" + dateUtc;
@@ -233,13 +260,16 @@ function ledgerKeysPlan(query: CatalogPrisma, dayKey: string): SqlOrmPlan<{ publ
  * The reserve the day's daily run still needs, in distinct-work units.
  *
  * `complete` releases everything — nothing can resume it. Every other state
- * keeps the run's UNSPENT work budget reserved: a `running` row may still be
- * in flight (or dead mid-flight and about to be reclaimed), and a `partial`
- * or `failed` one re-claims the same day key, so the works it has not spent
- * yet are still owed to it. The count is conservative — `workUsed` measures
- * attempts, and a retried work spends no new distinct slot — which is the
- * safe direction: the reserve can only ever hold back a TTL refresh, never
- * the publication it protects.
+ * keeps the run's UNPUBLISHED share of the cap reserved: a `running` row may
+ * still be in flight (or dead mid-flight and about to be reclaimed), and a
+ * `partial` or `failed` one re-claims the same day key, so the works it has
+ * not PUBLISHED yet are still owed to it. The measure is the row's
+ * `published_versions` keys — the same marker `pendingWithinCap`
+ * (`./run-resume`) resumes against — because it is the only count that means
+ * "distinct slots this run still needs": it persists exactly across
+ * multi-attempt resumes (unlike `budget_used.workUsed`, which resets per
+ * attempt) and it never counts a Bangumi subject failure, which is charged
+ * to `workUsed` without ever spending a distinct-work slot.
  */
 export async function dailyReserveNeeded(query: CatalogPrisma, dayKey: string): Promise<number> {
   const rows = await query.executor.query(dailyReservePlan(query, dayKey));
@@ -251,20 +281,20 @@ export async function dailyReserveNeeded(query: CatalogPrisma, dayKey: string): 
   // distinct ids into slots the not-yet-started daily publication needs.
   if (row?.status === "complete") return 0;
   if (row === undefined || row.status === "running") return DAILY_WORK_CAP;
-  return Math.max(0, DAILY_WORK_CAP - workUsedOf(row.budget_used));
+  return Math.max(0, DAILY_WORK_CAP - publishedCountOf(row.published_versions));
 }
 
-/** The daily row's status and spend, read against the database clock's own day key. */
-function dailyReservePlan(query: CatalogPrisma, dayKey: string): SqlOrmPlan<{ status: string; budget_used: unknown }> {
+/** The daily row's status and its published-work markers, read against the database clock's own day key. */
+function dailyReservePlan(query: CatalogPrisma, dayKey: string): SqlOrmPlan<{ status: string; published_versions: unknown }> {
   return query.builder.public.catalog_runs
-    .select("status", "budget_used")
+    .select("status", "published_versions")
     .where((fields, match) => match.eq(fields.run_id, "daily-" + dayKey))
     .build();
 }
 
-/** The work dimension of the run's recorded budget use; anything unreadable is no spend. */
-function workUsedOf(budgetUsed: unknown): number {
-  if (typeof budgetUsed !== "object" || budgetUsed === null) return 0;
-  const used = (budgetUsed as { workUsed?: unknown }).workUsed;
-  return typeof used === "number" && Number.isFinite(used) ? Math.max(0, Math.floor(used)) : 0;
+/** The count of works the run has published so far; anything unreadable is none. */
+function publishedCountOf(publishedVersions: unknown): number {
+  if (typeof publishedVersions !== "object" || publishedVersions === null) return 0;
+  if (Array.isArray(publishedVersions)) return 0;
+  return Object.keys(publishedVersions).length;
 }

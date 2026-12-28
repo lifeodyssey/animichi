@@ -41,10 +41,15 @@ async function seedLedger(count: number): Promise<void> {
   );
 }
 
-/** Seed the day's daily run row in a status, with `workUsed` of its budget spent. */
-async function seedDailyRun(status: string, workUsed: number): Promise<void> {
-  const budget = JSON.stringify({ workUsed, requestUsed: workUsed * 2 });
-  await pool.query("INSERT INTO catalog_runs (run_id, status, budget_used) VALUES ($1, $2, $3::jsonb)", ["daily-" + DAY, status, budget]);
+/**
+ * Seed the day's daily run row in a status, with `published` settled works.
+ * The reserve reads `published_versions` — what the run actually delivered —
+ * never `budget_used`: a failed work spends budget but settles nothing, and
+ * reserving off it would under-protect the day's retries.
+ */
+async function seedDailyRun(status: string, published: number): Promise<void> {
+  const versions = JSON.stringify(Object.fromEntries(Array.from({ length: published }, (_, index) => ["settled-" + String(index), 1])));
+  await pool.query("INSERT INTO catalog_runs (run_id, status, published_versions) VALUES ($1, $2, $3::jsonb)", ["daily-" + DAY, status, versions]);
 }
 
 /** The admission status of one reservation call. */
