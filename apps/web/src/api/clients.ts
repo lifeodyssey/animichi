@@ -1,6 +1,7 @@
 import { createORPCClient } from "@orpc/client";
 import type { ClientOptions } from "@orpc/client";
-import { OpenAPILink } from "@orpc/openapi-client/fetch";
+import { createServerOnlyFn } from "@tanstack/react-start";
+import { OpenAPILink, type OpenAPILinkOptions } from "@orpc/openapi-client/fetch";
 import type { JsonifiedClient } from "@orpc/openapi-client";
 import type { ContractRouterClient } from "@orpc/contract";
 import {
@@ -11,6 +12,8 @@ import {
   routePlanningContract,
   usersContract,
 } from "@animichi/contract";
+import { checkCatalogResponse, isCatalogRead, validateCatalogRead } from "./catalog-read-response";
+import { serverCatalogFetch } from "./catalog-fetch.server";
 import type { ApiClientContext } from "./context";
 
 export type CatalogClient = JsonifiedClient<ContractRouterClient<CatalogContract, ApiClientContext>>;
@@ -38,10 +41,33 @@ async function mergeHeaders(
   return { ...(await resolveBaseHeaders(base)), ...context?.headers };
 }
 
-export function createCatalogClient(config: ClientFactoryOptions): CatalogClient {
+type CatalogFetch = (request: Request) => Promise<Response>;
+
+const ssrCatalogFetch = createServerOnlyFn((injected?: CatalogFetch) => serverCatalogFetch(injected));
+
+async function fetchCatalogRead(read: CatalogFetch, request: Request) {
+  try {
+    return checkCatalogResponse(await read(request));
+  } catch {
+    // Only a decoded HTTP response can establish a business error.
+    throw new Error("Catalog transport failed");
+  }
+}
+
+function catalogTransport(injected?: CatalogFetch): OpenAPILinkOptions<ApiClientContext>["fetch"] {
+  const browserRead: CatalogFetch = (request) => fetch(request, { redirect: "manual" });
+  const read = typeof window === "undefined" ? ssrCatalogFetch(injected) : injected ?? browserRead;
+  return (request, init, _, [name]) => isCatalogRead(name)
+    ? fetchCatalogRead(read, request)
+    : fetch(request, init);
+}
+
+export function createCatalogClient(config: ClientFactoryOptions & { fetch?: CatalogFetch }): CatalogClient {
   const link = new OpenAPILink<ApiClientContext>(catalogContract, {
-    url: config.url,
-    headers: (options: ClientOptions<ApiClientContext>) => mergeHeaders(config.headers, options.context),
+    url: (_, [name]) => isCatalogRead(name) && typeof window !== "undefined" ? window.location.origin : config.url,
+    interceptors: [validateCatalogRead],
+    fetch: catalogTransport(config.fetch),
+    headers: (options, [name]) => isCatalogRead(name) ? {} : mergeHeaders(config.headers, options.context),
   });
   return createORPCClient<CatalogClient>(link);
 }
