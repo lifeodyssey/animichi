@@ -45,6 +45,7 @@
   // standing between a redundant deploy and a deindexed production site, so the config
   // states the truth instead of leaning on it.
   "vars": { "APP_ENV": "production" },
+  "services": [{ "binding": "PUBLIC_EDGE", "service": "animichi" }],
   // The top level IS the production Worker (`name` = `animichi-web`, the same
   // Worker as `env.production`), so its subdomain posture is pinned here too
   // (#1524): wrangler resolves an unset `workers_dev` to
@@ -60,6 +61,7 @@
   "env": {
     "staging": {
       "name": "animichi-web-staging",
+      "services": [{ "binding": "PUBLIC_EDGE", "service": "animichi-staging" }],
       // #541 step 6 turned the workers.dev host off because it is not on the
       // zone and so bypassed the WAF gate that used to guard staging. #1369
       // replaced that gate with a Cloudflare Access application, which is not a
@@ -115,6 +117,7 @@
     },
     "production": {
       "name": "animichi-web",
+      "services": [{ "binding": "PUBLIC_EDGE", "service": "animichi" }],
       // Subdomain posture pinned explicitly (#1524), for the same reason as
       // the top level above: no routes are declared here, so wrangler's
       // `routes.length === 0` default would open the workers.dev host if the

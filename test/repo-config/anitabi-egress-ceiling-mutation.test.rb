@@ -107,10 +107,10 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
     end
   end
 
-  def test_rejects_daily_work_cap_raised_to_76
+  def test_rejects_a_data_peak_above_70_even_below_the_global_ceiling
     with_tree do |root|
-      rewrite(root, AnitabiEgressCeiling::CRON_CONFIG, "export const DAILY_WORK_CAP = 35;", "export const DAILY_WORK_CAP = 76;")
-      reject_tree(root, "DAILY_WORK_CAP raised to 76", "101 works x 1 req/work = 101/100")
+      rewrite(root, AnitabiEgressCeiling::CRON_CONFIG, "export const DAILY_WORK_CAP = 35;", "export const DAILY_WORK_CAP = 46;")
+      reject_tree(root, "DAILY_WORK_CAP raised to 46", "71/100 requests")
     end
   end
 

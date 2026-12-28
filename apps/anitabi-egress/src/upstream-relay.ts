@@ -65,6 +65,7 @@ const UPSTREAM_TIMEOUT_MS = 10_000;
  * 14 KB for each point.
  */
 const UPSTREAM_BODY_LIMIT_BYTES = 8 * 1024 * 1024;
+const THUMBNAIL_LIMIT_BYTES = 2 * 1024 * 1024;
 
 /** The statuses a response carries no body on (the Fetch standard's null body statuses) inside the range a response may have. */
 const NULL_BODY_STATUSES: ReadonlySet<number> = new Set([204, 205, 304]);
@@ -96,7 +97,8 @@ export async function relay(deps: RelayDeps, operation: EgressOperation): Promis
 async function deliveredAnswer(deps: RelayDeps, operation: EgressOperation): Promise<DeliveredAnswer | Response> {
   try {
     const upstream = await askUpstream(deps, operation);
-    const body = await bodyWithin(upstream.body, UPSTREAM_BODY_LIMIT_BYTES);
+    const limit = operation.charge.kind === "thumb" ? THUMBNAIL_LIMIT_BYTES : UPSTREAM_BODY_LIMIT_BYTES;
+    const body = await bodyWithin(upstream, limit);
     if (body === null) return refusal("upstream-timeout", 504, UPSTREAM_BODY_OVER_LIMIT_DETAIL);
     return { status: upstream.status, headers: upstream.headers, body };
   } catch {
@@ -120,7 +122,11 @@ function askUpstream(deps: RelayDeps, operation: EgressOperation): Promise<Upstr
  * cancels the stream, so the rest of an oversize answer is never read and the
  * connection carrying it is given up.
  */
-async function bodyWithin(body: AsyncIterable<Uint8Array> | null, limit: number): Promise<Uint8Array | null> {
+async function bodyWithin({ body, headers }: UpstreamResponseLike, limit: number): Promise<Uint8Array | null> {
+  if (Number(headers.get("content-length")) > limit) {
+    await body?.[Symbol.asyncIterator]().return?.();
+    return null;
+  }
   const chunks: Uint8Array[] = [];
   let size = 0;
   for await (const chunk of body ?? []) {

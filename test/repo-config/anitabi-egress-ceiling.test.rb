@@ -32,7 +32,10 @@ class AnitabiEgressCeilingTest < Minitest::Test
   def test_no_rolling_60_minute_window_exceeds_the_ceiling_in_requests
     peak = audit.worst_window
     refute_empty peak.events, "no scheduled caller resolved to a rolling window — this contract would pass vacuously"
-    assert_operator audit.worst_requests, :<=, audit.agreed_rate, audit.ceiling_failure_message
+    policy = JSON.parse(File.read(File.join(ROOT, AnitabiEgressCeiling::CAPTURE))).fetch("limits")
+    assert_equal({ "dataPerHour" => 70, "thumbPerHour" => 30, "worksPerUtcDay" => 35 }, policy)
+    assert_operator audit.worst_requests, :<=, policy.fetch("dataPerHour"),
+                    "#{audit.summary} — exceeds the data pool of 70 requests per rolling 60 minutes"
   rescue AnitabiEgressCeiling::Error => error
     flunk error.message
   end
