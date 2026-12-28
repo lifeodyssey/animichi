@@ -23,14 +23,9 @@ import {
   truncateCatalogPool,
   type PlaneSeams,
 } from "./integration-db";
-import { jsonResponse, relayedResponse, stubFetch } from "./integration-upstream-stubs";
 import { stubEgressSigningKey } from "./egress-stub";
+import { BEFORE_MIDNIGHT, DAY_ONE, DAY_TWO, fillLedger, midnightClock, retryingUpstream } from "./distinct-retry-midnight-helpers";
 import type pg from "pg";
-
-const DAY_ONE = "2026-12-28";
-const DAY_TWO = "2026-12-29";
-const BEFORE_MIDNIGHT = Date.parse("2026-12-28T23:59:59.500Z");
-const AFTER_MIDNIGHT = Date.parse("2026-12-29T00:00:00.500Z");
 
 let seams: PlaneSeams;
 let pool: pg.Pool;
@@ -47,41 +42,6 @@ afterAll(async () => {
   await seams.dispose();
 });
 
-/** A clock that starts just before midnight and crosses it inside the first backoff sleep. */
-function midnightClock() {
-  let nowMs = BEFORE_MIDNIGHT;
-  return {
-    now: () => nowMs,
-    sleep: (ms: number) => {
-      nowMs += ms + 500;
-      if (nowMs < AFTER_MIDNIGHT) nowMs = AFTER_MIDNIGHT;
-      return Promise.resolve();
-    },
-  };
-}
-
-/**
- * The upstream shape of a retried relayed failure: the subject answers, the
- * points relay refuses once with a 503 and then answers — and every request
- * is tallied so the day-two traffic assertions can count exactly.
- */
-function retryingUpstream(requested: string[]): void {
-  let refused = false;
-  stubFetch((url) => {
-    requested.push(url);
-    if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Work" });
-    if (!url.includes("/anitabi/points/")) throw new Error(`unexpected upstream url: ${url}`);
-    if (refused) return relayedResponse([]);
-    refused = true;
-    // A relayed upstream failure: the upstream's own 503 under the
-    // service's relay marker — an unmarked answer is not the egress's.
-    return new Response(JSON.stringify({ error: "upstream down" }), {
-      status: 503,
-      headers: { "content-type": "application/json", "x-egress-response": "relayed-upstream" },
-    });
-  });
-}
-
 /** One work's ingest through the run machinery, the injected clock driving both retry timing and day resolution. */
 async function ingestAcrossMidnight(
   workId: string,
@@ -92,22 +52,13 @@ async function ingestAcrossMidnight(
   retryingUpstream(requested);
   const clock = midnightClock();
   const reserveWork = distinctReservation(query, { nowMs: clock.now, reserveFloor: 0 });
-  if (upstream.reserveDayTwoFull === true) await fillLedger(DAY_TWO);
+  if (upstream.reserveDayTwoFull === true) await fillLedger(pool, DAY_TWO);
   const outcome = await ingestRunWork(query, workId, "daily-" + DAY_TWO, budget, {
     egressSigningKey: stubEgressSigningKey(),
     reserveWork,
     retry: { sleep: clock.sleep, now: clock.now, jitterMs: (ms) => ms, baseDelayMs: 400 },
   });
   return outcome.outcome + "|" + String(requested.filter((url) => url.includes("/anitabi/points/")).length);
-}
-
-/** Seed a UTC day's ledger completely full. */
-async function fillLedger(dayKey: string): Promise<void> {
-  const keys = Object.fromEntries(Array.from({ length: 35 }, (_, index) => ["full-" + String(index), 1]));
-  await pool.query(
-    "INSERT INTO catalog_runs (run_id, status, published_versions) VALUES ($1, 'ledger', $2::jsonb) ON CONFLICT (run_id) DO UPDATE SET published_versions = $2::jsonb",
-    ["distinct-" + dayKey, JSON.stringify(keys)],
-  );
 }
 
 /**
@@ -166,7 +117,7 @@ databaseDescribe("a midnight-crossing anitabi retry through run-ingest", () => {
 databaseDescribe("a midnight-crossing anitabi retry through run-ingest — the ledger's own rules", () => {
   it("a same-day retry re-admits the already-counted id unconditionally — zero extra slots", async () => {
     await truncateCatalogPool(pool);
-    await fillLedger(DAY_ONE);
+    await fillLedger(pool, DAY_ONE);
     // Same-day: the backoff sleeps inside day one — no midnight crossing —
     // so both attempts resolve to the same ledger, which is already full.
     // The work itself is INSIDE the full ledger: re-admission is the
