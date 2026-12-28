@@ -1,11 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  DEFAULT_INGEST_TTL,
-  IngestBangumi,
-  type IngestPublisher,
-  type IngestSource,
-  type IngestStore,
-} from "../src/ingest/ingest-bangumi";
+import { DEFAULT_INGEST_TTL, IngestBangumi, type IngestPublisher, type IngestSource, type IngestStore } from "../src/ingest/ingest-bangumi";
 import { UpstreamFetchError, UpstreamNotFoundError, type AnitabiPoint } from "../src/ingest/sources";
 import { claimOn } from "./fixtures/job-claim";
 

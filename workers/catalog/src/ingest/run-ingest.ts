@@ -32,19 +32,26 @@ import {
 /** The fetch result: an ok payload pair, or the exact source that failed. */
 type FetchResult =
   | { ok: true; subject: BangumiSubject; points: AnitabiPoint[] }
-  | { ok: false; source: RunSource; attempted: readonly RunSource[]; reason: string };
+  | { ok: false; source: RunSource; attempted: readonly RunSource[]; reason: string }
+  | { ok: false; denied: true };
 
 /** The narrowed ok sub-variant used after the failure guard. */
 type OkFetch = Extract<FetchResult, { ok: true }>;
+
 
 /**
  * Ingest a work within a run; consumes budget and returns a source outcome.
  *
  * When the pass carries the distinct-work reservation (`upstream.reserveWork`
  * — the production cron composition's atomic UTC ledger, `./daily-distinct`),
- * the spend is counted BEFORE the first fetch: an admitted-but-empty answer,
- * a failed fetch and an aborted attempt all cost the ledger exactly what the
- * egress charges. A denied reservation reads exactly like a spent budget —
+ * the spend is counted IMMEDIATELY BEFORE the Anitabi egress request and
+ * after the Bangumi subject fetch — the exact boundary the egress service's
+ * own ledger counts at. A reservation made before the subject fetch (the r4
+ * shape) charged the day the pass STARTED the work in; a subject fetch that
+ * straddles UTC midnight then sent the points request into the new day
+ * uncounted, because the new day's ledger never saw the reservation. A
+ * subject failure spends nothing at all, matching the zero egress traffic it
+ * produced. A denied admission reads exactly like a spent budget —
  * `exhausted`, so the run stops cleanly and stays resumable — because the
  * next work could not be admitted either.
  */
@@ -56,11 +63,7 @@ export async function ingestRunWork(
   upstream: UpstreamAccess = {},
 ): Promise<RunWorkOutcome> {
   if (passOver(upstream) || !canSpendWork(budget)) return { outcome: "exhausted" };
-  if (upstream.reserveWork !== undefined && (await upstream.reserveWork(bangumiId)) === "denied") {
-    return { outcome: "exhausted" };
-  }
-  spendWork(budget, 2);
-  const fetched = await fetchSources(bangumiId, upstream);
+  const fetched = await fetchSources(bangumiId, upstream, budget);
   if (!fetched.ok) return fetchFailure(fetched, upstream);
   if (fetched.points.length === 0) return { outcome: "empty", source: "anitabi", reason: "no points" };
   await writeRaw(query, runId, bangumiId, fetched);
@@ -72,19 +75,34 @@ function passOver(upstream: UpstreamAccess): boolean {
   return upstream.signal?.aborted === true;
 }
 
-/** A failed fetch is its source's failure, unless the pass's deadline cut it off. */
+/** A failed fetch is its source's failure, unless the pass's deadline cut it off or the ledger denied the work. */
 function fetchFailure(fetched: Extract<FetchResult, { ok: false }>, upstream: UpstreamAccess): RunWorkOutcome {
-  if (passOver(upstream)) return { outcome: "exhausted" };
+  if (passOver(upstream) || "denied" in fetched) return { outcome: "exhausted" };
   return { outcome: "fetchFailed", source: fetched.source, attempted: fetched.attempted, reason: fetched.reason };
 }
 
-/** Fetch both sources; a failure names the source that threw. */
-async function fetchSources(bangumiId: string, upstream: UpstreamAccess): Promise<FetchResult> {
+/**
+ * Fetch both sources strictly in egress order: the Bangumi subject first —
+ * it spends nothing the distinct-work ledger counts — then the reservation
+ * IMMEDIATELY BEFORE the Anitabi egress request, so the ledger charge lands
+ * on the UTC day the egress call itself will land in even when the subject
+ * fetch straddled midnight. A denied admission ends the work here: the
+ * subject was fetched but no Anitabi request ever left, which is exactly
+ * what the ceiling requires of a deferred work. The budget is spent on
+ * admission — the work is committed to its fetch the moment the ledger says
+ * yes — and a reservation that THROWS propagates (the claim-owning paths
+ * release on the same condition).
+ */
+async function fetchSources(bangumiId: string, upstream: UpstreamAccess, budget?: Budget): Promise<FetchResult> {
   const subject = await fetchBangumiSubject(bangumiId, { signal: upstream.signal, retry: upstream.retry }).then(
     (value) => ({ ok: true as const, subject: value }),
     (reason: unknown) => failedResult("bangumi", reason, ["bangumi"]),
   );
   if (!subject.ok) return subject;
+  if (upstream.reserveWork !== undefined && (await upstream.reserveWork(bangumiId)) === "denied") {
+    return { ok: false, denied: true };
+  }
+  if (budget !== undefined) spendWork(budget, 2);
   const points = await fetchAnitabiPoints(bangumiId, upstream).then(
     (value) => ({ ok: true as const, points: value }),
     (reason: unknown) => failedResult("anitabi", reason, ["bangumi", "anitabi"]),

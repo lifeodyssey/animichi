@@ -1,15 +1,16 @@
 /**
  * SUT: the reservation ordering of `IngestBangumi.ingest` — the singleflight
- * claim comes FIRST, the distinct-work reservation second
- * (`src/ingest/ingest-admission.ts`).
+ * claim comes FIRST, and the distinct-work reservation fires at the Anitabi
+ * egress boundary: after the Bangumi subject answer, immediately before the
+ * points request (`src/ingest/ingest-admission.ts`).
  *
  * A call the negative cache or a live singleflight rejects never reaches an
- * upstream, so it must never burn a distinct-work ledger slot: those slots
- * are what a rejected-request reservation would consume against zero upstream
- * traffic, blocking a disjoint daily inventory that still needs them. And the
- * winner that IS denied admission — or whose reservation throws — hands the
- * claim back unsettled: `pending`, no failure written, no negative cache, so
- * the work stays drainable rather than looking attempted.
+ * upstream, so it must never burn a distinct-work ledger slot. A winner whose
+ * subject fetch fails never reaches the egress either, so it spends nothing.
+ * And the winner that IS denied admission at the boundary — or whose
+ * reservation throws — hands the claim back unsettled: `pending`, no failure
+ * written, no negative cache, so the work stays drainable rather than
+ * looking attempted.
  */
 import { describe, expect, it, vi } from "vitest";
 import { DEFAULT_INGEST_TTL, IngestBangumi, type IngestStore } from "../src/ingest/ingest-bangumi";
@@ -66,6 +67,24 @@ function recordingSource() {
   };
 }
 
+/** A source whose subject fetch rejects immediately, recording both sides. */
+function failingSubjectSource() {
+  const fetches: string[] = [];
+  return {
+    fetches,
+    source: {
+      fetchBangumi: () => {
+        fetches.push("subject");
+        return Promise.reject(new Error("bangumi 503"));
+      },
+      fetchPoints: () => {
+        fetches.push("points");
+        return Promise.resolve([]);
+      },
+    },
+  };
+}
+
 function publisher() {
   return { publish: () => Promise.resolve({ pointCount: 1 }) };
 }
@@ -86,19 +105,35 @@ describe("the reservation ordering", () => {
     expect(calls).toEqual(["acquire", "guard"]);
   });
 
-  it("a denied admission releases the claim with no fetch, no failure and no negative cache", async () => {
+  it("a denied admission at the Anitabi boundary releases the claim after the subject fetch, sending no egress request", async () => {
     const { store, calls } = steeringStore(() => Promise.resolve(CLAIM), () => Promise.resolve("ready"));
     const reserveWork = vi.fn().mockResolvedValue("denied");
     const { source, fetches } = recordingSource();
     const ingest = new IngestBangumi(source, store, publisher(), DEFAULT_INGEST_TTL);
 
     await expect(ingest.ingest("10380", { reserveWork })).resolves.toEqual({ status: "in_progress" });
-    expect(fetches).toEqual([]);
+    // The subject was fetched — it costs the ledger nothing — but the
+    // points request never left: a denied work produces zero egress traffic.
+    expect(fetches).toEqual(["10380"]);
     // acquire -> release, in that order, and nothing settles the row.
     expect(calls).toEqual(["acquire", "release:10380"]);
   });
 
-  it("a throwing reservation releases the claim too, then propagates", async () => {
+  it("a subject fetch failure consumes zero distinct-work slots — the reservation never runs", async () => {
+    const { store, calls } = steeringStore(() => Promise.resolve(CLAIM), () => Promise.resolve("ready"));
+    const reserveWork = vi.fn().mockResolvedValue("admitted");
+    const { source, fetches } = failingSubjectSource();
+    const ingest = new IngestBangumi(source, store, publisher(), DEFAULT_INGEST_TTL);
+
+    const result = await ingest.ingest("10380", { reserveWork });
+    // The failure parks exactly as before — but no slot was spent finding out.
+    expect(result.status).toBe("failed");
+    expect(reserveWork).not.toHaveBeenCalled();
+    expect(fetches).toEqual(["subject"]);
+    expect(calls).not.toContain("release:10380");
+  });
+
+  it("a throwing reservation at the boundary releases the claim too, then propagates", async () => {
     const { store, calls } = steeringStore(() => Promise.resolve(CLAIM), () => Promise.resolve("ready"));
     const failure = new Error("ledger unreachable");
     const reserveWork = vi.fn().mockRejectedValue(failure);
@@ -106,7 +141,7 @@ describe("the reservation ordering", () => {
     const ingest = new IngestBangumi(source, store, publisher(), DEFAULT_INGEST_TTL);
 
     await expect(ingest.ingest("10380", { reserveWork })).rejects.toBe(failure);
-    expect(fetches).toEqual([]);
+    expect(fetches).toEqual(["10380"]);
     expect(calls).toEqual(["acquire", "release:10380"]);
   });
 

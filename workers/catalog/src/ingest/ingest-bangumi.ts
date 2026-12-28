@@ -53,8 +53,9 @@ import type { EgressRefusalReason } from "./egress-refusal";
 import {
   classifyIngestFailure, IngestErrorCode, noCoordinatesFailure, type IngestFailure,
 } from "./ingest-failure";
-import { admitOrRelease, guardOutcome } from "./ingest-admission";
+import { admitOrRelease, guardOutcome, ReservationReleasedError } from "./ingest-admission";
 import { JobStore, type ClaimWrite, type IngestGuard, type JobClaim } from "./jobs";
+import type { RetryOptions } from "./retry";
 import { parkFailure, type IngestTtl, type ParkSink } from "./parked-failure";
 import { consoleUpstreamAlarm, type UpstreamAlarm } from "./upstream-alarm";
 import { saveRawAnitabi as writeRawAnitabi, saveRawBangumi as writeRawBangumi, type RawPayload } from "./raw-store";
@@ -90,6 +91,8 @@ export interface IngestBangumiOptions {
   fetchImpl?: FetchLike;
   /** The caller's cancellation: it aborts the upstream requests in flight; the module header says what a run it stops has written. */
   signal?: AbortSignal;
+  /** The upstream retry policy (tests and launch batches use a single attempt); absent = the default policy. */
+  retry?: RetryOptions;
   /**
    * The distinct-work reservation the production cron composition carries
    * (`./daily-distinct`): the spend is counted only AFTER the singleflight
@@ -161,22 +164,21 @@ export class IngestBangumi {
 
   /**
    * Only the singleflight winner runs the pipeline, and only the winner ever
-   * touches the distinct-work ledger. The claim comes FIRST: a caller a live
-   * negative cache or an in-flight singleflight rejects was never going to
-   * reach an upstream, so it must not spend a distinct-work slot — those
-   * slots are exactly what a rejected-request reservation would burn while
-   * the day's run still needs them. The winner reserves before its first
-   * fetch; a denied admission releases the claim back to `pending` — no
-   * failure written, no negative cache set — so the work waits drainable for
-   * the next UTC day rather than looking attempted, and a throwing
-   * reservation releases it the same way before the error propagates.
+   * touches the distinct-work ledger — at the Anitabi egress boundary, not
+   * before the first fetch. A caller a live negative cache or an in-flight
+   * singleflight rejects never reaches an upstream, so it never spends a
+   * slot; a winner whose subject fetch fails never reaches the egress, so it
+   * never spends one either. The reservation fires after the subject answer,
+   * immediately before the points request: the ledger charge lands on the
+   * UTC day the egress call itself will land in even when the subject fetch
+   * straddled midnight. A denied admission releases the claim back to
+   * `pending` — no failure written, no negative cache set — so the work
+   * waits drainable for the next UTC day rather than looking attempted.
    */
   async ingest(bangumiId: string, opts: IngestBangumiOptions = {}): Promise<IngestResult> {
     const claim = await this.runtime.store.acquire(bangumiId);
     if (claim === null) return guardOutcome(await this.runtime.store.guard(bangumiId));
-    if (opts.reserveWork === undefined) return runSafely(this.runtime, claim, opts);
-    const admission = await admitOrRelease(this.runtime.store, claim, bangumiId, opts.reserveWork);
-    return admission ?? runSafely(this.runtime, claim, opts);
+    return runSafely(this.runtime, claim, opts);
   }
 }
 
@@ -186,6 +188,10 @@ async function runSafely(runtime: IngestRuntime, claim: JobClaim, call: IngestBa
     return await runPipeline(runtime, claim, call);
   } catch (err) {
     if (call.signal?.aborted === true) throw err;
+    // A reservation error released the claim before it threw: there is
+    // nothing to negative-cache (the row is already pending) and the error
+    // itself is the caller's, so it propagates unwrapped and unparked.
+    if (err instanceof ReservationReleasedError) throw err.cause;
     return parkThrownFailure(runtime, claim, err);
   }
 }
@@ -200,9 +206,19 @@ async function parkThrownFailure(runtime: IngestRuntime, claim: JobClaim, err: u
   return result;
 }
 
-/** Fetch -> raw -> enrich -> publish -> completion for the held claim. */
+/** Fetch -> reserve -> fetch -> raw -> enrich -> publish -> completion for the held claim. */
 async function runPipeline(runtime: IngestRuntime, claim: JobClaim, call: IngestBangumiOptions): Promise<IngestResult> {
-  const { subject, points } = await fetchUpstream(runtime.source, claim.workId, call);
+  // Serial in egress order: the subject answers first (it costs the ledger
+  // nothing), THEN the reservation fires immediately before the points
+  // request — the exact boundary the egress service counts at. A subject
+  // failure therefore never spends a distinct slot, and a midnight crossed
+  // during the subject fetch charges the day the egress request lands in.
+  const subject = await runtime.source.fetchBangumi(claim.workId, call);
+  if (call.reserveWork !== undefined) {
+    const admission = await admitOrRelease(runtime.store, claim, claim.workId, call.reserveWork);
+    if (admission !== undefined) return admission;
+  }
+  const points = await runtime.source.fetchPoints(claim.workId, call);
   if (points.length === 0) return fail(runtime, claim, { code: IngestErrorCode.NotFound, cause: "no points", upstream: null });
   await runtime.store.saveRawBangumi(claim.workId, subject);
   await runtime.store.saveRawAnitabi(claim.workId, points);
@@ -220,19 +236,6 @@ async function runPipeline(runtime: IngestRuntime, claim: JobClaim, call: Ingest
 function claimLost(claim: JobClaim): IngestResult {
   console.warn(`[ingest] claim lost for work ${claim.workId}: another invocation took the job over, so this run's outcome was not recorded`);
   return { status: "claim_lost" };
-}
-
-/** Fetch both upstream sources in parallel. */
-async function fetchUpstream(
-  source: IngestSource,
-  bangumiId: string,
-  call: IngestBangumiOptions,
-): Promise<{ subject: BangumiSubject; points: AnitabiPoint[] }> {
-  const [subject, points] = await Promise.all([
-    source.fetchBangumi(bangumiId, call),
-    source.fetchPoints(bangumiId, call),
-  ]);
-  return { subject, points };
 }
 
 /** Negative-cache the failure (clears the 'running' row), alarm a new episode, report it. */

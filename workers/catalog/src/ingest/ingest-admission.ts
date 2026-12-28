@@ -29,13 +29,28 @@ export function guardOutcome(guard: string): IngestResult {
 }
 
 /**
- * The winner's admission step: reserve the distinct-work slot, and on ANY
- * non-admission hand the claim back before this call ends. A denial is the
- * deferral — logged, reported as held elsewhere, no fetch sent and nothing
- * parked; a throw releases the claim too, because an errored reservation
- * never reached an upstream either, and then propagates: the caller's pass
- * counts it as the failure it is, with the row left drainable rather than
- * stuck behind a claim nobody runs.
+ * A reservation error whose claim was ALREADY released. The pipeline's outer
+ * catch must not negative-cache it: the row is back to `pending` by the time
+ * this propagates, so a failure write would fence-match nothing (reporting
+ * `claim_lost` and swallowing the error) — and the error itself is the
+ * caller's to see, exactly as a reservation failure on any other path is.
+ */
+export class ReservationReleasedError extends Error {
+  constructor(readonly cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = "ReservationReleasedError";
+  }
+}
+
+/**
+ * The winner's admission step, taken IMMEDIATELY BEFORE the Anitabi egress
+ * request (the pipeline calls it after the Bangumi subject fetch succeeded):
+ * reserve the distinct-work slot, and on ANY non-admission hand the claim
+ * back before this call ends. A denial is the deferral — logged, reported as
+ * held elsewhere, no egress request sent and nothing parked; a throw
+ * releases the claim too, because an errored reservation never reached the
+ * egress either, and then propagates wrapped in {@link ReservationReleasedError}
+ * so the pipeline's failure parking knows the claim is already gone.
  */
 export async function admitOrRelease(
   store: ClaimReleaser,
@@ -47,7 +62,7 @@ export async function admitOrRelease(
     if ((await reserveWork(bangumiId)) !== "denied") return undefined;
   } catch (err) {
     await releaseQuietly(store, claim);
-    throw err;
+    throw new ReservationReleasedError(err);
   }
   await releaseQuietly(store, claim);
   console.warn(`[ingest] work ${bangumiId} deferred: the distinct-work UTC ledger denied admission`);

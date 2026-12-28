@@ -2,27 +2,16 @@
  * Integration suite for the distinct-work UTC ledger (`src/ingest/daily-distinct.ts`):
  * the atomic conditional reservation, the daily run's reserve while it remains
  * resumable, concurrent admissions serializing on the ledger row, and the
- * counted-spend invariant — an admitted-but-empty answer, a failed fetch and an
- * aborted attempt all spend exactly one distinct slot, exactly like the egress
- * service charges them.
+ * counted-spend invariant — an admitted-but-empty answer or a failed egress
+ * fetch spends exactly one distinct slot, exactly as the egress charges it.
  */
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { CatalogPrisma } from "../src/db/prisma";
-import {
-  EGRESS_DISTINCT_WORKS_PER_UTC_DAY,
-  distinctReservation,
-  listLedgerWorkIds,
-  reserveDistinctWork,
-} from "../src/ingest/daily-distinct";
+import { EGRESS_DISTINCT_WORKS_PER_UTC_DAY, distinctReservation, listLedgerWorkIds, reserveDistinctWork } from "../src/ingest/daily-distinct";
 import { readDistinctLedgerState } from "../src/ingest/ttl-admission";
 import { ingestRunWork } from "../src/ingest/run-ingest";
 import { Budget } from "../src/ingest/budgets";
-import {
-  databaseDescribe,
-  openPlaneSeams,
-  truncateCatalogPool,
-  type PlaneSeams,
-} from "./integration-db";
+import { databaseDescribe, openPlaneSeams, truncateCatalogPool, type PlaneSeams } from "./integration-db";
 import { jsonResponse, relayedResponse, stubFetch } from "./integration-upstream-stubs";
 import { stubEgressSigningKey } from "./egress-stub";
 import type pg from "pg";
@@ -124,8 +113,7 @@ databaseDescribe("the daily run's reserve while it remains resumable", () => {
 
   it("the reserve drives admissions: the partial-resume regression cannot overshoot the ceiling", async () => {
     await truncateCatalogPool(pool);
-    // The r1 regression end to end: a partial run owes 27 of its 35-work
-    // budget; 5 ids counted leaves exactly 3 new TTL admissions inside the 35.
+    // A partial run owing 27 works, 5 ids counted: exactly 3 new admissions fit.
     await seedLedger(5);
     await seedDailyRun("partial", 8);
     const state = await readDistinctLedgerState(query, DAY);
@@ -161,10 +149,13 @@ databaseDescribe("the counted-spend invariant through the real ingest path", () 
     expect(await listLedgerWorkIds(query, DAY)).toEqual(new Set(["2001"]));
   }, 60_000);
 
-  it("a failed fetch spends the distinct slot it was admitted on", async () => {
+  it("a failed anitabi fetch spends the distinct slot it was admitted on", async () => {
     await truncateCatalogPool(pool);
+    // The slot is spent at the egress boundary, so the failure that costs it
+    // is the egress request's own: the subject answers, the points relay refuses.
     stubFetch((url) => {
-      if (url.includes("/v0/subjects/")) {
+      if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Work 2002" });
+      if (url.includes("/anitabi/points/")) {
         return new Response(JSON.stringify({ error: "upstream down" }), { status: 503, headers: { "content-type": "application/json" } });
       }
       throw new Error(`unexpected upstream url: ${url}`);
@@ -179,13 +170,14 @@ databaseDescribe("the counted-spend invariant through the real ingest path", () 
     expect(await listLedgerWorkIds(query, DAY)).toEqual(new Set(["2002"]));
   }, 60_000);
 
-  it("a denied reservation fetches nothing and reads exactly like a spent budget", async () => {
+  it("a denied admission sends no egress request and reads like a spent budget", async () => {
     await truncateCatalogPool(pool);
     await seedLedger(EGRESS_DISTINCT_WORKS_PER_UTC_DAY);
-    let fetches = 0;
+    const requested: string[] = [];
     stubFetch((url) => {
-      fetches += 1;
-      throw new Error("must never be called: " + url);
+      requested.push(url);
+      if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Work 2003" });
+      throw new Error("the egress must never be called: " + url);
     });
     const reserveWork = distinctReservation(query, { nowMs: () => Date.parse(DAY + "T12:00:00.000Z") });
     const outcome = await ingestRunWork(query, "2003", "daily-" + DAY, new Budget({ workLimit: 1, requestLimit: 4 }), {
@@ -193,6 +185,9 @@ databaseDescribe("the counted-spend invariant through the real ingest path", () 
       reserveWork,
     });
     expect(outcome.outcome).toBe("exhausted");
-    expect(fetches).toBe(0);
+    // The subject fetch happens before the boundary; the denial is what
+    // keeps the points request from ever leaving.
+    expect(requested.filter((url) => url.includes("/anitabi/points/"))).toEqual([]);
+    expect(requested.filter((url) => url.includes("/v0/subjects/"))).toHaveLength(1);
   }, 60_000);
 });

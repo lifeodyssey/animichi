@@ -57,8 +57,8 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
         [anchor, "await peek(bangumiId, upstream);\n  #{anchor}"],
       ]],
       ["repeated local helper", [
-        ["const fetched = await fetchSources(bangumiId, upstream);",
-         "await fetchSources(bangumiId, upstream);\n  const fetched = await fetchSources(bangumiId, upstream);"],
+        ["const fetched = await fetchSources(bangumiId, upstream, budget);",
+         "await fetchSources(bangumiId, upstream, budget);\n  const fetched = await fetchSources(bangumiId, upstream, budget);"],
       ]],
     ].each do |label, edits|
       with_tree do |root|
