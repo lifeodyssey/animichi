@@ -46,7 +46,8 @@ function pngHeader(b: DataView, fits: Dimensions): boolean {
 function* pngChunks(b: DataView) {
   for (let pos = 8; pos < b.byteLength;) {
     const size = b.getUint32(pos);
-    const bytes = new Uint8Array(b.buffer, pos + 4, 4 + size);
+    if (pos + size + 12 > b.byteLength) return;
+    const bytes = new Uint8Array(b.buffer, b.byteOffset + pos + 4, 4 + size);
     const type = String.fromCharCode(...bytes.subarray(0, 4));
     if (type === "IHDR" && pos !== 8) return;
     pos += size + 12;
@@ -114,7 +115,8 @@ function scanEnd(b: DataView, start: number): number {
 }
 
 function gif(b: DataView, fits: Dimensions): boolean {
-  const header = String.fromCharCode(...new Uint8Array(b.buffer, 0, 6));
+  if (b.byteLength < 6) return false;
+  const header = String.fromCharCode(...new Uint8Array(b.buffer, b.byteOffset, 6));
   if (!["GIF87a", "GIF89a"].includes(header) || !fits(b.getUint16(6, true), b.getUint16(8, true))) return false;
   let frame = false;
   let pos = 13 + paletteBytes(b.getUint8(10));

@@ -92,12 +92,13 @@ it("cannot commit or unlock after losing the lease during the pull", async () =>
 it("recovers from a failed object write without recording a phantom image", async () => {
   const deps = scenario();
   const put = deps.bucket.put.bind(deps.bucket);
-  const fail = vi.spyOn(deps.bucket, "put").mockImplementation((path, data, options) => {
-    if (path === key) return Promise.reject(new Error("write failed"));
-    return put(path, data, options);
-  });
+  const fail = vi.spyOn(deps.bucket, "put")
+    .mockImplementationOnce(put)
+    .mockRejectedValueOnce(new Error("write failed"))
+    .mockImplementationOnce(put);
   await expectPlaceholder(await serveImage(deps, "p", "h160"));
   expect(deps.writes).toEqual([]);
+  expect(fail.mock.calls.map(([path]) => path)).toEqual([lease, key, lease]);
   fail.mockRestore();
   const retry = await serveImage(deps, "p", "h160");
   expect(new Uint8Array(await retry.arrayBuffer())).toEqual(photos.png);
