@@ -8,10 +8,12 @@
  * must not spend a distinct-work slot — the egress service only counts ids a
  * relayed request actually carried, and a rejected-request reservation would
  * burn today's ledger against zero upstream traffic, blocking a disjoint
- * daily inventory that still needs those slots. The winner reserves before
- * its first fetch; anything but a clean admission hands the claim back
- * unsettled — `pending`, no failure, no negative cache — so the work stays
- * drainable rather than looking attempted or stuck behind a holder nobody is.
+ * daily inventory that still needs those slots. The winner reserves at the
+ * Anitabi egress boundary — after the Bangumi subject answer, immediately
+ * before the points request — and anything but a clean admission hands the
+ * claim back unsettled: `pending`, no failure, no negative cache, so the
+ * work stays drainable rather than looking attempted or stuck behind a
+ * holder nobody is.
  */
 import type { JobClaim } from "./jobs";
 import type { ReserveDistinctWork } from "./sources";

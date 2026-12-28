@@ -13,7 +13,7 @@
  * run stops there and records its attempt, and a fetch the deadline cut off is
  * never tallied as its source failing.
  */
-import { canSpendWork, spendWork, type Budget } from "./budgets";
+import { canSpendWork, spendRequests, spendWork, type Budget } from "./budgets";
 import type { RunSource, RunWorkOutcome } from "./daily-run";
 import { appendRawHistory } from "./raw-history";
 import type { CatalogPrisma } from "../db/prisma";
@@ -86,20 +86,39 @@ function fetchFailure(fetched: Extract<FetchResult, { ok: false }>, upstream: Up
  * it spends nothing the distinct-work ledger counts — then the reservation
  * IMMEDIATELY BEFORE the Anitabi egress request, so the ledger charge lands
  * on the UTC day the egress call itself will land in even when the subject
- * fetch straddled midnight. A denied admission ends the work here: the
- * subject was fetched but no Anitabi request ever left, which is exactly
- * what the ceiling requires of a deferred work. The budget is spent on
- * admission — the work is committed to its fetch the moment the ledger says
- * yes — and a reservation that THROWS propagates (the claim-owning paths
- * release on the same condition).
+ * fetch straddled midnight.
+ *
+ * The BUDGET accounting mirrors exactly what the upstream saw, in three
+ * cases the r5 ordering collapsed into one:
+ *
+ *   - subject failure: the work WAS attempted and one Bangumi request WAS
+ *     spent — `spendWork(budget, 1)` — while the ledger never saw the work
+ *     (zero distinct slots) and no egress request ever left. Undercounting
+ *     this to zero made a failed launch batch report the no-op shape
+ *     `{ attempted: 0, ... }`, indistinguishable from a slot that never ran;
+ *   - denial at the boundary: the subject request still happened, so the
+ *     request dimension charges it (`spendRequests`), but the work dimension
+ *     does NOT — `exhausted` is the resumable stop, and a stopped work is
+ *     owed back to the run, never an attempt it must not retry. The charge
+ *     cannot throw: the admission gate at the work's start already proved
+ *     two requests fit, so one more never overshoots;
+ *   - admission: the work is committed to its fetch — `spendWork(budget, 2)`,
+ *     one work plus both requests, exactly as before.
+ *
+ * A reservation that THROWS propagates (the claim-owning paths release on
+ * the same condition).
  */
 async function fetchSources(bangumiId: string, upstream: UpstreamAccess, budget?: Budget): Promise<FetchResult> {
   const subject = await fetchBangumiSubject(bangumiId, { signal: upstream.signal, retry: upstream.retry }).then(
     (value) => ({ ok: true as const, subject: value }),
     (reason: unknown) => failedResult("bangumi", reason, ["bangumi"]),
   );
-  if (!subject.ok) return subject;
+  if (!subject.ok) {
+    if (budget !== undefined) spendWork(budget, 1);
+    return subject;
+  }
   if (upstream.reserveWork !== undefined && (await upstream.reserveWork(bangumiId)) === "denied") {
+    if (budget !== undefined) spendRequests(budget, 1);
     return { ok: false, denied: true };
   }
   if (budget !== undefined) spendWork(budget, 2);

@@ -163,3 +163,38 @@ databaseDescribe("the launch batch single-attempt upstream discipline", () => {
     expect(subjectCalls).toBe(1);
   }, 60_000);
 });
+
+databaseDescribe("the launch batch's subject-failure accounting", () => {
+  it("a first-work Bangumi 503 reports one attempted failed work, a failed row, and zero ledger slots", async () => {
+    await truncateCatalogPool(pool);
+    stubFetch((url) => {
+      if (url.includes("/v0/subjects/")) {
+        return new Response(JSON.stringify({ error: "downstream" }), { status: 503, headers: { "content-type": "application/json" } });
+      }
+      throw new Error(`the egress must never be called: ${url}`);
+    });
+    // A subject failure never reaches the boundary: the ledger stays empty
+    // while the batch's own accounting still records the attempt.
+    let reservations = 0;
+    const countingUpstream = {
+      ...upstream,
+      reserveWork: () => {
+        reservations += 1;
+        return Promise.resolve("admitted" as const);
+      },
+    };
+    const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, countingUpstream, EPOCH);
+
+    // One work attempted, failed — never the zeroed shape of a no-op slot,
+    // which is what an unaccounted subject failure collapsed to before.
+    expect(result).toEqual({ attempted: 1, ingested: 0, skipped: 0, failed: 1 });
+    const { rows } = await pool.query("SELECT status FROM catalog_runs WHERE run_id = $1", [RUN_A]);
+    expect((rows as { status: string }[])[0]?.status).toBe("failed");
+    expect(reservations).toBe(0);
+    const { rows: ledger } = await pool.query<{ n: number }>(
+      "SELECT coalesce((SELECT count(*) FROM jsonb_object_keys(published_versions)), 0)::int AS n FROM catalog_runs WHERE run_id = $1",
+      ["distinct-" + DAY],
+    );
+    expect(ledger[0]?.n ?? 0).toBe(0);
+  }, 60_000);
+});

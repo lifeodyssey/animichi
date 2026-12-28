@@ -187,11 +187,14 @@ async function runSafely(runtime: IngestRuntime, claim: JobClaim, call: IngestBa
   try {
     return await runPipeline(runtime, claim, call);
   } catch (err) {
-    if (call.signal?.aborted === true) throw err;
     // A reservation error released the claim before it threw: there is
     // nothing to negative-cache (the row is already pending) and the error
-    // itself is the caller's, so it propagates unwrapped and unparked.
+    // itself is the caller's, so it propagates unwrapped and unparked. The
+    // unwrap comes FIRST, so even an abort landing in the same instant
+    // propagates the reservation's own error rather than the wrapper the
+    // admission step raised.
     if (err instanceof ReservationReleasedError) throw err.cause;
+    if (call.signal?.aborted === true) throw err;
     return parkThrownFailure(runtime, claim, err);
   }
 }
