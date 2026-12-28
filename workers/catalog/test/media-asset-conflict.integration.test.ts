@@ -1,3 +1,4 @@
+import { expectPlaceholder, flyUrl, imageKey, photos, signingKey } from "./media-fixtures";
 import pg from "pg";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { ANITABI_THUMBNAIL_PLAN } from "@animichi/contract/anitabi-display";
@@ -7,21 +8,7 @@ import { databaseDescribe, planeDatabaseUrl, truncateCatalogPool } from "./integ
 import { pointInsert, pointSeed, workInsert, workSeed } from "./fixtures/catalog-seed";
 import { makeImageBucketStub, makeCountingImageFetch } from "./media-doubles";
 
-/**
- * What the two `media_assets` writes do when the row is already there (#1633).
- *
- * `media.integration.test.ts` drives the serving decisions, and every path it
- * takes INSERTs or writes nothing: a first request creates the row, and every
- * later one is answered from R2 or from the tombstone before a write is
- * attempted. So the conflict arm — the half `ON CONFLICT … DO UPDATE` exists
- * for — has no coverage there, which is why it is this file's whole subject.
- *
- * It is reachable through a row that claims NEITHER outcome: no `r2_key`, not
- * tombstoned. Removing the conflict clause from `stampedUpsert` turns both tests
- * below red with `duplicate key value violates unique constraint
- * "media_assets_pkey"`.
- */
-
+/** Both success and gone must stamp an existing row without changing its disable bit. */
 let pool: pg.Pool;
 let runtime: CatalogRuntime;
 let query: CatalogPrisma;
@@ -61,7 +48,7 @@ async function assetOf(pointId: string): Promise<{ r2_key: string | null; tombst
 async function serveOverClash(id: string, status: number, bytes: Uint8Array): Promise<string[]> {
   const { fetchImpl, urls } = makeCountingImageFetch(status, bytes);
   const { bucket } = makeImageBucketStub();
-  await serveImage({ query, bucket, fetchImpl }, id, ANITABI_THUMBNAIL_PLAN);
+  await serveImage({ signingKey, query, bucket, fetchImpl }, id, ANITABI_THUMBNAIL_PLAN);
   return urls;
 }
 
@@ -70,20 +57,37 @@ databaseDescribe("serveImage over an existing, unresolved media_assets row", () 
     await seedPointWithBareAsset("clash-1");
     expect((await assetOf("clash-1"))?.last_origin_pull).toBeNull();
 
-    expect(await serveOverClash("clash-1", 200, new Uint8Array([7]))).toEqual(["https://image.anitabi.cn/clash-1.png?plan=h160"]);
+    expect(await serveOverClash("clash-1", 200, photos.png)).toEqual([flyUrl("/clash-1.png", "h160")]);
 
     const asset = await assetOf("clash-1");
-    expect(asset?.r2_key).toBe("points/clash-1");
+    expect(asset?.r2_key).toBe(imageKey("clash-1", "https://image.anitabi.cn/clash-1.png", "7724"));
     expect(asset?.last_origin_pull).not.toBeNull();
   });
 
-  it("overwrites the bare row with the tombstone when the origin is gone", async () => {
+  it("stamps the bare row without disabling it when the origin is gone", async () => {
     await seedPointWithBareAsset("clash-2");
 
-    expect(await serveOverClash("clash-2", 404, new Uint8Array())).toEqual(["https://image.anitabi.cn/clash-2.png?plan=h160"]);
+    expect(await serveOverClash("clash-2", 404, new Uint8Array())).toEqual([flyUrl("/clash-2.png", "h160")]);
 
     const asset = await assetOf("clash-2");
-    expect(asset?.tombstoned).toBe(true);
+    expect(asset?.tombstoned).toBe(false);
     expect(asset?.last_origin_pull).not.toBeNull();
+  });
+});
+
+databaseDescribe("serveImage preserves operator disables", () => {
+  it("cannot clear a disable committed during the pull", async () => {
+    await seedPointWithBareAsset("blocked");
+    const origin = makeCountingImageFetch(200, photos.png);
+    const fetchImpl = async () => {
+      await pool.query("UPDATE media_assets SET tombstoned = true WHERE point_id = 'blocked'");
+      return origin.fetchImpl(flyUrl("/blocked.png"));
+    };
+    const { bucket, images } = makeImageBucketStub();
+    await expectPlaceholder(await serveImage({ signingKey, query, bucket, fetchImpl }, "blocked", "h160"));
+    expect((await assetOf("blocked"))?.tombstoned).toBe(true);
+    expect(images()).toEqual([]);
+    await expectPlaceholder(await serveImage({ signingKey, query, bucket, ...origin }, "blocked", "h160"));
+    expect(origin.calls()).toBe(1);
   });
 });

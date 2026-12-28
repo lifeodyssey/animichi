@@ -1,24 +1,4 @@
-/**
- * The two named operations this service exists to perform (#1792), built from
- * the committed capture of the upstream's API document,
- * `../anitabi-api-surface.json`.
- *
- * This module is the service's primary control: the upstream URL is assembled
- * HERE, from the capture's own path templates, so no request input can name
- * another destination. There is no parameter, header, or path segment
- * anywhere in the service that selects a host, a path, or a URL — the only
- * inputs that reach {@link upstreamUrlFor} are the operation the capture
- * declares and the numeric bangumi id this module parsed out of that
- * operation's route. Everything else resolves to null, and null has no
- * upstream URL.
- *
- * The capture is the ONLY widening point: this module builds its routes from
- * `surface.operations` and hardcodes none, so a third operation cannot be
- * acquired anywhere else. That also means the capture's own contents are the
- * thing to freeze — `test/upstream-operations.unit.test.ts` pins the permitted
- * set by name, so widening it is a reviewed edit to two files rather than a
- * quiet one to a constant.
- */
+/** Build destinations exclusively from the pinned API surface and validated path components. */
 import capture from "../anitabi-api-surface.json";
 
 /** One permitted operation, as the capture spells it. */
@@ -42,6 +22,8 @@ export interface AnitabiApiSurface {
   readonly bangumiBasePath: string;
   readonly userAgent: string;
   readonly agreedUpstreamRequestsPerHour: number;
+  readonly limits: { readonly dataPerHour: number; readonly thumbPerHour: number; readonly worksPerUtcDay: number };
+  readonly imageOperation: { readonly name: string; readonly egressPathTemplate: string };
   readonly imagePlans: {
     readonly queryParameter: string;
     readonly values: readonly string[];
@@ -55,7 +37,7 @@ const surface: AnitabiApiSurface = capture;
 /** The permitted surface itself, for the tests and the operating docs. */
 export const ANITABI_API_SURFACE = surface;
 
-/** The one upstream this service talks to. Never configurable, never derived from input. */
+/** The data API origin. Never configurable, never derived from input. */
 export const ANITABI_UPSTREAM_ORIGIN = surface.apiOrigin;
 
 /** The anitabi bangumi-API base both operations sit under. */
@@ -64,13 +46,21 @@ export const ANITABI_UPSTREAM_BASE = `${surface.apiOrigin}${surface.bangumiBaseP
 /** The identity every upstream request carries, per #1791. */
 export const UPSTREAM_USER_AGENT = surface.userAgent;
 
-/** One of the permitted operations, for one validated bangumi id. */
-export interface EgressOperation {
-  readonly spec: OperationSpec;
-  readonly bangumiId: string;
-}
+export type EgressOperation =
+  | { readonly spec: OperationSpec; readonly charge: { readonly kind: "data"; readonly bangumiId: string } }
+  | {
+      readonly spec: AnitabiApiSurface["imageOperation"];
+      readonly charge: { readonly kind: "thumb" };
+      readonly asset: string;
+      readonly plan: string;
+    };
 
-/** The two route shapes, built from the capture's own templates. */
+const imageRoute = literal(surface.imageOperation.egressPathTemplate)
+  .replace(literal("{plan}"), "([^/]+)")
+  .replace(literal("{asset}"), "([A-Za-z0-9_-]+)");
+const IMAGE_PATTERN = new RegExp(`^${imageRoute}$`);
+const SAFE_SEGMENT = /^[A-Za-z0-9._~-]+$/;
+
 const ROUTES = surface.operations.map((spec) => ({
   spec,
   pattern: routePattern(spec.egressPathTemplate),
@@ -80,14 +70,33 @@ const ROUTES = surface.operations.map((spec) => ({
 export function resolveOperation(pathname: string): EgressOperation | null {
   for (const route of ROUTES) {
     const bangumiId = route.pattern.exec(pathname)?.[1];
-    if (bangumiId !== undefined) return { spec: route.spec, bangumiId };
+    if (bangumiId !== undefined) return { spec: route.spec, charge: { kind: "data", bangumiId } };
   }
-  return null;
+  return thumbnail(pathname);
+}
+
+function thumbnail(pathname: string): EgressOperation | null {
+  const [, plan, token] = IMAGE_PATTERN.exec(pathname) ?? [];
+  if (!token || !plan || !surface.imagePlans.values.includes(plan)) return null;
+  const asset = Buffer.from(token, "base64url").toString("utf8");
+  if (Buffer.from(asset).toString("base64url") !== token || !safeAsset(asset)) return null;
+  return { spec: surface.imageOperation, charge: { kind: "thumb" }, asset, plan };
+}
+
+// Unreserved characters rule out nested escapes, authority, query and fragment
+// syntax without assuming a screenshot suffix.
+function safeAsset(asset: string): boolean {
+  return asset.startsWith("/") && asset.slice(1).split("/").every(
+    (part) => part !== "." && part !== ".." && SAFE_SEGMENT.test(part),
+  );
 }
 
 /** Build the upstream URL for an operation. The only place a destination is ever written. */
 export function upstreamUrlFor(operation: EgressOperation): string {
-  const path = operation.spec.upstreamPathTemplate.replace("{bangumiId}", operation.bangumiId);
+  if ("asset" in operation) {
+    return `${surface.imageOrigin}${operation.asset}?${surface.imagePlans.queryParameter}=${operation.plan}`;
+  }
+  const path = operation.spec.upstreamPathTemplate.replace("{bangumiId}", operation.charge.bangumiId);
   return `${surface.apiOrigin}${path}${queryOf(operation.spec)}`;
 }
 

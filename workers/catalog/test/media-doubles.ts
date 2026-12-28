@@ -1,42 +1,45 @@
-/**
- * The two collaborators `serveImage` takes besides the database: an R2 bucket
- * and a fetch. Both integration files that drive the media path build them, so
- * they are named here once — for what they construct, not for the files that
- * use them (`.claude/rules/naming-ownership.md`).
- */
 import type { ImageFetchLike } from "../src/media/img";
 import { catalogClient, type CatalogPrisma } from "../src/db/prisma";
 import { unanswered } from "./fakes/unanswered-request";
+import { photos, relay } from "./media-fixtures";
 
-/** What the stub bucket holds for one key. */
 interface StoredObject {
   body: ArrayBuffer;
-  contentType: string;
+  contentType?: string;
+  etag?: string;
+  customMetadata?: Record<string, string>;
 }
 
-/** An in-memory R2Bucket: only the get/put surface `serveImage` exercises. */
-export function makeImageBucketStub(): { bucket: R2Bucket; store: Map<string, StoredObject> } {
+function accepts(condition: R2Conditional | undefined, present: string | undefined) {
+  if (condition?.etagDoesNotMatch === "*") return present === undefined;
+  return condition?.etagMatches === undefined || condition.etagMatches === present;
+}
+
+export function makeImageBucketStub() {
   const store = new Map<string, StoredObject>();
-  const bucket = { put: putAsset(store), get: getAsset(store) };
-  return { bucket: bucket as unknown as R2Bucket, store };
-}
-
-function putAsset(store: Map<string, StoredObject>) {
-  return (key: string, body: ArrayBuffer, opts?: { httpMetadata?: { contentType?: string } }): Promise<R2Object> => {
-    store.set(key, { body, contentType: opts?.httpMetadata?.contentType ?? "image/jpeg" });
-    return Promise.resolve(undefined as unknown as R2Object);
-  };
-}
-
-function getAsset(store: Map<string, StoredObject>) {
-  return (key: string) => {
+  const head = (key: string) => {
     const hit = store.get(key);
-    if (!hit) return Promise.resolve(null);
-    return Promise.resolve({
-      httpMetadata: { contentType: hit.contentType },
-      arrayBuffer: () => Promise.resolve(hit.body),
-    });
+    return hit && { ...hit, key, etag: hit.etag ?? "seed", size: hit.body.byteLength,
+      httpMetadata: { contentType: hit.contentType } };
   };
+  const bucket = {
+    head: (key: string) => Promise.resolve(head(key) ?? null),
+    get: (key: string) => {
+      const hit = head(key);
+      return Promise.resolve(hit ? { ...hit, body: new Response(hit.body).body } : null);
+    },
+    put: (key: string, data: ArrayBuffer | string, options?: R2PutOptions) => {
+      const current = head(key);
+      const condition = options?.onlyIf as R2Conditional | undefined;
+      if (!accepts(condition, current?.etag)) return Promise.resolve(null);
+      const body = typeof data === "string" ? new TextEncoder().encode(data).slice().buffer : data;
+      const contentType = (options?.httpMetadata as R2HTTPMetadata | undefined)?.contentType;
+      store.set(key, { body, contentType, etag: crypto.randomUUID(), customMetadata: options?.customMetadata });
+      return Promise.resolve(head(key));
+    },
+  };
+  const images = () => [...store.keys()].filter((key) => key.startsWith("v2/"));
+  return { bucket: bucket as unknown as R2Bucket, store, images };
 }
 
 /** What a counting fetch records about the requests it answered: URL, user agent and redirect mode. */
@@ -64,14 +67,8 @@ export function makeCountingImageFetch(status: number, bytes: Uint8Array): Count
   return { fetchImpl, calls: () => count, urls, agents, redirects };
 }
 
-/** The response shape `ImageFetchLike` resolves to. */
 function imageFetchResponse(status: number, bytes: Uint8Array) {
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? "image/png" : null) },
-    arrayBuffer: () => Promise.resolve(bytes.buffer.slice(0) as ArrayBuffer),
-  };
+  return new Response(new Uint8Array(bytes), { status, headers: relay });
 }
 
 /** An origin that cannot be reached: its fetch, and the URL of every pull that tried it. */
@@ -104,10 +101,7 @@ export function makeUnansweredImageFetch(): HeldImageFetch {
 
 /** An origin that answers 200 and never finishes the body: the read rejects only when the pull's signal aborts. */
 export function makeStalledBodyImageFetch(): HeldImageFetch {
-  return heldOrigin((signal) => Promise.resolve({
-    ...imageFetchResponse(200, new Uint8Array()),
-    arrayBuffer: () => unanswered<ArrayBuffer>(signal),
-  }));
+  return heldOrigin(() => Promise.resolve(new Response(new ReadableStream(), { headers: relay })));
 }
 
 /** A fetch that hands each pull's signal over through `reached`, then answers the pull with `answer`. */
@@ -126,41 +120,30 @@ function heldOrigin(answer: (signal: AbortSignal) => ReturnType<ImageFetchLike>)
 
 const sql = catalogClient().sql;
 
-/** Minimal CatalogPrisma fake for one serving scenario: its SELECTs are
- * answered from a fixed queue in the order the scenario's contract issues
- * them — the asset row first, the point image second — and nothing about the
- * answer depends on the query's content. A write is counted, never answered
- * with rows. */
 export function makeMediaQuery(
   asset: { r2_key: string | null; tombstoned: boolean } | null,
   pointImage: string | null,
+  work = "42",
 ): { query: CatalogPrisma; writes: number[] } {
   const writes: number[] = [];
-  const selects = [asset ? [asset] : [], pointImage ? [{ image: pointImage }] : []];
   const executor = {
     query: (plan: { ast: { kind: string } }) => {
       if (plan.ast.kind !== "select") {
         writes.push(1);
         return Promise.resolve([]);
       }
-      return Promise.resolve(selects.shift() ?? []);
+      return Promise.resolve([{ ...asset, image: pointImage, bangumi_id: work }]);
     },
   };
   return { query: { builder: sql, executor } as unknown as CatalogPrisma, writes };
 }
 
-
 export function stubOrigin(
-  status: number,
-  contentType: string | null,
-  body?: { cancel(): Promise<unknown> },
+  status: number, contentType: string | null,
+  body: ReadableStream<Uint8Array> | Uint8Array<ArrayBuffer> = photos.png,
 ): ImageFetchLike {
-  const bytes = new Uint8Array([1, 2, 3]);
-  return () => Promise.resolve({
-    ok: status >= 200 && status < 300,
-    status,
-    headers: { get: (name: string) => (name.toLowerCase() === "content-type" ? contentType : null) },
-    body,
-    arrayBuffer: () => Promise.resolve(bytes.buffer.slice(0)),
-  });
+  const headers = new Headers(relay);
+  if (contentType === null) headers.delete("content-type");
+  else headers.set("content-type", contentType);
+  return () => Promise.resolve(new Response(body, { status, headers }));
 }
