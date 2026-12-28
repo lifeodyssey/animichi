@@ -22,7 +22,7 @@ for (const scenario of scenarios) {
     assert.ok(answer?.type === "message" && answer.message.role === "toolResult");
     assert.equal(answer.message.isError, false);
     assert.match(JSON.stringify(answer.message.details), /宇治/);
-    assert.match(JSON.stringify(answer.message.details), /img\/a.jpg/);
+    assert.match(JSON.stringify(answer.message.details), /"screenshot_url":"\/img\/points\/1"/);
     assert.equal(projectPilgrimage(entries).clarification, undefined);
     await harness.close(BACKGROUND_CONTEXT);
     await repo.close(BACKGROUND_CONTEXT);

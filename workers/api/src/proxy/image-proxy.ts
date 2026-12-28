@@ -1,4 +1,4 @@
-import { parseAnitabiImagePlan, type AnitabiImagePlan } from "@animichi/contract/anitabi-display";
+import { isPointImageId, parseAnitabiImagePlan, POINT_IMAGE_PREFIX, type AnitabiImagePlan } from "@animichi/contract/anitabi-display";
 import type { Env, WorkerExecutionContext } from "../env.ts";
 import { gatewayRejection, methodNotAllowed } from "../gateway/responses.ts";
 import { cacheWrite } from "./cache-write.ts";
@@ -6,8 +6,6 @@ import { DOCS_NAMESPACE, docsAssetResponse, resolveDocsAsset } from "./docs-asse
 import { ASSET_ARM_METHODS, methodGate, type CacheMissHook } from "./private-r2-object.ts";
 
 const IMAGE_PREFIX = "/img/";
-const POINT_PATH = /^points\/([A-Za-z0-9_-]+)$/;
-const MAX_POINT_ID_CHARS = 128;
 const CATALOG_IMAGE_TIMEOUT_MS = 12_000;
 const POINT_CACHE_SECONDS = 300;
 const POINT_CACHE_CONTROL = `public, max-age=${String(POINT_CACHE_SECONDS)}, s-maxage=${String(POINT_CACHE_SECONDS)}`;
@@ -33,9 +31,10 @@ function refusedPath(): Response {
 
 /** Match the literal URL. Neither a second decoder nor another query parameter
  * may change what the catalog sees or which entry an image read can hit. */
-function pointImage(path: string, url: URL): PointImage | Response {
-  const pointId = POINT_PATH.exec(path)?.[1];
-  if (!pointId || pointId.length > MAX_POINT_ID_CHARS) return refusedPath();
+function pointImage(url: URL): PointImage | Response {
+  if (!url.pathname.startsWith(POINT_IMAGE_PREFIX)) return refusedPath();
+  const pointId = url.pathname.slice(POINT_IMAGE_PREFIX.length);
+  if (!isPointImageId(pointId)) return refusedPath();
   const plan = parseAnitabiImagePlan(url.searchParams.get("plan"));
   if (!plan || url.search !== `?plan=${plan}`) {
     return gatewayRejection("image_plan_required", 400, "Public image requests must include a documented size plan.");
@@ -53,7 +52,7 @@ export async function handleImageProxy(
   if (docs.kind === "refused") return refusedPath();
   if (docs.kind === "asset") return docsAssetResponse(request, docs.asset, env.DOCS_ASSETS, ctx, onCacheMiss);
   const gated = methodGate(request, POINT_CACHE_CONTROL, () => methodNotAllowed(ASSET_ARM_METHODS));
-  const image = gated ?? pointImage(path, url);
+  const image = gated ?? pointImage(url);
   if (image instanceof Response) return image;
   return readPointImage({ request, ctx, catalog: env.CATALOG, onCacheMiss, image, origin: url.origin });
 }

@@ -55,6 +55,23 @@ void test("every turn's answer keeps its own distinct route rows, not only the l
   assert.deepEqual([...answers.values()].map((answer) => answer.operation_id), ["run-1", "run-2"]);
 });
 
+void test("persisted screenshot paths in search and itinerary rows follow the row's own ID", () => {
+  const rows = [
+    { ...routeRows("old")[0], screenshot_url: "/img/screenshot/bridge.jpg" },
+    { ...routeRows("old")[1], screenshot_url: "/img/2024/station.jpg?plan=h160" },
+    { ...routeRows("old")[0], id: "unsafe", screenshot_url: "/img/../a.jpg" },
+  ];
+  const entry = toolResult("legacy-images", 1, {
+    intent: "plan_route", status: "ok", message: "Saved journey", success: true,
+    data: { results: { rows }, itinerary: { ordered_points: rows, point_count: rows.length } },
+  });
+  const answer = historyAnswers([entry], new Map(), new SecretScrub()).get(entry);
+  assert.ok(answer?.response_data);
+  const expected = ["/img/points/old-bridge", "/img/points/old-station", ""];
+  for (const points of routeRowsOf(answer.response_data)) assert.deepEqual(points.map((row) => row.screenshot_url), expected);
+  assert.equal(rows[0]?.screenshot_url, "/img/screenshot/bridge.jpg");
+});
+
 void test("legacy dirty origin_url values do not remove a persisted answer", () => {
   const rows = [
     { ...routeRows("legacy")[0], origin_url: "javascript:alert(1)" },
