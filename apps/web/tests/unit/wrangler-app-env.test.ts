@@ -118,6 +118,14 @@ const plainObservability = {
 };
 
 describe("wrangler.jsonc APP_ENV declarations (AC5)", () => {
+  it("binds each web environment to its own public edge", () => {
+    const config = parseWranglerConfig();
+    const production = [{ binding: "PUBLIC_EDGE", service: "animichi" }];
+    expect(config.services).toEqual(production);
+    expect(config.env.production?.services).toEqual(production);
+    expect(config.env.staging?.services).toEqual([{ binding: "PUBLIC_EDGE", service: "animichi-staging" }]);
+  });
+
   it("persists Web Worker logs and traces", () => {
     expect(parseWranglerConfig().observability).toEqual(plainObservability);
   });
