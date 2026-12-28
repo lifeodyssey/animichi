@@ -1,7 +1,7 @@
 import pg from "pg";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { IngestBangumi } from "../src/ingest/ingest-bangumi";
-import { databaseDescribe } from "./integration-db";
+import { databaseDescribe, truncateCatalogPool } from "./integration-db";
 import {
   ANITABI_POINTS,
   awaitRunning,
@@ -31,6 +31,10 @@ beforeAll(async () => {
   pool = plane.pool;
   ingest = plane.ingest;
 }, 120_000);
+
+beforeEach(async () => {
+  await truncateCatalogPool(pool);
+});
 
 afterAll(closeIngestPlane);
 

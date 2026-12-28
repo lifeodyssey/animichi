@@ -51,13 +51,25 @@ const RAW_ANITABI = [
 
 it("runs every enrich write inside ONE transaction", async () => {
   // One answer list per statement, in the order the pass issues them:
-  // the two raw reads, then inside the transaction the three upserts.
-  const seam = atomicSeam([{ payload: RAW_BANGUMI }], [{ payload: RAW_ANITABI }], [], [], []);
+  // the two raw reads, then inside the transaction the four upserts, with the
+  // ownership rows the points and provenance upserts return.
+  const seam = atomicSeam(
+    [{ payload: RAW_BANGUMI }],
+    [{ payload: RAW_ANITABI }],
+    [],
+    [{ id: "point-1", bangumi_id: "batch-work" }, { id: "point-2", bangumi_id: "batch-work" }],
+    [
+      { scope: "work", entity_id: "batch-work", work_id: "batch-work" },
+      { scope: "point", entity_id: "point-1", work_id: "batch-work" },
+      { scope: "point", entity_id: "point-2", work_id: "batch-work" },
+    ],
+    [],
+  );
 
   await expect(enrichWork(seam.query, "batch-work")).resolves.toEqual({ pointCount: 2 });
 
   expect(seam.transactions()).toBe(1);
   // The two raw reads happen BEFORE the transaction opens; inside it:
-  // upsert bangumi, upsert points, upsert aliases, and nothing after them.
-  expect(seam.planKinds()).toEqual(["select", "select", "insert", "insert", "insert"]);
+  // upsert bangumi, upsert points, upsert provenance, upsert aliases, and nothing after them.
+  expect(seam.planKinds()).toEqual(["select", "select", "insert", "insert", "insert", "insert"]);
 });

@@ -58,11 +58,19 @@ function answering(points: readonly unknown[]): FetchLike {
     );
 }
 
+/** Distinct point ids per work, so each work's source answer is its own point set. */
+function answeringFor(workId: string, points: readonly unknown[]): FetchLike {
+  return answering(points.map((point) => {
+    const record = point as Record<string, unknown>;
+    return { ...record, id: `${workId}-${String(record.id)}` };
+  }));
+}
+
 const dependencies: CronDependencies = {
   connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),
   ingestBangumi: (catalogDb, id, upstream) =>
     catalogIngestBangumi(catalogDb, upstream.egressSigningKey).ingest(id, {
-      fetchImpl: answering(COORDLESS),
+      fetchImpl: answeringFor(id, COORDLESS),
       signal: upstream.signal,
     }),
   listDoneBangumiIds,

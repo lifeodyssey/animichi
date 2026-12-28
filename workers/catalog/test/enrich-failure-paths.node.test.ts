@@ -28,14 +28,20 @@ const WORK = "failure-work";
 /** The raw-zone reads a pass makes before its transaction opens. */
 const READS = ["select raw_bangumi", "select raw_anitabi"];
 /** The catalog upserts a pass makes inside its transaction, in order. */
-const UPSERTS = ["insert bangumi", "insert points", "insert aliases"];
+const UPSERTS = ["insert bangumi", "insert points", "insert catalog_provenance", "insert aliases"];
 /** Every statement a pass makes inside its transaction: the upserts, and nothing after them. */
 const WRITES = UPSERTS;
 
-/** What a healthy pass reads: a titled subject and two points. */
+/** What a healthy pass reads and the ownership rows its upserts return. */
 const ANSWERS: PlanAnswers = {
   "select raw_bangumi": [{ payload: { name: "Failure Anime", name_cn: "失败动画" } }],
   "select raw_anitabi": [{ payload: [{ id: "f-1", name: "First", geo: [35, 139] }, { id: "f-2", name: "Second", geo: [36, 140] }] }],
+  "insert points": [{ id: "f-1", bangumi_id: WORK }, { id: "f-2", bangumi_id: WORK }],
+  "insert catalog_provenance": [
+    { scope: "work", entity_id: WORK, work_id: WORK },
+    { scope: "point", entity_id: "f-1", work_id: WORK },
+    { scope: "point", entity_id: "f-2", work_id: WORK },
+  ],
 };
 
 /** One publish's seam, and the trace its statements and transaction calls share. */
@@ -80,6 +86,35 @@ describe("enrichWork before its transaction opens", () => {
   });
 });
 
+describe("enrichWork when a non-empty point list has no publishable point", () => {
+  it("returns zero points before opening its transaction", async () => {
+    const answers: PlanAnswers = {
+      ...ANSWERS,
+      "select raw_anitabi": [{ payload: [{ id: "ghost", name: "Ghost" }] }],
+    };
+    const pass = publishPass((into) => tracingExecutor(answers, into));
+
+    await expect(enrichWork(pass.query, WORK)).resolves.toEqual({ pointCount: 0 });
+    expect(pass.trace).toEqual(READS);
+  });
+});
+
+describe("enrichWork with duplicate normalized point ids", () => {
+  it("rejects before opening its transaction", async () => {
+    const answers: PlanAnswers = {
+      ...ANSWERS,
+      "select raw_anitabi": [{ payload: [
+        { id: "x", name: "ok", geo: [35, 139] },
+        { id: " x ", name: "no geo" },
+      ] }],
+    };
+    const pass = publishPass((into) => tracingExecutor(answers, into));
+
+    await expect(enrichWork(pass.query, WORK)).rejects.toThrow(/duplicate point id x/i);
+    expect(pass.trace).toEqual(READS);
+  });
+});
+
 interface RefusedStatementRow {
   readonly row: string;
   /** The refused statement, counting every statement of the pass from 1. */
@@ -91,7 +126,8 @@ interface RefusedStatementRow {
 const REFUSED_STATEMENTS: readonly RefusedStatementRow[] = [
   { row: "the bangumi upsert", call: 3, writes: ["insert bangumi"] },
   { row: "the points upsert", call: 4, writes: ["insert bangumi", "insert points"] },
-  { row: "the aliases upsert", call: 5, writes: UPSERTS },
+  { row: "the provenance upsert", call: 5, writes: ["insert bangumi", "insert points", "insert catalog_provenance"] },
+  { row: "the aliases upsert", call: 6, writes: UPSERTS },
 ];
 
 describe("enrichWork when a statement inside its transaction is refused", () => {
