@@ -19,6 +19,12 @@ on:
       - apps/anitabi-egress/Dockerfile
       - apps/anitabi-egress/fly.toml
   workflow_dispatch:
+    inputs:
+      allow_during_daily_window:
+        description: Skip only the daily catalog run window check (05:50-06:30 UTC); address, public IPv4 and one-machine checks still apply
+        required: false
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -65,6 +71,8 @@ jobs:
           done
       - name: Check the app before deploying
         id: before
+        env:
+          ALLOW_DEPLOY_DURING_BUSY_WINDOW: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_during_daily_window == true }}
         run: node --run check:before-deploy
       # A step that runs out of time fails, and the steps below still run. A job that does is cancelled,
       # and none of them do, so this limit and the return's stay well inside the job's.

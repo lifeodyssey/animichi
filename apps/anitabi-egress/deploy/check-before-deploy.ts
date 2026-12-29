@@ -9,7 +9,8 @@ import { readFlyApp } from "./fly-app.ts";
 import { reportFindings } from "./report-findings.ts";
 
 const app = readFlyApp();
-const findings = findingsBeforeDeploy(app, process.env[EXPECTED_ADDRESS_VAR], new Date());
+const allowBusyWindow = process.env.ALLOW_DEPLOY_DURING_BUSY_WINDOW === "true";
+const findings = findingsBeforeDeploy(app, process.env[EXPECTED_ADDRESS_VAR], new Date(), { allowBusyWindow });
 reportFindings(findings);
 
 const stepOutput = process.env.GITHUB_OUTPUT;

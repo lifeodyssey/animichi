@@ -28,7 +28,9 @@ sizing — landed in #1791 the day before.
 ([ADR 0011](../adr/0011-egress-deployment.md)). A merge that changes what runs on Fly starts it, and it
 waits for the owner at the `production` environment. The prompt to approve is **"Egress / deploy"**; a
 waiting "CD / production" is the full promotion. Only the owner dispatches it by hand, which deploys
-`main` as it is.
+`main` as it is. A manual dispatch can set `allow_during_daily_window` to skip only the daily catalog
+run window check below; the address, public IPv4 and one-machine checks always apply, and a push run
+can never enable it.
 
 If two runs are waiting, reject the older one: a waiting run holds the newer one back, and approving it
 deploys the older commit first.
@@ -38,7 +40,7 @@ deploys the older commit first.
 | Before: the egress address is the allowlisted one | It stops and changes nothing. See "If ingest starts failing", item 3 |
 | Before: the app has a public IPv4 address | It stops. Run `fly ips allocate-v4 --shared --app animichi-anitabi-egress` (free) and re-run the job. Fly adds one by itself only to an app that holds no address at all, and this one holds its egress pair |
 | Before: at most one machine | It stops. Run `fly scale count 1 --app animichi-anitabi-egress` and re-run the job |
-| Before: it is not between 05:00 and 08:00 UTC | It stops, so a deploy does not land on the 06:00 daily run. Re-run the job later |
+| Before: it is not between 05:50 and 06:30 UTC | It stops, so a deploy does not land on the 06:00 daily run. Re-run the job later, or dispatch it by hand with `allow_during_daily_window` to skip only this check |
 | After: an unsigned request is refused as `auth` | It returns to the image the app ran before, and the run stays failed. A first deploy has none to return to. A bad `fly.toml` needs a reverted merge: only the image goes back |
 | After: the address is unchanged, and one machine runs | The run fails and changes nothing more |
 

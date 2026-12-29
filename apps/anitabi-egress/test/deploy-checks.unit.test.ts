@@ -35,6 +35,10 @@ function serviceAnswering(status: number, refusal: string): string {
 const QUIET_CLOCK = "data:text/javascript,"
   + "import { mock } from 'node:test'; mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 8, 10) });";
 
+/** Loaded ahead of a check: the clock reads inside the daily catalog run window. */
+const BUSY_CLOCK = "data:text/javascript,"
+  + "import { mock } from 'node:test'; mock.timers.enable({ apis: ['Date'], now: Date.UTC(2026, 11, 8, 6) });";
+
 let directory: string;
 
 beforeEach(() => {
@@ -60,8 +64,9 @@ function installFlyctl(script: string): void {
   chmodSync(join(directory, "flyctl"), 0o755);
 }
 
-function run(check: string, preload = QUIET_CLOCK): SpawnSyncReturns<string> {
-  const env = { PATH: directory, ANITABI_EGRESS_EXPECTED_IPV4: EXPECTED, GITHUB_OUTPUT: join(directory, "output") };
+function run(check: string, preload = QUIET_CLOCK, overrides: Record<string, string> = {}): SpawnSyncReturns<string> {
+  const base = { PATH: directory, ANITABI_EGRESS_EXPECTED_IPV4: EXPECTED, GITHUB_OUTPUT: join(directory, "output") };
+  const env = { ...base, ...overrides };
   return spawnSync(process.execPath, ["--import", preload, join(DEPLOY, check)], { env, encoding: "utf8" });
 }
 
@@ -101,6 +106,40 @@ void describe("check-before-deploy", () => {
     const check = run("check-before-deploy.ts");
     assert.match(check.stderr, /flyctl ips list failed/);
     assert.ok(!`${check.stdout}${check.stderr}`.includes(EXPECTED));
+  });
+});
+
+void describe("check-before-deploy during the daily window", () => {
+  void it("refuses the daily window unless the override is exactly true", () => {
+    standInFlyctl([EGRESS, PUBLIC], [MACHINE]);
+    const check = run("check-before-deploy.ts", BUSY_CLOCK);
+    assert.equal(check.status, 1);
+    assert.match(check.stdout, /^::error::.*05:50 and 06:30 UTC/m);
+    assert.equal(recorded(), "");
+  });
+
+  void it("skips the daily window when the override is exactly true", () => {
+    standInFlyctl([EGRESS, PUBLIC], [MACHINE]);
+    const check = run("check-before-deploy.ts", BUSY_CLOCK, { ALLOW_DEPLOY_DURING_BUSY_WINDOW: "true" });
+    assert.equal(check.status, 0);
+    assert.equal(recorded(), "previous_image=registry.fly.io/egress@sha256:abc\n");
+  });
+
+  for (const value of ["false", "", " true", "true ", "TRUE", "1", "yes"]) {
+    void it(`does not read ${JSON.stringify(value)} as the override`, () => {
+      standInFlyctl([EGRESS, PUBLIC], [MACHINE]);
+      const check = run("check-before-deploy.ts", BUSY_CLOCK, { ALLOW_DEPLOY_DURING_BUSY_WINDOW: value });
+      assert.equal(check.status, 1);
+      assert.equal(recorded(), "");
+    });
+  }
+
+  void it("keeps the address check with the override enabled", () => {
+    standInFlyctl([{ Address: "192.0.2.11", Type: "egress_v4" }, PUBLIC], [MACHINE]);
+    const check = run("check-before-deploy.ts", BUSY_CLOCK, { ALLOW_DEPLOY_DURING_BUSY_WINDOW: "true" });
+    assert.equal(check.status, 1);
+    assert.match(check.stdout, /^::error::.*egress IPv4 address/m);
+    assert.equal(recorded(), "");
   });
 });
 
