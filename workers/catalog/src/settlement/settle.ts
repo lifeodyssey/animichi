@@ -143,9 +143,27 @@ export interface SettlementEvent {
   readonly batch: string | null;
   readonly due: number;
   readonly attempted: number;
+  /**
+   * THIS RUN's post-commit readback counts, always run-scoped: the works this
+   * run published (or the batch's fixed ids), never the activated snapshot's
+   * totals — so `committedWorks === due` stays the truth of a settled run even
+   * when the catalog already holds pre-existing rows, and a `first_fill` batch
+   * reports exactly its own seven.
+   */
   readonly committedWorks: number;
   readonly points: number;
   readonly provenance: number;
+  /**
+   * The ACTIVATED SNAPSHOT's totals, a separate scope from the run's own
+   * counts: the live active manifest's exported row counts when this run's
+   * activation is verified (production `daily` and `first_fill` batch C),
+   * the imported catalog's post-commit totals on a staging `import`, and null
+   * everywhere else. The staging shadow parity compares THESE, never the
+   * run-scoped counts.
+   */
+  readonly snapshotWorks: number | null;
+  readonly snapshotPoints: number | null;
+  readonly snapshotProvenance: number | null;
   readonly failures: number;
   readonly scanned: boolean;
   readonly activated: boolean;
@@ -168,31 +186,32 @@ export interface RunSettlementInput {
   readonly durationMs: number;
   /** The works the counts verify against: the batch's fixed ids, or absent for the run row's own published keys. */
   readonly works?: readonly string[];
-  /** Read back the activation against the pointer; the snapshot's counts then override the per-work ones. */
+  /** Read back the activation against the pointer; its manifest counts then populate the snapshot-scope fields. */
   readonly store: ObjectStore | null;
-  /** Count the activated snapshot's exported rows instead of per-work rows (the daily/import parity shape). */
-  readonly snapshotCounts: boolean;
 }
 
 /**
  * Assemble one run settlement from verified evidence. A run whose row never
- * committed reports zero works/points/provenance; an activated run reporting
- * in snapshot scope reads the manifest's own counts, which is exactly what
- * the staging shadow import compares against.
+ * committed reports zero works/points/provenance; the run-scoped counts are
+ * ALWAYS the run's own readback, and the activated snapshot's manifest counts
+ * live in their own `snapshotWorks`/`snapshotPoints`/`snapshotProvenance`
+ * fields — never overriding the run's truth, never absent when the activation
+ * is real.
  */
+/** The zero-counts answer of a run whose row never committed — no query is even asked. */
+const NO_COUNTS: WorkCounts = { committedWorks: 0, points: 0, provenance: 0 };
+
+/** The inactivation answer of a pass with no store to verify against. */
+const NO_ACTIVATION: ActivationEvidence = { activated: false, snapshotId: null, sourceRunId: null, counts: null };
+
 export async function assembleRunSettlement(
   query: CatalogPrisma,
   input: RunSettlementInput,
 ): Promise<SettlementEvent> {
   const evidence = await readRunEvidence(query, input.runId);
   const ids = input.works ?? evidence.published;
-  const perWork = evidence.exists ? await readWorkCounts(query, ids) : { committedWorks: 0, points: 0, provenance: 0 };
-  const activation = input.store === null
-    ? { activated: false, snapshotId: null, sourceRunId: null, counts: null }
-    : await readActivation(input.store, input.runId);
-  const counts = input.snapshotCounts && activation.counts !== null
-    ? { committedWorks: activation.counts.works, points: activation.counts.points, provenance: activation.counts.provenance }
-    : perWork;
+  const perWork = evidence.exists ? await readWorkCounts(query, ids) : NO_COUNTS;
+  const activation = input.store === null ? NO_ACTIVATION : await readActivation(input.store, input.runId);
   return {
     event: "catalog_settlement",
     env: input.env,
@@ -202,7 +221,8 @@ export async function assembleRunSettlement(
     batch: input.kind === "first_fill" ? input.batch : null,
     due: input.due,
     attempted: input.attempted,
-    ...counts,
+    ...perWork,
+    ...snapshotScope(activation),
     failures: evidence.failures,
     scanned: input.scanned,
     activated: activation.activated,
@@ -210,6 +230,15 @@ export async function assembleRunSettlement(
     snapshotId: activation.snapshotId,
     sourceRunId: activation.sourceRunId,
     durationMs: input.durationMs,
+  };
+}
+
+/** The snapshot scope of one verified activation: the manifest's own totals, or nulls when there is no activation. */
+function snapshotScope(activation: ActivationEvidence): Pick<SettlementEvent, "snapshotWorks" | "snapshotPoints" | "snapshotProvenance"> {
+  return {
+    snapshotWorks: activation.counts?.works ?? null,
+    snapshotPoints: activation.counts?.points ?? null,
+    snapshotProvenance: activation.counts?.provenance ?? null,
   };
 }
 

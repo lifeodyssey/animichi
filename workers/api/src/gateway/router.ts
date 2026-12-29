@@ -3,7 +3,7 @@ import type { Env } from "../env.ts";
 import { honoPath, withinTemplate } from "./path-template.ts";
 import { gatewayFailure, recorded, type RequestClass } from "./request-record.ts";
 import { withRequestId } from "./request-id.ts";
-import { notFoundResponse } from "./responses.ts";
+import { notFoundResponse, propagateRateLimitMarker } from "./responses.ts";
 import { GATEWAY_ROUTES, type GatewayRoute, type RouteCall } from "./route-table.ts";
 import type { GatewayDeps } from "./route-services.ts";
 import {
@@ -56,7 +56,9 @@ const headAnswer: MiddlewareHandler<GatewayEnv> = async (c, next) => {
   await next();
   const discarded = c.res.body;
   if (c.req.method !== "HEAD" || discarded === null) return;
-  c.res = new Response(null, c.res);
+  const stripped = new Response(null, c.res);
+  propagateRateLimitMarker(c.res, stripped);
+  c.res = stripped;
   c.executionCtx.waitUntil(discarded.cancel().catch(recordFailedCancel));
 };
 

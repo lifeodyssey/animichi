@@ -62,7 +62,6 @@ export async function emitRunSettlement(
       attempted: outcome.scan?.attempted ?? 0,
       durationMs,
       store,
-      snapshotCounts: kind === "daily",
     });
     emitSettlement(telemetry.sink, event);
   });
@@ -105,7 +104,6 @@ export async function emitFirstFillSettlement(
       durationMs,
       works: scan.works,
       store,
-      snapshotCounts: false,
     });
     emitSettlement(telemetry.sink, event);
   });

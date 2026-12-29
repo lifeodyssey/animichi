@@ -5,12 +5,15 @@
  * counts as upstream traffic — and `expected` distinguishes the thumb pool's
  * own exhaustion from every unexpected refusal.
  */
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { serveImage } from "../src/media/img";
-import type { ImageFetchLike } from "../src/media/fly";
+import { pull, type ImageFetchLike, type OriginOutcome } from "../src/media/fly";
+import { abortTimeoutsOnFakeClock } from "./fakes/abort-timeout";
 import { mediaTelemetry } from "../src/media/telemetry";
 import { makeImageBucketStub, makeMediaQuery, stubOrigin } from "./media-doubles";
 import { photos, relay, signingKey } from "./media-fixtures";
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 interface Harness {
   deps: Parameters<typeof serveImage>[0];
@@ -126,4 +129,46 @@ it("a relayed redirect is relayed without refusal", async () => {
   const h = harness(stubOrigin(302, null));
   await serveImage(h.deps, "p", "h160");
   expect(origins(h.lines)).toEqual([expect.objectContaining({ relayed: true, status: 302, refused: false })]);
+});
+
+
+/** A pull target at the pull level; the url is the only field the signing and the request read. */
+const PULL_TARGET = { pointId: "p", plan: "h160" as const, key: "v2/p/h160/abc", negativeKey: "gone/v2/p/abc" };
+
+/** An origin that never answers: the attempt ends only when a signal stops it. */
+function silentOrigin(): ImageFetchLike {
+  return () => new Promise<never>(() => undefined);
+}
+
+it("a caller-aborted pull attempt is reported once, with status 0 and no relay", async () => {
+  const observed: OriginOutcome[] = [];
+  const caller = new AbortController();
+  // The origin aborts the caller the moment the pull actually starts it — the
+  // one deterministic point where the request is in flight — then never
+  // answers: the attempt ends only through the abort.
+  const hanging = (): ReturnType<ImageFetchLike> => {
+    // A microtask, not synchronously: the pull's `receive` attaches its abort
+    // listener in the same synchronous turn that starts the fetch, so the
+    // abort must fire one turn later to land on the listening attempt.
+    queueMicrotask(() => { caller.abort(); });
+    return new Promise<never>(() => undefined);
+  };
+  const attempt = pull(hanging, "signing-key-material",
+    { ...PULL_TARGET, url: "https://animichi-anitabi-egress.fly.dev/x" }, caller.signal,
+    (outcome) => { observed.push(outcome); });
+  await expect(attempt).rejects.toThrow();
+  expect(observed).toEqual([expect.objectContaining({ kind: "network", relayed: false, status: 0 })]);
+});
+
+it("a timed-out pull attempt is reported once, with status 0 and no relay", async () => {
+  vi.useFakeTimers();
+  abortTimeoutsOnFakeClock();
+  const observed: OriginOutcome[] = [];
+  const attempt = pull(silentOrigin(), "signing-key-material",
+    { ...PULL_TARGET, url: "https://animichi-anitabi-egress.fly.dev/x" }, undefined,
+    (outcome) => { observed.push(outcome); });
+  const rejected = expect(attempt).rejects.toThrow();
+  await vi.advanceTimersByTimeAsync(12_000);
+  await rejected;
+  expect(observed).toEqual([expect.objectContaining({ kind: "network", relayed: false, status: 0 })]);
 });

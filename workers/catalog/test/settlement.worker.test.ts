@@ -1,9 +1,9 @@
 /**
  * The `catalog_settlement` contract as the emit drivers assemble it
- * (`src/settlement/`): verified counts read back rather than trusted, the
- * activated snapshot's own manifest counts in snapshot scope, the rolled-back
- * run's zeros, logger isolation, and the redaction rule — no work id, title
- * or path ever leaves in a settlement line.
+ * (`src/settlement/`): run-scoped counts verified post-commit, the activated
+ * snapshot's manifest totals in their own snapshot-scope fields, the
+ * rolled-back run's zeros, logger isolation, and redaction — no work id,
+ * title or path ever leaves in a settlement line.
  */
 import { expect, it } from "vitest";
 import { emitFirstFillSettlement, emitRunSettlement, type SettlementTelemetry } from "../src/settlement/emit";
@@ -64,6 +64,7 @@ it("a daily settlement carries verified readback counts, never memory", async ()
   expect(events(lines)).toEqual([{
     event: "catalog_settlement", env: "production", kind: "daily", runId: RUN_ID, utcDay: "2026-12-29",
     batch: null, due: 5, attempted: 3, committedWorks: 1, points: 3, provenance: 2, failures: 0,
+    snapshotWorks: null, snapshotPoints: null, snapshotProvenance: null,
     scanned: true, activated: false, imported: false, snapshotId: null, sourceRunId: null, durationMs: 1234,
   }]);
 });
@@ -72,33 +73,34 @@ it("a run whose row never committed reports zeros", async () => {
   const query = fakeCatalogPrisma([]);
   const event = await assembleRunSettlement(query, {
     env: "production", kind: "daily", runId: RUN_ID, utcDay: "2026-12-29", batch: null,
-    scanned: true, due: 2, attempted: 2, durationMs: 0, store: null, snapshotCounts: true,
+    scanned: true, due: 2, attempted: 2, durationMs: 0, store: null,
   });
   expect(event.committedWorks).toBe(0);
   expect(event.points).toBe(0);
   expect(event.provenance).toBe(0);
 });
 
-it("an activated daily run reports the active manifest's own counts and identifiers", async () => {
+it("an activated daily run keeps run-scoped counts and reports the manifest totals in the snapshot scope", async () => {
   const objectStore = inMemoryObjectStore();
   const manifest = manifestFor("snap-daily-2026-12-29-aa", RUN_ID, { works: 7, points: 21, provenance: 28 });
   await activate(objectStore.store, manifest);
+  const failure = { stage: "fetch", bangumiId: "x", reason: "y" };
   const query = fakeCatalogPrisma(
-    [{ published_versions: { "778899": 1 }, failures: [{ stage: "fetch", bangumiId: "x", reason: "y" }] }],
-    [{ id: "778899" }],
-    [{ id: "pt-1" }],
-    [{ id: "pr-1" }],
+    [{ published_versions: { "778899": 1 }, failures: [failure] }], [{ id: "778899" }], [{ id: "pt-1" }], [{ id: "pr-1" }],
   );
   const event = await assembleRunSettlement(query, {
     env: "production", kind: "daily", runId: RUN_ID, utcDay: "2026-12-29", batch: null,
-    scanned: true, due: 1, attempted: 1, durationMs: 0, store: objectStore.store, snapshotCounts: true,
+    scanned: true, due: 1, attempted: 1, durationMs: 0, store: objectStore.store,
   });
   expect(event.activated).toBe(true);
   expect(event.snapshotId).toBe("snap-daily-2026-12-29-aa");
   expect(event.sourceRunId).toBe(RUN_ID);
-  expect(event.committedWorks).toBe(7);
-  expect(event.points).toBe(21);
-  expect(event.provenance).toBe(28);
+  expect(event.committedWorks).toBe(1);
+  expect(event.points).toBe(1);
+  expect(event.provenance).toBe(1);
+  expect(event.snapshotWorks).toBe(7);
+  expect(event.snapshotPoints).toBe(21);
+  expect(event.snapshotProvenance).toBe(28);
   expect(event.failures).toBe(1);
 });
 
@@ -111,11 +113,12 @@ it("a snapshot another run sourced is never this run's activation", async () => 
   );
   const event = await assembleRunSettlement(query, {
     env: "production", kind: "daily", runId: RUN_ID, utcDay: "2026-12-29", batch: null,
-    scanned: true, due: 1, attempted: 1, durationMs: 0, store: objectStore.store, snapshotCounts: true,
+    scanned: true, due: 1, attempted: 1, durationMs: 0, store: objectStore.store,
   });
   expect(event.activated).toBe(false);
   expect(event.snapshotId).toBeNull();
   expect(event.committedWorks).toBe(1);
+  expect(event.snapshotWorks).toBeNull();
 });
 
 it("no scan means no settlement and no readback queries at all", async () => {
@@ -133,25 +136,22 @@ it("development never emits", async () => {
 });
 
 it("the first-fill settlement carries the batch letter and verifies against the batch's works", async () => {
+  const batchWorks = ["a", "b", "c", "d", "e", "f", "g"].map((id) => ({ id }));
   const query = fakeCatalogPrisma(
-    [{ published_versions: { a: 1, b: 1 }, failures: [] }],
-    [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "d" }, { id: "e" }, { id: "f" }, { id: "g" }],
-    [{ id: "pt-1" }],
-    [{ id: "pr-1" }],
+    [{ published_versions: { a: 1, b: 1 }, failures: [] }], batchWorks, [{ id: "pt-1" }], [{ id: "pr-1" }],
   );
   const { lines, telemetry } = harness();
-  await emitFirstFillSettlement(query, telemetry, null,
-    { batch: "B", runId: "launch-2026-12-29-b", missing: 7, works: ["a", "b", "c", "d", "e", "f", "g"] }, 7, 42);
+  const scan = { batch: "B" as const, runId: "launch-2026-12-29-b", missing: 7, works: batchWorks.map((row) => row.id) };
+  await emitFirstFillSettlement(query, telemetry, null, scan, 7, 42);
   expect(events(lines)).toEqual([expect.objectContaining({
     kind: "first_fill", batch: "B", runId: "launch-2026-12-29-b", utcDay: "2026-12-29",
     due: 7, attempted: 7, committedWorks: 7, activated: false, imported: false,
+    snapshotWorks: null, snapshotPoints: null, snapshotProvenance: null,
   })]);
 });
 
 it("a throwing sink never reaches the pipeline", async () => {
-  const query = fakeCatalogPrisma(
-    [{ published_versions: {}, failures: [] }], [], [], [],
-  );
+  const query = fakeCatalogPrisma([{ published_versions: {}, failures: [] }], [], [], []);
   const telemetry: SettlementTelemetry = { environment: "production", sink: () => { throw new Error("otlp down"); } };
   await emitRunSettlement(query, telemetry, null, "daily", runOutcome({ due: 0, attempted: 0 }), 10);
 });
@@ -165,11 +165,12 @@ it("the import settlement reads back whole-table totals and re-reads the source 
   const manifest = manifestFor("snap-daily-2026-12-29-zz", RUN_ID, { works: 2, points: 3, provenance: 1 });
   const source = { currentManifest: () => Promise.resolve(manifest), readObject: () => Promise.resolve(null) };
   const { lines, telemetry } = harness("staging");
-  await emitImportSettlement(query, telemetry, source, { status: "imported", snapshotId: manifest.snapshotId }, 500,
-    () => Date.UTC(2026, 11, 29, 3, 0, 0));
+  const atImportTime = () => Date.UTC(2026, 11, 29, 3, 0, 0);
+  await emitImportSettlement(query, telemetry, source, { status: "imported", snapshotId: manifest.snapshotId }, 500, atImportTime);
   expect(events(lines)).toEqual([expect.objectContaining({
     env: "staging", kind: "import", runId: "import-2026-12-29", utcDay: "2026-12-29",
     committedWorks: 2, points: 3, provenance: 1, failures: 0, imported: true, activated: true,
+    snapshotWorks: 2, snapshotPoints: 3, snapshotProvenance: 1,
     snapshotId: manifest.snapshotId, sourceRunId: RUN_ID, batch: null, scanned: false, due: 0,
   })]);
 });
@@ -178,18 +179,16 @@ it("an invalid import settles as one failure with zero counts", async () => {
   const query = fakeCatalogPrisma();
   const source = { currentManifest: () => Promise.resolve(null), readObject: () => Promise.resolve(null) };
   const { lines, telemetry } = harness("staging");
-  await emitImportSettlement(query, telemetry, source, { status: "invalid", reason: "no snapshot to import" }, 100,
-    () => Date.UTC(2026, 11, 29, 3, 0, 0));
+  await emitImportSettlement(query, telemetry, source, { status: "invalid", reason: "no snapshot to import" }, 100, () => Date.UTC(2026, 11, 29));
   expect(events(lines)).toEqual([expect.objectContaining({
     kind: "import", imported: false, activated: false, failures: 1,
-    committedWorks: 0, points: 0, provenance: 0, snapshotId: null, sourceRunId: null,
+    committedWorks: 0, points: 0, provenance: 0, snapshotWorks: null, snapshotId: null, sourceRunId: null,
   })]);
 });
 
 it("no settlement line carries a work id", async () => {
   const query = fakeCatalogPrisma(
-    [{ published_versions: { "778899": 1 }, failures: [] }],
-    [{ id: "778899" }], [{ id: "pt-x" }], [{ id: "pr-x" }],
+    [{ published_versions: { "778899": 1 }, failures: [] }], [{ id: "778899" }], [{ id: "pt-x" }], [{ id: "pr-x" }],
   );
   const { lines, telemetry } = harness();
   await emitRunSettlement(query, telemetry, null, "daily", runOutcome({ due: 1, attempted: 1 }), 10);

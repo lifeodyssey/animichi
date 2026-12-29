@@ -52,6 +52,20 @@ export async function emitImportSettlement(
   }
 }
 
+/**
+ * The source's own manifest when the import actually landed THAT snapshot —
+ * re-read rather than trusted, null for an invalid import or one whose
+ * source no longer agrees with the result it produced.
+ */
+async function verifiedManifest(
+  source: SnapshotSource,
+  result: ImportResult,
+): Promise<import("../publish/manifest").SnapshotManifest | null> {
+  if (result.status !== "imported") return null;
+  const manifest = await source.currentManifest().catch(() => null);
+  return manifest?.snapshotId === result.snapshotId ? manifest : null;
+}
+
 /** Assemble the import settlement from verified evidence: the source's own manifest plus post-commit row totals. */
 async function assembleImport(
   query: CatalogPrisma,
@@ -61,8 +75,8 @@ async function assembleImport(
   env: string,
   durationMs: number,
 ): Promise<Parameters<typeof emitSettlement>[1]> {
-  const verified = result.status === "imported" ? await source.currentManifest().catch(() => null) : null;
-  const imported = result.status === "imported" && verified !== null && verified.snapshotId === result.snapshotId;
+  const verified = await verifiedManifest(source, result);
+  const imported = verified !== null;
   const totals = imported ? await readCatalogTotals(query) : { committedWorks: 0, points: 0, provenance: 0 };
   return {
     event: "catalog_settlement",
@@ -76,6 +90,12 @@ async function assembleImport(
     committedWorks: totals.committedWorks,
     points: totals.points,
     provenance: totals.provenance,
+    // The import IS the snapshot activation: its run-scoped totals are the
+    // snapshot's totals, mirrored into the snapshot-scope fields the shadow
+    // parity compares against the production activation's manifest counts.
+    snapshotWorks: imported ? totals.committedWorks : null,
+    snapshotPoints: imported ? totals.points : null,
+    snapshotProvenance: imported ? totals.provenance : null,
     failures: imported ? 0 : 1,
     scanned: false,
     activated: imported,

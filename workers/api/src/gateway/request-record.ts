@@ -1,5 +1,5 @@
 import { withRequestId } from "./request-id.ts";
-import { internalError } from "./responses.ts";
+import { internalError, isEdgeRateLimited } from "./responses.ts";
 
 /**
  * The gateway's request records (EDGE-1 #963, EG-06 #1343): one entry record
@@ -18,27 +18,24 @@ export type RequestClass = "landing" | "public-catalog" | "users" | "adopt" | "v
  * upstream's 429 (a quota verdict the gateway merely forwarded) never counts,
  * so the observability contract can tell the two apart instead of counting
  * every 429 as the edge's own enforcement. */
-async function observe(requestClass: RequestClass, status: number, startedMs: number, response: Response | null): Promise<void> {
+function observe(requestClass: RequestClass, status: number, startedMs: number, response: Response | null): void {
   console.warn(JSON.stringify(withRequestId({
     event: "edge_gateway_request",
     class: requestClass,
     status,
     duration_ms: Date.now() - startedMs,
-    rate_limit_triggered: await edgeRateLimited(response),
+    rate_limit_triggered: edgeRateLimited(response),
   })));
 }
 
-/** Whether this response is the edge's own typed rate-limit answer: 429 with
- * the `rate_limited` envelope only the edge limiter writes (`responses.ts`),
- * never an upstream 429 of any other shape. The read clones, so the body the
- * client receives is never consumed. */
-export async function edgeRateLimited(response: Response | null): Promise<boolean> {
-  if (response?.status !== 429) return false;
-  const body: unknown = await response.clone().json().catch(() => null);
-  if (typeof body !== "object" || body === null || !("error" in body)) return false;
-  const error: unknown = body.error;
-  return typeof error === "object" && error !== null && "code" in error
-    && error.code === "rate_limited";
+/** Whether this response is the edge's own typed rate-limit answer: the
+ * unforgeable construction-site marker only `rateLimitedResponse` mints
+ * (`responses.ts`), propagated across the gateway's own re-enveloping. Never
+ * a body-shape guess — an upstream 429 echoing the same envelope is still not
+ * the edge's enforcement — and synchronous, zero-clone, zero-allocation, so
+ * the completion record never touches the client's body at all. */
+export function edgeRateLimited(response: Response | null): boolean {
+  return response !== null && isEdgeRateLimited(response);
 }
 
 /** Entry-side counterpart to `observe`, logged BEFORE the route serves: without
@@ -65,7 +62,7 @@ async function observed(
     response = await serve();
     return response;
   } finally {
-    await observe(requestClass, response?.status ?? GATEWAY_FAILURE_STATUS, startedMs, response);
+    observe(requestClass, response?.status ?? GATEWAY_FAILURE_STATUS, startedMs, response);
   }
 }
 

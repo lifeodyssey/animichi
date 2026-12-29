@@ -116,8 +116,9 @@ async function runIngestKind(
   if (kind === "ttl" && mode === "launch-first-fill") {
     const upstream = distinctUpstream(query, dependencies, context, kind, mode);
     const result = await runLaunchSlotPass(query, context.store, upstream, dependencies.launch ?? productionLaunchDependencies(), context.clock);
-    if (result.scan !== undefined && dependencies.settlementSink !== null) {
-      await emitFirstFillSettlement(query, settlementTelemetry(context, dependencies), context.store, result.scan,
+    const telemetry = settlementTelemetry(context, dependencies);
+    if (result.scan !== undefined && telemetry !== null) {
+      await emitFirstFillSettlement(query, telemetry, context.store, result.scan,
         result.attempted, elapsedMs(context));
     }
     return result;
@@ -181,8 +182,14 @@ async function reserveFloorForDay(
   return state.reserveNeeded;
 }
 
-/** The pass's settlement telemetry seam; the sink is null where the pass wires none. */
-function settlementTelemetry(context: CronContext, dependencies: CronDependencies): SettlementTelemetry {
+/**
+ * The pass's settlement telemetry seam. Three states, never conflated: an
+ * injected sink is used as-is, an UNDEFINED one is the deployed default
+ * (`console.log` — the OTLP transport), and an explicit NULL is the caller's
+ * deliberate opt-out, honored everywhere with no fallback at all.
+ */
+function settlementTelemetry(context: CronContext, dependencies: CronDependencies): SettlementTelemetry | null {
+  if (dependencies.settlementSink === null) return null;
   return { environment: context.environment, sink: dependencies.settlementSink ?? consoleTelemetrySink() };
 }
 
@@ -206,7 +213,10 @@ async function publishDailyDiscover(
     gcSnapshots: (snapshotStore) => dependencies.gcSnapshots(snapshotStore),
   });
   if (context !== undefined) {
-    await emitRunSettlement(query, settlementTelemetry(context, dependencies as CronDependencies), store, "daily", outcome, elapsedMs(context));
+    const telemetry = settlementTelemetry(context, dependencies as CronDependencies);
+    if (telemetry !== null) {
+      await emitRunSettlement(query, telemetry, store, "daily", outcome, elapsedMs(context));
+    }
   }
 }
 
@@ -251,7 +261,10 @@ async function runDailyImport(
   const result = await dependencies.runImport(query, importSource);
   logImportOutcome(result);
   if (context !== undefined && importSource !== null) {
-    await emitImportSettlement(query, settlementTelemetry(context, dependencies as CronDependencies), importSource, result, elapsedMs(context));
+    const telemetry = settlementTelemetry(context, dependencies as CronDependencies);
+    if (telemetry !== null) {
+      await emitImportSettlement(query, telemetry, importSource, result, elapsedMs(context));
+    }
   }
 }
 

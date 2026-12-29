@@ -45,14 +45,20 @@ export function settlementPool(): pg.Pool {
   return pool;
 }
 
+/** The plane's catalog query seam, for direct pipeline calls (the import mirror). */
+export function settlementQuery(): CatalogPrisma {
+  return query;
+}
+
 /** Reset the catalog tables between examples. */
 export async function truncateSettlementPlane(): Promise<void> {
   await truncateCatalogPool(pool);
 }
 
-interface Settlement {
+export interface Settlement {
   kind: string; runId: string; utcDay: string; due: number; attempted: number;
   committedWorks: number; points: number; provenance: number; failures: number;
+  snapshotWorks: number | null; snapshotPoints: number | null; snapshotProvenance: number | null;
   scanned: boolean; activated: boolean; imported: boolean;
   snapshotId: string | null; sourceRunId: string | null; batch: string | null;
 }
@@ -90,9 +96,11 @@ export function productionDeps(store: ReturnType<typeof inMemoryObjectStore> | n
 }
 
 /** Run the production daily discover cron over the suite database. */
-export async function runDaily(store: ReturnType<typeof inMemoryObjectStore> | null, sink: (line: string) => void): Promise<void> {
+export async function runDaily(store: ReturnType<typeof inMemoryObjectStore> | null, sink: (line: string) => void, scheduledTime?: number): Promise<void> {
+  const event: { cron: string; scheduledTime?: number } = { cron: DAILY_DISCOVER_CRON };
+  if (scheduledTime !== undefined) event.scheduledTime = scheduledTime;
   await createScheduledHandler(productionDeps(store, sink))(
-    { cron: DAILY_DISCOVER_CRON },
+    event,
     { DATABASE_URL: planeDatabaseUrl(), ENVIRONMENT: "production", INGEST_SIGNING_KEY: stubEgressSigningKey() },
   );
 }

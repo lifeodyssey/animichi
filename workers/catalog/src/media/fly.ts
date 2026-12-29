@@ -27,7 +27,11 @@ type Pull = Photo | "gone" | "ceiling" | null;
  *   - `unaccepted` — relayed bytes the raster/EOF verification rejected;
  *   - `other-relayed` — any other relayed status (redirects, 5xx);
  *   - `unmarked` — an answer without the egress marker: not the egress's own;
- *   - `network` — the fetch itself failed (DNS, TCP, TLS, timeout at connect).
+ *   - `network` — the attempt produced no answer at all: the fetch itself
+ *     failed (DNS, TCP, TLS, timeout at connect), or the pull's own deadline
+ *     aborted it before the bytes ever landed. Attempt observability counts
+ *     it exactly once, with status 0 and no relay — an aborted attempt is an
+ *     attempt, but it is never upstream traffic.
  *
  * `relayed` is the marker's own verdict: only the `relayed-upstream` arm carries
  * it, so a refusal refused before the relay never counts as upstream traffic.
@@ -57,15 +61,18 @@ export async function pull(
     const response = await receive(fetchImpl(target.url, { headers, redirect: "manual", signal }), signal);
     outcome = await classify(response, target, signal);
   } catch (error) {
-    // The deadline is the pull's own stop, never a network verdict; anything
-    // else — a transport failure, a refused stream — is a fetch that produced
-    // no answer, which the network outcome names exactly once before the error
-    // travels on as it always did.
-    if (!signal.aborted) report({ kind: "network", relayed: false, status: 0, photo: null }, observe);
+    // Whatever interrupted the attempt — a transport failure, a refused
+    // stream, OR the pull's own deadline — produced no usable answer, which
+    // the network outcome names exactly once before the error travels on as
+    // it always did. The deadline is not special-cased out of observability:
+    // a timed-out attempt is still an attempt the dashboard must count.
+    report({ kind: "network", relayed: false, status: 0, photo: null }, observe);
     throw error;
   }
-  signal.throwIfAborted();
+  // Report BEFORE the abort check: a completed answer is the attempt's truth
+  // even when the caller stopped listening, and the observer must see it.
   report(outcome, observe);
+  signal.throwIfAborted();
   return pullOf(outcome);
 }
 

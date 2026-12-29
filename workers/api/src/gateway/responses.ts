@@ -99,15 +99,43 @@ export function authenticationRejection(requestClass: RequestClass, auth: AuthFa
 
 const RATE_LIMIT_MESSAGE = "リクエストが多いみたい。少し待ってね。";
 
+/**
+ * The unforgeable identity of the edge's own rate-limit answer (r2 P2-3): a
+ * response enters this set ONLY here, at the one construction site of the
+ * edge's typed `rate_limited` 429, and propagates only through
+ * `propagateRateLimitMarker` when a gateway wrapper REBUILDS a response
+ * around the same verdict. No body shape, no header, no status can mint one —
+ * an upstream's 429 (even one echoing the same envelope) never carries the
+ * mark, which is exactly what `rate_limit_triggered` must distinguish.
+ */
+const EDGE_RATE_LIMITED = new WeakSet<Response>();
+
+/** Whether this exact response object is the edge's own rate-limit answer (or a wrapper's faithful copy of one). */
+export function isEdgeRateLimited(response: Response): boolean {
+  return EDGE_RATE_LIMITED.has(response);
+}
+
+/**
+ * Carry the rate-limit identity across a response rebuild. A wrapper that
+ * re-envelopes the same verdict (`withAnonymousCookie`, the HEAD body's
+ * strip, the turn re-stamp) must call this on its copy, or the completion
+ * record would lose the limiter's mark purely because a header changed hands.
+ */
+export function propagateRateLimitMarker(source: Response, copy: Response): void {
+  if (EDGE_RATE_LIMITED.has(source)) EDGE_RATE_LIMITED.add(copy);
+}
+
 /** The one rejection that EXTENDS the envelope rather than being built from it:
  * `retry_after_seconds` is a documented third field of this error object
  * (`RATE_LIMIT_ENVELOPE_FIELDS`) and the same number is also a header. */
 export function rateLimitedResponse(retryAfterSeconds: number): Response {
   const error = { code: "rate_limited", message: RATE_LIMIT_MESSAGE, retry_after_seconds: retryAfterSeconds };
-  return new Response(JSON.stringify({ error }), {
+  const response = new Response(JSON.stringify({ error }), {
     status: 429,
     headers: { "Content-Type": "application/json", "Retry-After": String(retryAfterSeconds) },
   });
+  EDGE_RATE_LIMITED.add(response);
+  return response;
 }
 
 /** The fail-CLOSED rejection for a class whose durable limiter is unavailable

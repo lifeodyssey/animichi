@@ -4,6 +4,7 @@
  * the single-attempt upstream composition over the daily run machinery, and
  * the batch deadline signal.
  */
+import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { catalogPorts } from "../ingest/catalog-daily-run";
 import { runDailyIngestWith, type RunClaim, type RunPolicy, type RunPorts } from "../ingest/daily-run";
@@ -172,6 +173,37 @@ export function launchBatchSignal(passSignal: AbortSignal | undefined): AbortSig
   return AbortSignal.any([passSignal, batchDeadline]);
 }
 
+
+/**
+ * The final batch's most recent durable run: batch C rows carry the `-c`
+ * suffix, and the latest by start time is the publication's stable key.
+ * `started_at` reads back through the column's own `pg/timestamptz-string@1`
+ * codec — strict ISO-8601 — which is the exact createdAt a replayed publish
+ * must reproduce. Casting to `::text` instead returned Postgres' display
+ * form (`"2026-12-28 08:17:00+00"`), a string downstream snapshot readers
+ * cannot parse back into the publish's timestamp shape.
+ */
+export async function readLatestLaunchRun(
+  query: CatalogPrisma,
+): Promise<{ runId: string; startedAt: string } | null> {
+  const rows = await query.executor.query(latestLaunchRunPlan(query));
+  const first = rows[0];
+  if (first === undefined) return null;
+  return { runId: first.run_id, startedAt: first.started_at ?? "" };
+}
+
+/** The newest batch-C launch run row, by the database's own start stamp. */
+function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
+  return query.builder.public.catalog_runs
+    .select((fields) => ({
+      run_id: fields.run_id,
+      started_at: fields.started_at,
+    }))
+    .where((fields, fns) => fns.raw`${fields.run_id} like 'launch-%-c'`.returns("pg/bool@1"))
+    .orderBy("started_at", { direction: "desc" })
+    .limit(1)
+    .build();
+}
 
 /** The durable run-row read the launch tests and passes share. */
 export async function readLaunchSlotStatus(query: CatalogPrisma, runId: string): Promise<string | null> {

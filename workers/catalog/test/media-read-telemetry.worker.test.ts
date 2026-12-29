@@ -5,11 +5,14 @@
  * identifier, and never emitted for the non-reads the contract excludes
  * (unknown points, disabled assets, missing images).
  */
-import { expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { serveImage, type ImgDeps } from "../src/media/img";
-import { mediaTelemetry } from "../src/media/telemetry";
+import { ISOLATE_COLD_START, mediaTelemetry } from "../src/media/telemetry";
 import { makeImageBucketStub, makeMediaQuery, stubOrigin } from "./media-doubles";
 import { expectPlaceholder, imageKey, photos, signingKey } from "./media-fixtures";
+import { abortTimeoutsOnFakeClock } from "./fakes/abort-timeout";
+
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 interface Harness {
   deps: ImgDeps & { images: () => string[]; store: Map<string, unknown> };
@@ -80,13 +83,17 @@ it("a filled miss reports the pull and serves without a placeholder", async () =
 });
 
 it("a waiter on another instance's lease reports coalesced with a miss and no pull", async () => {
+  vi.useFakeTimers();
+  abortTimeoutsOnFakeClock();
   const { deps, lines } = harness();
   await deps.bucket.put(`leases/${key}`, crypto.randomUUID(), { customMetadata: { expiresAtMs: String(Date.now() + 60_000) } });
-  await expectPlaceholder(await serveImage(deps, "p", "h160"));
+  const waiting = serveImage(deps, "p", "h160");
+  await vi.advanceTimersByTimeAsync(2_100);
+  await expectPlaceholder(await waiting);
   expect(reads(lines)).toEqual([expect.objectContaining({
     hit: false, miss: true, coalesced: true, pull_started: false, placeholder: true,
   })]);
-}, 10_000);
+});
 
 it.each([
   ["the thumb pool's exhaustion window", async (deps: Harness["deps"]) => {
@@ -170,4 +177,17 @@ it("telemetry off means no emission and no behavior change", async () => {
   );
   expect(res.status).toBe(200);
   expect(new Uint8Array(await res.arrayBuffer())).toEqual(photos.png);
+});
+
+it("the default sink is console.log and the default cold-start state is the live isolate's", () => {
+  const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
+  try {
+    const telemetry = mediaTelemetry("production");
+    expect(telemetry?.coldStart).toBe(ISOLATE_COLD_START);
+    telemetry?.sink(JSON.stringify({ probe: true }));
+    expect(logSpy).toHaveBeenCalledTimes(1);
+    expect(mediaTelemetry(undefined)).toBeUndefined();
+  } finally {
+    logSpy.mockRestore();
+  }
 });

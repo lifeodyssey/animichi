@@ -30,6 +30,8 @@ vi.mock("cloudflare:workers", () => ({
 export const SLOT_A_MS = Date.UTC(2026, 11, 28, 8, 17);
 export const SLOT_B_MS = Date.UTC(2026, 11, 28, 10, 17);
 export const SLOT_C_MS = Date.UTC(2026, 11, 28, 12, 17);
+export const DAY2_SLOT_A_MS = Date.UTC(2026, 11, 29, 8, 17);
+export const DAY2_SLOT_C_MS = Date.UTC(2026, 11, 29, 12, 17);
 
 let seams: PlaneSeams;
 let pool: pg.Pool;

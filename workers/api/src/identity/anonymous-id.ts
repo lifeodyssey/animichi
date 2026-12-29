@@ -9,6 +9,7 @@
 
 import { readStoreOrString, type Env } from "../env.ts";
 import { firstVerifiedCookie } from "./cookie-header.ts";
+import { propagateRateLimitMarker } from "../gateway/responses.ts";
 import { hmacHex, SIGNATURE_PATTERN, signaturesMatch } from "./cookie-signature.ts";
 
 const ANON_COOKIE = "aid";
@@ -78,7 +79,9 @@ export function withAnonymousCookie(response: Response, setCookie: string | null
   if (setCookie === null) return response;
   const headers = new Headers(response.headers);
   headers.append("Set-Cookie", setCookie);
-  return new Response(response.body, { status: response.status, headers });
+  const copy = new Response(response.body, { status: response.status, headers });
+  propagateRateLimitMarker(response, copy);
+  return copy;
 }
 
 /** The id of the first `aid` the request carries that verifies, or null. */

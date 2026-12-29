@@ -58,7 +58,7 @@
  * publication, which costs the egress nothing.
  */
 import type { CatalogPrisma } from "../db/prisma";
-import { fillBatch } from "./launch-batch";
+import { fillBatch, readLatestLaunchRun } from "./launch-batch";
 import type { UpstreamAccess } from "../ingest/sources";
 import { utcDateOf, type RuntimeEnvironment } from "../operational-config";
 import {
@@ -68,7 +68,6 @@ import {
   resolveLaunchSlot,
   type LaunchBatch,
 } from "../ingest/launch-works";
-import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { ObjectStore } from "../publish/object-store";
 import { publishSnapshot, type PublishResult } from "../publish/snapshot";
 import { launchValidation } from "../publish/launch-validation";
@@ -110,6 +109,13 @@ export interface LaunchSlotResult {
    */
   readonly scan?: {
     readonly batch: "A" | "B" | "C";
+    /**
+     * The run the settlement readback binds to. Normally the run this pass
+     * claims (`launch-<date>-<slot>`); on a Batch-C publish retry of a day
+     * whose works already committed, the REAL committed Batch-C run id, so
+     * the settlement verifies that run's evidence rather than a day that
+     * never ran.
+     */
     readonly runId: string;
     readonly missing: number;
     readonly works: readonly string[];
@@ -190,8 +196,10 @@ export async function runLaunchSlotPass(
     result = await fillBatch(query, batch, verified, upstream, deps, epochMs);
   }
   const after = await deps.verifyWorks(query, LAUNCH_WORK_IDS);
-  if (after.size === LAUNCH_WORK_IDS.length) await publishWhenWhole(query, store, deps);
-  const scan = scanEvidence(batch, utcDateOf(epochMs), batch.bangumiIds.filter((id) => !verified.has(id)).length);
+  const publication = after.size === LAUNCH_WORK_IDS.length ? await publishWhenWhole(query, store, deps) : null;
+  const missingCount = batch.bangumiIds.filter((id) => !verified.has(id)).length;
+  const scan = settlementScan(batch, utcDateOf(epochMs), missingCount, publication);
+  if (scan === undefined) return result;
   return { ...result, scan };
 }
 
@@ -206,14 +214,27 @@ export function launchSlotForClock(clock: LaunchClock): LaunchBatch | null {
   return resolveLaunchSlot(clock.eventMs, clock.execMs);
 }
 
-/** What one slot's scan reports: the batch letter uppercased, the run the slot claims, the works verified missing and the batch's fixed list. */
-function scanEvidence(batch: LaunchBatch, date: string, missingCount: number): NonNullable<LaunchSlotResult["scan"]> {
-  return {
-    batch: batch.slot.toUpperCase() as "A" | "B" | "C",
-    runId: launchRunId(date, batch.slot),
-    missing: missingCount,
-    works: batch.bangumiIds,
-  };
+/**
+ * Whether THIS pass leaves a settlement scan at all. A slot that still has
+ * works missing always reports (its run is the day+slot claim it makes); a
+ * slot whose batch is already filled reports NOTHING — the completed run's
+ * earlier-day settlement is the batch's truth, and a day that never ran has
+ * no evidence a settlement could verify — EXCEPT Batch C firing a publish
+ * retry, which binds its readback to the real committed Batch-C run so the
+ * re-activation is observable against real evidence.
+ */
+function settlementScan(
+  batch: LaunchBatch,
+  date: string,
+  missingCount: number,
+  publication: { runId: string; startedAt: string } | null,
+): NonNullable<LaunchSlotResult["scan"]> | undefined {
+  const batchLetter = batch.slot.toUpperCase() as "A" | "B" | "C";
+  if (missingCount > 0) {
+    return { batch: batchLetter, runId: launchRunId(date, batch.slot), missing: missingCount, works: batch.bangumiIds };
+  }
+  if (batch.slot !== "c" || publication === null) return undefined;
+  return { batch: batchLetter, runId: publication.runId, missing: 0, works: batch.bangumiIds };
 }
 
 /** A slot pass that changed nothing reports zeroes; a batch that ran reports its own counts. */
@@ -226,59 +247,34 @@ function priorsComplete(batch: LaunchBatch, verified: ReadonlySet<string>): bool
   return priorBatchesOf(batch).every((prior) => prior.bangumiIds.every((id) => verified.has(id)));
 }
 
-/** Publish when the fill is whole: keyed to the final batch's durable run so a retry replays. */
+/**
+ * Publish when the fill is whole: keyed to the final batch's durable run so a
+ * retry replays. Returns the committed Batch-C run the publication keyed on,
+ * or null when publication could not bind (no store, no run row) — the scan
+ * logic reads exactly that distinction.
+ */
 async function publishWhenWhole(
   query: CatalogPrisma,
   store: ObjectStore | null,
   deps: LaunchSlotDependencies,
-): Promise<void> {
+): Promise<{ runId: string; startedAt: string } | null> {
   if (store === null) {
     console.error("[launch] all 21 works verified but no snapshot store is configured; publication waits");
-    return;
+    return null;
   }
   const finalRun = await deps.readFinalRun(query);
   if (finalRun === null) {
     console.error("[launch] all 21 works verified but no batch C run row exists; publication key is unknown");
-    return;
+    return null;
   }
   const result = await deps.publish(query, store, finalRun.runId, finalRun.startedAt);
   if (result.status !== "published") {
     console.error(`[launch] publication not activated (${result.status}): ${result.reason}`);
-    return;
+    return finalRun;
   }
   console.log(`[launch] snapshot ${result.snapshot.snapshotId} active (replayed=${String(result.replayed)})`);
   await deps.gc(store);
-}
-
-/**
- * The final batch's most recent durable run: batch C rows carry the `-c`
- * suffix, and the latest by start time is the publication's stable key.
- * `started_at` reads back through the column's own `pg/timestamptz-string@1`
- * codec — strict ISO-8601 — which is the exact createdAt a replayed publish
- * must reproduce. Casting to `::text` instead returned Postgres' display
- * form (`"2026-12-28 08:17:00+00"`), a string downstream snapshot readers
- * cannot parse back into the publish's timestamp shape.
- */
-export async function readLatestLaunchRun(
-  query: CatalogPrisma,
-): Promise<{ runId: string; startedAt: string } | null> {
-  const rows = await query.executor.query(latestLaunchRunPlan(query));
-  const first = rows[0];
-  if (first === undefined) return null;
-  return { runId: first.run_id, startedAt: first.started_at ?? "" };
-}
-
-/** The newest batch-C launch run row, by the database's own start stamp. */
-function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
-  return query.builder.public.catalog_runs
-    .select((fields) => ({
-      run_id: fields.run_id,
-      started_at: fields.started_at,
-    }))
-    .where((fields, fns) => fns.raw`${fields.run_id} like 'launch-%-c'`.returns("pg/bool@1"))
-    .orderBy("started_at", { direction: "desc" })
-    .limit(1)
-    .build();
+  return finalRun;
 }
 
 /** The launch publication: the publish pipeline under the launch validator. */
@@ -290,6 +286,9 @@ export async function publishLaunchSnapshot(
 ): Promise<PublishResult> {
   return publishSnapshot({ query, store }, { sourceRunId, createdAt }, launchValidation);
 }
+
+/** The durable final-run read, re-exported: it lives with the batch executor, the pass-level surface keeps it. */
+export { readLatestLaunchRun } from "./launch-batch";
 
 /** The launch slot arithmetic re-exported for the dispatcher's non-slot short-circuit. */
 export { launchSlotAt } from "../ingest/launch-works";
