@@ -8,7 +8,7 @@ and rotation impact, see [`secrets.md`](./secrets.md).
 
 ## Delivery architecture
 
-There are five workflow responsibilities:
+The workflows divide delivery as follows.
 
 - `pr-verification.yml` verifies pull requests and merge groups, and — on a `push` to `main` — the
   merged commit itself (#1715). A normal squash merge already produces the tree its pull-request run
@@ -29,6 +29,9 @@ There are five workflow responsibilities:
   snapshot's topology program to the prod stack and nothing else, after its own production approval
   ([Production topology without a full promotion](#production-topology-without-a-full-promotion),
   [ADR 0010](../adr/0010-production-topology-without-promotion.md)).
+- The owner can dispatch `catalog-prod-deploy.yml` on `main` for the
+  [private catalog first fill](#catalog-only-production-deployment) after staging and bucket creation
+  ([ADR 0015](../adr/0015-catalog-only-production-deploy.md)).
 - `egress-deploy.yml` deploys the Fly egress service after a merge that changes it and its own
   production approval ([`anitabi-egress.md`](./anitabi-egress.md),
   [ADR 0011](../adr/0011-egress-deployment.md)).
@@ -505,8 +508,8 @@ does not reverse migrations. Follow [migrations.md](migrations.md) and
 
 ### First production release
 
-Production starts with an empty database, no stored secret and no Worker, so each step of its job
-needs something an earlier one made:
+The full CD job has the following dependencies when production starts empty. For the first
+catalog fill, follow [Catalog-only production deployment](#catalog-only-production-deployment).
 
 | Step | What it needs | What gave it that |
 | --- | --- | --- |
@@ -539,12 +542,45 @@ A run that stops part-way is continued with **Re-run failed jobs** and another a
 what it created, a publication repeats, and a failed chain rolls back whole. A newer run waiting for
 the same approval holds the `cd-production` group and has to be rejected first.
 
+### Catalog-only production deployment
+
+Only the owner dispatches `catalog-prod-deploy.yml` on `main`. Agents never dispatch it. Use this
+path to fill the private catalog before publishing users, API or web.
+
+1. Choose the release snapshot containing both the production migrator's new workflow ref and the
+   `launch-first-fill` catalog. Check main CI and the successful staging receipt for that snapshot.
+   Record both artifact IDs. Leave **CD / production** unapproved.
+2. Use [Production topology](#production-topology-without-a-full-promotion) with those IDs.
+   Preview first. Stop on any deletion or unexpected domain or route change. After approval and
+   apply, confirm the private `catalog-media` and `catalog-snapshots` buckets exist.
+3. Complete the [production schema grant and ESC prerequisites](#first-production-release).
+   Check that the signing key matches Fly, that `CLOUDFLARE_API_TOKEN` is available in prod ESC
+   and that `MIGRATOR_PRODUCTION_URL` names the production migrator HTTPS origin. Confirm the
+   legacy `migrator-production-migrationcontainer-production` application is absent. If present,
+   stop for a separate retirement decision. This workflow never deletes it.
+4. Dispatch with `artifact_id` and `staging_receipt_id`. Approve **Catalog production / deploy**
+   only. Keep topology and full promotion out of this window. Selection and the step immediately
+   before database access refuse an active full promotion. The groups are independent and CD
+   does not check for a catalog run.
+5. After approval, the job rechecks both digests and verifies the sealed configuration and compiled
+   launch mode. It applies shared database access, publishes the migrator, previews and applies the
+   chain, verifies the schema and publishes catalog. Check `catalog-receipt.json` in
+   `catalog-receipt-<run>-<attempt>` for the source SHA, deployment and version IDs, and binding
+   names. The readback requires one version serving 100% with the selected SHA tag. There is no
+   HTTP probe of the private catalog.
+
+If a step fails, check what is already live before approving a retry. A failed receipt can follow
+a successful deployment with active crons. Use **Re-run failed jobs** after correcting the cause.
+For rollback select a compatible earlier first-fill snapshot with an unexpired matching staging
+receipt, or stage a reviewed correction. Ordinary daily bundles are refused. Redeploying code
+does not undo database migrations or restore an earlier snapshot.
+
 ### First catalog publication and staging cutover
 
 Production fetches fresh Anitabi data through [Fly egress](anitabi-egress.md#productions-first-catalog-seed-owner-decision-2026-12-28)
 and publishes the public catalog to its private R2 bucket. The production catalog Worker has
-no public host or public admin routes. Internal canary and full-ingest commands require
-`CATALOG_ADMIN_TOKEN`. Never seed production from staging.
+no public host or public admin routes. First fill blocks production canary, full-ingest and
+manual ingest RPC calls. Never seed production from staging.
 
 Staging runs only at **03:00 UTC**. The former hourly `:37` trigger is removed and a delayed
 delivery does nothing. Without `PROD_SNAPSHOT` the import does nothing, even when staging has
@@ -554,13 +590,14 @@ credentials or write access. Import **replaces six staging tables** in one trans
 
 Record the UTC time, artifact ID, commit, Worker versions and counts at each step.
 
-1. Confirm Fly egress approval, the empty production database preflight and the staging receipt
-   for the first-fill release. Keep domains closed. Approve that same artifact in production CD
-   and verify migrations, Worker versions and the production receipt.
-2. Check all three batches and all 21 works. Stop on refusal, an incomplete batch or a work with
+1. Confirm Fly egress approval, complete the [catalog deployment](#catalog-only-production-deployment)
+   and verify the migration result and catalog receipt. Keep domains closed.
+2. Check batches A, B and C at 08:17, 10:17 and 12:17 UTC and all 21 works. The first fill allows
+   at most 21 work attempts per UTC day. Stop on refusal, an incomplete batch or a work with
    no publishable points. Verify the R2 pointer, snapshot and source run IDs, creation time and
    the hashes, sizes, counts, references and provenance of `works`, `points`, `aliases`, `series`,
-   `provenance` and `media`. Sample thumbnails. The first snapshot has no predecessor to restore.
+   `provenance` and `media`. First fill fetches no thumbnails. The media object may have zero rows
+   and the media bucket may be empty. The first snapshot has no predecessor to restore.
 3. Back up staging, test the restore and have the owner sign off on the backup, data differences
    and replacement. **Only after the first verified production snapshot and that approval**,
    restore the staging service binding in a separate change. Bind `PROD_SNAPSHOT` to service
@@ -569,7 +606,7 @@ Record the UTC time, artifact ID, commit, Worker versions and counts at each ste
    A changed snapshot during download, failed validation or failed transaction leaves the old
    catalog intact. Replaying an ID skips replacement. A different ID must be newer. To pause,
    remove the binding through CD. Recover an already replaced catalog from the approved backup.
-5. Verify and separately approve a normal-mode release. Check the production `:17` pending
+5. Verify and separately approve a normal-mode release through full CD. Check the production `:17` pending
    drain and TTL refresh, 04:00 seed and 06:00 daily run. Confirm publication and staging import
    before the owner opens domains through the separate production topology workflow.
 
@@ -758,6 +795,7 @@ It does not read repository/environment GitHub secrets. The selected controller 
 | Staging chain | `staging` | `lifeodyssey/animichi/staging` | `lifeodyssey/staging` in both projects |
 | Production chain | `production` | `lifeodyssey/animichi/prod` | `lifeodyssey/prod` in both projects |
 | Production topology run | `production` | `lifeodyssey/animichi/prod` | `lifeodyssey/prod` in `seichijunrei-infra` only |
+| Catalog first fill | `production` | `lifeodyssey/animichi/prod` | `lifeodyssey/prod` in `animichi-neon-secrets` only |
 | Egress service deploy | `production` | `lifeodyssey/animichi/egress` | none |
 
 `pulumi/auth-actions` retains the existing personal token type and `scope: user:lifeodyssey`.

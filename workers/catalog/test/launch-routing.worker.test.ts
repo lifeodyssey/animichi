@@ -57,8 +57,8 @@ const connectPrismaObserved = () => vi.fn<CronDependencies["connectPrisma"]>().m
 const ENV = { DATABASE_URL: "postgresql://u:p@h/db", ENVIRONMENT: "production" };
 
 describe("release mode switch", () => {
-  it("is checked in as normal so landing the launch code activates nothing", () => {
-    expect(LAUNCH_RELEASE_MODE).toBe("normal");
+  it("defaults to launch first-fill for the production catalog release", () => {
+    expect(LAUNCH_RELEASE_MODE).toBe("launch-first-fill");
   });
 
   it("blocks manual ingest only in production launch mode", () => {
@@ -146,7 +146,7 @@ describe("launch-mode cron routing", () => {
   it("keeps normal-mode routing untouched when the mode stays normal", async () => {
     const launch = launchDeps();
     const listDrainableBangumiIds = vi.fn<CronDependencies["listDrainableBangumiIds"]>().mockResolvedValue([]);
-    const deps = cronDepsAt(SLOT_B_MS, { launch, listDrainableBangumiIds });
+    const deps = cronDepsAt(SLOT_B_MS, { releaseMode: "normal", launch, listDrainableBangumiIds });
     await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON, scheduledTime: SLOT_B_MS }, ENV);
     expect(listDrainableBangumiIds).toHaveBeenCalled();
     expect(launch.verifyWorks).not.toHaveBeenCalled();

@@ -25,6 +25,7 @@ const query = unreachableCatalogPrisma();
 
 function dependencies(overrides: Partial<CronDependencies> = {}): CronDependencies {
   return {
+    releaseMode: "normal",
     connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),
     ingestBangumi: () => Promise.resolve(INGESTED),
     listDoneBangumiIds: () => Promise.resolve(new Set()),

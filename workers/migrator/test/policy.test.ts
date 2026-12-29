@@ -47,6 +47,21 @@ function admits(policy: GitHubOidcPolicy, claims: GitHubOidcClaims): boolean {
   return enforceGitHubOidcAllowlist(claims, policy).ok;
 }
 
+describe("the catalog production workflow", () => {
+  const workflow = `${REPOSITORY}/.github/workflows/catalog-prod-deploy.yml@`;
+
+  it("admits the main workflow in production only", () => {
+    const ref = { workflow_ref: `${workflow}refs/heads/main`, job_workflow_ref: undefined };
+    expect(admits(PRODUCTION_OIDC_POLICY, makeProductionToken(ref))).toBe(true);
+    expect(admits(STAGING_OIDC_POLICY, makeStagingToken(ref))).toBe(false);
+  });
+
+  it.each(["refs/heads/feature", "refs/tags/main", "refs/pull/1/merge"])("refuses %s in production", (ref) => {
+    const claims = makeProductionToken({ ref, job_workflow_ref: workflow + ref });
+    expect(admits(PRODUCTION_OIDC_POLICY, claims)).toBe(false);
+  });
+});
+
 describe("the production door", () => {
   it("admits the token the production deploy job carries", () => {
     expect(admits(PRODUCTION_OIDC_POLICY, makeProductionToken())).toBe(true);
@@ -57,7 +72,7 @@ describe("the production door", () => {
     expect(admits(PRODUCTION_OIDC_POLICY, claims)).toBe(false);
   });
 
-  it("refuses a job_workflow_ref that is not cd.yml@refs/heads/main", () => {
+  it("refuses cd.yml on a branch other than main", () => {
     const claims = makeProductionToken({
       job_workflow_ref: `${REPOSITORY}/.github/workflows/cd.yml@refs/heads/attacker`,
     });

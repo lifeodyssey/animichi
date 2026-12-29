@@ -5,11 +5,9 @@
  * THE RELEASE MODE SWITCH IS THIS FILE. `LAUNCH_RELEASE_MODE` is the single
  * source of truth every production ingest door reads — the cron dispatcher
  * (`./ingest-schedule`), the admin commands (`../import/admin-routes`) and the
- * service-binding entrypoint (`../index`). It is checked in as `"normal"`, so
- * landing this module changes nothing in any environment; flipping production
- * into the fill is a deliberate one-line edit in its own release. Tests never
- * edit the constant: every consumer resolves the mode through an injectable
- * seam that defaults to it.
+ * service-binding entrypoint (`../index`). Production runs the first fill
+ * until a separately approved release restores normal ingestion (ADR 0015).
+ * Tests can inject either mode.
  *
  * In `"launch-first-fill"` mode, production's hourly `:17` cron does not drain
  * pending work or refresh stale rows. At the three launch slots it runs at
@@ -81,13 +79,7 @@ export { launchBatchSignal, readLaunchSlotStatus, runLaunchBatch } from "./launc
 /** The release modes the catalog's production ingest surface can be in. */
 export type CatalogReleaseMode = "normal" | "launch-first-fill";
 
-/**
- * THE release mode switch — the one line the red-light enablement edit flips.
- * Checked in as `"normal"`: launch first-fill is dark until the dedicated
- * enablement change, and everything downstream reads this constant as their
- * default.
- */
-export const LAUNCH_RELEASE_MODE: CatalogReleaseMode = "normal";
+export const LAUNCH_RELEASE_MODE: CatalogReleaseMode = "launch-first-fill";
 
 /** Whether launch mode blocks production's manual ingest writes (admin commands and the service-binding entrypoint). */
 export function launchBlocksManualIngest(environment: RuntimeEnvironment, mode: CatalogReleaseMode = LAUNCH_RELEASE_MODE): boolean {

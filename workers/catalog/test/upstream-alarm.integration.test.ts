@@ -81,6 +81,7 @@ function refusingOneAndCoordinateLess(url: string): Promise<Answer> {
 const alarm = { upstreamAlarm: (report: UpstreamReport) => { raised.push(report); } };
 
 const dependencies: CronDependencies = {
+    releaseMode: "normal",
     connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),
   ingestBangumi: (catalogDb, id, upstream) =>
     catalogIngestBangumi(catalogDb, upstream.egressSigningKey, alarm).ingest(id, { fetchImpl: answer, signal: upstream.signal }),

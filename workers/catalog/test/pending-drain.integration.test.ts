@@ -47,6 +47,7 @@ let query: CatalogPrisma;
 let seams: PlaneSeams;
 
 const dependencies: CronDependencies = {
+    releaseMode: "normal",
     connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),
   ingestBangumi: (catalogDb, id, upstream) =>
     catalogIngestBangumi(catalogDb, upstream.egressSigningKey).ingest(id, { fetchImpl, signal: upstream.signal }),

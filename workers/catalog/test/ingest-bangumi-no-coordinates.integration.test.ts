@@ -67,6 +67,7 @@ function answeringFor(workId: string, points: readonly unknown[]): FetchLike {
 }
 
 const dependencies: CronDependencies = {
+  releaseMode: "normal",
   connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),
   ingestBangumi: (catalogDb, id, upstream) =>
     catalogIngestBangumi(catalogDb, upstream.egressSigningKey).ingest(id, {

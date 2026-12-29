@@ -36,6 +36,7 @@ function seams(): Pick<CronDependencies, "connectPrisma"> {
 function dependencies(overrides: Partial<CronDependencies> = {}): CronDependencies {
   return {
     ...seams(),
+    releaseMode: "normal",
     ingestBangumi: vi.fn<CronDependencies["ingestBangumi"]>().mockResolvedValue(INGESTED),
     listDoneBangumiIds: vi.fn<CronDependencies["listDoneBangumiIds"]>().mockResolvedValue(new Set<string>()),
     listDrainableBangumiIds: vi.fn<CronDependencies["listDrainableBangumiIds"]>().mockResolvedValue([]),

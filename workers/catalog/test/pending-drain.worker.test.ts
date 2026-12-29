@@ -18,6 +18,7 @@ const DATABASE_URL = "postgresql://user:password@catalog.example/animichi";
 
 const INGESTED = { status: "ingested", pointCount: 2 } as const;
 const BASE_DEPENDENCIES: CronDependencies = {
+  releaseMode: "normal",
   connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),
   ingestBangumi: () => Promise.resolve(INGESTED),
   listDoneBangumiIds: () => Promise.resolve(new Set()),

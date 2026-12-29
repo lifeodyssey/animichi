@@ -9,6 +9,7 @@ class WorkflowExecutionTest < Minitest::Test
   end
   CANCELLATION = {
     "pr-verification.yml" => [true, "${{ github.event_name == 'pull_request' }}"],
+    "catalog-prod-deploy.yml" => [nil, false],
     "cd.yml" => [nil, false],
     "egress-deploy.yml" => [nil, false],
     "production-topology.yml" => [nil, false],
