@@ -78,9 +78,14 @@ function parseListed(result: unknown): Destination[] {
 
 function errorMessages(body: unknown): string {
   const errors = property(body, "errors");
-  const messages = (Array.isArray(errors) ? errors : []).map((error) => property(error, "message"));
-  const readable = messages.filter((message): message is string => typeof message === "string");
-  return readable.length > 0 ? readable.join("; ") : "no error message";
+  const messages = (Array.isArray(errors) ? errors : []).map((error) => {
+    const rawMessage = property(error, "message");
+    const rawDetail = property(error, "detail");
+    const message = typeof rawMessage === "string" ? rawMessage.trim() : "";
+    const detail = typeof rawDetail === "string" ? rawDetail.trim() : "";
+    return message && detail && message !== detail ? `${message}: ${detail}` : message || detail;
+  });
+  return messages.filter(Boolean).join("; ") || "no error message";
 }
 
 function createBody(spec: DestinationSpec): unknown {
@@ -100,8 +105,8 @@ function datasetConflict(existing: Destination, spec: DestinationSpec): string {
 }
 
 /** One account's destinations endpoint. Response bodies are never printed:
- * they carry `configuration.headers`. An error is built from Cloudflare's
- * `errors[].message` alone, with every credential replaced by `[redacted]`. */
+ * they carry `configuration.headers`. Only error messages and details are
+ * surfaced, with every credential replaced by `[redacted]`. */
 class DestinationsEndpoint {
   readonly #url: string;
   readonly #apiToken: string;

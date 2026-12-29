@@ -92,6 +92,49 @@ test("a refused create names the preflight export and Cloudflare's reason, never
   });
 });
 
+function assertListRefusal(errors: unknown[], reason: string): Promise<void> {
+  globalThis.fetch = async () => Response.json({ success: false, errors }, { status: 400 });
+  return assert.rejects(upsertDestination(ACCESS, SPEC), {
+    message: `Cloudflare refused to list destinations (HTTP 400). Cloudflare said: ${reason}`,
+  });
+}
+
+test("a 400 includes the reason behind Cloudflare's generic message", async () => {
+  await assertListRefusal(
+    [{ message: "Bad Request", detail: "destination limit exceeded" }],
+    "Bad Request: destination limit exceeded",
+  );
+});
+
+test("every occurrence of the API token and destination header is redacted from detail", async () => {
+  const detail = `rejected ${CLOUDFLARE_TOKEN} and Authorization ${LOGFIRE_TOKEN} for ${CLOUDFLARE_TOKEN}`;
+  await assertListRefusal(
+    [{ message: "Bad Request", detail }],
+    "Bad Request: rejected [redacted] and Authorization [redacted] for [redacted]",
+  );
+});
+
+test("missing, blank, non-string and duplicate details leave only the trimmed messages", async () => {
+  await assertListRefusal([
+    { message: "one" },
+    { message: " two ", detail: "  " },
+    { message: "three", detail: 42 },
+    { message: "four", detail: " four " },
+  ], "one; two; three; four");
+});
+
+test("a readable detail stands alone when the message is absent or unreadable", async () => {
+  await assertListRefusal([
+    { detail: " invalid URL " },
+    { message: "  ", detail: "unknown dataset" },
+    { message: false, detail: "invalid header" },
+  ], "invalid URL; unknown dataset; invalid header");
+});
+
+test("a refusal without any readable message or detail keeps the fallback", async () => {
+  await assertListRefusal([null, {}, { message: "  ", detail: 42 }], "no error message");
+});
+
 test("a 200 whose envelope says success: false is a refusal, not a created destination", async () => {
   serve([], { method: "POST", status: 200, messages: ["destination limit reached"] });
   await assert.rejects(
