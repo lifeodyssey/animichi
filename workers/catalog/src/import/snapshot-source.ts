@@ -1,6 +1,6 @@
-import { z } from "zod";
+import { hasExactKeys, isUtcTimestamp, nonblank } from "./snapshot-fields";
 import { exportObjectKey, type ExportKind } from "../publish/candidate-export";
-import { COMPATIBILITY, MANIFEST_SCHEMA_VERSION, type SnapshotManifest } from "../publish/manifest";
+import { COMPATIBILITY, MANIFEST_SCHEMA_VERSION, type ManifestObject, type SnapshotManifest } from "../publish/manifest";
 import { r2ObjectStore, type ObjectStore, type ObjectStoreEntry } from "../publish/object-store";
 import { readPointer } from "../publish/pointer";
 import { dataPrefix, readManifest } from "../publish/snapshot-store";
@@ -13,42 +13,74 @@ export interface SnapshotReadService {
 
 export type SnapshotSource = SnapshotReadService;
 
-const kinds = ["works", "points", "aliases", "series", "provenance", "media"] as const satisfies readonly ExportKind[];
-const snapshotId = z.string().regex(/^snap-[A-Za-z0-9_-]+$/);
-const descriptor = z.strictObject({
-  kind: z.enum(kinds),
-  key: z.string(),
-  hash: z.string().regex(/^[a-f0-9]{64}$/),
-  sizeBytes: z.int().positive(),
-});
-const manifestSchema = z.strictObject({
-  snapshotId,
-  sourceRunId: z.string().min(1),
-  createdAt: z.iso.datetime(),
-  schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
-  compatibility: z.strictObject({ min: z.literal(COMPATIBILITY.min), max: z.literal(COMPATIBILITY.max) }),
-  counts: z.record(z.enum(kinds), z.int().nonnegative()),
-  objects: z.array(descriptor).length(kinds.length),
-});
+export const SNAPSHOT_KINDS = ["works", "points", "aliases", "series", "provenance", "media"] as const satisfies readonly ExportKind[];
+const MANIFEST_KEYS = ["snapshotId", "sourceRunId", "createdAt", "schemaVersion", "compatibility", "counts", "objects"];
 
-export type PublicManifest = z.infer<typeof manifestSchema>;
+interface PublicObject extends ManifestObject {
+  kind: ExportKind;
+}
+
+export interface PublicManifest extends SnapshotManifest {
+  objects: readonly PublicObject[];
+}
+
+function isSnapshotId(value: unknown): value is string {
+  return typeof value === "string" && /^snap-[A-Za-z0-9_-]+$/.test(value);
+}
+
+function compatible(value: unknown): boolean {
+  return hasExactKeys(value, ["min", "max"]) && value.min === COMPATIBILITY.min && value.max === COMPATIBILITY.max;
+}
+
+function validCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function validCounts(value: unknown): boolean {
+  return hasExactKeys(value, SNAPSHOT_KINDS) && Object.values(value).every(validCount);
+}
+
+function validObject(value: unknown, prefix: string): value is PublicObject {
+  if (!hasExactKeys(value, ["kind", "key", "hash", "sizeBytes"])) return false;
+  const kind = SNAPSHOT_KINDS.find((name) => name === value.kind);
+  return kind !== undefined && value.key === exportObjectKey(prefix, kind)
+    && typeof value.hash === "string" && /^[a-f0-9]{64}$/.test(value.hash)
+    && validCount(value.sizeBytes) && value.sizeBytes > 0;
+}
+
+function validObjects(value: unknown, snapshotId: string): boolean {
+  if (!Array.isArray(value) || value.length !== SNAPSHOT_KINDS.length) return false;
+  const prefix = dataPrefix(snapshotId);
+  const seen = new Set<ExportKind>();
+  for (const object of value) {
+    if (!validObject(object, prefix) || seen.has(object.kind)) return false;
+    seen.add(object.kind);
+  }
+  return true;
+}
+
+function isPublicManifest(value: unknown): value is PublicManifest {
+  return hasExactKeys(value, MANIFEST_KEYS) && isSnapshotId(value.snapshotId)
+    && nonblank(value.sourceRunId) && isUtcTimestamp(value.createdAt)
+    && value.schemaVersion === MANIFEST_SCHEMA_VERSION && compatible(value.compatibility)
+    && validCounts(value.counts) && validObjects(value.objects, value.snapshotId);
+}
 
 /** Check the whole allowlist before following even one key, on either side of RPC. */
 export function publicManifest(value: unknown): PublicManifest | null {
-  const parsed = manifestSchema.safeParse(value);
-  if (!parsed.success) return null;
-  const { objects, snapshotId: id } = parsed.data;
-  if (new Set(objects.map((object) => object.kind)).size !== kinds.length) return null;
-  const prefix = dataPrefix(id);
-  if (objects.some(({ key, kind }) => key !== exportObjectKey(prefix, kind))) return null;
-  return parsed.data;
+  return isPublicManifest(value) ? value : null;
 }
 
 async function activeManifest(store: ObjectStore): Promise<PublicManifest | null> {
-  const current = snapshotId.safeParse((await readPointer(store)).current);
-  if (!current.success) return null;
-  const manifest = publicManifest(await readManifest(store, current.data));
-  return manifest?.snapshotId === current.data ? manifest : null;
+  try {
+    const { current } = await readPointer(store);
+    if (!isSnapshotId(current)) return null;
+    const manifest = publicManifest(await readManifest(store, current));
+    return manifest?.snapshotId === current ? manifest : null;
+  } catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
 }
 
 /** Resolve again per read. A previous manifest grants no continuing access. */

@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { isCalendarDate } from "./snapshot-fields";
 import type { CatalogPrisma } from "../db/prisma";
 import type { ExportKind } from "../publish/candidate-export";
 import { publicManifest, type PublicManifest, type SnapshotSource } from "./snapshot-source";
@@ -47,7 +47,7 @@ export async function importSnapshot(
   const candidate = await loadCandidate(source, manifest);
   if ("status" in candidate) return candidate;
   if (!validSnapshotRows(candidate)) return invalid("invalid snapshot rows, references or provenance");
-  if ((await source.currentManifest())?.snapshotId !== candidate.snapshotId) return invalid("snapshot changed during import");
+  if (publicManifest(await source.currentManifest())?.snapshotId !== candidate.snapshotId) return invalid("snapshot changed during import");
   const result = await activate.switchCatalog(query, sanitizeSnapshotCandidate(candidate));
   if (result === "stale") return invalid("stale snapshot");
   return { status: "imported", snapshotId: candidate.snapshotId };
@@ -57,7 +57,7 @@ async function loadCandidate(source: SnapshotSource, manifest: PublicManifest): 
   const objects: ImportObject[] = [];
   for (const meta of manifest.objects) {
     const entry = await source.readObject(meta.key);
-    if (entry === null) return invalid("snapshot objects unavailable");
+    if (!(entry?.body instanceof ArrayBuffer)) return invalid("snapshot objects unavailable");
     const object = await verifyObject(meta, entry.body, manifest.counts[meta.kind]);
     if ("status" in object) return object;
     objects.push(object);
@@ -90,7 +90,8 @@ function parseRows(body: ArrayBuffer): readonly unknown[] | null {
 /** Only daily runs and the final launch batch can publish. */
 export function isSourceRunId(value: string): boolean {
   const match = /^(?:daily-(\d{4}-\d{2}-\d{2})|launch-(\d{4}-\d{2}-\d{2})-c)$/.exec(value);
-  return match !== null && z.iso.date().safeParse(match[1] ?? match[2]).success;
+  const day = match?.[1] ?? match?.[2];
+  return day !== undefined && isCalendarDate(day);
 }
 
 /** SHA-256 hex digest of the given bytes (must equal the manifest hash). */

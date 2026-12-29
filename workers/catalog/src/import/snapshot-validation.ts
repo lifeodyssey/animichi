@@ -1,37 +1,62 @@
-import { z } from "zod";
 import { isPublishableSpotCoordinates } from "../publish/spot-coordinates";
-import type { ImportCandidate } from "./import-snapshot";
+import type { ImportCandidate, ImportKind } from "./import-snapshot";
+import { hasExactKeys, isRecord, isUtcTimestamp, nonblank } from "./snapshot-fields";
+import { SNAPSHOT_KINDS } from "./snapshot-source";
 
-const required = z.string().regex(/\S/);
-const text = z.string().nullish();
-const integer = z.int32().nullish();
-const work = z.strictObject({
-  id: required, title: required, titleCn: text, coverUrl: text, airDate: text, summary: text,
-  epsCount: integer, rating: z.number().nullish(), pointsCount: integer, primaryColor: text,
-  city: text, platform: text, updatedAt: z.iso.datetime().nullish(),
-});
-const point = z.strictObject({
-  id: required, bangumiId: required, name: required, nameCn: text,
-  latitude: z.number(), longitude: z.number(), image: text, episode: integer,
-  timeSeconds: integer, sceneDesc: text, origin: text, originUrl: text, city: text,
-}).refine(isPublishableSpotCoordinates);
-const provenance = z.strictObject({
-  scope: z.enum(["work", "point"]), entityId: required, workId: required, source: required,
-  upstreamId: text, attribution: text, license: text, capturedAt: z.iso.datetime(),
-  fieldMap: z.record(z.string(), z.string()).nullish(),
-});
-const catalog = z.strictObject({
-  works: z.array(work).nonempty(),
-  points: z.array(point).nonempty(),
-  provenance: z.array(provenance).nonempty(),
-  aliases: z.array(z.strictObject({
-    bangumiId: required, alias: required, aliasNormalized: required, source: required, priority: z.int32(),
-  })),
-  series: z.array(z.strictObject({ fromBangumiId: required, toBangumiId: required, relation: required })),
-  media: z.array(z.strictObject({ pointId: required, r2Key: text, contentHash: text, tombstoned: z.boolean() })),
-});
+type Check = (value: unknown) => boolean;
+const text: Check = (value) => value == null || typeof value === "string";
+const integer: Check = (value) => value == null || int32(value);
 
-type Catalog = z.infer<typeof catalog>;
+function int32(value: unknown): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= -(2 ** 31) && value < 2 ** 31;
+}
+
+function fieldMap(value: unknown): boolean {
+  return value == null || (isRecord(value) && Object.values(value).every((source) => typeof source === "string"));
+}
+
+const fields: Record<ImportKind, Record<string, Check>> = {
+  works: {
+    id: nonblank, title: nonblank, titleCn: text, coverUrl: text, airDate: text, summary: text,
+    epsCount: integer, rating: (value) => value == null || Number.isFinite(value), pointsCount: integer,
+    primaryColor: text, city: text, platform: text, updatedAt: (value) => value == null || isUtcTimestamp(value),
+  },
+  points: {
+    id: nonblank, bangumiId: nonblank, name: nonblank, nameCn: text, latitude: Number.isFinite, longitude: Number.isFinite,
+    image: text, episode: integer, timeSeconds: integer, sceneDesc: text, origin: text, originUrl: text, city: text,
+  },
+  provenance: {
+    scope: (value) => value === "work" || value === "point", entityId: nonblank, workId: nonblank,
+    source: nonblank, upstreamId: text, attribution: text, license: text, capturedAt: isUtcTimestamp, fieldMap,
+  },
+  aliases: { bangumiId: nonblank, alias: nonblank, aliasNormalized: nonblank, source: nonblank, priority: int32 },
+  series: { fromBangumiId: nonblank, toBangumiId: nonblank, relation: nonblank },
+  media: { pointId: nonblank, r2Key: text, contentHash: text, tombstoned: (value) => typeof value === "boolean" },
+};
+
+interface Catalog {
+  works: { id: string }[];
+  points: { id: string; bangumiId: string; latitude: number; longitude: number }[];
+  aliases: { bangumiId: string }[];
+  series: { fromBangumiId: string; toBangumiId: string }[];
+  media: { pointId: string }[];
+  provenance: { scope: string; entityId: string; workId: string }[];
+}
+
+function validRow(kind: ImportKind, row: unknown): boolean {
+  if (!isRecord(row)) return false;
+  const checks = fields[kind];
+  return Object.keys(row).every((key) => Object.hasOwn(checks, key))
+    && Object.entries(checks).every(([key, check]) => check(row[key]));
+}
+
+function isCatalog(rows: unknown): rows is Catalog {
+  if (!hasExactKeys(rows, SNAPSHOT_KINDS)) return false;
+  return SNAPSHOT_KINDS.every((kind) => {
+    const bundle = rows[kind];
+    return Array.isArray(bundle) && bundle.every((row: unknown) => validRow(kind, row));
+  });
+}
 
 /** Every exported work and point needs exactly one source naming its actual owner. */
 function completeProvenance(rows: Catalog, works: Set<string>, points: Map<string, string>): boolean {
@@ -54,6 +79,8 @@ function validReferences(rows: Catalog): boolean {
 }
 
 export function validSnapshotRows(candidate: ImportCandidate): boolean {
-  const rows = catalog.safeParse(Object.fromEntries(candidate.objects.map(({ kind, rows }) => [kind, rows])));
-  return rows.success && validReferences(rows.data);
+  const rows = Object.fromEntries(candidate.objects.map(({ kind, rows }) => [kind, rows]));
+  if (!isCatalog(rows)) return false;
+  if (!rows.works.length || !rows.points.length || !rows.provenance.length) return false;
+  return rows.points.every(isPublishableSpotCoordinates) && validReferences(rows);
 }

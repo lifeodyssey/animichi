@@ -125,6 +125,18 @@ describe("snapshot activation", () => {
     await refused(f.source);
   });
 
+  it("rejects a malformed manifest received at the final check, even with the same ID", async () => {
+    const f = await seed();
+    f.source.currentManifest = vi.fn().mockResolvedValueOnce(f.manifest).mockResolvedValue({ snapshotId: id });
+    await refused(f.source);
+  });
+
+  it("rejects a transport response without an object body", async () => {
+    const f = await seed();
+    f.source.readObject = vi.fn().mockResolvedValue({});
+    await refused(f.source);
+  });
+
   it("accepts a final launch batch and activates once with safe URLs", async () => {
     const f = await seed();
     f.manifest.sourceRunId = "launch-2026-08-14-c";
