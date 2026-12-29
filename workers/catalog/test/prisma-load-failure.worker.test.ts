@@ -14,6 +14,11 @@ import { loggedErrors } from "./logged-errors";
 // and admin routes, each with the failure logged, and the failure itself for the ingest RPC and
 // for a cron pass.
 
+// Exercise the default scheduled dependencies in a normal-mode build.
+vi.mock(import("../src/scheduled/launch-catalog"), async (load) => ({
+  ...await load(), LAUNCH_RELEASE_MODE: "normal" as const,
+}));
+
 vi.mock("@animichi/db-schema/contract", () => ({ default: { schemaVersion: "broken" } }));
 
 const ADMIN_TOKEN = "admin-token-for-the-load-failure-suite";

@@ -28,7 +28,7 @@ import { GITHUB_OIDC_ISSUER, type GitHubOidcPolicy } from "@animichi/contract/oi
 export const MIGRATOR_OIDC_AUDIENCE = "animichi:github-actions:migrator";
 
 /**
- * Only the main-only CD workflow may present a token.
+ * The main CD workflow is trusted in both environments.
  */
 export const TRUSTED_CD_WORKFLOW =
   "lifeodyssey/animichi/.github/workflows/cd.yml@refs/heads/main";
@@ -59,7 +59,10 @@ export const PRODUCTION_OIDC_POLICY: GitHubOidcPolicy = {
   repository: "lifeodyssey/animichi",
   refAllow: [{ ref: "refs/heads/main", environment: "production" }],
   subAllow: ["repo:lifeodyssey/animichi:environment:production"],
-  trustedWorkflowRefs: [TRUSTED_CD_WORKFLOW],
+  trustedWorkflowRefs: [
+    TRUSTED_CD_WORKFLOW,
+    "lifeodyssey/animichi/.github/workflows/catalog-prod-deploy.yml@refs/heads/main",
+  ],
 };
 
 /** The `[env.production]` var that selects the production allowlist. */

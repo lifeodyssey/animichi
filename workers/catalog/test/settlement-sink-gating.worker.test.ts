@@ -49,7 +49,7 @@ const STAGING = { DATABASE_URL: "postgresql://u:x@h/db", ENVIRONMENT: "staging" 
 async function productionDaily(overrides: Partial<CronDependencies>): Promise<readonly unknown[][]> {
   const logSpy = vi.spyOn(console, "log").mockImplementation(() => undefined);
   try {
-    await createScheduledHandler(dependencies(overrides))(
+    await createScheduledHandler(dependencies({ ...overrides, releaseMode: "normal" }))(
       { cron: DAILY_DISCOVER_CRON, scheduledTime: Date.UTC(2026, 11, 29, 6, 0) }, PRODUCTION,
     );
     return logSpy.mock.calls.slice();

@@ -35,6 +35,11 @@ import { jsonResponse, relayedResponse, stubFetch } from "./integration-upstream
 import { stubEgressSigningKey } from "./egress-stub";
 import type pg from "pg";
 
+// Exercise the default scheduled dependencies in a normal-mode build.
+vi.mock(import("../src/scheduled/launch-catalog"), async (load) => ({
+  ...await load(), LAUNCH_RELEASE_MODE: "normal" as const,
+}));
+
 vi.mock("cloudflare:workers", () => ({
   WorkerEntrypoint: class WorkerEntrypoint {
     readonly ctx: unknown;

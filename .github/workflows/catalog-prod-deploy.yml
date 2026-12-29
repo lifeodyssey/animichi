@@ -1,0 +1,220 @@
+# Owner-dispatched first fill (ADR 0015). Provision private buckets separately.
+name: Catalog production
+on:
+  workflow_dispatch:
+    inputs:
+      artifact_id:
+        description: Complete release snapshot artifact ID
+        required: true
+        type: string
+      staging_receipt_id:
+        description: Artifact ID of the staging receipt the snapshot's CD run published
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  GH_TOKEN: ${{ github.token }}
+  CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+jobs:
+  select:
+    name: Catalog production / select
+    if: ${{ github.repository == 'lifeodyssey/animichi' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: catalog-prod-deploy-select-${{ github.run_id }}
+      cancel-in-progress: false
+    permissions: {contents: read, actions: read} # read CD runs and jobs; inspect and download cross-run artifacts
+    outputs:
+      source_sha: ${{ steps.selection.outputs.source_sha }}
+      artifact_digest: ${{ steps.selection.outputs.artifact_digest }}
+      receipt_digest: ${{ steps.receipt.outputs.digest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - name: Refuse while a full promotion is running
+        run: ruby .github/scripts/release/refuse-during-promotion.rb
+      - name: Resolve the selected artifact
+        id: selection
+        env:
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+        run: ruby .github/scripts/release/resolve.rb
+      - name: Verify the selected snapshot
+        uses: $/.github/actions/hydrate-release
+        with:
+          artifact-id: ${{ steps.selection.outputs.artifact_id }}
+          run-id: ${{ steps.selection.outputs.run_id }}
+      - name: Resolve the staging receipt
+        id: receipt
+        env:
+          RECEIPT_ID: ${{ inputs.staging_receipt_id }}
+        run: ruby .github/scripts/release/verify-staged-receipt.rb metadata
+      - name: Download the staging receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.staging_receipt_id }}
+          run-id: ${{ steps.receipt.outputs.run_id }}
+          repository: lifeodyssey/animichi
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+          path: staging-receipt
+      - name: Verify the staging receipt
+        run: ruby .github/scripts/release/verify-staged-receipt.rb content
+
+  deploy-catalog:
+    name: Catalog production / deploy
+    needs: [select]
+    if: ${{ !failure() && !cancelled() && github.repository == 'lifeodyssey/animichi' && github.ref == 'refs/heads/main' && needs.select.result == 'success' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 60
+    concurrency:
+      group: catalog-prod-deploy
+      cancel-in-progress: false
+    permissions: {contents: read, actions: read, id-token: write} # CD-run and artifact reads; environment-scoped Pulumi OIDC
+    env:
+      SOURCE_SHA: ${{ needs.select.outputs.source_sha }}
+    steps:
+      - name: Require the production migrator URL
+        env:
+          MIGRATOR_PRODUCTION_URL: ${{ vars.MIGRATOR_PRODUCTION_URL }}
+        run: |
+          for key in MIGRATOR_PRODUCTION_URL; do
+            [ -n "${!key:-}" ] || { echo "::error::$key is missing"; exit 1; }
+          done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - name: Resolve the selected artifact
+        id: selection
+        env:
+          ARTIFACT_ID: ${{ inputs.artifact_id }}
+          EXPECTED_DIGEST: ${{ needs.select.outputs.artifact_digest }}
+        run: ruby .github/scripts/release/resolve.rb
+      - name: Verify the selected snapshot
+        uses: $/.github/actions/hydrate-release
+        with:
+          artifact-id: ${{ steps.selection.outputs.artifact_id }}
+          run-id: ${{ steps.selection.outputs.run_id }}
+      - name: Resolve the staging receipt
+        id: receipt
+        env:
+          RECEIPT_ID: ${{ inputs.staging_receipt_id }}
+          EXPECTED_DIGEST: ${{ needs.select.outputs.receipt_digest }}
+        run: ruby .github/scripts/release/verify-staged-receipt.rb metadata
+      - name: Download the staging receipt
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ inputs.staging_receipt_id }}
+          run-id: ${{ steps.receipt.outputs.run_id }}
+          repository: lifeodyssey/animichi
+          github-token: ${{ github.token }}
+          digest-mismatch: error
+          path: staging-receipt
+      - name: Verify the staging receipt
+        run: ruby .github/scripts/release/verify-staged-receipt.rb content
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Verify selected deploy configurations
+        run: node .github/scripts/release/verify-config.mjs
+      - name: Require a private catalog in launch-first-fill mode
+        run: node .github/scripts/release/record-catalog-receipt.mjs --check
+      - uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        with:
+          pulumi-version-file: .pulumi.version
+      - name: Log into Pulumi Cloud
+        uses: pulumi/auth-actions@273044cc19e63ea565285da8edd4e059126a0bdb # v2.1.2
+        with:
+          organization: lifeodyssey
+          requested-token-type: urn:pulumi:token-type:access_token:personal
+          scope: user:lifeodyssey
+      - name: Open the environment configuration
+        uses: pulumi/esc-action@eec71a90d9989af7ff14bd700b83fc72fae36119 # v4.0.0
+        with:
+          environment: lifeodyssey/animichi/prod
+          export-environment-variables: CLOUDFLARE_API_TOKEN
+      - name: Require environment credentials
+        run: |
+          for key in CLOUDFLARE_API_TOKEN; do
+            [ -n "${!key:-}" ] || { echo "::error::$key is missing"; exit 1; }
+          done
+      - name: Materialise the generated provider SDKs
+        working-directory: release/foundation/infra/database-access
+        run: pulumi install --no-dependencies --non-interactive
+      - name: Install sealed foundation dependencies
+        run: |
+          pnpm install --dir release/foundation --frozen-lockfile --ignore-scripts
+          pnpm install --dir release/foundation/infra/database-access --frozen-lockfile
+      - name: Refuse while a full promotion is running
+        run: ruby .github/scripts/release/refuse-during-promotion.rb
+      - name: Apply database access
+        uses: pulumi/actions@96c7761824268174e0d2a4e8c7d75671eebd24a7 # v7.1.0
+        with:
+          command: up
+          stack-name: lifeodyssey/prod
+          work-dir: release/foundation/infra/database-access
+          suppress-outputs: true
+      - name: Publish the selected migrator
+        run: pnpm exec wrangler deploy --no-bundle --config release/migrator/wrangler.json --env production --tag "sha-$SOURCE_SHA"
+      - name: Preview the selected native migration graph
+        uses: $/.github/actions/call-migrator
+        with:
+          environment: production
+          migrator-url: ${{ vars.MIGRATOR_PRODUCTION_URL }}
+          client: schema-preflight
+      - name: Apply the selected migration chain
+        uses: $/.github/actions/call-migrator
+        with:
+          environment: production
+          migrator-url: ${{ vars.MIGRATOR_PRODUCTION_URL }}
+          client: migrate-through-worker
+      - name: Verify the promoted catalog schema
+        uses: $/.github/actions/call-migrator
+        with:
+          environment: production
+          migrator-url: ${{ vars.MIGRATOR_PRODUCTION_URL }}
+          client: verify-catalog-schema
+      - name: Publish the selected catalog
+        run: pnpm exec wrangler deploy --no-bundle --config release/catalog/wrangler.json --env production --tag "sha-$SOURCE_SHA"
+      - name: Verify the live catalog and record its identity
+        run: node .github/scripts/release/record-catalog-receipt.mjs
+      - name: Publish the immutable catalog receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: catalog-receipt-${{ github.run_id }}-${{ github.run_attempt }}
+          path: catalog-receipt.json
+          if-no-files-found: error
+          retention-days: 14
+
+  alert-failure:
+    name: Ops / failure alert
+    needs: [select, deploy-catalog]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ops-alert-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+    permissions: {contents: read, actions: read, issues: write} # read this run's jobs; publish the alert issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - name: Publish the failure alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_SELF_JOB: Ops / failure alert
+        run: ruby .github/scripts/alert/failure-alert.rb

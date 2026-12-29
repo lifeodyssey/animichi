@@ -367,6 +367,7 @@ jobs:
         run: |
           set -euo pipefail
           bundle exec ruby .github/test/call-migrator-action.test.rb
+          bundle exec ruby .github/test/catalog-prod-deploy.test.rb
           bundle exec ruby .github/test/cd-artifact.test.rb
           bundle exec ruby .github/test/cd-catalog-first-request.test.rb
           bundle exec ruby .github/test/cd-observability-canary.test.rb

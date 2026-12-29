@@ -63,10 +63,11 @@ edge-forwarded identity. **Do not add Supabase-auth or self-verification code**.
   `main` builds a complete immutable release snapshot and dispatches CD for that snapshot's own
   artifact ID; a manual dispatch can still select another existing `artifact_id`. CD deploys it to
   staging, then promotes the same digests after the actual production job's GitHub environment
-  approval. Main commits may be skipped; there is no tag deployment path. Two other production paths
+  approval. Main commits may be skipped; there is no tag deployment path. Three other production paths
   each wait for their own approval: `production-topology.yml` applies the prod topology alone
-  (ADR 0010), and `egress-deploy.yml` deploys the egress service after a merge that changes it
-  (ADR 0011). Only the owner dispatches them, and agents never dispatch a production workflow.
+  (ADR 0010), `egress-deploy.yml` deploys the egress service after a merge that changes it
+  (ADR 0011), and `catalog-prod-deploy.yml` deploys the migrator and private first-fill catalog
+  (ADR 0015). Only the owner dispatches them, and agents never dispatch a production workflow.
   Platform activation prerequisites and operator steps → `docs/ops/deployment.md`.
 
 ## Testing rules (owner, verbatim)

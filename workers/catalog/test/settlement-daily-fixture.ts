@@ -98,6 +98,7 @@ export function onlySettlement(lines: readonly string[]): Settlement {
 /** The production wiring of the daily pass, with only the seams the suite must own replaced. */
 export function productionDeps(store: ReturnType<typeof inMemoryObjectStore> | null, sink: (line: string) => void): CronDependencies {
   return {
+    releaseMode: "normal",
     connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),
     ingestBangumi: ingestOnPass,
     listDoneBangumiIds,

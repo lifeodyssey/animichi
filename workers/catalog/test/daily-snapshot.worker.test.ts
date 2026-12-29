@@ -29,6 +29,7 @@ const COMPLETE: DailyRunOutcome = { status: "complete", runId: "daily-2026-08-14
 function gateDeps(overrides: Partial<CronDependencies> = {}): CronDependencies {
   const store = inMemoryObjectStore().store;
   return {
+    releaseMode: "normal",
     connectPrisma: vi.fn<CronDependencies["connectPrisma"]>()
       .mockResolvedValue({ query, dispose: () => Promise.resolve() }),
     ingestBangumi: vi.fn<CronDependencies["ingestBangumi"]>().mockResolvedValue({ status: "ingested", pointCount: 4 }),

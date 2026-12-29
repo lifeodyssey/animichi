@@ -143,8 +143,8 @@ describe("scheduled handler per-environment dispatch (AC1)", () => {
     expect(ingest).not.toHaveBeenCalled();
   });
 
-  it("runs an ingest cron in production", async () => {
-    const handle = deps();
+  it("runs the seed cron in normal production mode", async () => {
+    const handle = deps({ releaseMode: "normal" });
     await createScheduledHandler(handle)({ cron: SEED_CRON }, PROD);
     // The seed pass ingests every checked-in title (SEED_BANGUMI, 10 works)
     // that listDoneBangumiIds (mocked empty) doesn't already report done —

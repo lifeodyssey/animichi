@@ -234,6 +234,16 @@ its pull request.
 A third prompt, "Egress / deploy", comes from `egress-deploy.yml` after a merge that changes the Fly
 egress service (ADR 0011). Approving it deploys that service alone.
 
+## The private catalog prompt (ADR 0015)
+
+Only the owner dispatches `catalog-prod-deploy.yml` on main. **Catalog production / deploy** applies
+shared database access, deploys the migrator, runs migrations and deploys the private catalog for
+first fill. Complete **Production topology / apply** for the buckets first. Never approve
+**CD / production** during the catalog run or approve the catalog run during a full promotion.
+The separate concurrency groups cannot enforce this in both directions. Record the selected
+snapshot and staging receipt IDs and check the catalog receipt before observing the three batches.
+See [the runbook](../ops/deployment.md#catalog-only-production-deployment).
+
 ## Workflow incidents are issues, not PRs (owner, 2026-09-16)
 
 "这种和工作流本身有关的，不需要提 pr，只需要提 issue，记录问题本身和解决方案". An Orca or coordinator
