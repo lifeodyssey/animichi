@@ -63,7 +63,6 @@ import type { UpstreamAccess } from "../ingest/sources";
 import { utcDateOf, type RuntimeEnvironment } from "../operational-config";
 import {
   LAUNCH_WORK_IDS,
-  launchRunId,
   priorBatchesOf,
   resolveLaunchSlot,
   type LaunchBatch,
@@ -76,7 +75,7 @@ import { gcSnapshots } from "../publish/snapshot-gc";
 import { SNAPSHOT_KEEP } from "./cron-jobs";
 
 export { launchValidation } from "../publish/launch-validation";
-import { runLaunchBatch } from "./launch-batch";
+import { runLaunchBatch, settlementScan } from "./launch-batch";
 export { launchBatchSignal, readLaunchSlotStatus, runLaunchBatch } from "./launch-batch";
 
 /** The release modes the catalog's production ingest surface can be in. */
@@ -118,8 +117,22 @@ export interface LaunchSlotResult {
      */
     readonly runId: string;
     readonly missing: number;
+    /**
+     * The batch's works that PASSED the merged publish verification at scan
+     * time — the only works the settlement readback may count. A work whose
+     * points merged away behind another work's, or whose commit never
+     * landed, is not in this list even though its rows exist, so a partial
+     * batch can never read back as a complete one.
+     */
     readonly works: readonly string[];
   };
+  /**
+   * Present and true only when this pass's batch ACTUALLY claimed and ran —
+   * the atomic first insert won and the run executed. A lost claim, a gated
+   * prior batch and a nothing-missing fill leave it absent, which is exactly
+   * the line between a settlement scan and no settlement at all.
+   */
+  readonly claimed?: boolean;
 }
 
 /**
@@ -198,7 +211,8 @@ export async function runLaunchSlotPass(
   const after = await deps.verifyWorks(query, LAUNCH_WORK_IDS);
   const publication = after.size === LAUNCH_WORK_IDS.length ? await publishWhenWhole(query, store, deps) : null;
   const missingCount = batch.bangumiIds.filter((id) => !verified.has(id)).length;
-  const scan = settlementScan(batch, utcDateOf(epochMs), missingCount, publication);
+  const publishVerified = batch.bangumiIds.filter((id) => after.has(id));
+  const scan = settlementScan(batch, utcDateOf(epochMs), missingCount, publication, publishVerified, result.claimed === true);
   if (scan === undefined) return result;
   return { ...result, scan };
 }
@@ -212,29 +226,6 @@ export async function runLaunchSlotPass(
  */
 export function launchSlotForClock(clock: LaunchClock): LaunchBatch | null {
   return resolveLaunchSlot(clock.eventMs, clock.execMs);
-}
-
-/**
- * Whether THIS pass leaves a settlement scan at all. A slot that still has
- * works missing always reports (its run is the day+slot claim it makes); a
- * slot whose batch is already filled reports NOTHING — the completed run's
- * earlier-day settlement is the batch's truth, and a day that never ran has
- * no evidence a settlement could verify — EXCEPT Batch C firing a publish
- * retry, which binds its readback to the real committed Batch-C run so the
- * re-activation is observable against real evidence.
- */
-function settlementScan(
-  batch: LaunchBatch,
-  date: string,
-  missingCount: number,
-  publication: { runId: string; startedAt: string } | null,
-): NonNullable<LaunchSlotResult["scan"]> | undefined {
-  const batchLetter = batch.slot.toUpperCase() as "A" | "B" | "C";
-  if (missingCount > 0) {
-    return { batch: batchLetter, runId: launchRunId(date, batch.slot), missing: missingCount, works: batch.bangumiIds };
-  }
-  if (batch.slot !== "c" || publication === null) return undefined;
-  return { batch: batchLetter, runId: publication.runId, missing: 0, works: batch.bangumiIds };
 }
 
 /** A slot pass that changed nothing reports zeroes; a batch that ran reports its own counts. */

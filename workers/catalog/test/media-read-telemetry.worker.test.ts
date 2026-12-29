@@ -86,7 +86,7 @@ it("a waiter on another instance's lease reports coalesced with a miss and no pu
   vi.useFakeTimers();
   abortTimeoutsOnFakeClock();
   const { deps, lines } = harness();
-  await deps.bucket.put(`leases/${key}`, crypto.randomUUID(), { customMetadata: { expiresAtMs: String(Date.now() + 60_000) } });
+  await deps.bucket.put(`leases/${key}`, crypto.randomUUID(), { customMetadata: { expiresAtMs: String(Date.UTC(2126, 0, 1)) } });
   const waiting = serveImage(deps, "p", "h160");
   await vi.advanceTimersByTimeAsync(2_100);
   await expectPlaceholder(await waiting);
@@ -97,7 +97,9 @@ it("a waiter on another instance's lease reports coalesced with a miss and no pu
 
 it.each([
   ["the thumb pool's exhaustion window", async (deps: Harness["deps"]) => {
-    await deps.bucket.put("limits/thumb", "x", { customMetadata: { expiresAtMs: String(Date.now() + 60_000) } });
+    // A fixed future epoch, never a live wall clock: the suite freezes no
+    // timers, so the ceiling window reads the same on every machine forever.
+    await deps.bucket.put("limits/thumb", "x", { customMetadata: { expiresAtMs: String(Date.UTC(2126, 0, 1)) } });
   }],
   ["the known-gone negative cache", async (deps: Harness["deps"]) => {
     await deps.bucket.put(key.replace(/^v2/, "gone/v2").replace(/\/h160$/, ""), "gone", {});

@@ -217,7 +217,10 @@ pipeline's own keys (`daily-YYYY-MM-DD`, `launch-YYYY-MM-DD-a|b|c`, `canary-YYYY
 `import-YYYY-MM-DD`, `snap-<run>-<nonce>`). This guarantee covers exactly these four events and
 nothing else: the pre-existing operational refusal warnings (`media_origin_photo_refused`,
 `media_r2_object_refused`) are operator diagnostics, not telemetry, and still carry a point id by
-design — they are the failure triage surface, and their fields are outside this contract.
+design — they are the failure triage surface, and their fields are outside this contract. The same
+holds for the `media_unavailable` warn line `serveImage` logs when an internal failure falls back to
+the placeholder: it carries the point id as triage context, is not one of the four events, and a redaction
+audit never matches it against this guarantee.
 
 ### `media_read` — one per valid logical image read in the catalog Worker
 
@@ -244,7 +247,8 @@ collector reads as `upstream_denied` — and every other egress refusal are unex
 
 Emitted by the cron passes and the admin canary/full-ingest when a real candidate scan executed:
 `scanned: true` is only ever the truth of a genuine scan, so a reused complete row, a lost claim or a
-denied cron emits nothing (a `NO_BATCH` pass has no settlement at all). Fields: `env`, `kind`
+denied cron emits nothing — and a pass that resolves to no slot at all (`NO_BATCH`) has no settlement
+either, because nothing could have run. Fields: `env`, `kind`
 (`daily`/`first_fill`/`import`/`canary` — the canary can never satisfy any other kind), `runId`,
 `utcDay`, `batch` (UPPERCASE `A`/`B`/`C` for `first_fill` only, null otherwise), `due` (works due at
 scan time; the launch batches report the works verified missing), `attempted` (works the attempt
@@ -261,9 +265,12 @@ still reports its real counts. There are TWO count scopes, and they never mix:
 - **Run scope** — `committedWorks`/`points`/`provenance` are ALWAYS this run's own post-commit
   readback: a `daily` run counts only the works its scan selected (so `committedWorks === due` holds
   even when the catalog already carries pre-existing rows), and a `first_fill` batch verifies
-  against its fixed seven works (a clean batch reads `committedWorks: 7`). A `canary` counts its own
-  probe works. Only batch C can carry `activated: true` with `sourceRunId` equal to its own run id —
-  batches A and B never publish, so theirs read `activated: false`.
+  against the publish-VERIFIED subset of its fixed seven — the works passing the merged launch
+  verification at scan time — so a clean batch reads `committedWorks: 7` while a batch whose work
+  merged away behind another's point, or whose commit never landed, reads the lower truth and never
+  the fixed seven. A `canary` counts its own probe works. Only batch C can carry `activated: true`
+  with `sourceRunId` equal to its own run id — batches A and B never publish, so theirs read
+  `activated: false`.
 - **Snapshot scope** — `snapshotWorks`/`snapshotPoints`/`snapshotProvenance` are the ACTIVATED
   SNAPSHOT's totals: on production (`daily` and `first_fill` batch C, when `activated === true`) the
   live active manifest's exported counts; on staging `import` (when `imported === true`) the
@@ -272,27 +279,32 @@ still reports its real counts. There are TWO count scopes, and they never mix:
   `snapshot*`/`committed` and they are equal by construction when the shadow is healthy. Everywhere
   else — a run that did not activate, a batch that cannot publish, a canary (ingest-only, no store
   threaded), an invalid import — all three are null, never a guess.
-- A later-day launch slot whose batch is already filled emits NO settlement at all — the completed
-  run's earlier-day line is the batch's truth, and a day that never ran has no evidence to verify.
-  Batch C's later-day publish retry is the one exception: it binds its readback to the real committed
-  batch-C run id, so `committedWorks: 7`, `activated: true` and the snapshot-scope totals re-verify
-  against real evidence rather than a fabricated day.
+- A launch slot emits a settlement ONLY when it executed: the atomic claim won and the batch ran
+  (the scan is the pass's own, bound to the day+slot run id), or batch C fired a publish retry over
+  an already-whole fill (bound to the real committed batch-C run id). Every non-executing pass — a
+  lost claim, a batch gated on an incomplete prior batch, a filled batch on a later day — emits NO
+  settlement at all: a day that never ran has no evidence to verify, and a scan bound to a run the
+  pass never executed would falsify the real attempt's line.
 - An `import` that validates or activates nothing settles with `imported: false`, zero counts, null
   snapshot scope and one failure; its `runId` keys to the UTC day (`import-YYYY-MM-DD`), which is
   what the collector's `(env, kind, utcDay, runId)` deduplication keys on.
 
 ### `edge_gateway_request` — the completion record's `rate_limit_triggered`
 
-The edge completion record now carries `rate_limit_triggered: boolean`: true ONLY when the edge's own
-burst limiter wrote the answer — the typed `rate_limited` 429 only `rateLimitedResponse` constructs —
-and false for every other completion, including upstream quota 429s the gateway merely forwarded,
-so the collector's `unclassified_429` count carries no false positives. The verdict is an unforgeable
-construction-site marker: `rateLimitedResponse` alone enters the response into an internal
-`WeakSet`, gateway wrappers that re-envelope a response (`withAnonymousCookie`, the HEAD body strip,
-the turn re-stamp) propagate the mark to their copy, and the record reads membership synchronously —
-zero clone, zero allocation, and the body the client receives is never touched at all. An upstream
-429 echoing the exact same envelope is still not the edge's enforcement, because no body shape can
-mint the mark.
+The edge completion record carries `request_id` alongside its other fields — the correlation key is
+one of the identifiers the contract itself declares, so it is inside the redaction guarantee's
+allowlist exactly like a settlement's run id — and `rate_limit_triggered: boolean`: true ONLY when
+the edge's own burst limiter wrote the answer — the typed `rate_limited` 429 only `rateLimitedResponse`
+constructs — and false for every other completion, including upstream quota 429s the gateway merely
+forwarded, so the collector's `unclassified_429` count carries no false positives. The verdict is an
+unforgeable construction-site marker: `rateLimitedResponse` alone enters the response into an internal
+`WeakSet` of minted rate-limited responses (a construction-site witness, never a body property),
+gateway wrappers that re-envelope a response (`withAnonymousCookie`, the HEAD body strip, the turn
+re-stamp) propagate the mark to their copy, and the record reads membership synchronously — zero
+clone, zero allocation, and the body the client receives is never touched at all. The marker proves
+the edge's own enforcement and nothing else: an upstream 429 echoing the exact same envelope is
+still not the edge's enforcement, because no body shape can mint the mark, and a response that
+never passed through `rateLimitedResponse` — however shaped — reads false.
 
 ### Staging/production verification checklist
 
@@ -311,8 +323,7 @@ mint the mark.
    `snapshot*` fields equal to the production line's snapshot scope.
 4. Redaction spot-check: none of the four structured telemetry events in any environment contains a
    point id, work id, title, path, URL, token or user identifier — the worker tests pin this for the
-   media and settlement events (the operational refusal warnings are outside this guarantee, see the
-   redaction note above)
-   events, and a manual Logfire query for the same strings must return zero rows.
+   media and settlement events, and a manual Logfire query for the same strings must return zero rows
+   (the operational refusal warnings are outside this guarantee, see the redaction note above).
 5. A blocked burst on the edge yields `rate_limit_triggered: true`; an upstream quota verdict the
    gateway forwards (429 with a `quota_*` envelope) yields `rate_limit_triggered: false`.

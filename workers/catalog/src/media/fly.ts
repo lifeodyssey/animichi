@@ -60,6 +60,16 @@ export async function pull(
   try {
     const response = await receive(fetchImpl(target.url, { headers, redirect: "manual", signal }), signal);
     outcome = await classify(response, target, signal);
+    // A completed classification is only the truth of a COMPLETED attempt.
+    // An abort or timeout that landed mid-flight — before the headers, or
+    // mid-body where the readers swallow their own interruption and hand
+    // back a partial answer — must never surface as the answer it was
+    // shaping up to be: a 503 ceiling body aborted halfway is not an
+    // unexpected refusal, and a 429 cancelled during its stream teardown is
+    // not upstream traffic. Throwing the signal HERE — after classification,
+    // before the single report — routes every mid-flight interruption into
+    // the catch's one network outcome, uniformly with every other interrupt.
+    signal.throwIfAborted();
   } catch (error) {
     // Whatever interrupted the attempt — a transport failure, a refused
     // stream, OR the pull's own deadline — produced no usable answer, which

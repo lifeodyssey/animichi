@@ -9,52 +9,11 @@ import { afterEach, expect, it, vi } from "vitest";
 import { serveImage } from "../src/media/img";
 import { pull, type ImageFetchLike, type OriginOutcome } from "../src/media/fly";
 import { abortTimeoutsOnFakeClock } from "./fakes/abort-timeout";
-import { mediaTelemetry } from "../src/media/telemetry";
-import { makeImageBucketStub, makeMediaQuery, stubOrigin } from "./media-doubles";
-import { photos, relay, signingKey } from "./media-fixtures";
+import { stubOrigin } from "./media-doubles";
+import { photos, relay } from "./media-fixtures";
+import { harness, origins, refusal, REFUSED } from "./media-origin-fixture";
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
-
-interface Harness {
-  deps: Parameters<typeof serveImage>[0];
-  lines: string[];
-  images: () => string[];
-}
-
-function harness(fetchImpl: ImageFetchLike): Harness {
-  const lines: string[] = [];
-  const telemetry = mediaTelemetry("production", (line) => { lines.push(line); }, { seen: false });
-  const media = { ...makeMediaQuery(null, "/ok.jpg"), ...makeImageBucketStub() };
-  return {
-    lines,
-    images: media.images,
-    deps: { query: media.query, bucket: media.bucket, fetchImpl, signingKey, telemetry },
-  };
-}
-
-interface MediaOrigin {
-  event: string;
-  env: string;
-  plan: string;
-  relayed: boolean;
-  status: number;
-  refused: boolean;
-  expected: boolean;
-}
-
-function origins(lines: readonly string[]): MediaOrigin[] {
-  return lines.map((line) => JSON.parse(line) as { event: string }).filter((r) => r.event === "media_origin") as MediaOrigin[];
-}
-
-const REFUSED = { "x-egress-response": "refused-here" };
-
-function refusal(status: number, reason: string, detail?: string): ImageFetchLike {
-  return () => {
-    const headers = new Headers({ ...REFUSED, "x-egress-refusal": reason });
-    const body = detail === undefined ? "{}" : JSON.stringify({ refusedBy: "anitabi-egress", reason, detail });
-    return Promise.resolve(new Response(body, { status, headers }));
-  };
-}
 
 it("a relayed photo pull reports relayed without refusal", async () => {
   const h = harness(stubOrigin(200, "image/png"));

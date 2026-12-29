@@ -35,10 +35,6 @@ export interface AttemptTally {
   ingested: number;
   /** The works this attempt started: everything except an `exhausted` unstarted stop. */
   attempted: number;
-  /** The started works that ended empty upstream. */
-  empty: number;
-  /** The started works that failed at fetch or pipeline. */
-  failed: number;
 }
 
 /**
@@ -100,7 +96,7 @@ async function executeDue(
   snapshot: AttemptSnapshot,
   budget: Budget,
 ): Promise<AttemptTally> {
-  const tally: AttemptTally = { ingested: 0, attempted: 0, empty: 0, failed: 0 };
+  const tally: AttemptTally = { ingested: 0, attempted: 0 };
   for (const work of due) {
     if (budget.firstExhausted() !== null) break;
     const outcome = await ports.ingestWork(work.bangumiId, work.tier, budget);
@@ -113,8 +109,6 @@ async function executeDue(
       break;
     }
     tally.attempted += 1;
-    if (outcome.outcome === "empty") tally.empty += 1;
-    if (outcome.outcome === "fetchFailed" || outcome.outcome === "pipelineFailed") tally.failed += 1;
     if (applyOutcome(snapshot, budget, work.bangumiId, outcome)) tally.ingested += 1;
   }
   if (budget.firstExhausted() !== null) snapshot.firstExhausted = budget.firstExhausted();

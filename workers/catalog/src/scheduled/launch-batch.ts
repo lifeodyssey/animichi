@@ -158,7 +158,37 @@ function stopAfterFirstFailure(ports: RunPorts): RunPorts {
 function tallyOf(snapshot: { published: Record<string, number>; failures: readonly unknown[]; budgetUsed: { workUsed: number } }): LaunchSlotResult {
   const ingested = Object.keys(snapshot.published).length;
   const attempted = snapshot.budgetUsed.workUsed;
-  return { attempted, ingested, skipped: 0, failed: Math.max(attempted - ingested, 0) };
+  return { attempted, ingested, skipped: 0, failed: Math.max(attempted - ingested, 0), claimed: true };
+}
+
+/**
+ * Whether THIS pass leaves a settlement scan at all — and what it may count.
+ * A scan exists only for a pass that EXECUTED: the atomic claim won and the
+ * batch ran (its run is the day+slot claim it made), or the one explicit
+ * exception — Batch C firing a publish retry over an already-whole fill,
+ * which binds its readback to the real committed Batch-C run. A lost claim
+ * reports nothing: the winner's settlement is the truth of that run, and a
+ * loser's zero row would only falsify it. A slot gated on an incomplete
+ * prior batch reports nothing either: nothing ran, so there is nothing to
+ * settle. The works the readback counts are always the publish-VERIFIED
+ * subset, never the raw batch list.
+ */
+export function settlementScan(
+  batch: LaunchBatch,
+  date: string,
+  missingCount: number,
+  publication: { runId: string; startedAt: string } | null,
+  publishVerified: readonly string[],
+  claimed: boolean,
+): NonNullable<LaunchSlotResult["scan"]> | undefined {
+  const batchLetter = batch.slot.toUpperCase() as "A" | "B" | "C";
+  if (claimed) {
+    return { batch: batchLetter, runId: launchRunId(date, batch.slot), missing: missingCount, works: publishVerified };
+  }
+  if (missingCount === 0 && batch.slot === "c" && publication !== null) {
+    return { batch: batchLetter, runId: publication.runId, missing: 0, works: publishVerified };
+  }
+  return undefined;
 }
 
 /**

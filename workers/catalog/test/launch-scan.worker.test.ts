@@ -27,7 +27,7 @@ function scanDeps(overrides: Partial<LaunchSlotDependencies>): LaunchSlotDepende
   return {
     verifyWorks: () => Promise.resolve(new Set<string>()),
     readFinalRun: () => Promise.resolve({ runId: "launch-2026-12-28-c", startedAt: "2026-12-28T12:17:00Z" }),
-    runBatch: () => Promise.resolve({ attempted: 0, ingested: 0, skipped: 0, failed: 0 }),
+    runBatch: () => Promise.resolve({ attempted: 0, ingested: 0, skipped: 0, failed: 0, claimed: true }),
     publish: () => Promise.resolve(PUBLISHED),
     gc: () => Promise.resolve(undefined),
     nowMs: () => NEXT_DAY_SLOT_A_MS,
