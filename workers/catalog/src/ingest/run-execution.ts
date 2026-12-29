@@ -29,10 +29,12 @@ export interface AttemptSnapshot extends RunSnapshot {
   failures: RunFailure[];
 }
 
-/** This attempt's own completion evidence: what of its selection published. */
+/** This attempt's own completion evidence: what of its selection published, and how many it started. */
 export interface AttemptTally {
   /** Of the selected works, the ones it published. */
   ingested: number;
+  /** The works this attempt started: everything except an `exhausted` unstarted stop. */
+  attempted: number;
 }
 
 /**
@@ -55,6 +57,7 @@ export async function runAttempt(
   const snapshot = freshSnapshot(merged, startedAtMs, published);
   const pending = pendingWithinCap(due, published, plan.policy.budget.workLimit);
   const tally = await executeDue(ports, pending, snapshot, budget);
+  snapshot.scan = { due: due.length, attempted: tally.attempted };
   snapshot.status = finalStatus(pending.length, tally);
   return snapshot;
 }
@@ -93,7 +96,7 @@ async function executeDue(
   snapshot: AttemptSnapshot,
   budget: Budget,
 ): Promise<AttemptTally> {
-  const tally: AttemptTally = { ingested: 0 };
+  const tally: AttemptTally = { ingested: 0, attempted: 0 };
   for (const work of due) {
     if (budget.firstExhausted() !== null) break;
     const outcome = await ports.ingestWork(work.bangumiId, work.tier, budget);
@@ -105,6 +108,7 @@ async function executeDue(
       snapshot.firstExhausted = budget.blockedBy(INGEST_WORK_COST);
       break;
     }
+    tally.attempted += 1;
     if (applyOutcome(snapshot, budget, work.bangumiId, outcome)) tally.ingested += 1;
   }
   if (budget.firstExhausted() !== null) snapshot.firstExhausted = budget.firstExhausted();

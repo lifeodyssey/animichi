@@ -25,6 +25,7 @@ import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import type { TierName, TieredWork } from "../ingest/tiers";
 import type { UpstreamAccess } from "../ingest/sources";
 import { bangumiSeasonResolver, SNAPSHOT_KEEP } from "../scheduled/cron-jobs";
+import { emitRunSettlement, type SettlementTelemetry } from "../settlement/emit";
 
 /** A clock seam so the rotating canary selection is deterministic in tests. */
 export type Clock = () => number;
@@ -73,7 +74,10 @@ export async function fullIngest(
   store: ObjectStore | null,
   seasonalResolver: SeasonalResolver = bangumiSeasonResolver(),
   upstream: UpstreamAccess,
+  telemetry?: SettlementTelemetry,
+  nowMs: () => number = Date.now,
 ): Promise<DailyRunOutcome> {
+  const started = nowMs();
   const outcome = controlledDailyRun(query, epochMs, seasonalResolver, countedUpstream(query, epochMs, upstream));
   const ports: DailyPublishPorts = {
     runDailyIngest: () => outcome,
@@ -81,7 +85,10 @@ export async function fullIngest(
       publishSnapshot({ query, store: s }, { sourceRunId, createdAt }),
     gcSnapshots: (s) => gcSnapshots(s, SNAPSHOT_KEEP),
   };
-  await publishAfterRun(store, ports);
+  const settled = await publishAfterRun(store, ports);
+  if (telemetry !== undefined) {
+    await emitRunSettlement(query, telemetry, store, "daily", settled, elapsedSince(started, nowMs));
+  }
   return outcome;
 }
 
@@ -110,14 +117,30 @@ export async function runCanaryCommand(
   query: CatalogPrisma,
   epochMs: number,
   upstream: UpstreamAccess,
+  telemetry?: SettlementTelemetry,
+  nowMs: () => number = Date.now,
 ): Promise<DailyRunOutcome> {
+  const started = nowMs();
   const tiered = canarySelection(epochMs);
   const inputs: DailyRunInputs = {
     discovery: [],
     knownIds: new Set(tiered.map((work) => work.bangumiId)),
     tiered,
   };
-  return catalogDailyRun(query, epochMs, inputs, canaryPolicy(), countedUpstream(query, epochMs, upstream), canaryRunKey(epochMs));
+  const outcome = await catalogDailyRun(query, epochMs, inputs, canaryPolicy(), countedUpstream(query, epochMs, upstream), canaryRunKey(epochMs));
+  // The canary is ingest-only by design: no store is threaded, so its
+  // activation is never verified and the event can never claim one. Its
+  // `canary` kind is what keeps it from ever satisfying a daily/first_fill/
+  // import settlement in the collector.
+  if (telemetry !== undefined) {
+    await emitRunSettlement(query, telemetry, null, "canary", outcome, elapsedSince(started, nowMs));
+  }
+  return outcome;
+}
+
+/** The command's elapsed time in whole non-negative milliseconds on its clock seam. */
+function elapsedSince(startedMs: number, nowMs: () => number): number {
+  return Math.max(0, Math.floor(nowMs() - startedMs));
 }
 
 /**

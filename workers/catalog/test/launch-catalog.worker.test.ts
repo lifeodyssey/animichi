@@ -41,7 +41,7 @@ function launchDeps(overrides: Partial<LaunchSlotDependencies> = {}): LaunchSlot
   return {
     verifyWorks: () => Promise.resolve(new Set<string>()),
     readFinalRun: () => Promise.resolve({ runId: "launch-2026-12-28-c", startedAt: "2026-12-28T12:17:00Z" }),
-    runBatch: vi.fn<LaunchSlotDependencies["runBatch"]>().mockResolvedValue({ attempted: 7, ingested: 7, skipped: 0, failed: 0 }),
+    runBatch: vi.fn<LaunchSlotDependencies["runBatch"]>().mockResolvedValue({ attempted: 7, ingested: 7, skipped: 0, failed: 0, claimed: true }),
     publish: () => Promise.resolve(PUBLISHED),
     gc: vi.fn<LaunchSlotDependencies["gc"]>().mockResolvedValue(undefined),
     nowMs: () => SLOT_A_MS,
@@ -96,20 +96,14 @@ describe("launch slot pass", () => {
 
   it("blocks batch B while any batch A work is unverified", async () => {
     const verified = new Set([...LAUNCH_BATCH_A.slice(0, 6)]);
-    const deps = launchDeps({
-      nowMs: () => SLOT_B_MS,
-      verifyWorks: () => Promise.resolve(verified),
-    });
+    const deps = launchDeps({ nowMs: () => SLOT_B_MS, verifyWorks: () => Promise.resolve(verified) });
     await runLaunchSlotPass(query, null, {}, deps);
     expect(deps.runBatch).not.toHaveBeenCalled();
   });
 
   it("runs batch B once every batch A work verifies", async () => {
     const verified = new Set([...LAUNCH_BATCH_A]);
-    const deps = launchDeps({
-      nowMs: () => SLOT_B_MS,
-      verifyWorks: () => Promise.resolve(verified),
-    });
+    const deps = launchDeps({ nowMs: () => SLOT_B_MS, verifyWorks: () => Promise.resolve(verified) });
     await runLaunchSlotPass(query, null, {}, deps);
     expect(deps.runBatch).toHaveBeenCalledTimes(1);
     const [, runId, missing] = vi.mocked(deps.runBatch).mock.calls[0] ?? [];
@@ -119,16 +113,28 @@ describe("launch slot pass", () => {
 });
 
 describe("launch slot resume keys", () => {
-  it("leaves the exactly-once decision inside runBatch — the pass never reads the slot row", async () => {
+  it("a lost claim produces no scan at all — the winner's settlement is the run's only truth", async () => {
     // A slot that already fired is declined by the atomic claim inside
     // runBatch; the pass hands the batch over without any read of its own,
-    // so the two-deliveries-race has no check-then-act window.
+    // so the two-deliveries-race has no check-then-act window. The loser
+    // reports zero counts and no scan: a scan bound to a run this pass
+    // never executed would falsify the real attempt's line.
     const declined = { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
     const deps = launchDeps();
     vi.mocked(deps.runBatch).mockResolvedValue(declined);
     const result = await runLaunchSlotPass(query, null, {}, deps);
-    expect(deps.runBatch).toHaveBeenCalledTimes(1);
     expect(result).toEqual(declined);
+    expect(result.scan).toBeUndefined();
+  });
+
+  it("a batch gated on an incomplete prior batch produces no scan", async () => {
+    // Batch B fires while batch A is incomplete: nothing ran, nothing may
+    // settle — a scan here would read back a run row that does not exist.
+    const verified = new Set([...LAUNCH_BATCH_A.slice(0, 3)]);
+    const deps = launchDeps({ nowMs: () => SLOT_B_MS, verifyWorks: () => Promise.resolve(verified) });
+    const result = await runLaunchSlotPass(query, null, {}, deps);
+    expect(deps.runBatch).not.toHaveBeenCalled();
+    expect(result.scan).toBeUndefined();
   });
 
   it("mints a new run id for the next UTC day's matching slot", async () => {
@@ -152,10 +158,7 @@ describe("launch slot resume keys", () => {
 describe("launch slot publication", () => {
   it("publishes without any batch run once all 21 works verify", async () => {
     const publish = publishMock(PUBLISHED);
-    const deps = launchDeps({
-      verifyWorks: () => Promise.resolve(allVerified()),
-      publish,
-    });
+    const deps = launchDeps({ verifyWorks: () => Promise.resolve(allVerified()), publish });
     await runLaunchSlotPass(query, {} as never, {}, deps);
     expect(deps.runBatch).not.toHaveBeenCalled();
     expect(publish).toHaveBeenCalledTimes(1);

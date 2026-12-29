@@ -4,15 +4,17 @@
  * the single-attempt upstream composition over the daily run machinery, and
  * the batch deadline signal.
  */
+import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { catalogPorts } from "../ingest/catalog-daily-run";
 import { runDailyIngestWith, type RunClaim, type RunPolicy, type RunPorts } from "../ingest/daily-run";
 import type { UpstreamAccess } from "../ingest/sources";
 import type { TieredWork } from "../ingest/tiers";
-import { dailyPolicy } from "../operational-config";
-import { LAUNCH_BATCH_DEADLINE_MS } from "../ingest/launch-works";
+import { dailyPolicy, utcDateOf } from "../operational-config";
+import { LAUNCH_BATCH_DEADLINE_MS, launchRunId } from "../ingest/launch-works";
 import { claimRunRowExclusive, readRunRow } from "../ingest/run-store";
-import type { LaunchSlotResult } from "./launch-catalog";
+import type { LaunchBatch } from "../ingest/launch-works";
+import type { LaunchSlotDependencies, LaunchSlotResult } from "./launch-catalog";
 
 /**
  * The launch batch run's policy, derived from the daily run's production
@@ -32,6 +34,31 @@ const LAUNCH_UPSTREAM_RETRY = { attempts: 1 };
 /** A declined or empty batch reports zeroes — the dispatcher's no-op accounting shape. */
 function noWork(): LaunchSlotResult {
   return { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
+}
+
+/**
+ * Run today's batch for its missing works — once. The exactly-once claim is
+ * the atomic first insert inside `runBatch`: no pre-read participates, so two
+ * deliveries that both read nothing cannot both proceed — the second insert
+ * hits the existing row and the delivery reports a slot already fired with
+ * ZERO upstream calls, whatever status the row carries.
+ */
+export async function fillBatch(
+  query: CatalogPrisma,
+  batch: LaunchBatch,
+  verified: ReadonlySet<string>,
+  upstream: UpstreamAccess,
+  deps: LaunchSlotDependencies,
+  epochMs: number,
+): Promise<LaunchSlotResult> {
+  const missing = batch.bangumiIds.filter((id) => !verified.has(id));
+  if (missing.length === 0) return { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
+  const runId = launchRunId(utcDateOf(epochMs), batch.slot);
+  const result = await deps.runBatch(query, runId, missing, upstream);
+  console.log(
+    `[launch] batch ${batch.slot} run ${runId}: attempted=${String(result.attempted)} ingested=${String(result.ingested)} failed=${String(result.failed)}`,
+  );
+  return result;
 }
 
 /**
@@ -131,7 +158,37 @@ function stopAfterFirstFailure(ports: RunPorts): RunPorts {
 function tallyOf(snapshot: { published: Record<string, number>; failures: readonly unknown[]; budgetUsed: { workUsed: number } }): LaunchSlotResult {
   const ingested = Object.keys(snapshot.published).length;
   const attempted = snapshot.budgetUsed.workUsed;
-  return { attempted, ingested, skipped: 0, failed: Math.max(attempted - ingested, 0) };
+  return { attempted, ingested, skipped: 0, failed: Math.max(attempted - ingested, 0), claimed: true };
+}
+
+/**
+ * Whether THIS pass leaves a settlement scan at all — and what it may count.
+ * A scan exists only for a pass that EXECUTED: the atomic claim won and the
+ * batch ran (its run is the day+slot claim it made), or the one explicit
+ * exception — Batch C firing a publish retry over an already-whole fill,
+ * which binds its readback to the real committed Batch-C run. A lost claim
+ * reports nothing: the winner's settlement is the truth of that run, and a
+ * loser's zero row would only falsify it. A slot gated on an incomplete
+ * prior batch reports nothing either: nothing ran, so there is nothing to
+ * settle. The works the readback counts are always the publish-VERIFIED
+ * subset, never the raw batch list.
+ */
+export function settlementScan(
+  batch: LaunchBatch,
+  date: string,
+  missingCount: number,
+  publication: { runId: string; startedAt: string } | null,
+  publishVerified: readonly string[],
+  claimed: boolean,
+): NonNullable<LaunchSlotResult["scan"]> | undefined {
+  const batchLetter = batch.slot.toUpperCase() as "A" | "B" | "C";
+  if (claimed) {
+    return { batch: batchLetter, runId: launchRunId(date, batch.slot), missing: missingCount, works: publishVerified };
+  }
+  if (missingCount === 0 && batch.slot === "c" && publication !== null) {
+    return { batch: batchLetter, runId: publication.runId, missing: 0, works: publishVerified };
+  }
+  return undefined;
 }
 
 /**
@@ -146,6 +203,37 @@ export function launchBatchSignal(passSignal: AbortSignal | undefined): AbortSig
   return AbortSignal.any([passSignal, batchDeadline]);
 }
 
+
+/**
+ * The final batch's most recent durable run: batch C rows carry the `-c`
+ * suffix, and the latest by start time is the publication's stable key.
+ * `started_at` reads back through the column's own `pg/timestamptz-string@1`
+ * codec — strict ISO-8601 — which is the exact createdAt a replayed publish
+ * must reproduce. Casting to `::text` instead returned Postgres' display
+ * form (`"2026-12-28 08:17:00+00"`), a string downstream snapshot readers
+ * cannot parse back into the publish's timestamp shape.
+ */
+export async function readLatestLaunchRun(
+  query: CatalogPrisma,
+): Promise<{ runId: string; startedAt: string } | null> {
+  const rows = await query.executor.query(latestLaunchRunPlan(query));
+  const first = rows[0];
+  if (first === undefined) return null;
+  return { runId: first.run_id, startedAt: first.started_at ?? "" };
+}
+
+/** The newest batch-C launch run row, by the database's own start stamp. */
+function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
+  return query.builder.public.catalog_runs
+    .select((fields) => ({
+      run_id: fields.run_id,
+      started_at: fields.started_at,
+    }))
+    .where((fields, fns) => fns.raw`${fields.run_id} like 'launch-%-c'`.returns("pg/bool@1"))
+    .orderBy("started_at", { direction: "desc" })
+    .limit(1)
+    .build();
+}
 
 /** The durable run-row read the launch tests and passes share. */
 export async function readLaunchSlotStatus(query: CatalogPrisma, runId: string): Promise<string | null> {

@@ -26,6 +26,22 @@ export interface DailyRunOutcome {
   status: RunStatus;
   runId: string;
   createdAt: string;
+  /**
+   * The candidate scan of THIS invocation's fresh attempt — present only when
+   * a real scan executed here; absent for a reused complete row, a lost claim
+   * and a skipped resume, which is exactly how the settlement telemetry tells
+   * a genuine `due === 0` empty scan from a pass that never scanned.
+   */
+  scan?: { due: number; attempted: number };
+  /**
+   * Present and true only when THIS pass reused an already-complete run row
+   * (no scan) and still ACTIVATED a snapshot fresh — the publish replay did
+   * not fire, the candidate was exported, validated and committed in this
+   * invocation. That is the one no-scan pass with real new evidence, which
+   * the settlement telemetry must not suppress; an ordinary replay and a
+   * publish that never activated carry nothing.
+   */
+  readonly publishedFresh?: boolean;
 }
 
 /** The injectable daily publish collaborators: the daily discover pass's dependencies, each closed over its seam. */
@@ -39,15 +55,17 @@ export interface DailyPublishPorts {
 export async function publishAfterRun(
   store: ObjectStore | null,
   ports: DailyPublishPorts,
-): Promise<void> {
+): Promise<DailyRunOutcome> {
   const outcome = await ports.runDailyIngest();
-  if (store === null || outcome.status !== "complete") return;
+  if (store === null || outcome.status !== "complete") return outcome;
   const result = await ports.publishRun(store, outcome.runId, outcome.createdAt);
   if (result.status !== "published") {
     logNotActivated(outcome.runId, result);
-    return;
+    return outcome;
   }
   await ports.gcSnapshots(store);
+  if (outcome.scan === undefined && !result.replayed) return { ...outcome, publishedFresh: true };
+  return outcome;
 }
 
 /** A publish that did not activate says why: its run, its status and its reason, nothing more. */

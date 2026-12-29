@@ -58,16 +58,15 @@
  * publication, which costs the egress nothing.
  */
 import type { CatalogPrisma } from "../db/prisma";
+import { fillBatch, readLatestLaunchRun } from "./launch-batch";
 import type { UpstreamAccess } from "../ingest/sources";
 import { utcDateOf, type RuntimeEnvironment } from "../operational-config";
 import {
   LAUNCH_WORK_IDS,
-  launchRunId,
   priorBatchesOf,
   resolveLaunchSlot,
   type LaunchBatch,
 } from "../ingest/launch-works";
-import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { ObjectStore } from "../publish/object-store";
 import { publishSnapshot, type PublishResult } from "../publish/snapshot";
 import { launchValidation } from "../publish/launch-validation";
@@ -76,7 +75,7 @@ import { gcSnapshots } from "../publish/snapshot-gc";
 import { SNAPSHOT_KEEP } from "./cron-jobs";
 
 export { launchValidation } from "../publish/launch-validation";
-import { runLaunchBatch } from "./launch-batch";
+import { runLaunchBatch, settlementScan } from "./launch-batch";
 export { launchBatchSignal, readLaunchSlotStatus, runLaunchBatch } from "./launch-batch";
 
 /** The release modes the catalog's production ingest surface can be in. */
@@ -101,6 +100,39 @@ export interface LaunchSlotResult {
   readonly ingested: number;
   readonly skipped: number;
   readonly failed: number;
+  /**
+   * The batch scan of THIS pass — the batch it bound to, its run id, the
+   * works verified missing at scan time and the batch's fixed work ids.
+   * Present only when a slot actually resolved in this pass (the candidate
+   * scan the settlement telemetry reports); absent for a non-slot firing.
+   */
+  readonly scan?: {
+    readonly batch: "A" | "B" | "C";
+    /**
+     * The run the settlement readback binds to. Normally the run this pass
+     * claims (`launch-<date>-<slot>`); on a Batch-C publish retry of a day
+     * whose works already committed, the REAL committed Batch-C run id, so
+     * the settlement verifies that run's evidence rather than a day that
+     * never ran.
+     */
+    readonly runId: string;
+    readonly missing: number;
+    /**
+     * The batch's works that PASSED the merged publish verification at scan
+     * time — the only works the settlement readback may count. A work whose
+     * points merged away behind another work's, or whose commit never
+     * landed, is not in this list even though its rows exist, so a partial
+     * batch can never read back as a complete one.
+     */
+    readonly works: readonly string[];
+  };
+  /**
+   * Present and true only when this pass's batch ACTUALLY claimed and ran —
+   * the atomic first insert won and the run executed. A lost claim, a gated
+   * prior batch and a nothing-missing fill leave it absent, which is exactly
+   * the line between a settlement scan and no settlement at all.
+   */
+  readonly claimed?: boolean;
 }
 
 /**
@@ -177,8 +209,12 @@ export async function runLaunchSlotPass(
     result = await fillBatch(query, batch, verified, upstream, deps, epochMs);
   }
   const after = await deps.verifyWorks(query, LAUNCH_WORK_IDS);
-  if (after.size === LAUNCH_WORK_IDS.length) await publishWhenWhole(query, store, deps);
-  return result;
+  const publication = after.size === LAUNCH_WORK_IDS.length ? await publishWhenWhole(query, store, deps) : null;
+  const missingCount = batch.bangumiIds.filter((id) => !verified.has(id)).length;
+  const publishVerified = batch.bangumiIds.filter((id) => after.has(id));
+  const scan = settlementScan(batch, utcDateOf(epochMs), missingCount, publication, publishVerified, result.claimed === true);
+  if (scan === undefined) return result;
+  return { ...result, scan };
 }
 
 /**
@@ -203,83 +239,33 @@ function priorsComplete(batch: LaunchBatch, verified: ReadonlySet<string>): bool
 }
 
 /**
- * Run today's batch for its missing works — once. The exactly-once claim is
- * the atomic first insert inside `runBatch`: no pre-read participates, so two
- * deliveries that both read nothing cannot both proceed — the second insert
- * hits the existing row and the delivery reports a slot already fired with
- * ZERO upstream calls, whatever status the row carries.
+ * Publish when the fill is whole: keyed to the final batch's durable run so a
+ * retry replays. Returns the committed Batch-C run the publication keyed on,
+ * or null when publication could not bind (no store, no run row) — the scan
+ * logic reads exactly that distinction.
  */
-async function fillBatch(
-  query: CatalogPrisma,
-  batch: LaunchBatch,
-  verified: ReadonlySet<string>,
-  upstream: UpstreamAccess,
-  deps: LaunchSlotDependencies,
-  epochMs: number,
-): Promise<LaunchSlotResult> {
-  const missing = batch.bangumiIds.filter((id) => !verified.has(id));
-  if (missing.length === 0) return noWork();
-  const runId = launchRunId(utcDateOf(epochMs), batch.slot);
-  const result = await deps.runBatch(query, runId, missing, upstream);
-  console.log(
-    `[launch] batch ${batch.slot} run ${runId}: attempted=${String(result.attempted)} ingested=${String(result.ingested)} failed=${String(result.failed)}`,
-  );
-  return result;
-}
-
-/** Publish when the fill is whole: keyed to the final batch's durable run so a retry replays. */
 async function publishWhenWhole(
   query: CatalogPrisma,
   store: ObjectStore | null,
   deps: LaunchSlotDependencies,
-): Promise<void> {
+): Promise<{ runId: string; startedAt: string } | null> {
   if (store === null) {
     console.error("[launch] all 21 works verified but no snapshot store is configured; publication waits");
-    return;
+    return null;
   }
   const finalRun = await deps.readFinalRun(query);
   if (finalRun === null) {
     console.error("[launch] all 21 works verified but no batch C run row exists; publication key is unknown");
-    return;
+    return null;
   }
   const result = await deps.publish(query, store, finalRun.runId, finalRun.startedAt);
   if (result.status !== "published") {
     console.error(`[launch] publication not activated (${result.status}): ${result.reason}`);
-    return;
+    return finalRun;
   }
   console.log(`[launch] snapshot ${result.snapshot.snapshotId} active (replayed=${String(result.replayed)})`);
   await deps.gc(store);
-}
-
-/**
- * The final batch's most recent durable run: batch C rows carry the `-c`
- * suffix, and the latest by start time is the publication's stable key.
- * `started_at` reads back through the column's own `pg/timestamptz-string@1`
- * codec — strict ISO-8601 — which is the exact createdAt a replayed publish
- * must reproduce. Casting to `::text` instead returned Postgres' display
- * form (`"2026-12-28 08:17:00+00"`), a string downstream snapshot readers
- * cannot parse back into the publish's timestamp shape.
- */
-export async function readLatestLaunchRun(
-  query: CatalogPrisma,
-): Promise<{ runId: string; startedAt: string } | null> {
-  const rows = await query.executor.query(latestLaunchRunPlan(query));
-  const first = rows[0];
-  if (first === undefined) return null;
-  return { runId: first.run_id, startedAt: first.started_at ?? "" };
-}
-
-/** The newest batch-C launch run row, by the database's own start stamp. */
-function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
-  return query.builder.public.catalog_runs
-    .select((fields) => ({
-      run_id: fields.run_id,
-      started_at: fields.started_at,
-    }))
-    .where((fields, fns) => fns.raw`${fields.run_id} like 'launch-%-c'`.returns("pg/bool@1"))
-    .orderBy("started_at", { direction: "desc" })
-    .limit(1)
-    .build();
+  return finalRun;
 }
 
 /** The launch publication: the publish pipeline under the launch validator. */
@@ -291,6 +277,9 @@ export async function publishLaunchSnapshot(
 ): Promise<PublishResult> {
   return publishSnapshot({ query, store }, { sourceRunId, createdAt }, launchValidation);
 }
+
+/** The durable final-run read, re-exported: it lives with the batch executor, the pass-level surface keeps it. */
+export { readLatestLaunchRun } from "./launch-batch";
 
 /** The launch slot arithmetic re-exported for the dispatcher's non-slot short-circuit. */
 export { launchSlotAt } from "../ingest/launch-works";

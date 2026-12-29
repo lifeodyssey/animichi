@@ -6,9 +6,10 @@ import { DEFAULT_ATTEMPT_TIMEOUT_MS } from "../ingest/retry";
 import { originPullUrl } from "./image-origin";
 import { pull, type ImageFetchLike } from "./fly";
 import {
-  acquire, deadline, owns, paused, pauseThumbnails, putPhoto, readPhoto, waitForPhoto,
+  acquire, deadline, owns, pauseReason, pauseThumbnails, putPhoto, readPhoto, waitForPhoto,
   type Lease, type Target,
 } from "./r2";
+import { emitMediaRead, openReadObservation, originObserver, type MediaTelemetry, type ReadObservation } from "./telemetry";
 
 export type { ImageFetchLike };
 
@@ -18,6 +19,8 @@ export interface ImgDeps {
   fetchImpl: ImageFetchLike;
   signingKey?: string;
   signal?: AbortSignal;
+  /** Structured media observability context; absent where telemetry is off. */
+  telemetry?: MediaTelemetry;
 }
 
 interface Source extends Target {
@@ -27,16 +30,28 @@ interface Source extends Target {
 }
 
 export async function serveImage(deps: ImgDeps, pointId: string, plan: AnitabiImagePlan): Promise<Response> {
+  const track = openReadObservation();
   try {
-    if (!deps.signingKey) return placeholder();
-    const target = await resolveSource(deps.query, pointId, plan);
-    const photo = target && await lookup(deps, target, deps.signingKey);
+    const photo = await serve(deps, pointId, plan, track);
+    track.placeholder = track.armed && photo === null;
     return photo ? imageResponse(photo) : placeholder();
   } catch {
     deps.signal?.throwIfAborted();
+    track.placeholder = track.armed;
     console.warn(JSON.stringify({ event: "media_unavailable", point_id: pointId }));
     return placeholder();
+  } finally {
+    if (deps.telemetry !== undefined) emitMediaRead(track, plan, deps.telemetry);
   }
+}
+
+/** The read itself; null means the placeholder answers. */
+async function serve(deps: ImgDeps, pointId: string, plan: AnitabiImagePlan, track: ReadObservation): Promise<Photo | null> {
+  const target = await resolveSource(deps.query, pointId, plan);
+  if (target === null) return null;
+  track.armed = true;
+  if (!deps.signingKey) return null;
+  return await lookup(deps, target, deps.signingKey, track);
 }
 
 // The database owns the source and operator disable. A snapshot's last pull
@@ -73,23 +88,41 @@ async function stillCurrent(query: CatalogPrisma, target: Source): Promise<boole
   return point?.image === target.stored && point.bangumi_id === target.work;
 }
 
-async function lookup(deps: ImgDeps, target: Source, key: string): Promise<Photo | null> {
-  const { bucket, signal } = deps;
-  const cached = await readPhoto(bucket, target, deadline(signal));
-  if (cached.photo) return cached.photo;
-  if (await paused(bucket, target)) return null;
-  await using lease = await acquire(bucket, target);
-  if (!lease) return await waitForPhoto(bucket, target, signal);
-  return await fill(deps, target, key, lease);
+/** Fold one pause into the read's truth: both pause kinds — the known-gone negative
+ * cache and the thumb pool's exhaustion window — are the system's own expected refusals. */
+function notePause(track: ReadObservation): null {
+  track.refused = true;
+  track.expected = true;
+  return null;
 }
 
-async function fill(deps: ImgDeps, target: Source, key: string, lease: Lease): Promise<Photo | null> {
+async function lookup(deps: ImgDeps, target: Source, key: string, track: ReadObservation): Promise<Photo | null> {
+  const { bucket, signal } = deps;
+  const cached = await readPhoto(bucket, target, deadline(signal));
+  if (cached.photo) {
+    track.hit = true;
+    return cached.photo;
+  }
+  if (cached.etag !== undefined) track.badBody = true;
+  if (await pauseReason(bucket, target) !== null) return notePause(track);
+  await using lease = await acquire(bucket, target);
+  if (!lease) {
+    track.coalesced = true;
+    return await waitForPhoto(bucket, target, signal);
+  }
+  return await fill(deps, target, key, lease, track);
+}
+
+async function fill(deps: ImgDeps, target: Source, key: string, lease: Lease, track: ReadObservation): Promise<Photo | null> {
   const { bucket, query, fetchImpl, signal } = deps;
   const cached = await readPhoto(bucket, target, deadline(signal));
   if (cached.photo) return cached.photo;
-  if (await paused(bucket, target) || !await stillCurrent(query, target)) return null;
+  const pause = await pauseReason(bucket, target);
+  if (pause !== null) return notePause(track);
+  if (!await stillCurrent(query, target)) return null;
   if (!await owns(bucket, lease, DEFAULT_ATTEMPT_TIMEOUT_MS)) return null;
-  const photo = await pull(fetchImpl, key, target, signal);
+  track.pullStarted = true;
+  const photo = await pull(fetchImpl, key, target, signal, originObserver(deps.telemetry, target.plan, track));
   if (photo === "ceiling") { await pauseThumbnails(bucket); return null; }
   if (photo === null || !await stillCurrent(query, target)) return null;
   return commit(deps, target, lease, photo, cached.etag);

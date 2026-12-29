@@ -74,6 +74,15 @@ export interface RunSnapshot {
   published: Record<string, number>;
   /** When the run row was started (ms epoch); null when unknown. Drives stale reclaim. */
   startedAtMs: number | null;
+  /**
+   * The selection scan of the attempt that produced this snapshot: how many
+   * works were due at scan time and how many the attempt actually started.
+   * MEMORY-ONLY: the run store never persists it (a resumed or skipped
+   * snapshot carries none), and the settlement telemetry reads its presence
+   * as the proof a real candidate scan ran in this invocation — which is
+   * exactly what a reused complete row and a lost-claim skip do not have.
+   */
+  scan?: { due: number; attempted: number };
 }
 
 /** Non-source-code knobs for the run (all caller-supplied). */

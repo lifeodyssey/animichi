@@ -51,7 +51,7 @@ export async function catalogDailyRun(
   // A completed run reused from the store keeps its persisted start time so a
   // same-day retry replays that run's publish instead of minting a new snapshot.
   const createdAtMs = run.startedAtMs ?? epochMs;
-  return { status: run.status, runId, createdAt: new Date(createdAtMs).toISOString() };
+  return { status: run.status, runId, createdAt: new Date(createdAtMs).toISOString(), scan: run.scan };
 }
 
 /**

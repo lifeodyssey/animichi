@@ -57,9 +57,13 @@ async function release(bucket: R2Bucket, key: string, etag: string): Promise<voi
   });
 }
 
-export async function paused(bucket: R2Bucket, target: Target): Promise<boolean> {
-  if (await bucket.head(target.negativeKey)) return true;
-  return expiresAt(await bucket.head(CEILING_KEY)) > Date.now();
+/** Why this target's fill is paused: a known-gone upstream answer, or the thumb pool's rolling exhaustion window. */
+export type PauseReason = "gone" | "ceiling";
+
+/** The pause reason for this target, or null when nothing pauses its fill. */
+export async function pauseReason(bucket: R2Bucket, target: Target): Promise<PauseReason | null> {
+  if (await bucket.head(target.negativeKey)) return "gone";
+  return expiresAt(await bucket.head(CEILING_KEY)) > Date.now() ? "ceiling" : null;
 }
 
 // The relay reports exhaustion without a reset time. A rolling hour after

@@ -1,5 +1,5 @@
 import { withRequestId } from "./request-id.ts";
-import { internalError } from "./responses.ts";
+import { internalError, isEdgeRateLimited } from "./responses.ts";
 
 /**
  * The gateway's request records (EDGE-1 #963, EG-06 #1343): one entry record
@@ -13,14 +13,29 @@ export type RequestClass = "landing" | "public-catalog" | "users" | "adopt" | "v
 
 /** Structured, credential-free request record (EDGE-1 #963): identity kind
  * (class), upstream status, duration and the request ID only — never a token,
- * trusted header, user identifier, path or payload. */
-function observe(requestClass: RequestClass, status: number, startedMs: number): void {
+ * trusted header, user identifier, path or payload. `rate_limit_triggered` is
+ * true ONLY when the edge's own burst limiter produced this response — an
+ * upstream's 429 (a quota verdict the gateway merely forwarded) never counts,
+ * so the observability contract can tell the two apart instead of counting
+ * every 429 as the edge's own enforcement. */
+function observe(requestClass: RequestClass, status: number, startedMs: number, response: Response | null): void {
   console.warn(JSON.stringify(withRequestId({
     event: "edge_gateway_request",
     class: requestClass,
     status,
     duration_ms: Date.now() - startedMs,
+    rate_limit_triggered: edgeRateLimited(response),
   })));
+}
+
+/** Whether this response is the edge's own typed rate-limit answer: the
+ * unforgeable construction-site marker only `rateLimitedResponse` mints
+ * (`responses.ts`), propagated across the gateway's own re-enveloping. Never
+ * a body-shape guess — an upstream 429 echoing the same envelope is still not
+ * the edge's enforcement — and synchronous, zero-clone, zero-allocation, so
+ * the completion record never touches the client's body at all. */
+export function edgeRateLimited(response: Response | null): boolean {
+  return response !== null && isEdgeRateLimited(response);
 }
 
 /** Entry-side counterpart to `observe`, logged BEFORE the route serves: without
@@ -42,13 +57,12 @@ function observeEntry(requestClass: RequestClass, request: Request): void {
 async function observed(
   requestClass: RequestClass, startedMs: number, serve: () => Promise<Response>,
 ): Promise<Response> {
-  let status = GATEWAY_FAILURE_STATUS;
+  let response: Response | null = null;
   try {
-    const response = await serve();
-    status = response.status;
+    response = await serve();
     return response;
   } finally {
-    observe(requestClass, status, startedMs);
+    observe(requestClass, response?.status ?? GATEWAY_FAILURE_STATUS, startedMs, response);
   }
 }
 

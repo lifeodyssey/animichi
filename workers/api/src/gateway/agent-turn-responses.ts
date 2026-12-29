@@ -21,6 +21,7 @@ import type { GetSessionHistoryResponse } from "@animichi/contract/session-histo
 import type { ByokRejection } from "../agent/byok/byok-credential.ts";
 import type { ByokProbeVerdict } from "../agent/byok/byok-probe.ts";
 import type { ChatEnvelopeError } from "./chat-envelope.ts";
+import { propagateRateLimitMarker } from "./responses.ts";
 
 /** Verbatim from `routes/admission.py`. */
 const QUOTA_EXHAUSTED_MESSAGE = "今日はここまで・ログインすると続けられるよ。";
@@ -148,7 +149,9 @@ export function turnResponse(handed: Response, sessionId: string): Response {
   if (headers.get("content-type")?.startsWith("text/event-stream") === true) {
     headers.set(UI_MESSAGE_STREAM_HEADER, "v1");
   }
-  return new Response(handed.body, { status: handed.status, headers });
+  const restamped = new Response(handed.body, { status: handed.status, headers });
+  propagateRateLimitMarker(handed, restamped);
+  return restamped;
 }
 
 /**
