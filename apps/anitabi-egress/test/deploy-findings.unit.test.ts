@@ -50,7 +50,7 @@ void describe("findingsBeforeDeploy", () => {
     assert.match(finding ?? "", /fly scale count 1/);
   });
 
-  const hours = [["04:59", 0], ["05:00", 1], ["07:59", 1], ["08:00", 0]] as const;
+  const hours = [["05:49", 0], ["05:50", 1], ["06:29", 1], ["06:30", 0]] as const;
   for (const [time, found] of hours) {
     void it(`finds ${String(found)} at ${time} UTC, around the daily catalog run`, () => {
       const now = new Date(`2026-12-08T${time}:00Z`);
@@ -61,6 +61,37 @@ void describe("findingsBeforeDeploy", () => {
   void it("reports every finding at once", () => {
     const app = makeFlyApp({ addresses: [], machines: [MACHINE, MACHINE] });
     assert.equal(findingsBeforeDeploy(app, EXPECTED, new Date("2026-12-08T06:00:00Z")).length, 4);
+  });
+});
+
+void describe("findingsBeforeDeploy with the daily window override", () => {
+  const BUSY = new Date("2026-12-08T06:00:00Z");
+  const allowBusyWindow = { allowBusyWindow: true };
+
+  void it("skips only the daily window finding when the override is allowed", () => {
+    assert.equal(findingsBeforeDeploy(makeFlyApp(), EXPECTED, BUSY).length, 1);
+    assert.deepEqual(findingsBeforeDeploy(makeFlyApp(), EXPECTED, BUSY, allowBusyWindow), []);
+  });
+
+  void it("still refuses a wrong egress address when the override is allowed", () => {
+    const app = makeFlyApp({ addresses: [{ address: "192.0.2.11", type: "egress_v4" }, PUBLIC] });
+    const findings = findingsBeforeDeploy(app, EXPECTED, BUSY, allowBusyWindow);
+    assert.equal(findings.length, 1);
+    assert.match(findings[0] ?? "", /egress IPv4 address/);
+  });
+
+  void it("still refuses a missing public IPv4 when the override is allowed", () => {
+    const app = makeFlyApp({ addresses: EGRESS });
+    const findings = findingsBeforeDeploy(app, EXPECTED, BUSY, allowBusyWindow);
+    assert.equal(findings.length, 1);
+    assert.match(findings[0] ?? "", /fly ips allocate-v4 --shared/);
+  });
+
+  void it("still refuses more than one machine when the override is allowed", () => {
+    const app = makeFlyApp({ machines: [MACHINE, MACHINE] });
+    const findings = findingsBeforeDeploy(app, EXPECTED, BUSY, allowBusyWindow);
+    assert.equal(findings.length, 1);
+    assert.match(findings[0] ?? "", /fly scale count 1/);
   });
 });
 

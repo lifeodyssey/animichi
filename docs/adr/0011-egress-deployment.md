@@ -21,8 +21,10 @@ release snapshot does not carry it, and no CD job can deploy it.
 - **A workflow of its own.** In `cd.yml` it would wait behind a promotion that has never succeeded, and
   GitHub approves an environment for a whole run, so one click would start the full promotion too.
 - **Before the deploy** it checks that the app holds the allowlisted egress address, has a public
-  address, runs at most one machine, and that the daily catalog run is not due. **After it**, that the
-  service answers, the address is unchanged and one machine runs.
+  address, runs at most one machine, and that the daily catalog run is not due (05:50–06:30 UTC). A
+  manual dispatch can set `allow_during_daily_window` to waive only that window check, never the
+  address or machine checks. **After it**, that the service answers, the address is unchanged and one
+  machine runs.
 - **Going back.** When the service does not answer, the run returns it to the image it ran before. The
   run stays failed and opens the alert.
 - **Credential.** Fly offers no exchange for a GitHub identity, so the run uses a Fly deploy token

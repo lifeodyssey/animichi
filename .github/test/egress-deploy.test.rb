@@ -53,7 +53,21 @@ class EgressDeployTest < Minitest::Test
     triggers = RepositoryYaml.triggers(@workflow)
     assert_equal %w[push workflow_dispatch], triggers.keys
     assert_equal({ "branches" => ["main"], "paths" => DEPLOYED }, triggers.fetch("push").transform_values(&:sort))
-    assert_nil triggers.fetch("workflow_dispatch"), "a dispatch deploys main as it is and selects nothing"
+  end
+
+  def test_a_dispatch_can_only_waive_the_daily_window_check
+    flag = RepositoryYaml.triggers(@workflow).dig("workflow_dispatch", "inputs", "allow_during_daily_window")
+    assert_equal({ "required" => false, "type" => "boolean", "default" => false }, flag.slice("required", "type", "default"))
+    assert_match(/05:50.{0,10}06:30 UTC/, flag.fetch("description"))
+    assert_match(/address/i, flag.fetch("description"))
+    assert_match(/machine/i, flag.fetch("description"))
+  end
+
+  def test_only_a_dispatch_can_enable_the_override
+    assert_equal({ "ALLOW_DEPLOY_DURING_BUSY_WINDOW" =>
+                   "${{ github.event_name == 'workflow_dispatch' && inputs.allow_during_daily_window == true }}" },
+                 step(BEFORE).fetch("env"))
+    assert_equal 1, job.to_s.scan("inputs.allow_during_daily_window").length
   end
 
   def test_every_package_file_the_image_copies_starts_it

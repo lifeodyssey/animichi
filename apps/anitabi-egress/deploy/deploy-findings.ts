@@ -11,14 +11,20 @@ export const EXPECTED_ADDRESS_VAR = "ANITABI_EGRESS_EXPECTED_IPV4";
 /** The public address types a runner without IPv6 can reach. */
 const PUBLIC_IPV4_TYPES: readonly string[] = ["shared_v4", "v4"];
 
-/** The hours around the 06:00 UTC daily catalog run: from the first, up to the second. */
-const BUSY_FROM_UTC_HOUR = 5;
-const BUSY_UNTIL_UTC_HOUR = 8;
+/** The minutes of the UTC day around the 06:00 daily catalog run: from the first, up to the second. */
+const BUSY_FROM_UTC_MINUTE = 5 * 60 + 50;
+const BUSY_UNTIL_UTC_MINUTE = 6 * 60 + 30;
 
 /** What must be put right before a deploy starts. */
-export function findingsBeforeDeploy(app: FlyApp, expectedIpv4: string | undefined, now: Date): string[] {
+export function findingsBeforeDeploy(
+  app: FlyApp,
+  expectedIpv4: string | undefined,
+  now: Date,
+  { allowBusyWindow = false }: { allowBusyWindow?: boolean } = {},
+): string[] {
   const machines = app.machines.length > 1 ? machineCountFinding(app) : null;
-  return found(egressAddressFinding(app, expectedIpv4), publicAddressFinding(app), machines, busyHoursFinding(now));
+  const busy = allowBusyWindow ? null : busyHoursFinding(now);
+  return found(egressAddressFinding(app, expectedIpv4), publicAddressFinding(app), machines, busy);
 }
 
 /** What a finished deploy left wrong. */
@@ -51,7 +57,8 @@ function machineCountFinding(app: FlyApp): string {
 }
 
 function busyHoursFinding(now: Date): string | null {
-  const hour = now.getUTCHours();
-  if (hour < BUSY_FROM_UTC_HOUR || hour >= BUSY_UNTIL_UTC_HOUR) return null;
-  return "the daily catalog run uses the service between 05:00 and 08:00 UTC: re-run this job after that";
+  const minute = now.getUTCHours() * 60 + now.getUTCMinutes();
+  if (minute < BUSY_FROM_UTC_MINUTE || minute >= BUSY_UNTIL_UTC_MINUTE) return null;
+  return "the daily catalog run uses the service between 05:50 and 06:30 UTC: "
+    + "re-run this job after that, or dispatch it with allow_during_daily_window";
 }
