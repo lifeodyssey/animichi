@@ -8,7 +8,7 @@
  * guard's work and never a broken emission path.
  */
 import { describe, expect, it, vi } from "vitest";
-import { DAILY_DISCOVER_CRON, DAILY_IMPORT_CRON } from "../src/cron-config";
+import { DAILY_DISCOVER_CRON, DAILY_IMPORT_CRON, TTL_REFRESH_CRON } from "../src/cron-config";
 import { createScheduledHandler, type CronDependencies } from "../src/scheduled/ingest-schedule";
 import { fakeCatalogPrisma } from "./fakes/fake-catalog-prisma";
 
@@ -95,5 +95,51 @@ describe("the settlement sink's three states", () => {
       logSpy.mockRestore();
     }
     expect(settlementLines(calls)).toEqual([]);
+  });
+});
+
+describe("the first-fill settlement emission of the launch-mode slot pass", () => {
+  const SLOT_A_MS = Date.UTC(2026, 11, 28, 8, 17);
+
+  function launchDeps(claimed: boolean): NonNullable<CronDependencies["launch"]> {
+    return {
+      verifyWorks: () => Promise.resolve(new Set<string>()),
+      readFinalRun: () => Promise.resolve(null),
+      runBatch: () => Promise.resolve(
+        claimed
+          ? { attempted: 7, ingested: 7, skipped: 0, failed: 0, claimed: true }
+          : { attempted: 0, ingested: 0, skipped: 0, failed: 0 },
+      ),
+      publish: () => Promise.resolve({ status: "invalid", reason: "unobserved" }),
+      gc: () => Promise.resolve(undefined),
+      nowMs: () => SLOT_A_MS,
+    };
+  }
+
+  async function launchSlotPass(overrides: Partial<CronDependencies>): Promise<string[]> {
+    const lines: string[] = [];
+    const deps = dependencies({
+      releaseMode: "launch-first-fill",
+      settlementSink: (line) => { lines.push(line); },
+      nowMs: () => SLOT_A_MS + 60_000,
+      ...overrides,
+    });
+    await createScheduledHandler(deps)(
+      { cron: TTL_REFRESH_CRON, scheduledTime: SLOT_A_MS }, PRODUCTION,
+    );
+    return lines.filter((line) => line.includes('"catalog_settlement"'));
+  }
+
+  it("a batch that claimed and ran emits exactly one first-fill settlement through the cron pass", async () => {
+    const lines = await launchSlotPass({ launch: launchDeps(true) });
+    expect(lines).toHaveLength(1);
+    const [line] = lines;
+    const event = JSON.parse(line ?? "{}") as Record<string, unknown>;
+    expect(event).toMatchObject({ kind: "first_fill", batch: "A", runId: "launch-2026-12-28-a" });
+  });
+
+  it("a batch that never executed emits no settlement through the cron pass", async () => {
+    const lines = await launchSlotPass({ launch: launchDeps(false) });
+    expect(lines).toEqual([]);
   });
 });

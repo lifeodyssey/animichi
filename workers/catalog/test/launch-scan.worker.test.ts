@@ -66,4 +66,26 @@ describe("launch slot settlement scans", () => {
     const result = await runLaunchSlotPass(query, {} as never, {}, deps);
     expect(result.scan).toBeUndefined();
   });
+
+  it("a whole fill without a snapshot store publishes nothing and binds no retry scan", async () => {
+    // The publication guard's first refusal: no store configured — the scan
+    // has no committed run to bind because publication could not run at all.
+    const all = new Set(LAUNCH_WORK_IDS);
+    const deps = scanDeps({ nowMs: () => SLOT_C_MS, verifyWorks: () => Promise.resolve(all) });
+    const result = await runLaunchSlotPass(query, null, {}, deps);
+    expect(result.scan).toBeUndefined();
+  });
+
+  it("a whole fill whose final run row never committed publishes nothing and binds no retry scan", async () => {
+    // The second refusal: the store exists but batch C's row does not — the
+    // publication key is unknown, and a scan binding nothing must not exist.
+    const all = new Set(LAUNCH_WORK_IDS);
+    const deps = scanDeps({
+      nowMs: () => SLOT_C_MS,
+      verifyWorks: () => Promise.resolve(all),
+      readFinalRun: () => Promise.resolve(null),
+    });
+    const result = await runLaunchSlotPass(query, {} as never, {}, deps);
+    expect(result.scan).toBeUndefined();
+  });
 });

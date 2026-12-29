@@ -110,3 +110,67 @@ it("the scanless outcome without publishedFresh emits nothing — the replay sup
   await emitRunSettlement(query, telemetryOf(lines), null, "daily", outcomeFor(undefined), 100);
   expect(lines).toEqual([]);
 });
+
+
+it("a throwing manifest read drops the settlement entirely — never a fabricated inactivation", async () => {
+  const query = fakeCatalogPrisma(
+    [{ published_versions: { "778899": 1 }, failures: [] }],
+    [{ id: "778899" }],
+    [{ id: "pt-1" }],
+    [{ id: "pr-1" }],
+  );
+  // The pointer says a snapshot is active but its manifest object cannot be
+  // read back — the one shape that must never read as `activated: false`.
+  const memory = inMemoryObjectStore();
+  const pointer: SnapshotPointer = { current: "snap-daily-2026-12-29-zz", previous: null, gcBeforeMs: 0, recentTasks: [] };
+  await memory.store.put(POINTER_KEY, { body: new TextEncoder().encode(JSON.stringify(pointer)).slice().buffer, contentType: "application/json" });
+  // The manifest object exists in the store, but reading it fails
+  // transiently — the exact shape an R2 outage produces. A missing OBJECT
+  // (never staged) is a different, legitimate inactivation; a THROW is not.
+  const manifest = manifestFor("snap-daily-2026-12-29-zz", { works: 1, points: 1, provenance: 1 });
+  const json = { body: new TextEncoder().encode(JSON.stringify(manifest)).slice().buffer, contentType: "application/json" };
+  await memory.store.put(manifestKey(manifest.snapshotId), json);
+  const throwing: ObjectStore = {
+    ...memory.store,
+    get: (key) => key.startsWith("snapshots/") && key.endsWith("/manifest.json")
+      ? Promise.reject(new Error("r2 read timeout"))
+      : memory.store.get(key),
+  };
+  const lines: string[] = [];
+  await emitRunSettlement(query, telemetryOf(lines), throwing, "daily", outcomeFor({ due: 1, attempted: 1 }), 500);
+  expect(lines).toEqual([]);
+});
+
+it("a pass whose pointer never advanced still emits activated false — the legitimate inactivation", async () => {
+  const query = fakeCatalogPrisma(
+    [{ published_versions: { "778899": 1 }, failures: [] }],
+    [{ id: "778899" }],
+    [{ id: "pt-1" }],
+    [{ id: "pr-1" }],
+  );
+  // No pointer at all in the store: the publish never activated, which is
+  // the truth `activated: false` exists to tell.
+  const memory = inMemoryObjectStore();
+  const lines: string[] = [];
+  await emitRunSettlement(query, telemetryOf(lines), memory.store, "daily", outcomeFor({ due: 1, attempted: 1 }), 500);
+  expect(settled(lines)).toEqual(expect.objectContaining({
+    activated: false, snapshotId: null, sourceRunId: null,
+    snapshotWorks: null, committedWorks: 1,
+  }));
+});
+
+it("another run's live snapshot still reads as no activation of this run — the legitimate mismatch", async () => {
+  const query = fakeCatalogPrisma(
+    [{ published_versions: { "778899": 1 }, failures: [] }],
+    [{ id: "778899" }],
+    [{ id: "pt-1" }],
+    [{ id: "pr-1" }],
+  );
+  const other = { ...manifestFor("snap-other", { works: 1, points: 1, provenance: 1 }), sourceRunId: "daily-2026-12-28" };
+  const store = await activatedStore(other);
+  const lines: string[] = [];
+  await emitRunSettlement(query, telemetryOf(lines), store, "daily", outcomeFor({ due: 1, attempted: 1 }), 500);
+  expect(settled(lines)).toEqual(expect.objectContaining({
+    activated: false, snapshotId: null, sourceRunId: null,
+  }));
+});

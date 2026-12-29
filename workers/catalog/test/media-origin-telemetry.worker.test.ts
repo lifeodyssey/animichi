@@ -15,6 +15,17 @@ import { harness, origins, refusal, REFUSED } from "./media-origin-fixture";
 
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
+it("a bodiless ceiling refusal is a plain unexpected refusal — there is no pool detail to read", async () => {
+  const h = harness(() => {
+    const headers = new Headers({ ...REFUSED, "x-egress-refusal": "ceiling" });
+    return Promise.resolve(new Response(null, { status: 503, headers }));
+  });
+  await serveImage(h.deps, "p", "h160");
+  expect(origins(h.lines)).toEqual([expect.objectContaining({
+    relayed: false, status: 503, refused: true, expected: false,
+  })]);
+});
+
 it("a relayed photo pull reports relayed without refusal", async () => {
   const h = harness(stubOrigin(200, "image/png"));
   await serveImage(h.deps, "p", "h160");

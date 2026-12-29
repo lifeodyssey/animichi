@@ -248,7 +248,11 @@ collector reads as `upstream_denied` — and every other egress refusal are unex
 Emitted by the cron passes and the admin canary/full-ingest when a real candidate scan executed:
 `scanned: true` is only ever the truth of a genuine scan, so a reused complete row, a lost claim or a
 denied cron emits nothing — and a pass that resolves to no slot at all (`NO_BATCH`) has no settlement
-either, because nothing could have run. Fields: `env`, `kind`
+either, because nothing could have run. The ONE scanless pass that still settles is the fresh-activation
+retry: a same-day pass that reused the complete run row yet ACTIVATED the snapshot fresh (`publishedFresh`).
+It reports `attempted: 0` (the retry ingested nothing), derives `due` from the run row's published works so
+`committedWorks === due` holds exactly, and reads `scanned: false` — except the empty completed run
+(`due: 0`), where `scanned: true` is the truth of the genuine empty scan that produced the row. Fields: `env`, `kind`
 (`daily`/`first_fill`/`import`/`canary` — the canary can never satisfy any other kind), `runId`,
 `utcDay`, `batch` (UPPERCASE `A`/`B`/`C` for `first_fill` only, null otherwise), `due` (works due at
 scan time; the launch batches report the works verified missing), `attempted` (works the attempt

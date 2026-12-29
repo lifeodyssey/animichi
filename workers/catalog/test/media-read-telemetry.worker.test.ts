@@ -134,7 +134,7 @@ it("a missing signing key is a placeholder read without a pull", async () => {
 
 it.each([
   ["an unknown point", (h: Harness) => ({ ...h.deps, ...makeMediaQuery(null, null) })],
-  ["a point without an image", (h: Harness) => ({ ...h.deps, ...makeMediaQuery(null, null) })],
+  ["a point without an image", (h: Harness) => ({ ...h.deps, ...makeMediaQuery({ r2_key: key, tombstoned: false }, null) })],
   ["an operator-disabled point", (h: Harness) => ({ ...h.deps, ...makeMediaQuery({ r2_key: key, tombstoned: true }, "/ok.jpg") })],
 ] as const)("emits nothing for %s", async (_name, disabled) => {
   const h = harness();

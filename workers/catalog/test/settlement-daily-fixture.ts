@@ -17,6 +17,9 @@ import {
   openPlaneSeams, planeDatabaseUrl, truncateCatalogPool, type PlaneSeams,
 } from "./integration-db";
 import { jsonResponse, relayedResponse, stubFetch } from "./integration-upstream-stubs";
+import { catalogDailyRun } from "../src/ingest/catalog-daily-run";
+import { buildDailyInventory } from "../src/ingest/daily-discovery";
+import { dailyPolicy } from "../src/operational-config";
 import { stubEgressSigningKey } from "./egress-stub";
 import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 
@@ -48,6 +51,21 @@ export function settlementPool(): pg.Pool {
 /** The plane's catalog query seam, for direct pipeline calls (the import mirror). */
 export function settlementQuery(): CatalogPrisma {
   return query;
+}
+
+/**
+ * The fixed UTC day every daily settlement run keys on — noon UTC, far from
+ * either midnight edge, so consecutive passes of one test can never straddle
+ * the day boundary no matter when the suite runs. The seed timestamps read
+ * relative to THIS epoch, never the wall clock, so the tiering arithmetic is
+ * identical on every machine.
+ */
+export const SETTLEMENT_DAY_MS = Date.UTC(2026, 11, 29, 12, 0);
+
+/** The daily ingest pinned to the fixture day: the same production composition, one explicit epoch. */
+async function runPinnedDaily(q: CatalogPrisma, upstream: Parameters<CronDependencies["runDailyIngest"]>[1]): Promise<Awaited<ReturnType<typeof runDailyJob>>> {
+  const inventory = await buildDailyInventory(q);
+  return catalogDailyRun(q, SETTLEMENT_DAY_MS, inventory, dailyPolicy(), upstream);
 }
 
 /** Reset the catalog tables between examples. */
@@ -85,7 +103,7 @@ export function productionDeps(store: ReturnType<typeof inMemoryObjectStore> | n
     listDoneBangumiIds,
     listDrainableBangumiIds,
     listStaleBangumiIds,
-    runDailyIngest: (q, upstream) => runDailyJob(q, upstream),
+    runDailyIngest: runPinnedDaily,
     snapshotStore: () => store === null ? null : store.store,
     publishRun: (q, s, sourceRunId, createdAt) => publishSnapshot({ query: q, store: s }, { sourceRunId, createdAt }),
     gcSnapshots: (s) => gcSnapshots(s, SNAPSHOT_KEEP),
@@ -141,7 +159,8 @@ export async function seedDailyCatalog(ids: readonly string[]): Promise<void> {
   for (const id of ids) {
     await pool.query("INSERT INTO bangumi (id, title) VALUES ($1, $2)", [id, "work " + id]);
     await pool.query(
-      "INSERT INTO raw_anitabi (work_id, payload, fetched_at) VALUES ($1, '[]'::jsonb, now() - interval '2 days')", [id],
+      "INSERT INTO raw_anitabi (work_id, payload, fetched_at) VALUES ($1, '[]'::jsonb, $2::timestamptz)",
+      [id, new Date(SETTLEMENT_DAY_MS - 2 * 24 * 60 * 60 * 1000).toISOString()],
     );
   }
   const spread = new Map<string, number>();

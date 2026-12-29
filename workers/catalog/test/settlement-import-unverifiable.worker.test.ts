@@ -8,6 +8,7 @@
  */
 import { expect, it } from "vitest";
 import { emitImportSettlement } from "../src/settlement/import-settlement";
+import { emitFirstFillSettlement, utcDayOfRunId } from "../src/settlement/emit";
 import { fakeCatalogPrisma } from "./fakes/fake-catalog-prisma";
 import type { SnapshotManifest } from "../src/publish/manifest";
 
@@ -85,4 +86,27 @@ it("a committed import the source verifies still settles its real counts — the
       snapshotId: IMPORTED.snapshotId, sourceRunId: "daily-2026-12-29",
     }),
   ]);
+});
+
+
+it("development emits no first-fill settlement either — the environment gate is uniform", async () => {
+  const query = fakeCatalogPrisma([]);
+  const lines: string[] = [];
+  const scan = { batch: "A" as const, runId: "launch-2026-12-28-a", missing: 7, works: [] };
+  await emitFirstFillSettlement(query, { environment: "development", sink: (line) => { lines.push(line); } }, null, scan, 7, 42);
+  expect(lines).toEqual([]);
+});
+
+it("development emits no import settlement — the staging telemetry gate never fires in development", async () => {
+  const query = fakeCatalogPrisma([]);
+  const lines: string[] = [];
+  const source = { currentManifest: () => Promise.resolve(null), readObject: () => Promise.resolve(null) };
+  await emitImportSettlement(query, { environment: "development", sink: (line) => { lines.push(line); } }, source,
+    { status: "invalid", reason: "drift" }, 500, AT_IMPORT);
+  expect(lines).toEqual([]);
+});
+
+it("a run id without a date derives no UTC day — the malformed id's honest answer", () => {
+  expect(utcDayOfRunId("launch-no-date-x")).toBe("");
+  expect(utcDayOfRunId("daily-2026-12-29")).toBe("2026-12-29");
 });

@@ -119,7 +119,13 @@ export async function readActivation(store: ObjectStore, runId: string): Promise
   const none: ActivationEvidence = { activated: false, snapshotId: null, sourceRunId: null, counts: null };
   const pointer = await readPointer(store);
   if (pointer.current === null) return none;
-  const manifest = await readManifest(store, pointer.current).catch(() => null);
+  // A THROWING manifest read — the store dropped the object, a transport
+  // error, a corruption — is not a missing activation: it means the truth is
+  // UNVERIFIABLE, so the error propagates into the emitter's isolation and
+  // the settlement line drops cleanly. Fabricating `activated: false` here
+  // falsified successful publications as inactivations; only a genuinely
+  // missing manifest object or another run's source is the none answer.
+  const manifest = await readManifest(store, pointer.current);
   if (manifest === null || manifest.sourceRunId !== runId) return none;
   return {
     activated: true,

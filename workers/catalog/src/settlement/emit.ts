@@ -37,7 +37,10 @@ export function utcDayOfRunId(runId: string): string {
  * Emit the daily-pipeline settlement for one finished pass — the production
  * cron's `dailyDiscover`, the manual full ingest and the canary all land here,
  * differing only in `kind`. Nothing emits when the pass never scanned (a
- * reused row or a lost claim), because then there is nothing new to settle.
+ * reused row or a lost claim), because then there is nothing new to settle —
+ * EXCEPT the one scanless pass with real new evidence: a same-day retry that
+ * reused the complete run row yet ACTIVATED the snapshot fresh (`publishedFresh`),
+ * which settles the run row's committed truth rather than a scan.
  */
 export async function emitRunSettlement(
   query: CatalogPrisma,
