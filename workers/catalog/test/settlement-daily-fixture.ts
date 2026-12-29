@@ -105,6 +105,37 @@ export async function runDaily(store: ReturnType<typeof inMemoryObjectStore> | n
   );
 }
 
+/**
+ * Run the daily pass twice in one day with the FIRST publish attempt
+ * suppressed: `publishRun` answers `invalid` exactly once, then the real
+ * publish runs. The retry therefore reuses the complete run row and must
+ * activate fresh — the `publishedFresh` settlement path's integration proof.
+ * Returns the first pass's lines and the retry pass's lines separately.
+ */
+export async function runDailyWithFirstPublishSuppressed(
+  store: ReturnType<typeof inMemoryObjectStore> | null,
+  firstSink: (line: string) => void,
+  retrySink: (line: string) => void,
+): Promise<void> {
+  let attempts = 0;
+  const wire = (sink: (line: string) => void): CronDependencies => ({
+    ...productionDeps(store, sink),
+    publishRun: (q, s, sourceRunId, createdAt) => {
+      attempts += 1;
+      if (attempts === 1) return Promise.resolve({ status: "invalid", reason: "suppressed first attempt" });
+      return publishSnapshot({ query: q, store: s }, { sourceRunId, createdAt });
+    },
+  });
+  await createScheduledHandler(wire(firstSink))(
+    { cron: DAILY_DISCOVER_CRON },
+    { DATABASE_URL: planeDatabaseUrl(), ENVIRONMENT: "production", INGEST_SIGNING_KEY: stubEgressSigningKey() },
+  );
+  await createScheduledHandler(wire(retrySink))(
+    { cron: DAILY_DISCOVER_CRON },
+    { DATABASE_URL: planeDatabaseUrl(), ENVIRONMENT: "production", INGEST_SIGNING_KEY: stubEgressSigningKey() },
+  );
+}
+
 /** Seed known works with raw history so the daily inventory tiers them due; the upstream answers every fetch. */
 export async function seedDailyCatalog(ids: readonly string[]): Promise<void> {
   for (const id of ids) {

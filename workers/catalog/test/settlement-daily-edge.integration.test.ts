@@ -7,7 +7,7 @@ import { jsonResponse, relayedResponse, stubFetch } from "./integration-upstream
 import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 import { databaseDescribe } from "./integration-db";
 import {
-  onlySettlement, openSettlementPlane, runDaily, seedDailyCatalog,
+  onlySettlement, openSettlementPlane, runDaily, runDailyWithFirstPublishSuppressed, seedDailyCatalog,
   settlementPool, settlements, truncateSettlementPlane,
 } from "./settlement-daily-fixture";
 
@@ -24,6 +24,27 @@ beforeAll(async () => { disposePlane = await openSettlementPlane(); }, 120_000);
 beforeEach(() => truncateSettlementPlane());
 afterAll(() => disposePlane());
 
+/** Attempt one's settlement: scanned, committed, no activation — the suppressed publish is exactly why. */
+function expectFirstAttempt(first: ReturnType<typeof onlySettlement>): void {
+  expect(first).toMatchObject({
+    due: 2, attempted: 2, committedWorks: 2, activated: false, scanned: true,
+  });
+}
+
+/** The retry settlement's contract: zero upstream ingests, due derived from the run row, the fresh activation verified against the live manifest. */
+function expectRetrySettlement(retry: ReturnType<typeof onlySettlement>): void {
+  expect(retry).toMatchObject({
+    kind: "daily", due: 2, attempted: 0, committedWorks: 2,
+    scanned: false, activated: true, failures: 0,
+  });
+  expect(retry.sourceRunId).toBe(retry.runId);
+  expect(retry.runId).toMatch(/^daily-\d{4}-\d{2}-\d{2}$/);
+  expect(retry.snapshotWorks).toBe(2);
+  expect(retry.snapshotPoints).toBe(2);
+  expect(retry.snapshotProvenance).not.toBeNull();
+  expect(retry.snapshotId).toContain(retry.runId);
+}
+
 databaseDescribe("daily settlement edge cases", () => {
   it("a re-delivery of a completed day emits nothing new", async () => {
     const ids = ["6003"];
@@ -34,6 +55,20 @@ databaseDescribe("daily settlement edge cases", () => {
     await runDaily(null, (line) => { lines.push(line); });
     expect(settlements(lines).length).toBe(1);
   }, 120_000);
+
+  it("a same-day retry that activates after a failed first publish settles the run row's evidence", async () => {
+    const ids = ["6010", "6011"];
+    await seedDailyCatalog(ids);
+    const store = inMemoryObjectStore();
+    const firstLines: string[] = [];
+    const retryLines: string[] = [];
+    await runDailyWithFirstPublishSuppressed(store,
+      (line) => { firstLines.push(line); },
+      (line) => { retryLines.push(line); });
+
+    expectFirstAttempt(onlySettlement(firstLines));
+    expectRetrySettlement(onlySettlement(retryLines));
+  }, 240_000);
 
   it("a work whose pipeline rolled back counts nothing", async () => {
     await settlementPool().query("INSERT INTO bangumi (id, title) VALUES ('6004', 'broken')");

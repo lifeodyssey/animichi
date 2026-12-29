@@ -46,7 +46,9 @@ export async function emitImportSettlement(
     const env = telemetryEnvironment(telemetry.environment);
     if (env === undefined) return;
     const runId = `import-${new Date(nowMs()).toISOString().slice(0, 10)}`;
-    emitSettlement(telemetry.sink, await assembleImport(query, source, result, runId, env, durationMs));
+    const event = await assembleImport(query, source, result, runId, env, durationMs);
+    if (event === null) return;
+    emitSettlement(telemetry.sink, event);
   } catch {
     // Settlement is observability: a verification failure drops the line, never the import.
   }
@@ -54,19 +56,29 @@ export async function emitImportSettlement(
 
 /**
  * The source's own manifest when the import actually landed THAT snapshot —
- * re-read rather than trusted, null for an invalid import or one whose
- * source no longer agrees with the result it produced.
+ * re-read rather than trusted. Two unverifiable shapes are distinguished,
+ * neither of which may fabricate a failure line: a THROWN manifest read
+ * propagates to the emitter's isolation (the line drops cleanly), and a
+ * manifest that no longer agrees with the result — the production pointer
+ * advanced between the import and this read — answers NULL, which drops the
+ * emission just as cleanly. Only a genuinely invalid or failed import
+ * (result.status !== "imported") emits the zero-count failure settlement.
  */
 async function verifiedManifest(
   source: SnapshotSource,
   result: ImportResult,
 ): Promise<import("../publish/manifest").SnapshotManifest | null> {
   if (result.status !== "imported") return null;
-  const manifest = await source.currentManifest().catch(() => null);
+  const manifest = await source.currentManifest();
   return manifest?.snapshotId === result.snapshotId ? manifest : null;
 }
 
-/** Assemble the import settlement from verified evidence: the source's own manifest plus post-commit row totals. */
+/**
+ * Assemble the import settlement from verified evidence: the source's own
+ * manifest plus post-commit row totals. NULL — drop the emission entirely —
+ * only for a committed import the source can no longer verify: a fabricated
+ * `failures: 1` line would falsify a successful import.
+ */
 async function assembleImport(
   query: CatalogPrisma,
   source: SnapshotSource,
@@ -74,8 +86,9 @@ async function assembleImport(
   runId: string,
   env: string,
   durationMs: number,
-): Promise<Parameters<typeof emitSettlement>[1]> {
+): Promise<Parameters<typeof emitSettlement>[1] | null> {
   const verified = await verifiedManifest(source, result);
+  if (result.status === "imported" && verified === null) return null;
   const imported = verified !== null;
   const totals = imported ? await readCatalogTotals(query) : { committedWorks: 0, points: 0, provenance: 0 };
   return {

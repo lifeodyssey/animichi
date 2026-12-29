@@ -47,18 +47,24 @@ export async function emitRunSettlement(
   outcome: DailyRunOutcome,
   durationMs: number,
 ): Promise<void> {
-  if (outcome.scan === undefined) return;
+  if (outcome.scan === undefined && outcome.publishedFresh !== true) return;
   await isolated(async () => {
     const env = telemetryEnvironment(telemetry.environment);
     if (env === undefined) return;
+    // The scan path is the fresh attempt's own record. The publishedFresh
+    // path is a same-day retry that reused the complete row yet activated
+    // fresh: zero upstream ingests ran here, `due` is DERIVED from the run
+    // row's published works so `committedWorks === due` holds exactly, and
+    // `scanned` stays true only for the empty completed run (due 0 is only
+    // ever the truth of a genuine scan), false for the non-empty retry.
     const event = await assembleRunSettlement(query, {
       env,
       kind,
       runId: outcome.runId,
       utcDay: utcDayOfRunId(outcome.runId),
       batch: null,
-      scanned: true,
-      due: outcome.scan?.due ?? 0,
+      scanned: outcome.scan !== undefined,
+      due: outcome.scan?.due,
       attempted: outcome.scan?.attempted ?? 0,
       durationMs,
       store,

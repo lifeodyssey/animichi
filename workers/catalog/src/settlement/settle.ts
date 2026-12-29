@@ -181,7 +181,16 @@ export interface RunSettlementInput {
   readonly utcDay: string;
   readonly batch: string | null;
   readonly scanned: boolean;
-  readonly due: number;
+  /**
+   * The works due at scan time — omitted ONLY by the fresh-activation retry,
+   * which scanned nothing itself: the assembly then derives it from the run
+   * row's published works, because that retry settles exactly the works the
+   * completed run committed (`committedWorks === due` by construction), and
+   * `scanned` derives as `published.length === 0` — an empty completed run
+   * reports the truth of its genuine empty scan, a non-empty retry reports
+   * false, so `validSync` holds in both cases.
+   */
+  readonly due?: number;
   readonly attempted: number;
   readonly durationMs: number;
   /** The works the counts verify against: the batch's fixed ids, or absent for the run row's own published keys. */
@@ -212,6 +221,7 @@ export async function assembleRunSettlement(
   const ids = input.works ?? evidence.published;
   const perWork = evidence.exists ? await readWorkCounts(query, ids) : NO_COUNTS;
   const activation = input.store === null ? NO_ACTIVATION : await readActivation(input.store, input.runId);
+  const scanless = input.due === undefined;
   return {
     event: "catalog_settlement",
     env: input.env,
@@ -219,12 +229,12 @@ export async function assembleRunSettlement(
     runId: input.runId,
     utcDay: input.utcDay,
     batch: input.kind === "first_fill" ? input.batch : null,
-    due: input.due,
+    due: input.due ?? evidence.published.length,
     attempted: input.attempted,
     ...perWork,
     ...snapshotScope(activation),
     failures: evidence.failures,
-    scanned: input.scanned,
+    scanned: input.scanned || (scanless && evidence.published.length === 0),
     activated: activation.activated,
     imported: false,
     snapshotId: activation.snapshotId,

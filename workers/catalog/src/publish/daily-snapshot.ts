@@ -33,6 +33,15 @@ export interface DailyRunOutcome {
    * a genuine `due === 0` empty scan from a pass that never scanned.
    */
   scan?: { due: number; attempted: number };
+  /**
+   * Present and true only when THIS pass reused an already-complete run row
+   * (no scan) and still ACTIVATED a snapshot fresh — the publish replay did
+   * not fire, the candidate was exported, validated and committed in this
+   * invocation. That is the one no-scan pass with real new evidence, which
+   * the settlement telemetry must not suppress; an ordinary replay and a
+   * publish that never activated carry nothing.
+   */
+  readonly publishedFresh?: boolean;
 }
 
 /** The injectable daily publish collaborators: the daily discover pass's dependencies, each closed over its seam. */
@@ -55,6 +64,7 @@ export async function publishAfterRun(
     return outcome;
   }
   await ports.gcSnapshots(store);
+  if (outcome.scan === undefined && !result.replayed) return { ...outcome, publishedFresh: true };
   return outcome;
 }
 
