@@ -37,8 +37,12 @@ afterEach(async () => {
 /** The quality gate and import fixtures: one work with provenance rows. */
 function query(): CatalogPrisma {
   return fakeTableRows({
-    bangumi: [{ id: "w1" }],
-    catalog_provenance: [{ scope: "work", entityId: "w1", workId: "w1", source: "anitabi" }],
+    bangumi: [{ id: "w1", title: "Lucky Star" }],
+    points: [{ id: "p1", name: "gate", bangumiId: "w1", latitude: 36.1, longitude: 139.6, episode: 1 }],
+    catalog_provenance: [
+      { scope: "work", entityId: "w1", workId: "w1", source: "bangumi", capturedAt: SEED.createdAt },
+      { scope: "point", entityId: "p1", workId: "w1", source: "anitabi", capturedAt: SEED.createdAt },
+    ],
   });
 }
 
@@ -117,7 +121,7 @@ describe("partial staging reclaimed by GC (real R2)", () => {
     expect(pointer.previous).toBe(seedId);
     await expectSnapshotComplete(store, bId);
     await expectSnapshotComplete(store, seedId);
-    const imported = await importSnapshot(importSource(store), query(), undefined, { switchCatalog: () => Promise.resolve() });
+    const imported = await importSnapshot(importSource(store), query(), { switchCatalog: () => Promise.resolve("imported") });
     expect(imported.status).toBe("imported");
 
     const retry = publishedResult(

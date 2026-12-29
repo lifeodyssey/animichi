@@ -8,7 +8,7 @@
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { CatalogPrisma } from "../src/db/prisma";
-import { PENDING_DRAIN_BATCH_CAP, PENDING_DRAIN_CRON } from "../src/cron-config";
+import { PENDING_DRAIN_BATCH_CAP, TTL_REFRESH_CRON } from "../src/cron-config";
 import { listDoneBangumiIds, listDrainableBangumiIds, listStaleBangumiIds } from "../src/ingest/cron-queries";
 import { catalogIngestBangumi } from "../src/ingest/ingest-bangumi";
 import { IngestErrorCode } from "../src/ingest/ingest-failure";
@@ -99,14 +99,14 @@ async function parkWorks(count: number): Promise<void> {
   await seedPendingJobs(pool, Array.from({ length: count }, (_, index) => String(470000 + index)));
 }
 
-/** Run the staging drain pass after pass, as the hourly cron would, until nothing is drainable. */
+/** Run the production hourly pass after pass, as the hourly cron would, until nothing is drainable. */
 async function drainEverything(count: number): Promise<void> {
   const passes = Math.ceil(count / PENDING_DRAIN_BATCH_CAP);
   const drain = createScheduledHandler(dependencies);
   for (let pass = 0; pass < passes; pass++) {
-    await drain({ cron: PENDING_DRAIN_CRON }, {
+    await drain({ cron: TTL_REFRESH_CRON }, {
       DATABASE_URL: "postgresql://suite-owned/test",
-      ENVIRONMENT: "staging",
+      ENVIRONMENT: "production",
       INGEST_SIGNING_KEY: stubEgressSigningKey(),
     });
   }

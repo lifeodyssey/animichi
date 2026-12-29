@@ -62,8 +62,8 @@ head_sampling_rate = 1
 persist = true
 
 # Per-environment schedules (issues #1016/#1229): production keeps its three
-# ingest crons. Staging imports the daily snapshot and drains durable pending
-# work hourly; development declares none. Keep these strings in sync with
+# ingest crons. Staging has only the daily snapshot import. Development
+# declares none. Keep these strings in sync with
 # src/cron-config.ts. Runtime ENVIRONMENT guards fail closed on wrong routing.
 [triggers]
 crons = []
@@ -127,13 +127,10 @@ secret_name = "INGEST_SIGNING_KEY"
 ENVIRONMENT = "staging"
 
 [env.staging.triggers]
-crons = ["0 3 * * *", "37 * * * *"]
+crons = ["0 3 * * *"]
 
-# #1016 AC2 / #1148: restore this binding when production Worker `catalog`
-# exists. Wrangler rejects deploy with 10143 if the target script is missing;
-# production catalog has never been deployed (apply frozen). Until then
-# snapshotSourceFor falls back to SNAPSHOT_BUCKET. `entrypoint` is required
-# on restore — without it the binding hits the default fetch export.
+# Restore only after the first production snapshot and staging backup sign-off.
+# Until then the daily import does nothing. Pin the named read-only entrypoint.
 # [[env.staging.services]]
 # binding = "PROD_SNAPSHOT"
 # service = "catalog"

@@ -14,7 +14,7 @@
 import pg from "pg";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it, vi, type MockInstance } from "vitest";
 import type { CatalogPrisma } from "../src/db/prisma";
-import { PENDING_DRAIN_BATCH_CAP, PENDING_DRAIN_CRON } from "../src/cron-config";
+import { PENDING_DRAIN_BATCH_CAP, TTL_REFRESH_CRON } from "../src/cron-config";
 import { ANITABI_EGRESS_BASE_URL } from "../src/ingest/anitabi-egress";
 import { listDoneBangumiIds, listDrainableBangumiIds, listStaleBangumiIds } from "../src/ingest/cron-queries";
 import { catalogIngestBangumi } from "../src/ingest/ingest-bangumi";
@@ -93,11 +93,11 @@ async function drainEverything(count: number): Promise<void> {
   const pass = createScheduledHandler(dependencies);
   const env = {
     DATABASE_URL: "postgresql://suite-owned/test",
-    ENVIRONMENT: "staging",
+    ENVIRONMENT: "production",
     INGEST_SIGNING_KEY: stubEgressSigningKey(),
   };
   for (const _ of Array.from({ length: Math.ceil(count / PENDING_DRAIN_BATCH_CAP) }, (_, index) => index)) {
-    await pass({ cron: PENDING_DRAIN_CRON }, env);
+    await pass({ cron: TTL_REFRESH_CRON }, env);
   }
 }
 
@@ -168,7 +168,7 @@ databaseDescribe("a source answering with points and no coordinates", () => {
 
     await drainEverything(1);
 
-    expect(cronLines()).toContain("pendingDrain cron: attempted=1 ingested=0 skipped=0 failed=1");
+    expect(cronLines()).toContain("ttl cron: attempted=1 ingested=0 skipped=0 failed=1");
     const [parked] = await parkedRows();
     expect(parked).toMatchObject({ stage: "fetch:anitabi", error_code: "no_coordinates", parked_hours: 24 });
     expect(parked?.error).toContain("3 points");

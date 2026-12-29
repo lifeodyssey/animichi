@@ -1,41 +1,68 @@
-/**
- * Read-side snapshot source for the staging import (issue #1016, AC2/AC3).
- *
- * The import reads the current immutable snapshot (manifest + objects) through
- * a narrow SnapshotSource port. Production publishes to R2; staging must NOT
- * hold production bucket credentials, so its SnapshotSource is an adapter over
- * the private read-only service binding (SnapshotReadEntrypoint). Both adapters
- * expose the same read-only surface — no production bucket credential, no
- * arbitrary database read, no mutation method crosses this seam.
- */
-import type { SnapshotManifest } from "../publish/manifest";
-import type { ObjectStoreEntry } from "../publish/object-store";
-import { r2ObjectStore } from "../publish/object-store";
-import { readCurrentSnapshot } from "../publish/snapshot";
+import { z } from "zod";
+import { exportObjectKey, type ExportKind } from "../publish/candidate-export";
+import { COMPATIBILITY, MANIFEST_SCHEMA_VERSION, type SnapshotManifest } from "../publish/manifest";
+import { r2ObjectStore, type ObjectStore, type ObjectStoreEntry } from "../publish/object-store";
+import { readPointer } from "../publish/pointer";
+import { dataPrefix, readManifest } from "../publish/snapshot-store";
 
-/**
- * The read-only service surface production exposes to staging (spec §262 / #1016).
- * Staging calls currentManifest() + readObject() through a private service
- * binding; there is no write path and no bucket credential exchanged.
- */
+/** The only production operations available to the staging importer. */
 export interface SnapshotReadService {
   currentManifest(): Promise<SnapshotManifest | null>;
   readObject(key: string): Promise<ObjectStoreEntry | null>;
 }
 
-/** The port the import pipeline reads through (manifest + objects). */
 export type SnapshotSource = SnapshotReadService;
 
-/** A SnapshotSource over a direct R2 binding (tests + self-contained envs). */
+const kinds = ["works", "points", "aliases", "series", "provenance", "media"] as const satisfies readonly ExportKind[];
+const snapshotId = z.string().regex(/^snap-[A-Za-z0-9_-]+$/);
+const descriptor = z.strictObject({
+  kind: z.enum(kinds),
+  key: z.string(),
+  hash: z.string().regex(/^[a-f0-9]{64}$/),
+  sizeBytes: z.int().positive(),
+});
+const manifestSchema = z.strictObject({
+  snapshotId,
+  sourceRunId: z.string().min(1),
+  createdAt: z.iso.datetime(),
+  schemaVersion: z.literal(MANIFEST_SCHEMA_VERSION),
+  compatibility: z.strictObject({ min: z.literal(COMPATIBILITY.min), max: z.literal(COMPATIBILITY.max) }),
+  counts: z.record(z.enum(kinds), z.int().nonnegative()),
+  objects: z.array(descriptor).length(kinds.length),
+});
+
+export type PublicManifest = z.infer<typeof manifestSchema>;
+
+/** Check the whole allowlist before following even one key, on either side of RPC. */
+export function publicManifest(value: unknown): PublicManifest | null {
+  const parsed = manifestSchema.safeParse(value);
+  if (!parsed.success) return null;
+  const { objects, snapshotId: id } = parsed.data;
+  if (new Set(objects.map((object) => object.kind)).size !== kinds.length) return null;
+  const prefix = dataPrefix(id);
+  if (objects.some(({ key, kind }) => key !== exportObjectKey(prefix, kind))) return null;
+  return parsed.data;
+}
+
+async function activeManifest(store: ObjectStore): Promise<PublicManifest | null> {
+  const current = snapshotId.safeParse((await readPointer(store)).current);
+  if (!current.success) return null;
+  const manifest = publicManifest(await readManifest(store, current.data));
+  return manifest?.snapshotId === current.data ? manifest : null;
+}
+
+/** Resolve again per read. A previous manifest grants no continuing access. */
 export function r2SnapshotSource(bucket: R2Bucket): SnapshotSource {
   const store = r2ObjectStore(bucket);
   return {
-    currentManifest: () => readCurrentSnapshot({ query: NO_QUERY, store }),
-    readObject: (key) => store.get(key),
+    currentManifest: () => activeManifest(store),
+    readObject: async (key) => {
+      const active = await activeManifest(store);
+      return active?.objects.some((object) => object.key === key) ? store.get(key) : null;
+    },
   };
 }
 
-/** A SnapshotSource over the private production service binding (staging). */
 export function serviceSnapshotSource(service: SnapshotReadService): SnapshotSource {
   return {
     currentManifest: () => service.currentManifest(),
@@ -43,21 +70,7 @@ export function serviceSnapshotSource(service: SnapshotReadService): SnapshotSou
   };
 }
 
-/**
- * Resolve the read-only snapshot source from a worker environment: prefer the
- * private production service binding (staging import), fall back to a local R2
- * bucket (tests/self-contained envs), else null (no import source — fail closed).
- */
-export function snapshotSourceFor(env: {
-  PROD_SNAPSHOT?: SnapshotReadService;
-  SNAPSHOT_BUCKET?: R2Bucket;
-}): SnapshotSource | null {
-  if (env.PROD_SNAPSHOT !== undefined) return serviceSnapshotSource(env.PROD_SNAPSHOT);
-  if (env.SNAPSHOT_BUCKET !== undefined) return r2SnapshotSource(env.SNAPSHOT_BUCKET);
-  return null;
+/** Staging's own bucket is never an import source. */
+export function snapshotSourceFor(env: { PROD_SNAPSHOT?: SnapshotReadService; SNAPSHOT_BUCKET?: R2Bucket }): SnapshotSource | null {
+  return env.PROD_SNAPSHOT === undefined ? null : serviceSnapshotSource(env.PROD_SNAPSHOT);
 }
-
-/** A plan seam that must never be queried by the read-only snapshot source. */
-const NO_QUERY = {
-  executor: { query: () => Promise.reject(new Error("snapshot reader never queries the db")) },
-} as unknown as import("../db/prisma").CatalogPrisma;

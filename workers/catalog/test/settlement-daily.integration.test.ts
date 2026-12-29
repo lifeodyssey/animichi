@@ -62,7 +62,8 @@ async function seedPreexistingWorks(ids: readonly string[]): Promise<void> {
         + " VALUES ($1, $2, 'gate', 3, 42, ST_SetSRID(ST_MakePoint(139.6, 36.1), 4326)::geography)", ["pp" + id, id],
     );
     await settlementPool().query(
-      "INSERT INTO catalog_provenance (scope, entity_id, work_id, source) VALUES ('work', $1, $1, 'bangumi')", [id],
+      "INSERT INTO catalog_provenance (scope, entity_id, work_id, source)"
+        + " VALUES ('work', $1, $1, 'bangumi'), ('point', $2, $1, 'anitabi')", [id, "pp" + id],
     );
   }
 }

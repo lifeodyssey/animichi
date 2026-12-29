@@ -3,7 +3,7 @@
  *
  * Decides which job a cron event is, acquires the pass's seams, and applies the
  * per-environment AC1 guard (production owns upstream ingest, staging owns
- * import, and both deployed environments drain pending work). What each job
+ * import, and production drains pending work). What each job
  * then DOES lives in `./cron-jobs`; kept out of the Worker entry so the
  * composition root stays a slim list of mounts and entrypoint exports.
  *
@@ -149,10 +149,15 @@ const DEFAULT_DEPENDENCIES: CronDependencies = {
   snapshotStore: (bucket) => (bucket ? r2ObjectStore(bucket) : null),
   publishRun: (query, store, sourceRunId, createdAt) => publishSnapshot({ query, store }, { sourceRunId, createdAt }),
   gcSnapshots: (store) => gcSnapshots(store, SNAPSHOT_KEEP),
-  importSource: (env) => snapshotSourceFor(env),
+  importSource: snapshotSourceFor,
   runImport: (query, source) => runImportJob(query, source),
   distinctLedger: (query, dayKey) => readDistinctLedgerState(query, dayKey),
 };
+
+/** Staging must ignore a retired drain or an unbound import even without a database secret. */
+function inactiveStagingJob(kind: ScheduledCronKind, environment: ReturnType<typeof runtimeEnvironment>, source: SnapshotSource | null): boolean {
+  return environment === "staging" && (kind === "pendingDrain" || (kind === "dailyImport" && source === null));
+}
 
 export function createScheduledHandler(
   dependencies: CronDependencies = DEFAULT_DEPENDENCIES,
@@ -162,6 +167,11 @@ export function createScheduledHandler(
     if (kind === "unknown") throw new Error("Unknown catalog cron: " + controller.cron);
     const mode = dependencies.releaseMode ?? LAUNCH_RELEASE_MODE;
     const environment = runtimeEnvironment(env.ENVIRONMENT);
+    const source = dependencies.importSource(env);
+    if (inactiveStagingJob(kind, environment, source)) {
+      logCronCompletion(kind, NO_BATCH);
+      return;
+    }
     const deadline = AbortSignal.timeout(CRON_PASS_DEADLINE_MS);
     const connStr = await connectionString(env);
     if (!connStr) throw new Error("catalog database not configured");
@@ -180,7 +190,6 @@ export function createScheduledHandler(
       return;
     }
     const store = dependencies.snapshotStore(env.SNAPSHOT_BUCKET);
-    const source = dependencies.importSource(env);
     const upstream = { egressSigningKey: await egressSigningKeyFromEnv(env), signal: deadline };
     const context: CronContext = { store, importSource: source, upstream, environment, clock };
     const result = await runCron(kind, connStr, dependencies, context, mode);

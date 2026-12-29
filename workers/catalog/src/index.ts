@@ -13,7 +13,7 @@ import { serveImage } from "./media/img";
 import { placeholder } from "./media/image-response";
 import { parseAnitabiImagePlan } from "@animichi/contract/anitabi-display";
 import { mountSnapshotRoutes } from "./adapters/inbound/http/snapshot";
-import { r2SnapshotSource, type SnapshotReadService, type SnapshotSource } from "./import/snapshot-source";
+import { r2SnapshotSource, type SnapshotReadService } from "./import/snapshot-source";
 import { r2ObjectStore, type ObjectStore } from "./publish/object-store";
 import { mountAdminRoutes, type AdminConnection } from "./import/admin-routes";
 import { connectionString } from "./db/connections";
@@ -232,18 +232,14 @@ export class IngestEntrypoint extends WorkerEntrypoint<Env> {
  * never holds production object-store credentials.
  */
 export class SnapshotReadEntrypoint extends WorkerEntrypoint<Env> implements SnapshotReadService {
-  private source(): SnapshotSource | null {
-    return this.env.SNAPSHOT_BUCKET ? r2SnapshotSource(this.env.SNAPSHOT_BUCKET) : null;
-  }
-
   async currentManifest() {
-    const source = this.source();
-    return source === null ? null : source.currentManifest();
+    const bucket = this.env.SNAPSHOT_BUCKET;
+    return bucket ? r2SnapshotSource(bucket).currentManifest() : null;
   }
 
   async readObject(key: string) {
-    const source = this.source();
-    return source === null ? null : source.readObject(key);
+    const bucket = this.env.SNAPSHOT_BUCKET;
+    return bucket ? r2SnapshotSource(bucket).readObject(key) : null;
   }
 }
 

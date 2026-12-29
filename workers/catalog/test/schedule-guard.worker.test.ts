@@ -2,7 +2,7 @@
  * Per-environment schedule guard (issue #1016, AC1) — unit test.
  *
  * Proves production alone runs upstream ingest, staging owns daily import,
- * both deployed environments may drain pending work, and handlers fail closed on a wrong-
+ * only production may drain pending work, and handlers fail closed on a wrong-
  * routed cron (a staging env receiving an ingest event no-ops; any env
  * receiving the import cron without an import source no-ops). Also pins the
  * operational defaults from the spec (§314) in the operational-config module.
@@ -30,6 +30,8 @@ import {
   hourlyIngestBudget,
   runtimeEnvironment,
 } from "../src/operational-config";
+import { snapshotSourceFor } from "../src/import/snapshot-source";
+import { makeSnapshotBucket } from "./fakes/snapshot-bucket";
 import { fakeSnapshotSource } from "./fakes/fake-snapshot-source";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
 
@@ -45,18 +47,18 @@ const STAGING = { DATABASE_URL: "postgresql://u:p@host/staging", ENVIRONMENT: "s
 
 function deps(overrides: Partial<CronDependencies> = {}): CronDependencies {
   return {
-    connectPrisma: vi.fn<CronDependencies["connectPrisma"]>()
-      .mockResolvedValue({ query, dispose: () => Promise.resolve() }),
+    connectPrisma: vi.fn<CronDependencies["connectPrisma"]>().mockResolvedValue({ query, dispose: () => Promise.resolve() }),
     ingestBangumi: vi.fn<CronDependencies["ingestBangumi"]>().mockResolvedValue({ status: "ingested", pointCount: 4 }),
-    listDoneBangumiIds: vi.fn<CronDependencies["listDoneBangumiIds"]>().mockResolvedValue(new Set()),
+    listDoneBangumiIds: () => Promise.resolve(new Set()),
     listDrainableBangumiIds: vi.fn<CronDependencies["listDrainableBangumiIds"]>().mockResolvedValue([]),
-    listStaleBangumiIds: vi.fn<CronDependencies["listStaleBangumiIds"]>().mockResolvedValue([]),
-    runDailyIngest: vi.fn<CronDependencies["runDailyIngest"]>().mockResolvedValue({ status: "complete", runId: "daily-2026-08-14", createdAt: "t" }),
-    snapshotStore: vi.fn<CronDependencies["snapshotStore"]>().mockReturnValue(null),
-    publishRun: vi.fn<CronDependencies["publishRun"]>().mockResolvedValue({ status: "invalid", reason: "no-op" }),
-    gcSnapshots: vi.fn<CronDependencies["gcSnapshots"]>().mockResolvedValue({ deleted: 0, retained: [] }),
-    importSource: vi.fn<CronDependencies["importSource"]>().mockReturnValue(fakeSnapshotSource().source),
+    listStaleBangumiIds: () => Promise.resolve([]),
+    runDailyIngest: () => Promise.resolve({ status: "complete", runId: "daily-2026-08-14", createdAt: "t" }),
+    snapshotStore: () => null,
+    publishRun: () => Promise.resolve({ status: "invalid", reason: "unused" }),
+    gcSnapshots: () => Promise.resolve({ deleted: 0, retained: [] }),
+    importSource: snapshotSourceFor,
     runImport: vi.fn<CronDependencies["runImport"]>().mockResolvedValue({ status: "imported", snapshotId: "snap-daily-1" }),
+    settlementSink: null,
     ...overrides,
   };
 }
@@ -102,8 +104,8 @@ describe("environment guard (AC1)", () => {
     expect(guardCron(cronKind(DAILY_IMPORT_CRON), "staging").denied).toBe(false);
   });
 
-  it("allows the pending drain only in deployed environments", () => {
-    expect(allowsPendingDrainCron("staging")).toBe(true);
+  it("allows pending work only in production", () => {
+    expect(allowsPendingDrainCron("staging")).toBe(false);
     expect(allowsPendingDrainCron("production")).toBe(true);
     expect(allowsPendingDrainCron("development")).toBe(false);
     expect(guardCron(cronKind(PENDING_DRAIN_CRON), "development").denied).toBe(true);
@@ -157,7 +159,8 @@ describe("scheduled handler per-environment dispatch (AC1)", () => {
 
   it("runs the import cron in staging through the injected import runner", async () => {
     const handle = deps();
-    await createScheduledHandler(handle)({ cron: DAILY_IMPORT_CRON }, STAGING);
+    const PROD_SNAPSHOT = fakeSnapshotSource().source;
+    await createScheduledHandler(handle)({ cron: DAILY_IMPORT_CRON }, { ...STAGING, PROD_SNAPSHOT });
     expect(handle.runImport).toHaveBeenCalledTimes(1);
     expect(handle.ingestBangumi).not.toHaveBeenCalled();
   });
@@ -174,14 +177,20 @@ describe("scheduled handler per-environment dispatch (AC1)", () => {
     expect(handle.listDrainableBangumiIds).not.toHaveBeenCalled();
   });
 
-  it("no-ops the import cron when no import source is configured", async () => {
-    const handle = deps({ importSource: vi.fn<CronDependencies["importSource"]>().mockReturnValue(null) });
-    await createScheduledHandler(handle)({ cron: DAILY_IMPORT_CRON }, STAGING);
-    // By identity, not deep equality: `query` is the refusing proxy above, and
-    // reading a property off it to compare structurally is what it exists to
-    // forbid. The import runs on the pass's own seam, with no source.
-    const calls = vi.mocked(handle.runImport).mock.calls;
-    expect(calls[0]?.[0]).toBe(query);
-    expect(calls[0]?.[1]).toBeNull();
+  it.each([PENDING_DRAIN_CRON, DAILY_IMPORT_CRON])("ignores %s before opening a staging database", async (cron) => {
+    const handle = deps();
+    const env = { ENVIRONMENT: "staging", SNAPSHOT_BUCKET: makeSnapshotBucket() };
+    await createScheduledHandler(handle)({ cron }, env);
+    expect(handle.connectPrisma).not.toHaveBeenCalled();
+    expect(handle.runImport).not.toHaveBeenCalled();
+    expect(handle.ingestBangumi).not.toHaveBeenCalled();
+  });
+
+  it("never selects staging R2 or falls back to it when RPC fails", async () => {
+    const local = { ...STAGING, SNAPSHOT_BUCKET: makeSnapshotBucket() };
+    expect(snapshotSourceFor(local)).toBeNull();
+    const service = fakeSnapshotSource().source;
+    service.currentManifest = () => Promise.reject(new Error("RPC unavailable"));
+    await expect(snapshotSourceFor({ ...local, PROD_SNAPSHOT: service })?.currentManifest()).rejects.toThrow("RPC unavailable");
   });
 });

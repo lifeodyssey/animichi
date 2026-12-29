@@ -16,20 +16,51 @@
  */
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
-import { atServerNow, generatedByTheDatabase, upsert } from "../db/plans";
+import { atServerNow, generatedByTheDatabase, insertOrIgnore, upsert } from "../db/plans";
 import { asJsonValue } from "../db/json";
 import { SNAPSHOT_ROWS, TABLE_BY_KIND } from "./snapshot-rows";
 import { type ImportCandidate, type ImportKind } from "./import-snapshot";
 
 /** The atomic-switch seam the import orchestrator calls (AC4). */
 export interface ImportActivation {
-  switchCatalog(query: CatalogPrisma, candidate: ImportCandidate): Promise<void>;
+  switchCatalog(query: CatalogPrisma, candidate: ImportCandidate): Promise<"imported" | "stale">;
 }
 
 /** The production adapter: clear the public catalog and load the candidate in one transaction. */
 export const neonImportActivation: ImportActivation = {
-  switchCatalog: (query, candidate) => importTransaction(query, candidate),
+  switchCatalog: (query, candidate) => query.transaction(async (tx) => {
+    const version = await advanceVersion(tx, candidate);
+    if (version === "stale") return "stale";
+    if (version === "new") await importTransaction(tx, candidate);
+    return "imported";
+  }),
 };
+
+// One row arbitrates concurrent switches. The source timestamp orders versions,
+// never the UUID suffix or the time a staging worker finished downloading.
+const IMPORT_HEAD = "snapshot-import-head";
+
+async function advanceVersion(tx: CatalogPrisma, candidate: ImportCandidate): Promise<"new" | "same" | "stale"> {
+  const runs = tx.builder.public.catalog_runs;
+  const version = { started_at: candidate.createdAt, published_versions: asJsonValue({ snapshot: candidate.snapshotId }) };
+  const first = runs.insert([{ run_id: IMPORT_HEAD, status: "complete", ...version }]).returning("run_id").build();
+  if ((await tx.executor.query(insertOrIgnore(first))).length > 0) return "new";
+  if (await alreadyImported(tx, candidate.snapshotId)) return "same";
+  const update = runs.update(version).where((fields, op) => op.and(
+    op.eq(fields.run_id, IMPORT_HEAD), op.lt(fields.started_at, candidate.createdAt),
+  )).returning("run_id").build();
+  if ((await tx.executor.query(update)).length > 0) return "new";
+  // A concurrent importer may have committed this exact snapshot while we waited.
+  return await alreadyImported(tx, candidate.snapshotId) ? "same" : "stale";
+}
+
+async function alreadyImported(tx: CatalogPrisma, snapshotId: string): Promise<boolean> {
+  const read = tx.builder.public.catalog_runs.select("published_versions")
+    .where((fields, op) => op.eq(fields.run_id, IMPORT_HEAD)).build();
+  const [current] = await tx.executor.query(read);
+  const value = current?.published_versions;
+  return value !== null && typeof value === "object" && "snapshot" in value && value.snapshot === snapshotId;
+}
 
 /** Atomic replace: clear every public table, load the candidate, record the run. */
 export async function importTransaction(

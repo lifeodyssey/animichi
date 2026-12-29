@@ -2,7 +2,7 @@
  * Catalog operational configuration (production-readiness spec §§183/314).
  *
  * These are OPERATIONAL DEFAULTS, not magic numbers: the schedule division
- * (production ingest, staging import, deployed pending drain), the frequency, and the
+ * (production ingest and pending drain, staging import), the frequency, and the
  * staleness thresholds live here so a change is a documented operations edit
  * rather than a bare literal scattered through source. Per spec §314 the
  * initial values are: daily production ingest, daily staging import,
@@ -69,9 +69,9 @@ export function allowsImportCron(environment: RuntimeEnvironment): boolean {
   return environment === "staging";
 }
 
-/** Both deployed environments may drain durable request intent. */
+/** Pending work consumes the same upstream budget as ingestion. */
 export function allowsPendingDrainCron(environment: RuntimeEnvironment): boolean {
-  return environment === "staging" || environment === "production";
+  return allowsIngestCron(environment);
 }
 
 /** One hourly event shares a bounded allowance across pending and TTL work. */

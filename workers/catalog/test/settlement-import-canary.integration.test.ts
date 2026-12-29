@@ -39,9 +39,10 @@ databaseDescribe("staging import settlement", () => {
       + " VALUES ('pp9', 'prod9', 'gate', 3, 42, ST_SetSRID(ST_MakePoint(139.6, 36.1), 4326)::geography)",
     );
     await launchPool().query(
-      "INSERT INTO catalog_provenance (scope, entity_id, work_id, source) VALUES ('work', 'prod9', 'prod9', 'bangumi')",
+      "INSERT INTO catalog_provenance (scope, entity_id, work_id, source) VALUES ('work', 'prod9', 'prod9', 'bangumi'),"
+      + " ('point', 'pp9', 'prod9', 'anitabi')",
     );
-    const exported = await exportCandidate(launchQuery(), "snapshots/import/data");
+    const exported = await exportCandidate(launchQuery(), "snapshots/snap-daily-2026-12-28-nonce/data");
     const manifest = buildManifest(exported, "snap-daily-2026-12-28-nonce", "daily-2026-12-28", "2026-12-28T00:00:00Z");
     const source = fakeSnapshotSource();
     source.setManifest(manifest);

@@ -7,9 +7,7 @@
  * imported here and re-exported from nowhere. Keep the strings in sync with
  * the `[triggers]` cron lists in wrangler.toml.
  *
- * Production owns upstream ingest and staging owns snapshot import. Issue
- * #1229 adds a separate durable-intent drain allowed in both deployed
- * environments; ENVIRONMENT guards still fail closed on wrong routing.
+ * Production owns upstream ingest and pending work. Staging only imports.
  */
 
 /** Daily seed pass — pre-populate the catalog from the checked-in work list. */
@@ -19,7 +17,7 @@ export const TTL_REFRESH_CRON = "17 * * * *";
 /** TTL refresh batch cap — one run never ingests more works than this. */
 export const TTL_BATCH_CAP = 5;
 
-/** Hourly staging drain for pending jobs and eligible retries. */
+/** Recognize retired staging deliveries so they can be ignored. */
 export const PENDING_DRAIN_CRON = "37 * * * *";
 export const PENDING_DRAIN_BATCH_CAP = 5;
 
@@ -38,8 +36,8 @@ export const DAILY_DISCOVER_CRON = "0 6 * * *";
  * reads `wrangler.toml`, derives the per-work egress cost from the scheduled
  * ingest paths, and refuses any cap, cron, or extra egress call whose worst
  * rolling 60-minute window exceeds 100 requests (#1809); `35` leaves headroom
- * beneath the ceiling (worst window 05:17..06:17 UTC = 60 works x 1 req/work =
- * 60/100).
+ * beneath the ceiling (worst window 05:17..06:17 UTC = 55 works x 1 req/work =
+ * 55/100).
  */
 export const DAILY_WORK_CAP = 35;
 
