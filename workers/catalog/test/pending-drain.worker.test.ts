@@ -40,38 +40,23 @@ function ingestMock() {
 }
 
 describe("scheduled pending drain", () => {
-  it("runs pending work from staging's drain cron", async () => {
+  it("ignores the retired staging drain even with pending work", async () => {
     const ingestBangumi = ingestMock();
-    const deps = dependencies({
-      ingestBangumi,
-      listDrainableBangumiIds: () => Promise.resolve(["pending-1"]),
-    });
-
-    await createScheduledHandler(deps)({ cron: PENDING_DRAIN_CRON }, {
-      DATABASE_URL,
-      ENVIRONMENT: "staging",
-    });
-
-    const [seamArg, id] = ingestBangumi.mock.calls[0] ?? [];
-    expect(seamArg).toBe(query);
-    expect(id).toBe("pending-1");
+    const deps = dependencies({ ingestBangumi, listDrainableBangumiIds: () => Promise.resolve(["pending-1"]) });
+    await createScheduledHandler(deps)({ cron: PENDING_DRAIN_CRON }, { DATABASE_URL, ENVIRONMENT: "staging" });
+    expect(ingestBangumi).not.toHaveBeenCalled();
   });
 
-  it("folds pending work into production's existing TTL cron", async () => {
+  it("drains pending work before stale work in production's TTL pass", async () => {
     const ingestBangumi = ingestMock();
     const deps = dependencies({
       ingestBangumi,
       listDrainableBangumiIds: () => Promise.resolve(["pending-1"]),
+      listStaleBangumiIds: () => Promise.resolve(["stale-1"]),
     });
-
-    await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON }, {
-      DATABASE_URL,
-      ENVIRONMENT: "production",
-    });
-
-    const [seamArg, id] = ingestBangumi.mock.calls[0] ?? [];
-    expect(seamArg).toBe(query);
-    expect(id).toBe("pending-1");
+    await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON }, { DATABASE_URL, ENVIRONMENT: "production" });
+    expect(ingestBangumi.mock.calls[0]?.[0]).toBe(query);
+    expect(ingestBangumi.mock.calls.map((call) => call[1])).toEqual(["pending-1", "stale-1"]);
   });
 
   it("stops before a work that does not fit the shared budget", async () => {

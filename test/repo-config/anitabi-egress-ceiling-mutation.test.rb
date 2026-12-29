@@ -26,7 +26,7 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
   def test_baseline_passes_and_reports_worst_rolling_window_summary
     with_tree do |root|
       output = accept_tree(root, "committed ceiling config and ingest paths")
-      ["05:17..06:17 UTC", "60 works", "1 req/work", "60/100"].each do |token|
+      ["05:17..06:17 UTC", "55 works", "1 req/work", "55/100"].each do |token|
         assert_includes output, token, "baseline summary must include #{token.inspect}"
       end
     end
@@ -40,7 +40,7 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
         "fetchPoints: async (bangumiId, call) => { await fetchAnitabiPoints(bangumiId, { ...call, egressSigningKey }); " \
         "return fetchAnitabiPoints(bangumiId, { ...call, egressSigningKey }); },",
       )
-      reject_tree(root, "extra egress call in ingest-bangumi.ts", "60 works x 2 req/work = 120/100")
+      reject_tree(root, "extra egress call in ingest-bangumi.ts", "55 works x 2 req/work = 110/100")
     end
   end
 
@@ -63,7 +63,7 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
     ].each do |label, edits|
       with_tree do |root|
         edits.each { |needle, replacement| rewrite(root, RUN_INGEST, needle, replacement) }
-        reject_tree(root, "#{label} in run-ingest.ts", "60 works x 2 req/work = 120/100")
+        reject_tree(root, "#{label} in run-ingest.ts", "55 works x 2 req/work = 110/100")
       end
     end
   end
@@ -71,14 +71,14 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
   def test_rejects_extra_egress_call_in_fetch_anitabi_points
     with_tree do |root|
       rewrite(root, SOURCES, POINTS_CALL, "await fetchAnitabi(\"lite\", bangumiId, cfg); #{POINTS_CALL}")
-      reject_tree(root, "extra egress call in sources.ts:fetchAnitabiPoints", "60 works x 2 req/work = 120/100")
+      reject_tree(root, "extra egress call in sources.ts:fetchAnitabiPoints", "55 works x 2 req/work = 110/100")
     end
   end
 
   def test_rejects_two_requests_using_one_signed_transport
     with_tree do |root|
       rewrite(root, SOURCES, SIGNED_CALL, "#{SIGNED_CALL.delete_prefix('return ')} #{SIGNED_CALL}")
-      reject_tree(root, "reused signed transport", "60 works x 2 req/work = 120/100")
+      reject_tree(root, "reused signed transport", "55 works x 2 req/work = 110/100")
     end
   end
 
@@ -88,7 +88,7 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
                '{ await fetchAnitabi("lite", id, cfg); return { ok: true }; }'
       rewrite(root, SOURCES, POINTS_CALL, "await warmLite(bangumiId, cfg); #{POINTS_CALL}")
       rewrite(root, SOURCES, "function normalizePoints(", "#{helper}\nfunction normalizePoints(")
-      reject_tree(root, "private helper egress call in sources.ts", "60 works x 2 req/work = 120/100")
+      reject_tree(root, "private helper egress call in sources.ts", "55 works x 2 req/work = 110/100")
     end
   end
 
@@ -109,8 +109,8 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
 
   def test_rejects_a_data_peak_above_70_even_below_the_global_ceiling
     with_tree do |root|
-      rewrite(root, AnitabiEgressCeiling::CRON_CONFIG, "export const DAILY_WORK_CAP = 35;", "export const DAILY_WORK_CAP = 46;")
-      reject_tree(root, "DAILY_WORK_CAP raised to 46", "71/100 requests")
+      rewrite(root, AnitabiEgressCeiling::CRON_CONFIG, "export const DAILY_WORK_CAP = 35;", "export const DAILY_WORK_CAP = 51;")
+      reject_tree(root, "DAILY_WORK_CAP raised to 51", "71/100 requests")
     end
   end
 
@@ -119,7 +119,7 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
       rewrite(root, AnitabiEgressCeiling::WRANGLER_CONFIG,
               'crons = ["0 4 * * *", "0 6 * * *", "17 * * * *"]',
               'crons = ["0 4 * * *", "0 6 * * *", "0 6 * * *", "0 6 * * *", "17 * * * *"]')
-      reject_tree(root, "added daily crons in wrangler.toml exceeding 100", "130 works x 1 req/work = 130/100")
+      reject_tree(root, "added daily crons in wrangler.toml exceeding 100", "125 works x 1 req/work = 125/100")
     end
   end
 
@@ -129,7 +129,7 @@ class AnitabiEgressCeilingMutationTest < Minitest::Test
       rewrite(root, AnitabiEgressCeiling::CRON_CONFIG,
               'export const TTL_REFRESH_CRON = "17 * * * *";',
               'export const TTL_REFRESH_CRON = "*/10 * * * *";')
-      reject_tree(root, "TTL_REFRESH_CRON shifted to every 10 minutes", "110 works x 1 req/work = 110/100")
+      reject_tree(root, "TTL_REFRESH_CRON shifted to every 10 minutes", "105 works x 1 req/work = 105/100")
     end
   end
 

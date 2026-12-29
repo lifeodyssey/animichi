@@ -1,14 +1,4 @@
-/**
- * Schedule guard + staging import job for per-environment crons (#1016, AC1).
- *
- * The catalog Worker now declares DIFFERENT crons per environment in
- * wrangler.toml (upstream ingest in production, import in staging, pending
- * drain in both). This guard is the fail-closed defence-in-depth layer: a
- * staging environment that somehow receives another ingest cron no-ops it, and
- * any environment receiving the import cron without an import source binding
- * no-ops (never activates). Cron classification is a pure function so both the
- * wrangler triggers and the runtime handler share one source of truth.
- */
+/** Production owns ingest and pending work. Staging imports only through its production binding. */
 import { DAILY_DISCOVER_CRON, DAILY_IMPORT_CRON, PENDING_DRAIN_CRON, SEED_CRON, TTL_REFRESH_CRON } from "../cron-config";
 import { allowsImportCron, allowsIngestCron, allowsPendingDrainCron, type RuntimeEnvironment } from "../operational-config";
 import type { CatalogPrisma } from "../db/prisma";
@@ -28,10 +18,7 @@ export function cronKind(cron: string): CronKind {
   return "unknown";
 }
 
-/**
- * AC1 guard: production owns ingest, staging owns import, deployed runtimes
- * may drain pending intent. A mismatch is a fail-closed no-op.
- */
+/** Wrong-environment deliveries do no work. */
 export function guardCron(
   kind: CronKind,
   environment: RuntimeEnvironment,
@@ -50,7 +37,7 @@ export function guardCron(
     case "pendingDrain":
       return allowsPendingDrainCron(environment)
         ? { denied: false }
-        : { denied: true, reason: "the pending drain requires a deployed environment" };
+        : { denied: true, reason: "pending work is production-only" };
     case "unknown":
       return { denied: true, reason: "unknown cron kind" };
   }

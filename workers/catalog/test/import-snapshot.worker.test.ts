@@ -1,160 +1,173 @@
-/**
- * Staging snapshot import validation + orchestration (issue #1016, AC3/AC4).
- *
- * Worker-pool test over the import pipeline: validation rejects an incompatible
- * schema, a non-public kind, a hash mismatch, a count mismatch, missing
- * provenance, or a missing source run — and an invalid import performs ZERO
- * activation (AC4). A valid import activates exactly once. The atomic db.batch
- * swap itself is exercised against a real database in
- * import-integration.integration.test.ts.
- */
-import { describe, expect, it } from "vitest";
-import {
-  importSnapshot,
-  validateImport,
-  type ImportCandidate,
-  type ImportObject,
-} from "../src/import/import-snapshot";
+import { assert, describe, expect, it, vi } from "vitest";
+import { importSnapshot, type ImportCandidate } from "../src/import/import-snapshot";
 import { sanitizeSnapshotCandidate, SNAPSHOT_ROWS } from "../src/import/snapshot-rows";
-import { MANIFEST_SCHEMA_VERSION, COMPATIBILITY, type SnapshotManifest } from "../src/publish/manifest";
-import { jsonToArrayBuffer, textToArrayBuffer } from "../src/publish/bytes";
+import { exportCandidate } from "../src/publish/candidate-export";
+import { buildManifest, type SnapshotManifest } from "../src/publish/manifest";
+import { textToArrayBuffer } from "../src/publish/bytes";
+import { fakeCatalogPrisma, fakeTableRows, unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
 import { fakeSnapshotSource } from "./fakes/fake-snapshot-source";
 
-async function sha256(body: ArrayBuffer): Promise<string> {
-  const digest = await crypto.subtle.digest("SHA-256", body);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
+const id = "snap-daily-2026-08-14";
+const date = "2026-08-14T00:00:00Z";
+const work = { id: "w1", title: "Lucky Star" };
+const point = { id: "p1", bangumiId: "w1", name: "gate", latitude: 36.1, longitude: 139.6, originUrl: "javascript:alert(1)" };
+const workSource = { scope: "work", entityId: "w1", workId: "w1", source: "bangumi", capturedAt: date };
+const pointSource = { scope: "point", entityId: "p1", workId: "w1", source: "anitabi", capturedAt: date };
 
-async function object(kind: string, rows: unknown[]): Promise<ImportObject> {
-  const body = jsonToArrayBuffer(rows);
-  return { kind: kind as ImportObject["kind"], key: "data/" + kind + ".json", hash: await sha256(body), sizeBytes: body.byteLength, rows };
-}
-
-interface Seeded {
-  source: ReturnType<typeof fakeSnapshotSource>;
-  candidate: ImportCandidate;
-  manifest: SnapshotManifest;
-}
-
-async function seed(): Promise<Seeded> {
-  const objects = await Promise.all([
-    object("works", [{ id: "w1", title: "Lucky Star" }]),
-    object("points", [{ id: "p1", bangumiId: "w1", name: "gate", latitude: 36.1, longitude: 139.6, originUrl: "javascript:alert(1)" }]),
-    object("aliases", [{ bangumiId: "w1", alias: "らき", aliasNormalized: "らき", source: "bangumi", priority: 0 }]),
-    object("series", []),
-    object("provenance", [{ scope: "point", entityId: "p1", workId: "w1", source: "anitabi" }]),
-    object("media", []),
-  ]);
-  const snapshotId = "snap-daily-2026-08-14";
-  const candidate: ImportCandidate = { snapshotId, sourceRunId: "daily-2026-08-14", createdAt: "2026-08-14T00:00:00Z", objects };
-  const manifest: SnapshotManifest = {
-    schemaVersion: MANIFEST_SCHEMA_VERSION,
-    snapshotId: candidate.snapshotId,
-    sourceRunId: candidate.sourceRunId,
-    createdAt: candidate.createdAt,
-    objects: objects.map((o) => ({ kind: o.kind, key: o.key, hash: o.hash, sizeBytes: o.sizeBytes })),
-    counts: { works: 1, points: 1, aliases: 1, series: 0, provenance: 1, media: 0 },
-    compatibility: COMPATIBILITY,
-  };
+async function seed(overrides: Record<string, readonly unknown[]> = {}) {
+  const query = fakeTableRows({
+    bangumi: [work], points: [point], catalog_provenance: [workSource, pointSource],
+    ...overrides,
+  });
+  const bundle = await exportCandidate(query, "snapshots/" + id + "/data");
+  const manifest = buildManifest(bundle, id, "daily-2026-08-14", date);
   const f = fakeSnapshotSource();
   f.setManifest(manifest);
-  for (const o of objects) f.objects().set(o.key, { body: jsonToArrayBuffer(o.rows) });
-  return { source: f, candidate, manifest };
+  for (const object of bundle.objects) f.objects().set(object.key, { body: object.body });
+  return { ...f, manifest };
 }
 
-describe("validateImport (AC3)", () => {
-  it("accepts a schema, hash, count, provenance, source-run-valid candidate", async () => {
-    const { candidate, manifest } = await seed();
-    await expect(validateImport(candidate, manifest)).resolves.toEqual({ valid: true });
+async function replaceBody(f: Awaited<ReturnType<typeof seed>>, kind: string, text: string) {
+  const body = textToArrayBuffer(text);
+  const digest = await crypto.subtle.digest("SHA-256", body);
+  const hash = [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  const objects = [...f.manifest.objects];
+  const index = objects.findIndex((item) => item.kind === kind);
+  const meta = objects[index];
+  assert(meta);
+  f.objects().set(meta.key, { body });
+  objects[index] = { ...meta, hash, sizeBytes: body.byteLength };
+  f.setManifest({ ...f.manifest, objects });
+}
+
+async function refused(f: ReturnType<typeof fakeSnapshotSource>["source"]) {
+  // The real activator must never reach even the start of a transaction.
+  const result = await importSnapshot(f, unreachableCatalogPrisma());
+  expect(result.status).toBe("invalid");
+}
+
+describe("import validation before activation", () => {
+  it.each(["works", "points", "aliases", "series", "provenance", "media"])("requires exactly one %s", async (kind) => {
+    const f = await seed();
+    const objects = f.manifest.objects.filter((item) => item.kind !== kind);
+    f.setManifest({ ...f.manifest, objects });
+    await refused(f.source);
+    const [other] = objects;
+    assert(other);
+    f.setManifest({ ...f.manifest, objects: [...objects, other] });
+    await refused(f.source);
+    f.setManifest({ ...f.manifest, objects: [...f.manifest.objects, other] });
+    await refused(f.source);
   });
 
-  it("rejects an unsupported schema compatibility range", async () => {
-    const { candidate, manifest } = await seed();
-    const bad = { ...manifest, compatibility: { min: "0", max: "0" } };
-    await expect(validateImport(candidate, bad)).resolves.toMatchObject({ valid: false });
-  });
-
-  it("rejects a snapshot that carries a non-public table", async () => {
-    const { manifest } = await seed();
-    const badCandidate: ImportCandidate = {
-      snapshotId: "s",
-      sourceRunId: "daily-2026-08-14",
-      createdAt: "t",
-      objects: [{ kind: "sessions", key: "x", hash: "a", sizeBytes: 1, rows: [] } as unknown as ImportObject],
-    };
-    await expect(validateImport(badCandidate, manifest)).resolves.toMatchObject({ valid: false });
-  });
-
-  it("rejects a hash mismatch", async () => {
-    const { candidate, manifest } = await seed();
-    const tampered = candidate.objects.map((o) => ({ ...o, hash: o.kind === "works" ? "0".repeat(64) : o.hash }));
-    await expect(validateImport({ ...candidate, objects: tampered }, manifest)).resolves.toMatchObject({ valid: false });
-  });
-
-  it("rejects a count mismatch", async () => {
-    const { candidate, manifest } = await seed();
-    const wrongCount = candidate.objects.map((o) => (o.kind === "works" ? { ...o, rows: [o.rows[0], { id: "w2", title: "x" }] } : o));
-    await expect(validateImport({ ...candidate, objects: wrongCount }, manifest)).resolves.toMatchObject({ valid: false });
-  });
-
-  it("rejects a snapshot with no provenance rows", async () => {
-    const { manifest } = await seed();
-    const noProv = [{ kind: "provenance", key: "x", hash: "a", sizeBytes: 1, rows: [] } as unknown as ImportObject];
-    await expect(validateImport({ snapshotId: "s", sourceRunId: "daily-2026-08-14", createdAt: "t", objects: noProv }, manifest)).resolves.toMatchObject({ valid: false });
-  });
-
-  it("rejects a snapshot lacking a valid source run id", async () => {
-    const { candidate } = await seed();
-    const manifest: SnapshotManifest = {
-      schemaVersion: MANIFEST_SCHEMA_VERSION,
-      snapshotId: "snap-x",
-      sourceRunId: "not-a-run",
-      createdAt: "t",
-      objects: [],
-      counts: { works: 0, points: 0, aliases: 0, series: 0, provenance: 0, media: 0 },
-      compatibility: COMPATIBILITY,
-    };
-    await expect(validateImport(candidate, manifest)).resolves.toMatchObject({ valid: false });
+  it.each([
+    { schemaVersion: "2" }, { compatibility: { min: "0", max: "1" } },
+    { sourceRunId: "daily-2026-02-30" }, { sourceRunId: "not-a-run" },
+    { sourceRunId: "launch-2026-13-01-c" }, { sourceRunId: "launch-2026-08-14-a" },
+    { createdAt: "yesterday" }, { snapshotId: "../raw" },
+  ])("rejects invalid metadata %j", async (invalid) => {
+    const f = await seed();
+    f.setManifest({ ...f.manifest, ...invalid });
+    await refused(f.source);
   });
 });
 
-describe("importSnapshot orchestration (AC3/AC4)", () => {
-  it("does NOT activate when validation fails (zero activation)", async () => {
-    const { source } = await seed();
-    const activated = { calls: 0 };
-    const reject = () => Promise.resolve({ valid: false, reason: "forced" });
-    const activate = { switchCatalog: () => { activated.calls += 1; return Promise.resolve(); } };
-    const result = await importSnapshot(source.source, {} as never, reject, activate);
-    expect(result.status).toBe("invalid");
-    expect(activated.calls).toBe(0);
+describe("snapshot schema and references", () => {
+  it.each<Record<string, readonly unknown[]>>([
+    { bangumi: [] }, { points: [] }, { points: [{ ...point, name: null }] }, { points: [{ ...point, latitude: 200 }] },
+    { bangumi: [work, work] }, { points: [point, point] }, { bangumi: [{ id: "w1" }] },
+    { catalog_provenance: [] }, { catalog_provenance: [pointSource] }, { catalog_provenance: [workSource] },
+    { catalog_provenance: [workSource, { ...pointSource, workId: "other" }] },
+    { catalog_provenance: [workSource, pointSource, pointSource] },
+    { catalog_provenance: [workSource, { ...pointSource, source: "" }] },
+    { points: [{ ...point, bangumiId: "other" }] },
+    { aliases: [{ bangumiId: "other", alias: "x", aliasNormalized: "x", source: "bangumi", priority: 0 }] },
+    { series_edges: [{ fromBangumiId: "w1", toBangumiId: "other", relation: "sequel" }] },
+    { series_edges: [{ fromBangumiId: "other", toBangumiId: "w1", relation: "sequel" }] },
+    { media_assets: [{ pointId: "other", tombstoned: false }] },
+  ])("rejects invalid rows even with correct hashes and counts %j", async (rows) => {
+    await refused((await seed(rows)).source);
   });
-
-  it("activates exactly once when validation passes", async () => {
-    const { source } = await seed();
-    let activated = 0;
-    const activate = { switchCatalog: () => { activated += 1; return Promise.resolve(); } };
-    const result = await importSnapshot(source.source, {} as never, undefined, activate);
-    expect(result).toEqual({ status: "imported", snapshotId: "snap-daily-2026-08-14" });
-    expect(activated).toBe(1);
-  });
-
 });
 
-describe("snapshot activation sanitization", () => {
-  it("cleans legacy origin_url before activation", async () => {
-    const { source } = await seed();
-    let activated: ImportCandidate | undefined;
-    const activate = { switchCatalog: (_query: never, candidate: ImportCandidate) => {
-      activated = candidate;
-      return Promise.resolve();
-    } };
-    await expect(importSnapshot(source.source, {} as never, undefined, activate)).resolves.toEqual({
-      status: "imported", snapshotId: "snap-daily-2026-08-14",
-    });
-    const points = activated?.objects.find((entry) => entry.kind === "points")?.rows;
-    expect(points).toEqual([{ id: "p1", bangumiId: "w1", name: "gate", latitude: 36.1, longitude: 139.6, originUrl: null }]);
+describe("snapshot bytes", () => {
+  it("rejects wrong size, digest, counts, missing bytes and a byte-only change", async () => {
+    const f = await seed();
+    const [first, ...rest] = f.manifest.objects;
+    assert(first);
+    for (const patch of [{ sizeBytes: 1 }, { hash: "0".repeat(64) }, { key: "raw/id" }, { kind: "sessions" }]) {
+      f.setManifest({ ...f.manifest, objects: [{ ...first, ...patch }, ...rest] });
+      await refused(f.source);
+    }
+    f.setManifest({ ...f.manifest, counts: { ...f.manifest.counts, works: 2 } });
+    await refused(f.source);
+    f.setManifest(f.manifest);
+    f.objects().delete(first.key);
+    await refused(f.source);
+    f.objects().set(first.key, { body: textToArrayBuffer(" " + JSON.stringify([work])) });
+    await refused(f.source);
+    f.setManifest(null);
+    await refused(f.source);
   });
 
+  it.each(["{", "{}", "null"])("rejects a malformed empty bundle %s even with a matching digest", async (text) => {
+    const f = await seed();
+    await replaceBody(f, "media", text);
+    await refused(f.source);
+  });
+});
+
+describe("snapshot activation", () => {
+  it("discards all bytes if the active snapshot changes after the final read", async () => {
+    const f = await seed();
+    const next: SnapshotManifest = { ...f.manifest, snapshotId: id + "-new" };
+    f.source.currentManifest = vi.fn().mockResolvedValueOnce(f.manifest).mockResolvedValue(next);
+    await refused(f.source);
+  });
+
+  it("rejects a malformed manifest received at the final check, even with the same ID", async () => {
+    const f = await seed();
+    f.source.currentManifest = vi.fn().mockResolvedValueOnce(f.manifest).mockResolvedValue({ snapshotId: id });
+    await refused(f.source);
+  });
+
+  it("rejects a transport response without an object body", async () => {
+    const f = await seed();
+    f.source.readObject = vi.fn().mockResolvedValue({});
+    await refused(f.source);
+  });
+
+  it("accepts a final launch batch and activates once with safe URLs", async () => {
+    const f = await seed();
+    f.manifest.sourceRunId = "launch-2026-08-14-c";
+    await replaceBody(f, "points", JSON.stringify([point]));
+    const switchCatalog = vi.fn((_query: unknown, _candidate: ImportCandidate) => Promise.resolve("imported" as const));
+    const result = await importSnapshot(f.source, unreachableCatalogPrisma(), { switchCatalog });
+    expect(result).toEqual({ status: "imported", snapshotId: id });
+    expect(switchCatalog).toHaveBeenCalledTimes(1);
+    expect(switchCatalog.mock.calls[0]?.[1].objects[1]?.rows).toEqual([{ ...point, originUrl: null }]);
+  });
+
+  it("writes a first version, recognizes a replay and refuses a stale version", async () => {
+    const f = await seed();
+    const row = { published_versions: { snapshot: id }, started_at: date };
+    expect((await importSnapshot(f.source, fakeCatalogPrisma([{ run_id: "head" }]))).status).toBe("imported");
+    expect((await importSnapshot(f.source, fakeCatalogPrisma([], [row]))).status).toBe("imported");
+    const newer = { published_versions: { snapshot: "snap-new" }, started_at: "2026-08-15T00:00:00Z" };
+    expect((await importSnapshot(f.source, fakeCatalogPrisma([], [newer], [], [newer]))).status).toBe("invalid");
+    expect((await importSnapshot(f.source, fakeCatalogPrisma([], [{ published_versions: { snapshot: "snap-old" } }], [{ run_id: "head" }]))).status).toBe("imported");
+  });
+
+  it("treats the same version committed by a concurrent importer as a replay", async () => {
+    const f = await seed();
+    const older = { published_versions: { snapshot: "snap-old" } };
+    const winner = { published_versions: { snapshot: id } };
+    const query = fakeCatalogPrisma([], [older], [], [winner]);
+    expect(await importSnapshot(f.source, query)).toEqual({ status: "imported", snapshotId: id });
+  });
+});
+
+describe("snapshot sanitization", () => {
   it("preserves non-record rows, rows without originUrl, null originUrl, and valid https links", () => {
     const rows: unknown[] = [null, [], "raw", { id: "p0" }, { id: "p1", originUrl: null }, { id: "p2", originUrl: "https://example.invalid/ok" }];
     const sanitized = sanitizeSnapshotCandidate({
@@ -169,21 +182,5 @@ describe("snapshot activation sanitization", () => {
       originUrl: "javascript:alert(1)" }]);
     expect(point).toMatchObject({ id: "p1", bangumi_id: "w1", name: "gate", latitude: 36.1, longitude: 139.6, origin_url: null });
     expect(point).toHaveProperty("location");
-  });
-  it("reports invalid when an object body is malformed JSON", async () => {
-    const { source } = await seed();
-    const activation = { calls: 0 };
-    const activate = { switchCatalog: () => { activation.calls += 1; return Promise.resolve(); } };
-    // Replace one object body with bytes that are not valid JSON rows.
-    source.objects().set("data/works.json", { body: textToArrayBuffer("{not valid json") });
-    const result = await importSnapshot(source.source, {} as never, undefined, activate);
-    expect(result.status).toBe("invalid");
-    expect(activation.calls).toBe(0);
-  });
-
-  it("reports invalid when no snapshot is available", async () => {
-    const f = fakeSnapshotSource();
-    const result = await importSnapshot(f.source, {} as never, undefined, { switchCatalog: () => Promise.resolve() });
-    expect(result.status).toBe("invalid");
   });
 });

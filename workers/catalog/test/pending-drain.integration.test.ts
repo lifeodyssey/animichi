@@ -100,16 +100,18 @@ afterAll(async () => {
   await seams.dispose();
 });
 
-const schedules = [
-  { environment: "staging", cron: PENDING_DRAIN_CRON, workId: "460200" },
-  { environment: "production", cron: TTL_REFRESH_CRON, workId: "460201" },
-] as const;
-
 databaseDescribe("scheduled pending drain on real Postgres (#1229)", () => {
-  it.each(schedules)("drains a pending row to done in $environment", async ({ cron, environment, workId }) => {
-    await seedPendingJobs(pool, [workId]);
+  it("leaves pending staging jobs untouched", async () => {
+    await seedPendingJobs(pool, ["460200"]);
+    await runScheduled(PENDING_DRAIN_CRON, "staging");
+    expect(await jobStatus("460200")).toBe("pending");
+    expect(await pointCount("460200")).toBe(0);
+  });
 
-    await runScheduled(cron, environment);
+  it("drains pending work during the production TTL pass", async () => {
+    const workId = "460201";
+    await seedPendingJobs(pool, [workId]);
+    await runScheduled(TTL_REFRESH_CRON, "production");
 
     expect(await jobStatus(workId)).toBe("done");
     expect(await pointCount(workId)).toBe(1);
@@ -118,7 +120,7 @@ databaseDescribe("scheduled pending drain on real Postgres (#1229)", () => {
   it("reclaims stale running work and completes it", async () => {
     await insertStaleRunning("460202");
 
-    await runScheduled(PENDING_DRAIN_CRON, "staging");
+    await runScheduled(TTL_REFRESH_CRON, "production");
 
     expect(await jobStatus("460202")).toBe("done");
     expect(await pointCount("460202")).toBe(1);

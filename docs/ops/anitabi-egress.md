@@ -44,7 +44,7 @@ deploys the older commit first.
 
 Right after a first deploy the new machine may take a while to use the egress address
 ([Fly](https://fly.io/docs/networking/egress-ips/)), and the upstream refuses what leaves from another
-one. The catalog's hourly jobs run at :17 and :37, so approve a first deploy just after one of them.
+one. Production's hourly job runs at :17 UTC. Approve a first deploy just after it finishes.
 
 ### What the owner sets up once
 

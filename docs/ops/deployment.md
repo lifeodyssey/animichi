@@ -539,7 +539,39 @@ A run that stops part-way is continued with **Re-run failed jobs** and another a
 what it created, a publication repeats, and a failed chain rolls back whole. A newer run waiting for
 the same approval holds the `cd-production` group and has to be rejected first.
 
-The domain opens afterwards, in a topology run: it binds the apex to Workers this release publishes.
+### First catalog publication and staging cutover
+
+Production fetches fresh Anitabi data through [Fly egress](anitabi-egress.md#productions-first-catalog-seed-owner-decision-2026-12-28)
+and publishes the public catalog to its private R2 bucket. The production catalog Worker has
+no public host or public admin routes. Internal canary and full-ingest commands require
+`CATALOG_ADMIN_TOKEN`. Never seed production from staging.
+
+Staging runs only at **03:00 UTC**. The former hourly `:37` trigger is removed and a delayed
+delivery does nothing. Without `PROD_SNAPSHOT` the import does nothing, even when staging has
+its own snapshot bucket. With the binding, staging can read the current production manifest
+and its six declared objects through `SnapshotReadEntrypoint`. It has no production bucket
+credentials or write access. Import **replaces six staging tables** in one transaction.
+
+Record the UTC time, artifact ID, commit, Worker versions and counts at each step.
+
+1. Confirm Fly egress approval, the empty production database preflight and the staging receipt
+   for the first-fill release. Keep domains closed. Approve that same artifact in production CD
+   and verify migrations, Worker versions and the production receipt.
+2. Check all three batches and all 21 works. Stop on refusal, an incomplete batch or a work with
+   no publishable points. Verify the R2 pointer, snapshot and source run IDs, creation time and
+   the hashes, sizes, counts, references and provenance of `works`, `points`, `aliases`, `series`,
+   `provenance` and `media`. Sample thumbnails. The first snapshot has no predecessor to restore.
+3. Back up staging, test the restore and have the owner sign off on the backup, data differences
+   and replacement. **Only after the first verified production snapshot and that approval**,
+   restore the staging service binding in a separate change. Bind `PROD_SNAPSHOT` to service
+   `catalog`, entrypoint `SnapshotReadEntrypoint`. Verify staging CD only for that change.
+4. After 03:00 UTC compare the imported ID, per-work point counts, sources and sample images.
+   A changed snapshot during download, failed validation or failed transaction leaves the old
+   catalog intact. Replaying an ID skips replacement. A different ID must be newer. To pause,
+   remove the binding through CD. Recover an already replaced catalog from the approved backup.
+5. Verify and separately approve a normal-mode release. Check the production `:17` pending
+   drain and TTL refresh, 04:00 seed and 06:00 daily run. Confirm publication and staging import
+   before the owner opens domains through the separate production topology workflow.
 
 ### Read-only migration preflight (#1575)
 

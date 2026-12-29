@@ -3,6 +3,7 @@ import { DAILY_IMPORT_CRON, SEED_CRON, TTL_REFRESH_CRON } from "../src/cron-conf
 import { createScheduledHandler, type CronDependencies } from "../src/scheduled/ingest-schedule";
 import type { IngestResult } from "../src/ingest/ingest-bangumi";
 import { SEED_BANGUMI_IDS } from "../src/ingest/seed-works";
+import { fakeSnapshotSource } from "./fakes/fake-snapshot-source";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
 
 // Failure-signal audit (docs/specs/2026-08-26-system-health-audit.md sec 2.4): cron
@@ -24,18 +25,18 @@ const query = unreachableCatalogPrisma();
 
 function dependencies(overrides: Partial<CronDependencies> = {}): CronDependencies {
   return {
-    connectPrisma: vi.fn<CronDependencies["connectPrisma"]>()
-      .mockResolvedValue({ query, dispose: () => Promise.resolve() }),
-    ingestBangumi: vi.fn<CronDependencies["ingestBangumi"]>().mockResolvedValue(INGESTED),
-    listDoneBangumiIds: vi.fn<CronDependencies["listDoneBangumiIds"]>().mockResolvedValue(new Set<string>()),
-    listDrainableBangumiIds: vi.fn<CronDependencies["listDrainableBangumiIds"]>().mockResolvedValue([]),
-    listStaleBangumiIds: vi.fn<CronDependencies["listStaleBangumiIds"]>().mockResolvedValue([]),
-    runDailyIngest: vi.fn<CronDependencies["runDailyIngest"]>().mockResolvedValue({ status: "complete", runId: "daily-2026-08-14", createdAt: "2026-08-14T00:00:00Z" }),
-    snapshotStore: vi.fn<CronDependencies["snapshotStore"]>().mockReturnValue(null),
-    publishRun: vi.fn<CronDependencies["publishRun"]>().mockResolvedValue({ status: "invalid", reason: "no-op" }),
-    gcSnapshots: vi.fn<CronDependencies["gcSnapshots"]>().mockResolvedValue({ deleted: 0, retained: [] }),
-    importSource: vi.fn<CronDependencies["importSource"]>().mockReturnValue(null),
-    runImport: vi.fn<CronDependencies["runImport"]>().mockResolvedValue({ status: "invalid", reason: "no-op" }),
+    connectPrisma: () => Promise.resolve({ query, dispose: () => Promise.resolve() }),
+    ingestBangumi: () => Promise.resolve(INGESTED),
+    listDoneBangumiIds: () => Promise.resolve(new Set()),
+    listDrainableBangumiIds: () => Promise.resolve([]),
+    listStaleBangumiIds: () => Promise.resolve([]),
+    runDailyIngest: () => Promise.resolve({ status: "complete", runId: "unused", createdAt: "unused" }),
+    snapshotStore: () => null,
+    publishRun: () => Promise.resolve({ status: "invalid", reason: "unused" }),
+    gcSnapshots: () => Promise.resolve({ deleted: 0, retained: [] }),
+    importSource: () => fakeSnapshotSource().source,
+    runImport: () => Promise.resolve({ status: "invalid", reason: "unused" }),
+    settlementSink: null,
     ...overrides,
   };
 }

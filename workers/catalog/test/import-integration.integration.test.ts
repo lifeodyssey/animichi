@@ -1,27 +1,6 @@
-/**
- * Staging snapshot import integration (issue #1016, AC3/AC4/AC6).
- *
- * Runs the real import pipeline (importSnapshot -> neonImportActivation's
- * one-transaction atomic switch) against the Prisma-plane database the
- * committed chain built:
- *   AC3: output staged from a real production-shaped export+manifest.  AC4: an
- *   invalid import performs ZERO activation (staging tables untouched); a valid
- *   import atomically replaces the staging Catalog in one transaction.  AC6:
- *   after import, staging holds the public Catalog and NO user-domain records.
- *
- * Export and import now run on the SAME plane (#1633). They always had to share
- * a database — a candidate read from one shape into another would not be the
- * import this file is about — and the shape they share is the one every real
- * environment has, now that the import writes the plane's columns rather than
- * the pre-Prisma set.
- *
- * `keeps every exported column across the round trip` is what pins the pairing
- * in `src/import/snapshot-rows.ts`: the export projects the snapshot's own
- * camelCase keys, the import reads them back as this plane's columns, and only
- * a value assertion can tell a correct pairing from a silently dropped column.
- */
+/** Real export and separate staging baseline on the suite's disposable Postgres plane. */
 import pg from "pg";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { assert, afterAll, beforeAll, expect, it } from "vitest";
 import type { CatalogPrisma } from "../src/db/prisma";
 import { exportCandidate } from "../src/publish/candidate-export";
 import { buildManifest } from "../src/publish/manifest";
@@ -39,7 +18,7 @@ let pool: pg.Pool;
 let query: CatalogPrisma;
 let seam: PlanePrisma;
 
-/** The production set the export reads: two works, one point, one provenance row. */
+/** The production set the export reads: two works, one point, their provenance. */
 async function seedProductionSet(): Promise<void> {
   await pool.query(
     "INSERT INTO bangumi (id, title, title_cn) VALUES ('prod1', 'Lucky Star', '幸運星'), ('prod2', 'Slow Loop', NULL)",
@@ -51,7 +30,8 @@ async function seedProductionSet(): Promise<void> {
   );
   await pool.query(
     "INSERT INTO catalog_provenance (scope, entity_id, work_id, source, attribution)"
-    + " VALUES ('work', 'prod1', 'prod1', 'bangumi', $1)", [JSON.stringify({ by: "bangumi" })],
+    + " VALUES ('work', 'prod1', 'prod1', 'bangumi', $1), ('work', 'prod2', 'prod2', 'bangumi', NULL),"
+    + " ('point', 'pp1', 'prod1', 'anitabi', NULL)", [JSON.stringify({ by: "bangumi" })],
   );
 }
 
@@ -68,15 +48,12 @@ async function seedStagingBaseline(): Promise<void> {
   );
 }
 
-async function buildSnapshotSource(): Promise<ReturnType<typeof fakeSnapshotSource>> {
-  const exported = await exportCandidate(query, "snapshots/import/data");
-  const manifest = buildManifest(exported, "snap-daily-2026-08-14", "daily-2026-08-14", "2026-08-14T00:00:00Z");
+async function buildSnapshotSource(day = "2026-08-14"): Promise<ReturnType<typeof fakeSnapshotSource>> {
+  const id = "snap-daily-" + day;
+  const exported = await exportCandidate(query, `snapshots/${id}/data`);
   const f = fakeSnapshotSource();
-  f.setManifest(manifest);
-  for (const object of exported.objects) {
-    const entry = object as { body: ArrayBuffer; key: string };
-    f.objects().set(entry.key, { body: entry.body });
-  }
+  f.setManifest(buildManifest(exported, id, "daily-" + day, day + "T00:00:00Z"));
+  for (const object of exported.objects) f.objects().set(object.key, { body: object.body });
   return f;
 }
 
@@ -139,18 +116,68 @@ databaseDescribe("import atomic switch (AC4)", () => {
     const source = await stagedImportSource();
     const before = await idsOf("bangumi");
     const manifest = source.manifest();
-    if (manifest !== null) {
-      source.setManifest({
-        ...manifest,
-        objects: manifest.objects.map((o) => (o.kind === "works" ? { ...o, hash: "0".repeat(64) } : o)),
-      });
-    }
-
+    assert(manifest);
+    const [first, ...rest] = manifest.objects;
+    assert(first);
+    source.setManifest({ ...manifest, objects: [{ ...first, hash: "0".repeat(64) }, ...rest] });
     expect(await importSnapshot(source.source, query)).toEqual({
-      status: "invalid", reason: "snapshot hash mismatch: snapshots/import/data/works.json",
+      status: "invalid", reason: "snapshot hash mismatch: snapshots/snap-daily-2026-08-14/data/works.json",
     });
 
     expect(await idsOf("bangumi")).toEqual(before);
+    expect(await idsOf("points")).toEqual(["op1"]);
+    expect(await countOf("catalog_runs")).toBe(0);
+  });
+});
+
+databaseDescribe("staging snapshot versions", () => {
+  it("skips a replay, refuses a downgrade and allows a newer snapshot", async () => {
+    const current = await stagedImportSource();
+    expect((await importSnapshot(current.source, query)).status).toBe("imported");
+    const older = await buildSnapshotSource("2026-08-13");
+    const newer = await buildSnapshotSource("2026-08-15");
+    const tied = await buildSnapshotSource("2026-08-12");
+    const manifest = tied.manifest();
+    assert(manifest);
+    tied.setManifest({ ...manifest, createdAt: "2026-08-14T00:00:00Z" });
+    await pool.query("UPDATE bangumi SET title = 'retained' WHERE id = 'prod1'");
+    expect((await importSnapshot(current.source, query)).status).toBe("imported");
+    expect((await importSnapshot(older.source, query)).status).toBe("invalid");
+    expect((await importSnapshot(tied.source, query)).status).toBe("invalid");
+    const titles = () => pool.query("SELECT title FROM bangumi WHERE id = 'prod1'");
+    expect((await titles()).rows).toEqual([{ title: "retained" }]);
+    expect((await importSnapshot(newer.source, query)).status).toBe("imported");
+    expect((await titles()).rows).toEqual([{ title: "Lucky Star" }]);
+  });
+
+  it("rolls back replacements and version on a database failure before commit", async () => {
+    const source = await stagedImportSource();
+    const failing: CatalogPrisma = {
+      ...query,
+      transaction: (fn) => query.transaction(async (tx) => {
+        const value = await fn(tx);
+        await tx.executor.query(tx.builder.public.bangumi.insert([{ id: "prod1", title: "duplicate" }]).build());
+        return value;
+      }),
+    };
+    await expect(importSnapshot(source.source, failing)).rejects.toThrow(/duplicate key|unique constraint/i);
+    expect(await idsOf("bangumi")).toEqual(["old1"]);
+    expect(await idsOf("points")).toEqual(["op1"]);
+    expect(await countOf("catalog_runs")).toBe(0);
+    expect((await importSnapshot(source.source, query)).status).toBe("imported");
+  });
+
+  it("leaves the baseline intact if the active manifest disappears during import", async () => {
+    const source = await stagedImportSource();
+    const read = source.source.readObject.bind(source.source);
+    source.source.readObject = (key) => {
+      source.setManifest(null);
+      return read(key);
+    };
+    expect((await importSnapshot(source.source, query)).status).toBe("invalid");
+    expect(await idsOf("bangumi")).toEqual(["old1"]);
+    expect(await idsOf("points")).toEqual(["op1"]);
+    expect(await countOf("catalog_runs")).toBe(0);
   });
 });
 

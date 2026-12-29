@@ -97,7 +97,7 @@ describe("catalog has no public host", () => {
   });
 
   // Per-environment schedules (issues #1016/#1229): production keeps its
-  // three ingest crons; staging declares import plus pending drain;
+  // three ingest crons; staging declares only the daily import;
   // development (top-level) declares none. Keep in sync with cron-config.ts.
   // Asserted per named triggers table rather than by whole-file split counts:
   // swapping staging's and production's crons keeps every count unchanged.
@@ -106,9 +106,9 @@ describe("catalog has no public host", () => {
       .toEqual(['crons = ["0 4 * * *", "0 6 * * *", "17 * * * *"]']);
   });
 
-  it("declares import and pending drain crons under staging's triggers table", () => {
+  it("declares only the import cron under staging's triggers table", () => {
     expect(cronDeclarations(toml, "[env.staging.triggers]"))
-      .toEqual(['crons = ["0 3 * * *", "37 * * * *"]']);
+      .toEqual(['crons = ["0 3 * * *"]']);
   });
 
   it("declares no crons under the development triggers table", () => {
@@ -126,7 +126,7 @@ describe("catalog has no public host", () => {
     // wrangler 10143: service bindings require the target Worker to exist.
     // Production `catalog` has never been deployed (apply frozen). Live
     // [[env.staging.services]] therefore blocks staging deploy (#1148).
-    // snapshotSourceFor already falls back to SNAPSHOT_BUCKET.
+    // Without the binding the scheduled import does nothing.
     const live = contentLines(toml).join("\n");
     expect(live).not.toContain("[[env.staging.services]]");
     expect(live).not.toContain('binding = "PROD_SNAPSHOT"');
