@@ -97,8 +97,10 @@ secrets/
 credentials/
 anitabi/
 
-# AI/IDE agent configs (local only)
-.agents/
+# AI/IDE agent configs (local only; .agents/rules is tracked for Antigravity native lazy rules)
+.agents/*
+!.agents/rules/
+!.agents/rules/**
 .augment/
 .claude/
 .kiro/

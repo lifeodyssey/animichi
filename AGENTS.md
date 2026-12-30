@@ -85,9 +85,11 @@ edge-forwarded identity. **Do not add Supabase-auth or self-verification code**.
   PR, batched with the work that produced them; keep the why, the incident and the date.
 - Machine-local or sensitive learnings (paths on this machine, identifiers, credential recipes,
   tool quirks) go to `~/.agents/projects/animichi/`, written immediately, never into the repository.
-- A short normative constraint on specific paths goes to `.claude/rules/<name>.md` with a
-  `paths:` frontmatter, force-added because `.claude/` is gitignored (`.claude/rules/git-commit.md`);
-  cross-cutting guidance stays in `docs/agents/`.
+- A short normative constraint on specific paths is authored in `.rulesync/rules/<name>.md`
+  (`root: false`, `globs:` frontmatter) and generated into `.claude/rules/*.md` and
+  `.agents/rules/*.md` by `npx -y rulesync@58.0.0 generate`; the generated `.claude/` files are
+  tracked despite `.claude/` being gitignored (`.claude/rules/git-commit.md`); cross-cutting guidance
+  stays in `docs/agents/`.
 
 ## Authoritative docs (read the matching one when doing that work)
 
@@ -137,8 +139,11 @@ Topic guides in `docs/agents/`:
 - `docs/agents/domain.md` — root `CONTEXT-MAP.md` → per-package `CONTEXT.md`; system ADRs in `docs/adr/`. Before exploring a package.
 - `docs/agents/orchestration.md` — where the Orca coordinator, launcher and reconciler live (private `lifeodyssey/zdev`) and what stays here. When coordinating a card in Orca.
 
-Path-scoped rules in `.claude/rules/` (Claude Code loads each for matching paths; every other
-agent reads them from here):
+Path-scoped rules are authored once in `.rulesync/rules/*.md` (configured by `rulesync.jsonc`,
+`rulesync@58.0.0` — the single authoring source): `npx -y rulesync@58.0.0 generate` writes
+`.claude/rules/*.md` (`paths:` frontmatter — Claude Code, and the copy non-Claude agents such as
+Codex CLI read from here) and flat `.agents/rules/*.md` (`trigger: glob` — Antigravity lazy
+loading):
 
 - `.claude/rules/git-commit.md` — commit discipline; what hooks do to a failed commit; `.claude/` tracking. When committing, anywhere.
 - `.claude/rules/worktree-hygiene.md` — record state before acting in a worktree; hooks on; remove after merge. When acting in any worktree.
@@ -148,6 +153,7 @@ agent reads them from here):
 - `.claude/rules/css.md` — frontend CSS/UI rules; read `apps/web/AGENTS.md` first. When editing `apps/web` `.tsx` or `.css`.
 - `.claude/rules/ci.md` — GitHub Actions authoring: lanes, pinning, compile-time constraints. When editing `.github/{workflows,actions,test,lib,scripts}/**` or `test/repo-config/**`.
 - `.claude/rules/infra.md` — Pulumi IaC scope, state backend, secrets, production approval. When editing `infra/**`.
+- `.claude/rules/local-safety-and-omp.md` (`workers/**`, `infra/**`, `scripts/**`, `.github/**`) — local macOS safety, Anitabi egress-only boundary (zero local `api.anitabi.cn`/`image.anitabi.cn` requests; read `raw_anitabi` only), isolated `omp` sessions (`env -u PI_CODING_AGENT_DIR --session-dir <isolated-dir>`), `LayerFS`/`Bowl` mandatory bug reporting, zero auto-delete, keychain/process safety.
 
 Machine-local notes and private references (this machine's tooling, identifiers, credential
 recipes, Orca operation) live outside the repository at `~/.agents/projects/animichi/`. Read them

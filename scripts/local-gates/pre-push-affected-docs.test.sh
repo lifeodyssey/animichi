@@ -121,4 +121,28 @@ expect "whitelisted readme" "check-agents-refs" "$RECORDED"
 refute "whitelisted readme" "no gate covers" "$OUT"
 ok "a whitelisted README still passes, firing the docs bucket as before"
 
+# 7. Rulesync rule sources (`rulesync.jsonc`, `.rulesync/**`) and generated
+#    Antigravity rules (`.agents/**`) fire the docs bucket with no package
+#    selected, matching `.claude/**`, while lookalike prefixes fail closed.
+new_repo
+commit_change feature rulesync.jsonc .rulesync/rules/ci.md .agents/rules/ci.md
+run_gate < /dev/null
+expect_status "rulesync and agents rules" 0 "$STATUS"
+expect "rulesync and agents rules" "packages: (none)" "$OUT"
+expect "rulesync and agents rules" "docs=3" "$OUT"
+for check in agents-refs docs-paths root-allowlist spec-references; do
+  expect "rulesync and agents rules" "check-$check" "$RECORDED"
+done
+refute "rulesync and agents rules" "no gate covers" "$OUT"
+
+new_repo
+commit_change feature .rulesync-extra/ci.md .agents-extra/ci.md rulesync.jsonc.bak
+run_gate < /dev/null
+expect_status "rulesync lookalikes" 1 "$STATUS"
+expect "rulesync lookalikes" "no gate covers" "$OUT"
+expect "rulesync lookalikes" ".rulesync-extra/ci.md" "$OUT"
+expect "rulesync lookalikes" ".agents-extra/ci.md" "$OUT"
+expect "rulesync lookalikes" "rulesync.jsonc.bak" "$OUT"
+ok "rulesync and .agents rules fire the docs bucket while lookalikes fail closed"
+
 finish
