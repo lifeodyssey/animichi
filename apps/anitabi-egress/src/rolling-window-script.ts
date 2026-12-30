@@ -87,9 +87,9 @@ export const STORE_CLOCK: ScriptClock = {
   argumentsAt: () => [],
 };
 
-// A classified request prepends the work ID or "thumb" to the window arguments.
-// Consume it before either clock runs so the injected clock keeps its argument positions.
-const READ_CHARGE = "local charge = table.remove(ARGV, 1)\n";
+// The store can make ARGV read-only. Append the work ID or "thumb" after
+// the clock arguments so neither clock's positions change.
+const READ_CHARGE = "local charge = ARGV[#ARGV]\n";
 
 // Count the opposite pool out. Unclassified UUIDs and fixed-hour placeholders
 // count against both pools. The scan is bounded by the global ceiling.
@@ -163,5 +163,5 @@ export function windowCommand(clock: ScriptClock, request: AdmissionRequest, mem
   if (!charge) return ["EVAL", script, String(keys.length), ...keys, ...args];
   keys.push(WORKS_KEY);
   const cost = charge.kind === "thumb" ? "thumb" : charge.bangumiId;
-  return ["EVAL", READ_CHARGE + script, String(keys.length), ...keys, cost, ...args];
+  return ["EVAL", READ_CHARGE + script, String(keys.length), ...keys, ...args, cost];
 }

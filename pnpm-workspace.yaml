@@ -141,7 +141,7 @@ overrides:
   valibot: ">=1.4.2"
   brace-expansion: ">=5.0.12"
   "@hono/node-server": ">=2.1.6"
-  minimatch: ">=11.0.8"
+  minimatch: ">=11.0.25"
   nanoid: "3.3.18"
   "testcontainers>undici": "8.12.3"
   "miniflare>undici": "7.30.1"
@@ -181,15 +181,21 @@ overrides:
   # those commands. tar 8.0.2 fixes the advisories but no longer supports the
   # stream and callback APIs 2.0.3's install and package use, so scope the
   # override to this parent's own tar spec: it stops applying once
-  # node-pre-gyp's tar range no longer overlaps ^7.4.0.
-  "@mapbox/node-pre-gyp>tar@^7.4.0": "8.0.2"
+  # node-pre-gyp's tar range no longer overlaps ^7.4.0. 8.2.3 carries the fixes
+  # for the tar advisories that flagged 8.0.2.
+  "@mapbox/node-pre-gyp>tar@^7.4.0": "8.2.3"
   # 14.0.6 is the fixed release; `<15` keeps this advisory-only change on the
   # glob 14 the lockfile already carries.
   glob: ">=14.0.6 <15"
   tmp: ">=0.2.6"
   ip-address: ">=10.7.4"
   browserslist: ">=4.28.7"
-  "@grpc/grpc-js": ">=1.14.5"
+  # 1.14.6 is the fixed release for GHSA-f596-whhp-79r4; `<2` keeps this
+  # advisory-only change on the grpc-js 1.x line its parents declare.
+  "@grpc/grpc-js": ">=1.14.6 <2"
+  # 2.0.11 is the fixed release for GHSA-xmcr-vgrj-vxj8; `<3` keeps this
+  # advisory-only change on the 2.x line @neondatabase/auth-ui declares.
+  ua-parser-js: ">=2.0.11 <3"
   postcss-selector-parser: ">=7.1.6"
   # 7.6.6 is the fixed release for GHSA-85hq-9rm8-3w8q and GHSA-vr58-973w-rrxh;
   # `<8` keeps this advisory-only change on the protobufjs 7.x line every parent
