@@ -77,11 +77,23 @@ test_deleted_context_doc_skipped() {
   echo "PASS: deleted tracked context doc is ignored"
 }
 
+# ── Rulesync source rules and generated .agents rules are read too ──────────
+test_rulesync_and_agents_rules_read() {
+  local repo out="${TMPROOT}/agents-ref-rulesync.out" rc
+  repo="$(make_fixture_repo .rulesync/rules/ci.md 'rule\n`src/missing-a.ts`\n' .agents/rules/ci.md 'rule\n`src/missing-b.ts`\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "rulesync and .agents rules must be read, got exit 0"
+  grep -q '.rulesync/rules/ci.md:2: broken reference `src/missing-a.ts`' "${out}" || fail_test "the .rulesync rule must be judged: $(cat "${out}")"
+  grep -q '.agents/rules/ci.md:2: broken reference `src/missing-b.ts`' "${out}" || fail_test "the .agents rule must be judged: $(cat "${out}")"
+  echo "PASS: .rulesync/rules and .agents/rules are read"
+}
+
 test_readme_missing_reference_fails
 test_dated_history_not_read
 test_dated_iteration_agents_md_read
 test_undated_iteration_missing_references_fail
 test_iteration_pointer_missing_reference_fails
 test_deleted_context_doc_skipped
+test_rulesync_and_agents_rules_read
 
 echo "All check-agents-refs.sh scope tests passed."

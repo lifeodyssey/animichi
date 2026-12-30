@@ -27,7 +27,7 @@ cd "$(git rev-parse --show-toplevel)"
 # non-README files: a path ending in `README.md` under either one is still owned
 # per file by the docs bucket (`README_DOC` below), so a push confined to such a
 # README passes through the docs checks rather than through no bucket at all.
-NO_PACKAGE='^(docs/|\.claude/|\.semgrep|codecov\.yml$|\.codacy\.yml$|\.sonarcloud\.properties$|osv-scanner\.toml$|\.gitleaks\.toml$|supabase/|recovery/|\.pre-commit-config\.yaml$|commitlint\.config\.js$|Makefile$|\.gitignore$|Gemfile$|Gemfile\.lock$|\.ruby-version$|\.nvmrc$|\.env\.example$|\.env\.test\.example$|[^/]+\.md$)'
+NO_PACKAGE='^(docs/|\.claude/|\.agents/|\.rulesync/|rulesync\.jsonc$|\.semgrep|codecov\.yml$|\.codacy\.yml$|\.sonarcloud\.properties$|osv-scanner\.toml$|\.gitleaks\.toml$|supabase/|recovery/|\.pre-commit-config\.yaml$|commitlint\.config\.js$|Makefile$|\.gitignore$|Gemfile$|Gemfile\.lock$|\.ruby-version$|\.nvmrc$|\.env\.example$|\.env\.test\.example$|[^/]+\.md$)'
 ROOT_MANIFEST='^(pnpm-lock\.yaml|package\.json|pnpm-workspace\.yaml|\.npmrc)$'
 # The contracts bucket (#1883): the three families CI's `contracts` job owns and
 # no workspace package does — `.github/**` is what every `.github/test/*.test.rb`
@@ -222,7 +222,7 @@ while read -r dir name; do
   fi
 done <<<"$projects"
 schema=$(grep -cE '^packages/db-schema/migrations/' <<<"$changed" || true)
-docs=$(grep -cE "^(docs/|\.claude/|[^/]+\.md$)|$SPEC_REFERENCES|$AGENT_CONTEXT|$README_DOC" <<<"$changed" || true)
+docs=$(grep -cE "^(docs/|\.claude/|\.agents/|\.rulesync/|rulesync\.jsonc$|[^/]+\.md$)|$SPEC_REFERENCES|$AGENT_CONTEXT|$README_DOC" <<<"$changed" || true)
 contracts=$(grep -cE "$CONTRACTS" <<<"$changed" || true)
 printf 'pre-push: packages:%s | schema=%s deps=%s docs=%s contracts=%s\n' \
        "${packages:- (none)}" "$schema" "$deps" "$docs" "$contracts"

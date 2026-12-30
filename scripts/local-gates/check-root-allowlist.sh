@@ -9,6 +9,7 @@ set -euo pipefail
 # Explicit allowlist of tracked top-level entries, kept sorted. Dot-entries
 # (.github, .gitignore, ...) are included by design.
 ALLOWED_ROOT_ENTRIES=(
+  .agents
   .claude
   .codacy.yml
   .dockerignore
@@ -23,6 +24,7 @@ ALLOWED_ROOT_ENTRIES=(
   .pre-commit-config.yaml
   .pulumi.version
   .ruby-version
+  .rulesync
   .semgrep
   .semgrepignore
   .serena
@@ -53,6 +55,7 @@ ALLOWED_ROOT_ENTRIES=(
   pnpm-lock.yaml
   pnpm-workspace.yaml
   recovery
+  rulesync.jsonc
   scripts
   supabase
   test
