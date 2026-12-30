@@ -1,37 +1,52 @@
 ---
 paths:
-  - "**/*"
+  - '**/*'
 ---
-# 命名归属:helper / util / manager 是设计气味
+# Naming and ownership: `helper` / `util` / `manager` are design smells
 
-- **禁止 `helper` / `util(s)` / `manager` / `common` / `misc` 作为文件名或函数名**,以及泛指的
-  `handler`、`_do_*`、`process_*`。这类名字等于承认「我不知道这段逻辑属于谁」——
-  它意味着某处的 OOP/SOLID 没做到位。
-- **按归属命名**:属于已有类型 → 该类型的方法或其模块内私有函数;属于尚未命名的概念 →
-  **给概念命名**(值对象、策略、规格),文件名 = 概念名。测试构造器命名为**它构造的东西**
-  (`make_selected_route_result`、`makeChatShellProps`),不是 `_helper` / `_setup`。
-- **1-10-50 与 SOLID 冲突时,SOLID 优先。** 为凑 ≤10 行切出无归属的一段,是行数驱动的切割而非内聚;
-  该重审原函数是否多职责,**按职责拆,不按行数拆**。
-- 例外(不算气味):框架惯例位置——`conftest.py` 的 fixture、vitest `setup` 文件。
-- **文件名不以下划线开头**(owner 2026-08-03:「我非常不喜欢下划线开头 很不易读」)。TanStack Router 的
-  `__root.tsx` 是框架惯例,算上面的例外;`apps/web/tests/unit/` 下 9 个下划线开头的测试辅助文件
-  早于这条记录,改名另开卡;`docs/archive/` 下 3 个归档文件只读,不改。
+- **Never use `helper`, `util(s)`, `manager`, `common`, or `misc` as a file or function name**, nor
+  generic names such as `handler`, `_do_*`, or `process_*`. Those names admit "I do not know who owns
+  this logic" and indicate unfinished OOP/SOLID modeling.
+- **Name by ownership**: logic belonging to an existing type becomes a method on that type or a
+  module-private function beside it; logic belonging to an unnamed concept **names that concept**
+  (value object, strategy, specification), with file name = concept name. Name test builders after
+  **what they construct** (`make_selected_route_result`, `makeChatShellProps`), never `_helper` or
+  `_setup`.
+- **When 1-10-50 conflicts with SOLID, SOLID wins.** Carving out an unowned fragment just to fit ≤10
+  lines is line-count slicing rather than cohesion; inspect whether the original function holds
+  multiple responsibilities and **split by responsibility, never by line count**.
+- Exceptions (not smells): framework-conventional locations — fixtures in `conftest.py` and Vitest
+  `setup` files.
+- **Never prefix file names with an underscore** (owner, 2026-08-03: leading underscores are hard to
+  read and strongly disliked). TanStack Router's `__root.tsx` is a framework convention covered by
+  the exception above; the 9 underscore-prefixed test support files under `apps/web/tests/unit/`
+  predate this rule and belong to a separate rename card; the 3 archived files under `docs/archive/`
+  are read-only history and stay untouched.
 
-## 测试构造:优先 fixture,其次 builder
+## Test construction: prefer fixtures first, builders second
 
-- **零参数的规范实例** → `@pytest.fixture`(TS:`test.extend`)。它自带 scope 缓存与跨文件复用,
-  且天然按「提供什么」命名。有资源要释放时用 **`yield` 形态**(生成器 fixture),不要手写散落的清理。
-- **带参数的变体** → Builder / Object Mother,按构造的概念命名;不要硬塞进 fixture 变成
-  `request.param` 间接层。
-- 同一维度的多变体 → `@pytest.mark.parametrize` / `fixture(params=...)`,不要复制粘贴测试体。
+- **Zero-argument canonical instances** -> `@pytest.fixture` (TypeScript: `test.extend`). Fixtures
+  provide scoped caching and cross-file reuse while naturally naming **what they supply**. When a
+  resource needs teardown, use the **`yield` form** (generator fixture) rather than scattered manual
+  cleanup.
+- **Parameterized variants** -> Builder / Object Mother named after the constructed concept; do not
+  force parameters through a `request.param` indirection layer inside a fixture.
+- **Multiple variants along one dimension** -> `@pytest.mark.parametrize` / `fixture(params=...)`; do
+  not copy-paste test bodies.
 
-## 行数上限靠设计达标,不靠砍(owner 2026-09-17)
+## Meet line limits by design, never by trimming (owner, 2026-09-17)
 
-「我们那个文件 200 行的实现方式是通过 clean code 的重构抽象、SOLID 和设计模式,并不是强硬的要求 200 行多加文件。」
-行数上限是设计气味的探测器,不是目标。超限说明文件或函数承担了多个职责,正确的响应是按职责抽象
-(值对象、策略、构造器、fixture),让每段代码有归属。
+"The 200-line file limit is met through clean-code refactoring, SOLID, and design patterns — not by
+mechanically adding files just to stay under 200 lines." Line limits are design-smell detectors, not
+targets. Exceeding a limit signals that a file or function carries multiple responsibilities; the
+right response is to abstract by responsibility (value object, strategy, builder, fixture) so every
+piece of code has an explicit owner.
 
-- **禁止**用删注释、内联单次使用的局部变量、机械搬一段到新文件来达标——这些只是让探测器闭嘴,气味还在。
-- 评审席遇到这类修法判 CHANGES REQUIRED,并指出真正的职责边界。
-- 两个反例(2026-09-17):一个测试文件靠压注释从 202 行到 199 行;一个源文件为守住 300 行内联了三个单次使用
-  的 `const db`。正例:把一个谓词过滤一次——去重是简化,不是砍行。
+- **Never** meet a line limit by deleting comments, inlining single-use local variables, or
+  mechanically moving a slice into a new file — that only silences the detector while leaving the
+  smell intact.
+- Reviewers must return `CHANGES REQUIRED` on line-trimming workarounds and point to the real
+  responsibility boundary.
+- Two counterexamples (2026-09-17): a test file compressed comments to drop from 202 lines to 199; a
+  source file inlined three single-use `const db` bindings to stay under 300 lines. Positive
+  example: filtering a predicate once — deduplication is simplification, not line-trimming.

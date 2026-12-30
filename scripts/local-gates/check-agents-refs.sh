@@ -4,8 +4,9 @@
 # referencing file's directory, or — when the file lies in a package — that
 # package's root. Replaces the agnix lint.
 #
-# The context documents are every tracked AGENTS.md, CLAUDE.md and
-# .claude/rules/*.md, wherever it lives, and every tracked README.md except
+# The context documents are every tracked AGENTS.md, CLAUDE.md,
+# .claude/rules/*.md, .agents/rules/*.md and .rulesync/rules/*.md, wherever it
+# lives, and every tracked README.md except
 # dated history (decided by the owner's stand-in on 2026-12-05): a README under
 # docs/archive/, which DOCS_POLICY keeps as read-only history, or under a
 # directory directly below docs/iterations/ whose name carries a YYYY-MM-shaped
@@ -34,7 +35,7 @@ readonly README_ARCHIVE_EXCLUDED=':(exclude)docs/archive/'
 readonly README_DATED_ITERATION_EXCLUDED=':(exclude,glob)docs/iterations/*[0-9][0-9][0-9][0-9]-[0-9][0-9]*/**'
 
 list_context_docs() {
-  git ls-files -- '*AGENTS.md' '*CLAUDE.md' '.claude/rules/*.md'
+  git ls-files -- '*AGENTS.md' '*CLAUDE.md' '.claude/rules/*.md' '.agents/rules/*.md' '.rulesync/rules/*.md'
   git ls-files -- '*README.md' "${README_ARCHIVE_EXCLUDED}" "${README_DATED_ITERATION_EXCLUDED}"
 }
 
