@@ -6,6 +6,7 @@ import type { Photo } from "./image-response";
 const COMMIT_MARGIN_MS = 6_000;
 const LEASE_TTL_MS = DEFAULT_ATTEMPT_TIMEOUT_MS + COMMIT_MARGIN_MS;
 const THUMB_WINDOW_MS = 3_600_000;
+export const NEGATIVE_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
 const CEILING_KEY = "limits/thumb";
 const POLL_INTERVAL_MS = 100;
 const WAITER_TIMEOUT_MS = 2_000;
@@ -62,8 +63,20 @@ export type PauseReason = "gone" | "ceiling";
 
 /** The pause reason for this target, or null when nothing pauses its fill. */
 export async function pauseReason(bucket: R2Bucket, target: Target): Promise<PauseReason | null> {
-  if (await bucket.head(target.negativeKey)) return "gone";
-  return expiresAt(await bucket.head(CEILING_KEY)) > Date.now() ? "ceiling" : null;
+  const nowMs = Date.now();
+  if (expiresAt(await bucket.head(target.negativeKey)) > nowMs) return "gone";
+  return expiresAt(await bucket.head(CEILING_KEY)) > nowMs ? "ceiling" : null;
+}
+
+/** Record a finite source-scoped negative cache tombstone, replacing an expired one safely. */
+export async function pauseGone(bucket: R2Bucket, target: Target): Promise<void> {
+  const nowMs = Date.now();
+  const current = await bucket.head(target.negativeKey);
+  if (current && expiresAt(current) > nowMs) return;
+  const expiresAtMs = String(nowMs + NEGATIVE_CACHE_TTL_MS);
+  await bucket.put(target.negativeKey, crypto.randomUUID(), {
+    onlyIf: condition(current?.etag), customMetadata: { expiresAtMs },
+  });
 }
 
 // The relay reports exhaustion without a reset time. A rolling hour after

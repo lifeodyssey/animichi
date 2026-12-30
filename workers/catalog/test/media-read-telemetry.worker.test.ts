@@ -102,7 +102,9 @@ it.each([
     await deps.bucket.put("limits/thumb", "x", { customMetadata: { expiresAtMs: String(Date.UTC(2126, 0, 1)) } });
   }],
   ["the known-gone negative cache", async (deps: Harness["deps"]) => {
-    await deps.bucket.put(key.replace(/^v2/, "gone/v2").replace(/\/h160$/, ""), "gone", {});
+    await deps.bucket.put(key.replace(/^v2/, "gone/v2").replace(/\/h160$/, ""), "gone", {
+      customMetadata: { expiresAtMs: String(Date.UTC(2126, 0, 1)) },
+    });
   }],
 ] as const)("a read paused by %s is an expected refusal with a placeholder", async (_name, seed) => {
   const { deps, lines } = harness();
