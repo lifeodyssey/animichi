@@ -165,9 +165,9 @@ void describe("the store the ceiling counts in, over a real connection", () => {
     const admission = store.commands[0] ?? [];
     assert.equal(store.commands.length, 1, "one request is one call to the store");
     assert.equal(admission[0], "EVAL");
-    assert.equal(admission[3], WINDOW_KEY, "the window is the store's one key, and names no instance");
-    assert.equal(admission.at(-3), "100", "the limit travels with the call: the store decides");
-    assert.match(admission.at(-2) ?? "", MEMBER_SHAPE, "each admission is recorded under a member of its own");
+    assert.equal(admission[3], WINDOW_KEY, "the window is shared across instances");
+    assert.equal(admission.at(-4), "100", "the limit travels with the call: the store decides");
+    assert.match(admission.at(-3) ?? "", MEMBER_SHAPE, "each admission is recorded under a member of its own");
   });
 
   void it("refuses when the store stops answering, and never reaches the upstream", async () => {
