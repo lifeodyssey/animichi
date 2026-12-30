@@ -40,7 +40,7 @@ import {
   sseResponse,
   type V2StreamBody,
 } from "./session-stream.ts";
-import type { V2SessionStorePort } from "./session-store.ts";
+import type { V2SessionSnapshot, V2SessionStorePort } from "./session-store.ts";
 
 /** Bound every v2 JSON body read without screenshots: the largest guest request is trivially below. */
 export const V2_MAX_BODY_BYTES = 64 * 1024;
@@ -185,44 +185,62 @@ async function v2SwapResponse(request: Request, deps: V2SurfaceDeps): Promise<Re
   return Response.json(SwapStopResponseSchema.parse(result.response));
 }
 
-async function v2StreamGetResponse(request: Request, deps: V2SurfaceDeps, sessionId: string): Promise<Response> {
+type SessionAdmission =
+  | { readonly ok: true; readonly access: V2GuestAccess; readonly snapshot: V2SessionSnapshot }
+  | { readonly ok: false; readonly response: Response };
+
+async function admitSessionRequest(
+  request: Request,
+  deps: V2SurfaceDeps,
+  sessionId: string,
+): Promise<SessionAdmission> {
   const auth = await requestAuth(request, deps);
-  if (!auth.ok) return auth.response;
+  if (!auth.ok) return auth;
   const ensured = await deps.sessions.ensure(sessionId, auth.access);
-  if (!ensured.ok) return accessDenialResponse(ensured.reason);
-  return sseResponse(ensured.snapshot.expired ? expiredParts() : ensured.snapshot.parts ?? readyParts());
+  if (!ensured.ok) return { ok: false, response: accessDenialResponse(ensured.reason) };
+  return { ok: true, access: auth.access, snapshot: ensured.snapshot };
+}
+
+async function recordSessionStream(
+  deps: V2SurfaceDeps,
+  sessionId: string,
+  parts: readonly SessionStreamPartV2[],
+  access: V2GuestAccess,
+  request: GuestItineraryRequest | undefined,
+): Promise<Response> {
+  const recorded = await deps.sessions.record(sessionId, parts, access, request);
+  if (!recorded.ok) return "expired" in recorded ? sseResponse(expiredParts()) : accessDenialResponse(recorded.reason);
+  return sseResponse(parts);
+}
+
+async function v2StreamGetResponse(request: Request, deps: V2SurfaceDeps, sessionId: string): Promise<Response> {
+  const admitted = await admitSessionRequest(request, deps, sessionId);
+  if (!admitted.ok) return admitted.response;
+  return sseResponse(admitted.snapshot.expired ? expiredParts() : admitted.snapshot.parts ?? readyParts());
 }
 
 async function v2StreamResponse(request: Request, deps: V2SurfaceDeps, sessionId: string): Promise<Response> {
+  const admitted = await admitSessionRequest(request, deps, sessionId);
+  if (!admitted.ok) return admitted.response;
   const parsed = await parseRequest(request, V2StreamBodySchema, true, V2_MAX_SCREENSHOT_BODY_BYTES);
   if (!parsed.ok) return parsed.response;
-  const auth = await requestAuth(request, deps);
-  if (!auth.ok) return auth.response;
-  const ensured = await deps.sessions.ensure(sessionId, auth.access);
-  if (!ensured.ok) return accessDenialResponse(ensured.reason);
-  if (ensured.snapshot.expired) return sseResponse(expiredParts());
+  if (admitted.snapshot.expired) return sseResponse(expiredParts());
   const parts = await buildStreamParts(
     parsed.data,
     (input) => planViaCatalog(deps.env, input, deps.requestId),
     deps.screenshots,
   );
-  const recorded = await deps.sessions.record(sessionId, parts, auth.access, parsed.data.request);
-  if (!recorded.ok) return "expired" in recorded ? sseResponse(expiredParts()) : accessDenialResponse(recorded.reason);
-  return sseResponse(parts);
+  return recordSessionStream(deps, sessionId, parts, admitted.access, parsed.data.request);
 }
 
 async function v2SessionMessageResponse(request: Request, deps: V2SurfaceDeps, sessionId: string): Promise<Response> {
+  const admitted = await admitSessionRequest(request, deps, sessionId);
+  if (!admitted.ok) return admitted.response;
   const parsed = await parseRequest(request, SessionMessageBodySchema, false, V2_MAX_SCREENSHOT_BODY_BYTES);
   if (!parsed.ok) return parsed.response;
-  const auth = await requestAuth(request, deps);
-  if (!auth.ok) return auth.response;
-  const ensured = await deps.sessions.ensure(sessionId, auth.access);
-  if (!ensured.ok) return accessDenialResponse(ensured.reason);
-  if (ensured.snapshot.expired) return sseResponse(expiredParts());
-  const parts = await messageParts(deps, ensured.snapshot.request, parsed.data);
-  const recorded = await deps.sessions.record(sessionId, parts, auth.access, parsed.data.request);
-  if (!recorded.ok) return "expired" in recorded ? sseResponse(expiredParts()) : accessDenialResponse(recorded.reason);
-  return sseResponse(parts);
+  if (admitted.snapshot.expired) return sseResponse(expiredParts());
+  const parts = await messageParts(deps, admitted.snapshot.request, parsed.data);
+  return recordSessionStream(deps, sessionId, parts, admitted.access, parsed.data.request);
 }
 
 async function messageParts(
@@ -280,30 +298,61 @@ async function v2GuestClaimResponse(request: Request, deps: V2SurfaceDeps): Prom
   return await completeGuestClaim(deps, auth.userId, body, tokenDigest);
 }
 
+interface RequestedRouteSave {
+  readonly title: string;
+  readonly pointIds: readonly string[];
+}
+
+function requestedRouteSaveOf(body: GuestClaimBody): RequestedRouteSave | undefined {
+  if (body.title === undefined || body.pointIds === undefined) return undefined;
+  return { title: body.title, pointIds: body.pointIds };
+}
+
 async function completeGuestClaim(
   deps: V2SurfaceDeps, userId: string, body: GuestClaimBody, tokenDigest: string,
 ): Promise<Response> {
   const guestDraftId = body.guestDraftId ?? body.sessionId ?? body.deviceId;
   const existing = await deps.claims.lookup(userId, body.deviceId, guestDraftId);
-  if (existing?.routePersisted === true) {
-    const ownership = await updateClaimOwnership(deps, body, userId, tokenDigest);
-    return ownership.ok ? Response.json({ claimedRouteId: existing.claimedRouteId }) : ownership.response;
-  }
-  return await persistAndClaim(deps, userId, body, tokenDigest, guestDraftId, existing);
-}
-
-async function persistAndClaim(
-  deps: V2SurfaceDeps, userId: string, body: GuestClaimBody, tokenDigest: string,
-  guestDraftId: string, existing: { readonly claimedRouteId: string } | undefined,
-): Promise<Response> {
   const ownership = await updateClaimOwnership(deps, body, userId, tokenDigest);
   if (!ownership.ok) return ownership.response;
-  const persisted = await persistClaimedRoute(deps, userId, body, guestDraftId);
+  if (existing?.routePersisted === true) return Response.json({ claimedRouteId: existing.claimedRouteId });
+  const route = requestedRouteSaveOf(body);
+  if (route === undefined) return claimWithoutRouteSave(deps, userId, body.deviceId, guestDraftId, existing);
+  return claimWithRouteSave(deps, userId, body.deviceId, guestDraftId, route);
+}
+
+async function claimWithoutRouteSave(
+  deps: V2SurfaceDeps,
+  userId: string,
+  deviceId: string,
+  guestDraftId: string,
+  existing: { readonly claimedRouteId: string } | undefined,
+): Promise<Response> {
+  const record = await deps.claims.claim({
+    userId,
+    deviceId,
+    guestDraftId,
+    claimedRouteId: existing?.claimedRouteId ?? crypto.randomUUID(),
+    routePersisted: false,
+  });
+  return Response.json({ claimedRouteId: record.claimedRouteId });
+}
+
+async function claimWithRouteSave(
+  deps: V2SurfaceDeps,
+  userId: string,
+  deviceId: string,
+  guestDraftId: string,
+  route: RequestedRouteSave,
+): Promise<Response> {
+  const persisted = await persistClaimedRoute(deps, userId, deviceId, guestDraftId, route);
   if (!persisted.ok) return persisted.response;
   const record = await deps.claims.claim({
-    userId, deviceId: body.deviceId, guestDraftId,
-    claimedRouteId: persisted.routeId ?? existing?.claimedRouteId ?? crypto.randomUUID(),
-    routePersisted: persisted.routeId !== undefined,
+    userId,
+    deviceId,
+    guestDraftId,
+    claimedRouteId: persisted.routeId,
+    routePersisted: true,
   });
   return Response.json({ claimedRouteId: record.claimedRouteId });
 }
@@ -348,32 +397,61 @@ async function updateClaimOwnership(
   }
 }
 
-type ClaimRouteOutcome = { readonly ok: true; readonly routeId?: string } | { readonly ok: false; readonly response: Response };
+type PersistRouteOutcome =
+  | { readonly ok: true; readonly routeId: string }
+  | { readonly ok: false; readonly response: Response };
 
-async function persistClaimedRoute(
-  deps: V2SurfaceDeps,
-  userId: string,
-  body: GuestClaimBody,
-  guestDraftId: string,
-): Promise<ClaimRouteOutcome> {
-  if (body.title === undefined || body.pointIds === undefined || deps.env.USERS === undefined) return { ok: true };
-  const keyDigest = await digestGuestToken(JSON.stringify([userId, body.deviceId, guestDraftId]));
+function savedRouteHeaders(userId: string, keyDigest: string | undefined, requestId: string | undefined): Headers {
   const headers = new Headers({
     "Content-Type": "application/json",
     "X-User-Id": userId,
     "X-User-Type": "human",
     "Idempotency-Key": `claim-${keyDigest?.slice(0, 32) ?? "route"}`,
   });
-  if (deps.requestId !== undefined) headers.set("X-Request-Id", deps.requestId);
-  const init = { method: "POST", headers, body: JSON.stringify({ title: body.title, point_ids: [...body.pointIds], status: "saved" }) };
-  try {
-    const response = await deps.env.USERS.fetch(new Request("https://users.internal/v1/users/saved-routes", init));
-    if (!response.ok) return { ok: false, response: rejection("upstream_unavailable", 502, "The saved route could not be persisted.") };
-    const parsed = SavedRoute.safeParse(await response.json());
-    return { ok: true, ...(parsed.success ? { routeId: parsed.data.id } : {}) };
-  } catch {
-    return { ok: false, response: rejection("upstream_unavailable", 502, "The saved route could not be persisted.") };
+  if (requestId !== undefined) headers.set("X-Request-Id", requestId);
+  return headers;
+}
+
+async function savedRouteRequest(
+  userId: string,
+  deviceId: string,
+  guestDraftId: string,
+  route: RequestedRouteSave,
+  requestId: string | undefined,
+): Promise<Request> {
+  const keyDigest = await digestGuestToken(JSON.stringify([userId, deviceId, guestDraftId]));
+  const headers = savedRouteHeaders(userId, keyDigest, requestId);
+  const body = JSON.stringify({ title: route.title, point_ids: [...route.pointIds], status: "saved" });
+  return new Request("https://users.internal/v1/users/saved-routes", { method: "POST", headers, body });
+}
+
+async function persistClaimedRoute(
+  deps: V2SurfaceDeps,
+  userId: string,
+  deviceId: string,
+  guestDraftId: string,
+  route: RequestedRouteSave,
+): Promise<PersistRouteOutcome> {
+  if (deps.env.USERS === undefined) {
+    return { ok: false, response: rejection("upstream_unavailable", 503, "The saved route service is unavailable.") };
   }
+  const request = await savedRouteRequest(userId, deviceId, guestDraftId, route, deps.requestId);
+  return fetchPersistedRoute(deps.env.USERS, request);
+}
+
+async function fetchPersistedRoute(users: V2UsersBinding, request: Request): Promise<PersistRouteOutcome> {
+  try {
+    const response = await users.fetch(request);
+    if (!response.ok) return { ok: false, response: routePersistenceFailed() };
+    const parsed = SavedRoute.safeParse(await response.json());
+    return parsed.success ? { ok: true, routeId: parsed.data.id } : { ok: false, response: routePersistenceFailed() };
+  } catch {
+    return { ok: false, response: routePersistenceFailed() };
+  }
+}
+
+function routePersistenceFailed(): Response {
+  return rejection("upstream_unavailable", 502, "The saved route could not be persisted.");
 }
 
 async function authGate(deps: V2SurfaceDeps): Promise<Response | null> {
