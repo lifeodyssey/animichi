@@ -27,7 +27,7 @@ import { z } from "zod";
 import { declaredBodyTooLarge, readBoundedBody } from "../gateway/bounded-body.ts";
 import type { V2CheckInStore } from "./check-in-store.ts";
 import { V2ClaimConflictError, V2ClaimStorageError } from "./claim-errors.ts";
-import type { V2GuestClaimStore } from "./guest-claim-store.ts";
+import type { V2GuestClaimKey, V2GuestClaimStore } from "./guest-claim-store.ts";
 import { digestGuestToken, guestTokenDigestOf, type V2GuestAccess } from "./guest-token.ts";
 import { InvalidInputError } from "./plan-error.ts";
 import { buildScreenshotRecognitionPart, screenshotImagesOf, screenshotCountOf } from "./screenshot.ts";
@@ -311,50 +311,60 @@ function requestedRouteSaveOf(body: GuestClaimBody): RequestedRouteSave | undefi
 async function completeGuestClaim(
   deps: V2SurfaceDeps, userId: string, body: GuestClaimBody, tokenDigest: string,
 ): Promise<Response> {
-  const guestDraftId = body.guestDraftId ?? body.sessionId ?? body.deviceId;
-  const existing = await deps.claims.lookup(userId, body.deviceId, guestDraftId);
+  const key = { userId, deviceId: body.deviceId, guestDraftId: body.guestDraftId ?? body.sessionId ?? body.deviceId };
+  const existing = await deps.claims.lookup(key.userId, key.deviceId, key.guestDraftId);
+  if (existing?.routePersisted === true) return replayPersistedClaim(deps, body, userId, tokenDigest, existing.claimedRouteId);
+  return settleUnpersistedClaim(deps, body, key, tokenDigest, existing?.claimedRouteId);
+}
+
+async function replayPersistedClaim(
+  deps: V2SurfaceDeps, body: GuestClaimBody, userId: string, tokenDigest: string, claimedRouteId: string,
+): Promise<Response> {
   const ownership = await updateClaimOwnership(deps, body, userId, tokenDigest);
-  if (!ownership.ok) return ownership.response;
-  if (existing?.routePersisted === true) return Response.json({ claimedRouteId: existing.claimedRouteId });
+  return ownership.ok ? claimedRouteResponse(claimedRouteId) : ownership.response;
+}
+
+async function settleUnpersistedClaim(
+  deps: V2SurfaceDeps,
+  body: GuestClaimBody,
+  key: V2GuestClaimKey,
+  tokenDigest: string,
+  placeholderId: string | undefined,
+): Promise<Response> {
   const route = requestedRouteSaveOf(body);
-  if (route === undefined) return claimWithoutRouteSave(deps, userId, body.deviceId, guestDraftId, existing);
-  return claimWithRouteSave(deps, userId, body.deviceId, guestDraftId, route);
+  if (route === undefined) return claimMetadataOnly(deps, body, key, tokenDigest, placeholderId);
+  if (deps.env.USERS === undefined) return routeServiceUnavailable();
+  const ownership = await updateClaimOwnership(deps, body, key.userId, tokenDigest);
+  if (!ownership.ok) return ownership.response;
+  return persistAndRecordClaim(deps, deps.env.USERS, key, route);
 }
 
-async function claimWithoutRouteSave(
+async function claimMetadataOnly(
   deps: V2SurfaceDeps,
-  userId: string,
-  deviceId: string,
-  guestDraftId: string,
-  existing: { readonly claimedRouteId: string } | undefined,
+  body: GuestClaimBody,
+  key: V2GuestClaimKey,
+  tokenDigest: string,
+  placeholderId: string | undefined,
 ): Promise<Response> {
-  const record = await deps.claims.claim({
-    userId,
-    deviceId,
-    guestDraftId,
-    claimedRouteId: existing?.claimedRouteId ?? crypto.randomUUID(),
-    routePersisted: false,
-  });
-  return Response.json({ claimedRouteId: record.claimedRouteId });
+  const ownership = await updateClaimOwnership(deps, body, key.userId, tokenDigest);
+  if (!ownership.ok) return ownership.response;
+  return recordClaimReceipt(deps, key, placeholderId ?? crypto.randomUUID(), false);
 }
 
-async function claimWithRouteSave(
-  deps: V2SurfaceDeps,
-  userId: string,
-  deviceId: string,
-  guestDraftId: string,
-  route: RequestedRouteSave,
+async function recordClaimReceipt(
+  deps: V2SurfaceDeps, key: V2GuestClaimKey, claimedRouteId: string, routePersisted: boolean,
 ): Promise<Response> {
-  const persisted = await persistClaimedRoute(deps, userId, deviceId, guestDraftId, route);
+  const record = await deps.claims.claim({ ...key, claimedRouteId, routePersisted });
+  return claimedRouteResponse(record.claimedRouteId);
+}
+
+async function persistAndRecordClaim(
+  deps: V2SurfaceDeps, users: V2UsersBinding, key: V2GuestClaimKey, route: RequestedRouteSave,
+): Promise<Response> {
+  const request = await savedRouteRequest(key, route, deps.requestId);
+  const persisted = await fetchPersistedRoute(users, request);
   if (!persisted.ok) return persisted.response;
-  const record = await deps.claims.claim({
-    userId,
-    deviceId,
-    guestDraftId,
-    claimedRouteId: persisted.routeId,
-    routePersisted: true,
-  });
-  return Response.json({ claimedRouteId: record.claimedRouteId });
+  return recordClaimReceipt(deps, key, persisted.routeId, true);
 }
 
 async function verifiesClaimOwnership(
@@ -413,30 +423,14 @@ function savedRouteHeaders(userId: string, keyDigest: string | undefined, reques
 }
 
 async function savedRouteRequest(
-  userId: string,
-  deviceId: string,
-  guestDraftId: string,
+  key: V2GuestClaimKey,
   route: RequestedRouteSave,
   requestId: string | undefined,
 ): Promise<Request> {
-  const keyDigest = await digestGuestToken(JSON.stringify([userId, deviceId, guestDraftId]));
-  const headers = savedRouteHeaders(userId, keyDigest, requestId);
+  const keyDigest = await digestGuestToken(JSON.stringify([key.userId, key.deviceId, key.guestDraftId]));
+  const headers = savedRouteHeaders(key.userId, keyDigest, requestId);
   const body = JSON.stringify({ title: route.title, point_ids: [...route.pointIds], status: "saved" });
   return new Request("https://users.internal/v1/users/saved-routes", { method: "POST", headers, body });
-}
-
-async function persistClaimedRoute(
-  deps: V2SurfaceDeps,
-  userId: string,
-  deviceId: string,
-  guestDraftId: string,
-  route: RequestedRouteSave,
-): Promise<PersistRouteOutcome> {
-  if (deps.env.USERS === undefined) {
-    return { ok: false, response: rejection("upstream_unavailable", 503, "The saved route service is unavailable.") };
-  }
-  const request = await savedRouteRequest(userId, deviceId, guestDraftId, route, deps.requestId);
-  return fetchPersistedRoute(deps.env.USERS, request);
 }
 
 async function fetchPersistedRoute(users: V2UsersBinding, request: Request): Promise<PersistRouteOutcome> {
@@ -448,6 +442,14 @@ async function fetchPersistedRoute(users: V2UsersBinding, request: Request): Pro
   } catch {
     return { ok: false, response: routePersistenceFailed() };
   }
+}
+
+function claimedRouteResponse(claimedRouteId: string): Response {
+  return Response.json({ claimedRouteId });
+}
+
+function routeServiceUnavailable(): Response {
+  return rejection("upstream_unavailable", 503, "The saved route service is unavailable.");
 }
 
 function routePersistenceFailed(): Response {
