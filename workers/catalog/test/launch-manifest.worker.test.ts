@@ -18,6 +18,7 @@ import {
   parseLaunchRunId,
   LAUNCH_MAX_ATTEMPTS_PER_SLOT_PER_UTC_DAY,
   launchSlotAt,
+  type LaunchSlot,
 } from "../src/ingest/launch-works";
 
 /** Monday 2026-12-28 UTC: the three slot instants and a non-slot one. */
@@ -67,4 +68,13 @@ it.each([1, 2, 9, 10, 19, 20, Number.MAX_SAFE_INTEGER])("round trips launch atte
 
 it.each(["02-29-c", "02-28-d", "02-28-c-r0", "02-28-c-r1", "02-28-c-r02", "02-28-c-r9007199254740992"])("rejects %s", (tail) => {
   expect(parseLaunchRunId("launch-2026-" + tail)).toBeNull();
+});
+describe("launch attempt key minting", () => {
+  it.each<[string, LaunchSlot, number]>([
+    ["2026-13-45", "a", 1],
+    ["2026-12-28", "a", 0],
+    ["2026-12-28", "c", 1.5],
+  ])("refuses to mint a key for %s slot %s attempt %s", (utcDay, slot, attempt) => {
+    expect(() => launchAttemptRunId(utcDay, slot, attempt)).toThrow(RangeError);
+  });
 });

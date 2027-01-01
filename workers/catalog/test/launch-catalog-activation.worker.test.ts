@@ -3,8 +3,9 @@
  * branches of `publishWhenWhole` in `src/scheduled/launch-catalog.ts` that
  * answer a pointer naming this run: a first activation (publish, read the
  * pointer back, then reclaim) and a replay that finds the release already
- * active (publish nothing, still reclaim). The unactivated answers live in
- * `launch-catalog.worker.test.ts`.
+ * active (publish nothing, still reclaim) — at the final slot, whose run the
+ * settlement scan binds to, and at an earlier slot, which leaves no scan at
+ * all. The unactivated answers live in `launch-catalog.worker.test.ts`.
  */
 import { describe, expect, it, vi } from "vitest";
 import { LAUNCH_WORK_IDS } from "../src/ingest/launch-works";
@@ -23,6 +24,8 @@ const query = unreachableCatalogPrisma();
 /** Monday 2026-12-28 12:17 UTC: slot C, the batch whose run the publication is keyed to. */
 const SLOT_C_MS = Date.UTC(2026, 11, 28, 12, 17);
 
+/** The same Monday 08:17 UTC: slot A, an earlier slot whose pass binds to no settlement scan. */
+const SLOT_A_MS = Date.UTC(2026, 11, 28, 8, 17);
 /** The final batch's run identity, exactly as `readFinalRun` answers it. */
 const FINAL_RUN = { runId: "launch-2026-12-28-c", startedAt: "2026-12-28T12:17:00Z" };
 
@@ -88,5 +91,15 @@ describe("the launch slot pass's activated publication", () => {
     expect(deps.gc).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ scan: { batch: "C", runId: FINAL_RUN.runId, missing: 0 } });
     expect(result.outcome).toBeUndefined();
+  });
+  it("a replay at an earlier slot reclaims and leaves no settlement scan behind", async () => {
+    const { store } = inMemoryObjectStore();
+    await activate(store);
+    const publish = vi.fn<LaunchSlotDependencies["publish"]>().mockResolvedValue(PUBLISHED);
+    const deps = launchDeps({ publish, nowMs: () => SLOT_A_MS });
+    const result = await runLaunchSlotPass(query, store, {}, deps);
+    expect(publish).not.toHaveBeenCalled();
+    expect(deps.gc).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ attempted: 0, ingested: 0, skipped: 0, failed: 0 });
   });
 });
