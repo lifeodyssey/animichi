@@ -32,8 +32,11 @@ class AnitabiEgressLaunchCeilingTest < Minitest::Test
     batch = File.read(File.join(ROOT, "workers/catalog/src/scheduled/launch-batch.ts"))
     attempts = Integer(batch[/LAUNCH_UPSTREAM_RETRY\s*=\s*\{\s*attempts:\s*(\d+)/, 1])
     assert_equal 28, cap
-    assert_equal 56, cap * attempts
-    assert_operator cap * attempts, :<=, policy.fetch("dataPerHour")
+    worst_case = cap * attempts * audit.requests_per_work
+    assert_equal 2, attempts
+    assert_equal 56, worst_case
+    assert_operator worst_case, :<=, policy.fetch("dataPerHour")
+    assert_operator worst_case, :<=, audit.agreed_rate
     audit.launch_batches.each_value do |works|
       assert_operator works.length * audit.requests_per_work, :<=, policy.fetch("dataPerHour"),
                       "one launch batch in egress requests must fit the #{policy.fetch('dataPerHour')}-request hourly data pool"

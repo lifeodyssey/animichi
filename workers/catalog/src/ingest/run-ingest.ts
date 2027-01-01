@@ -212,7 +212,7 @@ function failedResult(
 
 function isSystemRefusal(error: unknown): boolean {
   if (error instanceof EgressNotConfiguredError || error instanceof UpstreamRefusedError) return true;
-  if (error instanceof EgressRefusedError) return ["ceiling", "auth", "configuration"].includes(error.reason);
+  if (error instanceof EgressRefusedError) return error.reason !== "upstream-timeout";
   return error instanceof UpstreamFetchError && error.status === 429;
 }
 

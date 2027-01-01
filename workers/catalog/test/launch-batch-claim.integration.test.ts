@@ -119,30 +119,33 @@ databaseDescribe("the launch batch exactly-once claim", () => {
 
 databaseDescribe("the launch batch upstream retry policy", () => {
   it.each([
-    ["relayed-upstream", "rate-limit", 429],
-    ["refused-here", "ceiling", 429],
-    ["refused-here", "auth", 401],
-    ["refused-here", "configuration", 503],
-  ] as const)("stops immediately on %s %s", async (marker, reason, status) => {
+    ["relayed-upstream", "rate-limit", 429, 1],
+    ["refused-here", "ceiling", 429, 1],
+    ["refused-here", "auth", 401, 1],
+    ["refused-here", "configuration", 503, 1],
+    ["refused-here", "no-such-operation", 404, 1],
+    ["refused-here", "method-not-allowed", 405, 1],
+    ["", "unmarked", 502, 1],
+    ["refused-here", "upstream-timeout", 504, 7],
+  ] as const)("%s %s (HTTP %i) spends %i work attempts", async (marker, reason, status, expected) => {
     await truncateCatalogPool(pool);
     let pointsCalls = 0;
     stubFetch((url) => {
       if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Launch Work" });
       if (url.includes("/anitabi/points/")) {
         pointsCalls += 1;
-        const response = new Response(JSON.stringify({ detail: "rate limited" }), { status, headers: { "content-type": "application/json" } });
-        response.headers.set("x-egress-response", marker);
-        response.headers.set("x-egress-refusal", reason);
-        response.headers.set("retry-after", "0");
-        return response;
+        const headers = new Headers({ "retry-after": "0" });
+        if (marker) headers.set("x-egress-response", marker);
+        headers.set("x-egress-refusal", reason);
+        return new Response(null, { status, headers });
       }
       throw new Error(`unexpected upstream url: ${url}`);
     });
     const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH);
-    expect(result.attempted).toBe(1);
-    expect(pointsCalls).toBe(1);
+    expect(result).toMatchObject({ attempted: expected, failed: expected });
+    expect(pointsCalls).toBe(expected);
     const ledger = await pool.query<{ failures: unknown }>("SELECT failures FROM catalog_runs WHERE run_id = $1", [RUN_A]);
-    expect(ledger.rows[0]?.failures).toHaveLength(1);
+    expect(ledger.rows[0]?.failures).toHaveLength(expected);
   }, 60_000);
 
   it("a Bangumi 503 costs exactly two subject transport calls", async () => {
