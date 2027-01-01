@@ -1,3 +1,4 @@
+import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 /**
  * SUT: the launch first-fill slot pass — `runLaunchSlotPass` in
  * `src/scheduled/launch-catalog.ts` over injected seams (fake-clock epochs,
@@ -156,22 +157,22 @@ describe("launch slot resume keys", () => {
 });
 
 describe("launch slot publication", () => {
-  it("publishes without any batch run once all 21 works verify", async () => {
+  it("withholds GC when publish reports success but no active pointer can be read back", async () => {
     const publish = publishMock(PUBLISHED);
     const deps = launchDeps({ verifyWorks: () => Promise.resolve(allVerified()), publish });
-    await runLaunchSlotPass(query, {} as never, {}, deps);
+    await runLaunchSlotPass(query, inMemoryObjectStore().store, {}, deps);
     expect(deps.runBatch).not.toHaveBeenCalled();
     expect(publish).toHaveBeenCalledTimes(1);
     const [, , sourceRunId, createdAt] = publish.mock.calls[0] ?? [];
     expect(sourceRunId).toBe("launch-2026-12-28-c");
     expect(createdAt).toBe("2026-12-28T12:17:00Z");
-    expect(deps.gc).toHaveBeenCalledTimes(1);
+    expect(deps.gc).not.toHaveBeenCalled();
   });
 
   it("does not publish a partial fill even when a batch just ran", async () => {
     const publish = publishMock(PUBLISHED);
     const deps = launchDeps({ publish });
-    await runLaunchSlotPass(query, {} as never, {}, deps);
+    await runLaunchSlotPass(query, inMemoryObjectStore().store, {}, deps);
     expect(deps.runBatch).toHaveBeenCalledTimes(1);
     expect(publish).not.toHaveBeenCalled();
   });
@@ -185,7 +186,7 @@ describe("launch slot publication", () => {
       verifyWorks: () => Promise.resolve(allVerified()),
       publish,
     });
-    await expect(runLaunchSlotPass(query, {} as never, {}, deps)).resolves.toBeDefined();
+    await expect(runLaunchSlotPass(query, inMemoryObjectStore().store, {}, deps)).resolves.toBeDefined();
     expect(publish).toHaveBeenCalledTimes(1);
     const [, , sourceRunId] = publish.mock.calls[0] ?? [];
     expect(sourceRunId).toBe("launch-2026-12-28-c");

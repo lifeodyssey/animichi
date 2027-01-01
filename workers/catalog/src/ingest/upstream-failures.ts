@@ -21,7 +21,7 @@ export class UpstreamNotFoundError extends Error {
 
 /** A transport or non-2xx failure distinct from a real upstream 404. */
 export class UpstreamFetchError extends Error {
-  constructor(readonly url: string, readonly upstream: UpstreamName, cause?: unknown) {
+  constructor(readonly url: string, readonly upstream: UpstreamName, cause?: unknown, readonly status?: number) {
     super(`Upstream fetch failed: ${url}`, { cause });
     this.name = "UpstreamFetchError";
   }

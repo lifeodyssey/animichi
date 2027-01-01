@@ -129,14 +129,25 @@ databaseDescribe("launch batch ordering and whole-fill publication", () => {
     const pointerBeforeC = await readPointer(objectStore.store);
     expect(pointerBeforeC.current).toBeNull();
 
-    await runLaunchSlotPass(query, objectStore.store, key, depsAt(SLOT_C_MS));
+    await runLaunchSlotPass(query, null, key, depsAt(SLOT_C_MS));
+    const calls = upstream.requested().length;
+    const runs = () => pool.query("SELECT run_id FROM catalog_runs ORDER BY run_id");
+    const before = await runs();
+    const gc = vi.fn(productionLaunchDependencies().gc);
+    const replay = await runLaunchSlotPass(query, objectStore.store, key, { ...depsAt(SLOT_C_MS), gc });
+    expect(gc).toHaveBeenCalledTimes(1);
+    expect(replay).toMatchObject({ outcome: "publish_only", activated: true, scan: { runId: "launch-2026-12-28-c" } });
+    expect((await runs()).rows).toEqual(before.rows);
+    expect(upstream.requested()).toHaveLength(calls);
     expect(await verifyLaunchWorks(query, LAUNCH_WORK_IDS)).toEqual(new Set(LAUNCH_WORK_IDS));
     const pointer = await readPointer(objectStore.store);
     expect(pointer.current).not.toBeNull();
 
     // A later slot verifies and replays the publication without spending one upstream fetch.
     const beforeReplay = upstream.requested().length;
-    await runLaunchSlotPass(query, objectStore.store, key, depsAt(Date.UTC(2026, 11, 29, 10, 17)));
+    const publish = vi.fn(productionLaunchDependencies().publish);
+    await runLaunchSlotPass(query, objectStore.store, key, { ...depsAt(Date.UTC(2026, 11, 29, 10, 17)), publish });
+    expect(publish).not.toHaveBeenCalled();
     expect(upstream.requested().length).toBe(beforeReplay);
     const afterReplay = await readPointer(objectStore.store);
     expect(afterReplay.current).toBe(pointer.current);

@@ -13,7 +13,7 @@ class AnitabiEgressLaunchCeilingTest < Minitest::Test
 
   def test_launch_manifest_is_21_unique_works_in_three_batches_of_seven
     ids = audit.launch_work_ids
-    assert_equal 21, ids.length, "launch first-fill is capped at 21 work attempts per UTC day"
+    assert_equal 21, ids.length, "launch manifest contains 21 distinct works"
     assert_equal ids.length, ids.uniq.length, "launch work ids must be unique across the three batches"
     audit.launch_batches.each do |slot, works|
       assert_equal 7, works.length, "launch batch #{slot} must hold exactly 7 works"
@@ -27,6 +27,13 @@ class AnitabiEgressLaunchCeilingTest < Minitest::Test
     policy = JSON.parse(File.read(File.join(ROOT, AnitabiEgressCeiling::CAPTURE))).fetch("limits")
     assert_operator audit.launch_work_ids.length, :<=, policy.fetch("worksPerUtcDay"),
                     "the 21-work launch fill must fit the service's #{policy.fetch('worksPerUtcDay')}-distinct-works UTC ledger"
+    manifest = File.read(File.join(ROOT, AnitabiEgressCeiling::LAUNCH_WORKS))
+    cap = Integer(manifest[/export const LAUNCH_MAX_WORK_ATTEMPTS_PER_UTC_DAY = (\d+)/, 1])
+    batch = File.read(File.join(ROOT, "workers/catalog/src/scheduled/launch-batch.ts"))
+    attempts = Integer(batch[/LAUNCH_UPSTREAM_RETRY\s*=\s*\{\s*attempts:\s*(\d+)/, 1])
+    assert_equal 28, cap
+    assert_equal 56, cap * attempts
+    assert_operator cap * attempts, :<=, policy.fetch("dataPerHour")
     audit.launch_batches.each_value do |works|
       assert_operator works.length * audit.requests_per_work, :<=, policy.fetch("dataPerHour"),
                       "one launch batch in egress requests must fit the #{policy.fetch('dataPerHour')}-request hourly data pool"
