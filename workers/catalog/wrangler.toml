@@ -129,12 +129,11 @@ ENVIRONMENT = "staging"
 [env.staging.triggers]
 crons = ["0 3 * * *"]
 
-# Restore only after the first production snapshot and staging backup sign-off.
-# Until then the daily import does nothing. Pin the named read-only entrypoint.
-# [[env.staging.services]]
-# binding = "PROD_SNAPSHOT"
-# service = "catalog"
-# entrypoint = "SnapshotReadEntrypoint"
+# The daily staging import reads the active snapshot through production RPC.
+[[env.staging.services]]
+binding = "PROD_SNAPSHOT"
+service = "catalog"
+entrypoint = "SnapshotReadEntrypoint"
 
 [[env.staging.r2_buckets]]
 binding = "MEDIA_BUCKET"

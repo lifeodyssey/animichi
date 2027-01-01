@@ -93,7 +93,8 @@ const PRIVACY: Record<string, string[]> = {
 
 describe("catalog has no public host", () => {
   it("declares no routes, so workers_dev cannot be left to its default", () => {
-    expect(toml).not.toMatch(/^\s*routes\s*=/m);
+    expect(toml).not.toMatch(/^\s*routes?\s*=/m);
+    expect(sections(toml).map(({ name }) => name)).not.toContainEqual(expect.stringMatching(/routes\]\]$/));
   });
 
   // Per-environment schedules (issues #1016/#1229): production keeps its
@@ -122,14 +123,14 @@ describe("catalog has no public host", () => {
     expect(tables.sort()).toEqual(["[env.production.triggers]", "[env.staging.triggers]", "[triggers]"]);
   });
 
-  it("does not bind PROD_SNAPSHOT while production catalog is undeployed", () => {
-    // wrangler 10143: service bindings require the target Worker to exist.
-    // Production `catalog` has never been deployed (apply frozen). Live
-    // [[env.staging.services]] therefore blocks staging deploy (#1148).
-    // Without the binding the scheduled import does nothing.
-    const live = contentLines(toml).join("\n");
-    expect(live).not.toContain("[[env.staging.services]]");
-    expect(live).not.toContain('binding = "PROD_SNAPSHOT"');
+  it("binds only staging to the read-only production snapshot entrypoint", () => {
+    const services = sections(toml).filter(({ name }) => name.endsWith("services]]"));
+    expect(services.map(({ name }) => name)).toEqual(["[[env.staging.services]]"]);
+    expect(services[0]?.lines.filter(Boolean).sort()).toEqual([
+      'binding = "PROD_SNAPSHOT"',
+      'entrypoint = "SnapshotReadEntrypoint"',
+      'service = "catalog"',
+    ]);
   });
 
   it.each(Object.entries(PRIVACY))("%s declares %s", (name, expected) => {
@@ -137,14 +138,9 @@ describe("catalog has no public host", () => {
     expect(section?.lines).toEqual(expect.arrayContaining(expected));
   });
 
-  // AC2: without `entrypoint`, PROD_SNAPSHOT binds to the worker default
-  // export (a plain fetch/scheduled Fetcher) which has no
-  // currentManifest()/readObject() - the staging import would throw at runtime.
-  it("keeps the PROD_SNAPSHOT restore lines commented until Worker catalog exists", () => {
-    expect(toml).toContain("# [[env.staging.services]]");
-    expect(toml).toContain('# binding = "PROD_SNAPSHOT"');
-    expect(toml).toContain('# service = "catalog"');
-    expect(toml).toContain('# entrypoint = "SnapshotReadEntrypoint"');
+  it("keeps PROD_SNAPSHOT out of all other tables", () => {
+    const others = sections(toml).filter(({ name }) => name !== "[[env.staging.services]]");
+    expect(others.flatMap(({ lines }) => lines).join("\n")).not.toContain("PROD_SNAPSHOT");
   });
 
   it("finds exactly the environments the file declares", () => {
