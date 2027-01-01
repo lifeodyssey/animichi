@@ -68,7 +68,7 @@ function cronDepsAt(execMs: number, overrides: Partial<CronDependencies> = {}): 
 }
 
 /** Assert a firing opens no Prisma connection and runs no batch. */
-async function expectNoConnection(execMs: number, eventMs: number, reason?: string): Promise<void> {
+async function expectNoConnection(execMs: number, eventMs: number, expected: readonly { event: string; reason: string }[]): Promise<void> {
   const lines: string[] = [];
   const launch = launchDeps();
   const connectPrisma = connectPrismaObserved();
@@ -77,7 +77,7 @@ async function expectNoConnection(execMs: number, eventMs: number, reason?: stri
   expect(connectPrisma).not.toHaveBeenCalled();
   expect(launch.verifyWorks).not.toHaveBeenCalled();
   expect(launch.runBatch).not.toHaveBeenCalled();
-  expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual(reason === undefined ? [] : [expect.objectContaining({ event: "catalog_launch_slot", reason })]);
+  expect(lines.map((line) => JSON.parse(line) as unknown)).toMatchObject(expected);
 }
 
 it("keeps staging silent when a launch tick has no database binding", async () => {
@@ -131,15 +131,15 @@ describe("launch-mode cron routing", () => {
   });
 
   it("a non-slot event delayed into a slot hour opens no Prisma connection and runs no batch", async () => {
-    await expectNoConnection(SLOT_A_MS, Date.UTC(2026, 11, 28, 7, 17));
+    await expectNoConnection(SLOT_A_MS, Date.UTC(2026, 11, 28, 7, 17), []);
   });
 
   it("a previous-day slot event delivered the next morning opens no Prisma connection and runs no batch", async () => {
-    await expectNoConnection(Date.UTC(2026, 11, 29, 7, 59), SLOT_A_MS, "cross_day_delivery");
+    await expectNoConnection(Date.UTC(2026, 11, 29, 7, 59), SLOT_A_MS, [{ event: "catalog_launch_slot", reason: "cross_day_delivery" }]);
   });
 
   it("a slot event delivered past the lateness bound opens no Prisma connection", async () => {
-    await expectNoConnection(SLOT_A_MS + 16 * 60_000, SLOT_A_MS, "late_delivery");
+    await expectNoConnection(SLOT_A_MS + 16 * 60_000, SLOT_A_MS, [{ event: "catalog_launch_slot", reason: "late_delivery" }]);
   });
 
   it("keeps normal-mode routing untouched when the mode stays normal", async () => {

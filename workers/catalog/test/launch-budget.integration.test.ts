@@ -60,8 +60,10 @@ databaseDescribe("launch budget enforcement", () => {
     const runId = launchRunId(DAY, "c");
     const launch = () => runLaunchBatch(first.query, runId, LAUNCH_BATCH_A, {}, EPOCH);
     expect(await launch()).toMatchObject({ attempted: 0, reason: "daily_attempt_budget_insufficient", budgetRemaining: 6 });
-    expect(await launch()).toMatchObject({ attempted: 0, budgetRemaining: 6 });
     expect(await readLaunchUsage(first.query, DAY)).toBe(22);
+    expect(await reserveLaunchWorkAttempt(second.query, DAY, "259", runId)).toBe("admitted");
+    expect(await launch()).toMatchObject({ attempted: 0, reason: "daily_attempt_budget_insufficient", budgetRemaining: 5 });
+    expect(await readLaunchUsage(first.query, DAY)).toBe(23);
     expect((await first.pool.query("select run_id from catalog_runs where run_id=$1", [runId])).rows).toEqual([]);
     expect(fetch).not.toHaveBeenCalled();
   });
