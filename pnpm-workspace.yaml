@@ -127,7 +127,8 @@ catalog:
 
 overrides:
   postcss: ">=8.5.23"
-  ws: ">=8.23.0"
+  ws: ">=8.23.4 <9"
+  "js-yaml@4": ">=4.3.3 <5"
   qs: ">=6.16.1"
   fast-uri: ">=4.2.3"
   # 4.13.26 is the fixed release for GHSA-fchq-xxfc-3c5m; `<5` keeps the
@@ -184,9 +185,8 @@ overrides:
   # node-pre-gyp's tar range no longer overlaps ^7.4.0. 8.2.3 carries the fixes
   # for the tar advisories that flagged 8.0.2.
   "@mapbox/node-pre-gyp>tar@^7.4.0": "8.2.3"
-  # 14.0.6 is the fixed release; `<15` keeps this advisory-only change on the
-  # glob 14 the lockfile already carries.
-  glob: ">=14.0.6 <15"
+  # OSV still flags glob 14.0.9 for GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3.
+  glob: ">=15.0.14 <16"
   tmp: ">=0.2.6"
   ip-address: ">=10.7.4"
   browserslist: ">=4.28.7"
