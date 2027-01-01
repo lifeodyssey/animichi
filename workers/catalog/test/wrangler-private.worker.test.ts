@@ -12,10 +12,10 @@ import { runtimeEnvironment } from "../src/operational-config";
 // is not a guard.
 import toml from "../wrangler.toml?raw";
 
-// catalog must have no public host. Two independent defaults would give it
+// catalog must have no workers.dev host. Two independent defaults would give it
 // one, and both were live:
 //
-//   workers_dev  — catalog declares no `routes`, and wrangler resolves
+//   workers_dev  — staging declares no `routes`, and wrangler resolves
 //                  `defaultWorkersDev = routes.length === 0`, so leaving the
 //                  key out publishes the Worker.
 //   preview_urls — leaving the key out sends no `previews_enabled` at all, so
@@ -84,17 +84,19 @@ const declaredEnvironment = (toml: string, environment: string): string | undefi
 // policy: a reader deciding whether an environment is private should not have
 // to know wrangler's inheritance rules to answer it.
 //
-// There is no exception: every declared deployment environment is private.
+// Disable both defaults even where the exact production route is declared.
 const PRIVACY: Record<string, string[]> = {
   "top-level": ["workers_dev = false", "preview_urls = false"],
   "env.staging": ["workers_dev = false", "preview_urls = false"],
   "env.production": ["workers_dev = false", "preview_urls = false"],
 };
 
-describe("catalog has no public host", () => {
-  it("declares no routes, so workers_dev cannot be left to its default", () => {
-    expect(toml).not.toMatch(/^\s*routes?\s*=/m);
-    expect(sections(toml).map(({ name }) => name)).not.toContainEqual(expect.stringMatching(/routes\]\]$/));
+describe("catalog public surface", () => {
+  it("allows only production's exact launch path and no route tables or custom domains", () => {
+    const routes = sections(toml).flatMap(({ name, lines }) => lines
+      .filter((line) => /\broutes?\b\s*["']?\s*=/.test(line)).map((line) => [name, line]));
+    expect(routes).toEqual([["env.production", 'routes = ["animichi.com/catalog/admin/launch-slot"]']]);
+    expect(contentLines(toml).join("\n")).not.toMatch(/^\[.*\broutes?\b|\bcustom_domain\b/m);
   });
 
   // Per-environment schedules (issues #1016/#1229): production keeps its

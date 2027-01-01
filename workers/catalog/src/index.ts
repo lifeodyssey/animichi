@@ -179,7 +179,7 @@ app.use("/catalog/*", async (c: Context<{ Bindings: Env }, "/catalog/*">, next) 
     context: {
       databaseUrl: connStr,
       fetchImpl: fetch,
-      // Catalog has no public host, so this header came over the API Worker's binding.
+      // The public launch path terminates before this binding-only oRPC handler.
       requestId: acceptedRequestId(c.req.header(REQUEST_ID_HEADER)),
       timing: segmentTimer(c),
     },

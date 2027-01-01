@@ -1,0 +1,87 @@
+name: Catalog launch rerun
+on:
+  workflow_dispatch:
+    inputs:
+      utc_day:
+        description: Current UTC day (YYYY-MM-DD)
+        required: true
+        type: string
+      slot:
+        description: Launch slot
+        required: true
+        type: choice
+        options: [a, b, c]
+      expected_attempt:
+        description: Next attempt (1 for a missed start, 2 for recovery)
+        required: true
+        type: number
+      reason:
+        description: Reason for recovery (no secrets)
+        required: true
+        type: string
+permissions: {}
+jobs:
+  rerun:
+    name: Catalog launch / rerun
+    if: ${{ github.repository == 'lifeodyssey/animichi' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+    concurrency:
+      group: catalog-launch-rerun
+      cancel-in-progress: false
+    permissions: {contents: read, id-token: write} # Read the request script and authenticate to ESC via OIDC.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - name: Log into Pulumi Cloud
+        uses: pulumi/auth-actions@273044cc19e63ea565285da8edd4e059126a0bdb # v2.1.2
+        with:
+          organization: lifeodyssey
+          requested-token-type: urn:pulumi:token-type:access_token:personal
+          scope: user:lifeodyssey
+      - name: Open the environment configuration
+        uses: pulumi/esc-action@eec71a90d9989af7ff14bd700b83fc72fae36119 # v4.0.0
+        with:
+          environment: lifeodyssey/animichi/prod
+          export-environment-variables: CATALOG_ADMIN_TOKEN
+      - name: Require environment credentials
+        run: |
+          for key in CATALOG_ADMIN_TOKEN; do
+            [ -n "${!key:-}" ] || { echo "::error::$key is missing"; exit 1; }
+          done
+      - name: Request one launch attempt
+        env:
+          LAUNCH_URL: https://animichi.com/catalog/admin/launch-slot
+          UTC_DAY: ${{ inputs.utc_day }}
+          SLOT: ${{ inputs.slot }}
+          EXPECTED_ATTEMPT: ${{ inputs.expected_attempt }}
+          REASON: ${{ inputs.reason }}
+          REQUESTED_BY: ${{ github.actor }}
+          WORKFLOW_RUN_ID: ${{ github.run_id }}
+        run: node .github/scripts/release/launch-rerun-request.mjs
+  alert-failure:
+    name: Ops / failure alert
+    needs: [rerun]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: ops-alert-${{ github.workflow }}-${{ github.ref }}
+      cancel-in-progress: false
+    permissions: {contents: read, actions: read, issues: write} # read this run's jobs; publish the alert issue
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@be3c7df29b3349ec6bcfc6b4792f1cf9f5237d18 # v1.343.0
+      - name: Publish the failure alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALERT_SELF_JOB: Ops / failure alert
+        run: ruby .github/scripts/alert/failure-alert.rb

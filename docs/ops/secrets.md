@@ -242,6 +242,21 @@ external IAM check and GCP-side revocation for `GCP_SA_KEY`, the provider-side r
 Mapbox token, and a keep-or-retire decision (not a delete) on the one remaining broken chain,
 `OPENAI_COMPAT_API_KEY` — `ZETA_API_KEY`'s retirement was already decided in #684 (MiMo-only).
 
+## Catalog launch recovery
+
+1. Approve the catalog deployment that applies `lifeodyssey/animichi-neon-secrets/prod`.
+   Verify that the stack publishes the secret output `catalogAdminToken`. This is the same
+   generated value as `CATALOG_ADMIN_TOKEN_PROD` in Cloudflare Secrets Store. Keep the
+   existing password resource and Store entry intact. Never print the output.
+2. In `lifeodyssey/animichi/prod`, use `fn::open::pulumi-stacks` to import that stack and map
+   its `catalogAdminToken` output to `environmentVariables.CATALOG_ADMIN_TOKEN`. Keep the
+   secret marking. Do this only after the output exists so opening production ESC still
+   works during the initial deployment. The rerun job exports only this variable.
+
+Before dispatch, confirm proxied apex DNS and the exact route in
+[manual launch recovery](deployment.md#manual-launch-recovery). Keep the token out of inputs,
+URLs, logs and receipts.
+
 ## Staging Cloudflare Access service tokens (D3 #1369)
 
 The staging stack exports a client ID and a client secret for each of two service tokens.

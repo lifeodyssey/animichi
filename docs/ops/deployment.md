@@ -30,7 +30,7 @@ The workflows divide delivery as follows.
   ([Production topology without a full promotion](#production-topology-without-a-full-promotion),
   [ADR 0010](../adr/0010-production-topology-without-promotion.md)).
 - The owner can dispatch `catalog-prod-deploy.yml` on `main` for the
-  [private catalog first fill](#catalog-only-production-deployment) after staging and bucket creation
+  [catalog first fill](#catalog-only-production-deployment) after staging and bucket creation
   ([ADR 0015](../adr/0015-catalog-only-production-deploy.md)).
 - `egress-deploy.yml` deploys the Fly egress service after a merge that changes it and its own
   production approval ([`anitabi-egress.md`](./anitabi-egress.md),
@@ -545,7 +545,7 @@ the same approval holds the `cd-production` group and has to be rejected first.
 ### Catalog-only production deployment
 
 Only the owner dispatches `catalog-prod-deploy.yml` on `main`. Agents never dispatch it. Use this
-path to fill the private catalog before publishing users, API or web.
+path to fill the catalog before publishing users, API or web.
 
 1. Choose the release snapshot containing both the production migrator's new workflow ref and the
    `launch-first-fill` catalog. Check main CI and the successful staging receipt for that snapshot.
@@ -566,8 +566,11 @@ path to fill the private catalog before publishing users, API or web.
    launch mode. It applies shared database access, publishes the migrator, previews and applies the
    chain, verifies the schema and publishes catalog. Check `catalog-receipt.json` in
    `catalog-receipt-<run>-<attempt>` for the source SHA, deployment and version IDs, and binding
-   names. The readback requires one version serving 100% with the selected SHA tag. There is no
-   HTTP probe of the private catalog.
+   names. The readback requires one version serving 100% with the selected SHA tag.
+   With `cloudflareZoneId` in the sealed production stack file, the deploy token must read
+   Workers Routes on that zone. The only route targeting `catalog` must be
+   `animichi.com/catalog/admin/launch-slot`. Before zone configuration, expect a notice
+   that live route readback was deferred. The receipt alone cannot prove DNS reachability.
 
 If a step fails, check what is already live before approving a retry. A failed receipt can follow
 a successful deployment with active crons. Use **Re-run failed jobs** after correcting the cause.
@@ -575,11 +578,32 @@ For rollback select a compatible earlier first-fill snapshot with an unexpired m
 receipt, or stage a reviewed correction. Ordinary daily bundles are refused. Redeploying code
 does not undo database migrations or restore an earlier snapshot.
 
+### Manual launch recovery
+
+Only the owner dispatches `catalog-launch-rerun.yml` from `main` and approves the production
+job. Complete the [two-step ESC setup](secrets.md#catalog-launch-recovery) first. Confirm a
+proxied DNS record for the `animichi.com` apex and the exact Workers route. A route does
+not create DNS. If the apex is still closed, leave the workflow unused until approved cutover.
+Do not create a wildcard, a workers.dev host or a separate custom domain for this operation.
+
+1. Check [slot evidence](post-deploy-evidence.md#catalog_launch_slot--one-decision-per-launch-slot)
+   and the daily ledger. Enter today's UTC date, slot `a`, `b` or `c`, expected attempt and
+   a short reason without secrets. Use 1 for a missed start once its UTC slot arrives, or
+   2 for a failed or partial first attempt. Cron and HTTP share the same 28 attempts per day.
+2. The job sends one synchronous `POST https://animichi.com/catalog/admin/launch-slot` with
+   no query string or trailing slash. The request times out at 18 minutes and the job at 20.
+   HTTP 200 includes idempotent skips. Check settlement and the snapshot pointer before
+   declaring success. HTTP 409 indicates a state conflict and 429 a limit.
+3. A disconnect can leave a committed or running claim. Recheck run and slot evidence.
+   Only the next attempt can reclaim a running predecessor older than 15 minutes. Replaying
+   the same key cannot take it over. Keep the ledger and all run rows intact.
+
 ### First catalog publication and staging cutover
 
 Production fetches fresh Anitabi data through [Fly egress](anitabi-egress.md#productions-first-catalog-seed-owner-decision-2026-12-28)
-and publishes the public catalog to its private R2 bucket. The production catalog Worker has
-no public host or public admin routes. First fill blocks production canary, full-ingest and
+and publishes the public catalog to its private R2 bucket. The only direct production catalog
+route is the bearer-protected [launch recovery endpoint](#manual-launch-recovery).
+First fill blocks production canary, full-ingest and
 manual ingest RPC calls. Never seed production from staging.
 
 Staging runs only at **03:00 UTC**. The former hourly `:37` trigger is removed and a delayed
@@ -600,7 +624,7 @@ Record the UTC time, artifact ID, commit, Worker versions and counts at each ste
    Inspect `catalog_launch_slot` by UTC day and batch. A skipped slot leaves its first claim
    available. Cron and manual attempt one share the same run ID. Attempt two adds `-r2`.
    A running predecessor must be older than 15 minutes before recovery can mark it failed.
-   Preserve all run rows. Manual recovery has no operator endpoint in this release.
+   Preserve all run rows. Follow [manual launch recovery](#manual-launch-recovery).
    On `daily_attempt_budget_insufficient` or `daily_attempt_budget`, wait for the next UTC day
    before starting more work. A verified 21/21 fill can still replay publication at zero cost.
    Record persistent 5xx or 408 failures, empty results and validation failures and continue
@@ -1106,7 +1130,7 @@ Then check health on a route that actually exists for that Worker:
 - migrator: `GET $MIGRATOR_STAGING_URL/healthz` (the workflow variable of that name). It answers
   `{status, service, env, prismaTarget}` from the native contract carried by
   `workers/migrator/src/create-app.ts`.
-- catalog and users: **no public host** — both configs set `workers_dev = false` and are reached only
+- Staging catalog and users have **no public host**. Both configs set `workers_dev = false` and are reached only
   through the edge's service bindings. Verify them with `deployments list` plus a request through the
   edge (`/catalog/public/anime-overview/:id` for catalog, an authenticated `/v1/users/*` call for
   users). A probe of `catalog-staging.<subdomain>.workers.dev/healthz` returns 404 no matter which
@@ -1161,7 +1185,7 @@ the window changed a binding, so a rollback *across* a binding change is still u
 
 Elapsed: 27 seconds from rollback to roll-forward. The drill also produced the 404 caveat above — the
 health probe used, `catalog-staging.zhenjiazhou0127.workers.dev/healthz`, 404s in both states because
-catalog has no public host, which is why this runbook names the edge and web URLs instead.
+staging catalog has no public host, which is why this runbook names the edge and web URLs instead.
 
 ### After any recovery
 

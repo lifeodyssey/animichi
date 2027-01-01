@@ -35,6 +35,12 @@ const repoFile = (relative: string): string =>
 
 const databaseAccess = repoFile("./database-access/index.ts");
 
+test("ESC and Secrets Store share the same secret catalog password output", () => {
+  assert.match(databaseAccess, /const catalogPassword = new random\.RandomPassword\("catalog-admin-token", \{\s*length: 48,\s*special: false,\s*\}\);/);
+  assert.match(databaseAccess, /export const catalogAdminToken = pulumi\.secret\(catalogPassword\.result\);/);
+  assert.match(databaseAccess, /storeCatalogAdminToken\(placement, catalogAdminToken\);/);
+});
+
 /** The store-secret name the program writes for `role` on `stack`. */
 function storeSecretName(role: string, stack: string): string {
   const base = new RegExp(`\\{\\s*name: "${role}",\\s*secretName: "([^"]+)",`).exec(databaseAccess);

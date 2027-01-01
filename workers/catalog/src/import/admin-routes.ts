@@ -15,6 +15,7 @@
  * reaches the runner: the daily run and the snapshot publish it can trigger
  * are both plans on it (#1630).
  */
+import { launchSlotHandler, type LaunchRouteOptions } from "./launch-slot-route";
 import type { Context, Hono } from "hono";
 import type { CatalogPrisma } from "../db/prisma";
 import { prismaAccess } from "../db/prisma-first-use";
@@ -84,7 +85,7 @@ async function defaultAdminPrisma(connStr: string): Promise<AdminPrisma> {
 }
 
 /** The mount's injectable seams; every one has a production default. */
-export interface AdminRouteOptions {
+export interface AdminRouteOptions extends LaunchRouteOptions {
   deps?: AdminDeps;
   nowClock?: Clock;
   resolveDb?: ResolveDb | null;
@@ -116,6 +117,9 @@ export function mountAdminRoutes(
   const acquire = options.acquirePrisma ?? defaultAdminPrisma;
   const mode = options.releaseMode ?? LAUNCH_RELEASE_MODE;
   const guard = bearerGuard((env) => env.CATALOG_ADMIN_TOKEN);
+  const launchPath = "/catalog/admin/launch-slot";
+  app.post(launchPath, guard, launchSlotHandler(options, acquire, mode));
+  app.all(launchPath, (c) => c.json({ error: "method_not_allowed" }, 405, { Allow: "POST" }));
   app.post("/catalog/admin/full-ingest", guard, adminHandler(deps.runFull, nowClock, resolveDb, resolveStore, acquire, mode));
   app.post("/catalog/admin/canary", guard, adminHandler(deps.runCanary, nowClock, resolveDb, null, acquire, mode));
 }
@@ -131,7 +135,7 @@ function adminHandler(
 ): (c: Context<{ Bindings: Env }>) => Promise<Response> {
   return async (c) => {
     // The launch first-fill owns production's upstream writes: a manual ingest
-    // would spend the same 21-attempts-a-day budget the batches are accounted
+    // would spend the same 28-attempts-a-day budget the batches are accounted
     // against, so both commands refuse while production is in launch mode.
     if (launchBlocksManualIngest(runtimeEnvironment(c.env.ENVIRONMENT), mode)) {
       return c.json({ error: "manual ingest is disabled while production is in launch first-fill mode" }, 403);

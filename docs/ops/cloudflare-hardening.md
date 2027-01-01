@@ -30,9 +30,15 @@ Cloudflare Edge (Worker: workers/api/src/entry.ts)
      native `AgentSession` Durable Object (in this Worker)
        ├─ Neon Postgres (`AGENT_SVC_DATABASE_URL`)
        ├─ catalog.internal (private) ─────────────▶ CATALOG service binding
-       │    (no public /catalog/* browser route)
+       │    (catalog RPC stays on the binding)
        └─ MiMo model provider (`MIMO_API_KEY`) — the chat turn
 ```
+
+The production catalog Worker accepts a direct bearer-authenticated POST only on
+`animichi.com/catalog/admin/launch-slot`. Keep the exact path, with no wildcard or query.
+Leave workers.dev and preview URLs disabled everywhere. Top-level and staging have zero
+routes. Confirm proxied apex DNS and [ESC setup](secrets.md#catalog-launch-recovery)
+before [manual recovery](deployment.md#manual-launch-recovery).
 
 ## Auth Flow
 
