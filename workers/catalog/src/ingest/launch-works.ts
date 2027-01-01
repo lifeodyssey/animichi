@@ -1,26 +1,6 @@
-/**
- * The launch first-fill work manifest (owner decision 2026-12-28). This file
- * IS the manifest's source of truth: the operations document
- * (`docs/ops/anitabi-egress.md` §"Production's first catalog seed") pins the
- * fill's rules — 21 work attempts per UTC day, retries through shared
- * admission, stop on refusal or an incomplete batch, publish only after all
- * works pass validation — and does not list the ids, so nothing here cites it
- * for them.
- *
- * Production's first catalog fill is exactly these 21 Bangumi ids, ingested
- * in three fixed batches of seven keyed to the UTC slots the hourly `:17`
- * cron already fires at: batch A at 08:17, batch B at 10:17, batch C at 12:17.
- * The first fill is capped at 21 work attempts per UTC day; the three slots
- * and the batch size make that ceiling structural — one slot carries at most
- * one batch, and a batch is at most seven works.
- *
- * This module is a pure manifest plus pure slot arithmetic: no clock is read
- * here, so every caller hands the epoch in and tests drive it with a fake
- * clock. The launch run id is STABLE for its date and slot
- * (`launch-YYYY-MM-DD-a|b|c`) so a duplicate cron delivery converges on the
- * same durable row, and a new day mints a new id — which is exactly what makes
- * the next day's slot a fresh attempt that fills only the still-missing works.
- */
+import { isCalendarDate } from "../import/snapshot-fields";
+
+/** Launch has three fixed UTC batches. Additional attempts share a separate daily budget. */
 
 /** One batch of the launch first-fill: its slot letter, the UTC hour its `:17` cron fires at, and its works. */
 export interface LaunchBatch {
@@ -49,18 +29,39 @@ export const LAUNCH_BATCHES: readonly LaunchBatch[] = [
 /** Every launch work id in batch order (21 ids). */
 export const LAUNCH_WORK_IDS: readonly string[] = LAUNCH_BATCHES.flatMap((batch) => batch.bangumiIds);
 
-/** Every work a launch batch attempts in one pass — the 1A ceiling per-work ingress cost is one egress request. */
+/** Distinct works per slot, independent of transport retries. */
 export const LAUNCH_BATCH_SIZE = 7;
 
 /** A launch batch never outlives the cron pass's own deadline (14 minutes). */
 export const LAUNCH_BATCH_DEADLINE_MS = 14 * 60 * 1000;
 
-/** The launch fill never attempts more than this many works in one UTC day (3 slots x 7 works). */
-export const LAUNCH_MAX_WORK_ATTEMPTS_PER_UTC_DAY = 21;
+export const LAUNCH_MAX_WORK_ATTEMPTS_PER_UTC_DAY = 28;
+export const LAUNCH_MAX_ATTEMPTS_PER_SLOT_PER_UTC_DAY = 2;
 
-/** The slot a launch run row is keyed by, resolved from a run id or built for a date. */
-export function launchRunId(dateUtc: string, slot: LaunchSlot): string {
-  return "launch-" + dateUtc + "-" + slot;
+export interface LaunchRunKey {
+  readonly utcDay: string;
+  readonly slot: LaunchSlot;
+  readonly attempt: number;
+}
+
+export function parseLaunchRunId(runId: string): LaunchRunKey | null {
+  const match = /^launch-(\d{4}-\d{2}-\d{2})-([abc])(?:-r([2-9]|[1-9]\d+))?$/.exec(runId);
+  if (match === null) return null;
+  const [, utcDay, slot, suffix] = match;
+  if (utcDay === undefined || !isCalendarDate(utcDay)) return null;
+  if (slot !== "a" && slot !== "b" && slot !== "c") return null;
+  const attempt = Number(suffix ?? 1);
+  return Number.isSafeInteger(attempt) ? { utcDay, slot, attempt } : null;
+}
+
+export function launchAttemptRunId(utcDay: string, slot: LaunchSlot, attempt: number): string {
+  const id = "launch-" + utcDay + "-" + slot + (attempt === 1 ? "" : "-r" + String(attempt));
+  if (parseLaunchRunId(id) === null) throw new RangeError("Invalid launch run key");
+  return id;
+}
+
+export function launchRunId(utcDay: string, slot: LaunchSlot): string {
+  return launchAttemptRunId(utcDay, slot, 1);
 }
 
 /** The batch whose UTC slot the epoch falls into: `:17` of the batch's hour, or null outside every slot. */
@@ -121,9 +122,7 @@ export function launchManifestProblems(): readonly string[] {
     if (seen.has(id)) problems.push("launch work id duplicated: " + id);
     seen.add(id);
   }
-  if (LAUNCH_WORK_IDS.length !== LAUNCH_MAX_WORK_ATTEMPTS_PER_UTC_DAY) {
-    problems.push("launch manifest holds " + String(LAUNCH_WORK_IDS.length) + " works, expected " + String(LAUNCH_MAX_WORK_ATTEMPTS_PER_UTC_DAY));
-  }
+  if (LAUNCH_WORK_IDS.length !== 21) problems.push("launch manifest must contain 21 works");
   for (const batch of LAUNCH_BATCHES) {
     if (batch.bangumiIds.length !== LAUNCH_BATCH_SIZE) {
       problems.push("launch batch " + batch.slot + " holds " + String(batch.bangumiIds.length) + " works, expected " + String(LAUNCH_BATCH_SIZE));

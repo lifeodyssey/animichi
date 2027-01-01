@@ -2,7 +2,7 @@
  * Bounded exponential-backoff retry for upstream HTTP fetches (S0-v2 D3).
  *
  * Retryability is classified by status code ONLY, per the repo convention:
- * 5xx, 408, 429, and transport errors retry with
+ * By default 5xx, 408, 429, and transport errors retry with
  * backoff; every other error raises immediately. A `Retry-After` header
  * (delta-seconds or HTTP-date) overrides the backoff when present, capped at
  * `maxDelayMs`. Once attempts are exhausted the last transient failure is
@@ -24,6 +24,8 @@
 export interface RetryOptions {
   /** Total attempts (initial + retries), at least 1. Default 3; NaN or non-positive values fall back to the default. */
   attempts?: number;
+  /** Narrow the default transient status set without affecting transport errors. */
+  retryableStatus?: (status: number) => boolean;
   /** Exponential base of the first retry wait, in ms. Default 400. */
   baseDelayMs?: number;
   /** Ceiling for any single wait (incl. `Retry-After`), in ms. Default 10s. */
@@ -129,6 +131,7 @@ class RetryCall {
   async backoffOrRethrow(err: unknown, attemptNo: number): Promise<void> {
     this.caller.throwIfAborted();
     if (!(err instanceof RetryableError) || attemptNo + 1 >= this.cfg.attempts) throw err;
+    if (err.status !== undefined && !this.cfg.retryableStatus(err.status)) throw err;
     const waitMs = retryDelayMs(err.retryAfterMs, this.cfg.baseDelayMs * 2 ** attemptNo, this.cfg);
     if (!this.retryFits(waitMs)) throw err;
     await this.cfg.sleep(waitMs);
@@ -148,6 +151,7 @@ function retryableMessage(status?: number): string {
 /** Resolved defaults; the `??` chains live here so `withRetry` stays flat. */
 function resolveRetryConfig(opts: RetryOptions): Required<RetryOptions> {
   return {
+    retryableStatus: opts.retryableStatus ?? isRetryableStatus,
     attempts: normalizeAttempts(opts.attempts),
     baseDelayMs: opts.baseDelayMs ?? DEFAULT_RETRY_BASE_MS,
     maxDelayMs: opts.maxDelayMs ?? DEFAULT_RETRY_MAX_MS,

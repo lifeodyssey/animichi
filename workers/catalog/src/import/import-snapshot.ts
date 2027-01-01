@@ -1,3 +1,4 @@
+import { parseLaunchRunId } from "../ingest/launch-works";
 import { isCalendarDate } from "./snapshot-fields";
 import type { CatalogPrisma } from "../db/prisma";
 import type { ExportKind } from "../publish/candidate-export";
@@ -89,9 +90,8 @@ function parseRows(body: ArrayBuffer): readonly unknown[] | null {
 
 /** Only daily runs and the final launch batch can publish. */
 export function isSourceRunId(value: string): boolean {
-  const match = /^(?:daily-(\d{4}-\d{2}-\d{2})|launch-(\d{4}-\d{2}-\d{2})-c)$/.exec(value);
-  const day = match?.[1] ?? match?.[2];
-  return day !== undefined && isCalendarDate(day);
+  const day = /^daily-(\d{4}-\d{2}-\d{2})$/.exec(value)?.[1];
+  return day === undefined ? parseLaunchRunId(value)?.slot === "c" : isCalendarDate(day);
 }
 
 /** SHA-256 hex digest of the given bytes (must equal the manifest hash). */

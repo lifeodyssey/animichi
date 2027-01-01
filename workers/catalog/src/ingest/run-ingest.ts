@@ -19,6 +19,9 @@ import { appendRawHistory } from "./raw-history";
 import type { CatalogPrisma } from "../db/prisma";
 import { saveRawAnitabi, saveRawBangumi } from "./raw-store";
 import { enrichWork } from "../enrich/enrich";
+import { EgressNotConfiguredError } from "./anitabi-egress";
+import { EgressRefusedError } from "./egress-refusal";
+import { UpstreamFetchError, UpstreamRefusedError } from "./upstream-failures";
 import { noCoordinatesCause } from "./ingest-failure";
 import { DistinctAdmissionDeniedError, DistinctReservationError } from "./daily-distinct";
 import {
@@ -33,7 +36,7 @@ import {
 /** The fetch result: an ok payload pair, or the exact source that failed. */
 type FetchResult =
   | { ok: true; subject: BangumiSubject; points: AnitabiPoint[] }
-  | { ok: false; source: RunSource; attempted: readonly RunSource[]; reason: string }
+  | { ok: false; failure: Extract<RunWorkOutcome, { outcome: "fetchFailed" }> }
   | { ok: false; denied: true };
 
 /** The narrowed ok sub-variant used after the failure guard. */
@@ -79,7 +82,7 @@ function passOver(upstream: UpstreamAccess): boolean {
 /** A failed fetch is its source's failure, unless the pass's deadline cut it off or the ledger denied the work. */
 function fetchFailure(fetched: Extract<FetchResult, { ok: false }>, upstream: UpstreamAccess): RunWorkOutcome {
   if (passOver(upstream) || "denied" in fetched) return { outcome: "exhausted" };
-  return { outcome: "fetchFailed", source: fetched.source, attempted: fetched.attempted, reason: fetched.reason };
+  return fetched.failure;
 }
 
 /**
@@ -203,7 +206,14 @@ function failedResult(
   reason: unknown,
   attempted: readonly RunSource[],
 ): Extract<FetchResult, { ok: false }> {
-  return { ok: false, source, attempted, reason: reason instanceof Error ? reason.message : String(reason) };
+  const failure = { outcome: "fetchFailed" as const, source, attempted, reason: message(reason) };
+  return { ok: false, failure: isSystemRefusal(reason) ? { ...failure, systemRefusal: true } : failure };
+}
+
+function isSystemRefusal(error: unknown): boolean {
+  if (error instanceof EgressNotConfiguredError || error instanceof UpstreamRefusedError) return true;
+  if (error instanceof EgressRefusedError) return error.reason !== "upstream-timeout";
+  return error instanceof UpstreamFetchError && error.status === 429;
 }
 
 /** Persist the raw payloads and their history rows. */

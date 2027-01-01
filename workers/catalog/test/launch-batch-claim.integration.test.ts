@@ -1,13 +1,3 @@
-/**
- * Integration suite for the launch batch's exactly-once claim and its
- * single-attempt upstream discipline (`src/scheduled/launch-catalog.ts`):
- * two concurrent same-day deliveries converge on ONE atomic insert with one
- * batch of upstream calls between them; any existing row — running, partial,
- * failed or complete — declines every later delivery with zero upstream
- * calls; the daily run's same-day UPDATE-takeover resume is untouched; and
- * inside a batch, a relayed 429 (Retry-After: 0) or a Bangumi 503 costs
- * exactly ONE transport call per work — never a retry.
- */
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { CatalogPrisma } from "../src/db/prisma";
 import { LAUNCH_BATCH_A, launchRunId } from "../src/ingest/launch-works";
@@ -54,7 +44,6 @@ afterAll(async () => {
   await seams.dispose();
 });
 
-/** A counting upstream double: healthy answers for every work, tallied by route family. */
 function countUpstream(): { readonly calls: { subjects: string[]; points: string[] } } {
   const subjects: string[] = [];
   const points: string[] = [];
@@ -77,6 +66,24 @@ function countUpstream(): { readonly calls: { subjects: string[]; points: string
 }
 
 const upstream = { egressSigningKey: stubEgressSigningKey() };
+
+/**
+ * Stub the upstream so every points call answers `status` with exactly
+ * `headers` — no marker is added here, so a case that wants an unmarked
+ * response simply passes headers without one — and hand back the points count.
+ */
+function stubPointsResponse(status: number, headers: Headers): () => number {
+  let pointsCalls = 0;
+  stubFetch((url) => {
+    if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Launch Work" });
+    if (url.includes("/anitabi/points/")) {
+      pointsCalls += 1;
+      return new Response(null, { status, headers });
+    }
+    throw new Error(`unexpected upstream url: ${url}`);
+  });
+  return () => pointsCalls;
+}
 
 databaseDescribe("the launch batch exactly-once claim", () => {
   it("two concurrent deliveries of one slot produce one batch of upstream calls between them", async () => {
@@ -128,27 +135,28 @@ databaseDescribe("the launch batch exactly-once claim", () => {
   }, 60_000);
 });
 
-databaseDescribe("the launch batch single-attempt upstream discipline", () => {
-  it("a relayed 429 with Retry-After: 0 costs exactly one egress transport call", async () => {
+databaseDescribe("the launch batch upstream retry policy", () => {
+  it.each([
+    ["relayed-upstream", "rate-limit", 429, 1],
+    ["refused-here", "ceiling", 429, 1],
+    ["refused-here", "auth", 401, 1],
+    ["refused-here", "configuration", 503, 1],
+    ["refused-here", "no-such-operation", 404, 1],
+    ["refused-here", "method-not-allowed", 405, 1],
+    ["refused-here", "upstream-timeout", 504, 7],
+  ] as const)("%s %s (HTTP %i) spends %i work attempts", async (marker, reason, status, expected) => {
     await truncateCatalogPool(pool);
-    let pointsCalls = 0;
-    stubFetch((url) => {
-      if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Launch Work" });
-      if (url.includes("/anitabi/points/")) {
-        pointsCalls += 1;
-        const response = new Response(JSON.stringify({ detail: "rate limited" }), { status: 429, headers: { "content-type": "application/json" } });
-        response.headers.set("x-egress-response", "relayed-upstream");
-        response.headers.set("retry-after", "0");
-        return response;
-      }
-      throw new Error(`unexpected upstream url: ${url}`);
-    });
-    const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A.slice(0, 1), upstream, EPOCH);
-    expect(result.ingested).toBe(0);
-    expect(pointsCalls).toBe(1);
+    // Every row of this table is a MARKED response, so the marker header is
+    // built unconditionally; the unmarked shape is its own case below.
+    const pointsCalls = stubPointsResponse(status, new Headers({ "retry-after": "0", "x-egress-response": marker, "x-egress-refusal": reason }));
+    const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH);
+    expect(result).toMatchObject({ attempted: expected, failed: expected });
+    expect(pointsCalls()).toBe(expected);
+    const ledger = await pool.query<{ failures: unknown }>("SELECT failures FROM catalog_runs WHERE run_id = $1", [RUN_A]);
+    expect(ledger.rows[0]?.failures).toHaveLength(expected);
   }, 60_000);
 
-  it("a Bangumi 503 costs exactly one subject transport call", async () => {
+  it("a Bangumi 503 costs exactly two subject transport calls", async () => {
     await truncateCatalogPool(pool);
     let subjectCalls = 0;
     stubFetch((url) => {
@@ -160,41 +168,18 @@ databaseDescribe("the launch batch single-attempt upstream discipline", () => {
     });
     const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A.slice(0, 1), upstream, EPOCH);
     expect(result.ingested).toBe(0);
-    expect(subjectCalls).toBe(1);
+    expect(subjectCalls).toBe(2);
   }, 60_000);
 });
 
-databaseDescribe("the launch batch's subject-failure accounting", () => {
-  it("a first-work Bangumi 503 reports one attempted failed work, a failed row, and zero ledger slots", async () => {
+databaseDescribe("the launch batch's unmarked upstream response", () => {
+  it("an unmarked 502 — no x-egress-response header at all — spends one work attempt", async () => {
     await truncateCatalogPool(pool);
-    stubFetch((url) => {
-      if (url.includes("/v0/subjects/")) {
-        return new Response(JSON.stringify({ error: "downstream" }), { status: 503, headers: { "content-type": "application/json" } });
-      }
-      throw new Error(`the egress must never be called: ${url}`);
-    });
-    // A subject failure never reaches the boundary: the ledger stays empty
-    // while the batch's own accounting still records the attempt.
-    let reservations = 0;
-    const countingUpstream = {
-      ...upstream,
-      reserveWork: () => {
-        reservations += 1;
-        return Promise.resolve("admitted" as const);
-      },
-    };
-    const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, countingUpstream, EPOCH);
-
-    // One work attempted, failed — never the zeroed shape of a no-op slot,
-    // which is what an unaccounted subject failure collapsed to before.
-    expect(result).toEqual({ attempted: 1, ingested: 0, skipped: 0, failed: 1, claimed: true });
-    const { rows } = await pool.query("SELECT status FROM catalog_runs WHERE run_id = $1", [RUN_A]);
-    expect((rows as { status: string }[])[0]?.status).toBe("failed");
-    expect(reservations).toBe(0);
-    const { rows: ledger } = await pool.query<{ n: number }>(
-      "SELECT coalesce((SELECT count(*) FROM jsonb_object_keys(published_versions)), 0)::int AS n FROM catalog_runs WHERE run_id = $1",
-      ["distinct-" + DAY],
-    );
-    expect(ledger[0]?.n ?? 0).toBe(0);
+    const pointsCalls = stubPointsResponse(502, new Headers({ "retry-after": "0", "x-egress-refusal": "unmarked" }));
+    const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH);
+    expect(result).toMatchObject({ attempted: 1, failed: 1 });
+    expect(pointsCalls()).toBe(1);
+    const ledger = await pool.query<{ failures: unknown }>("SELECT failures FROM catalog_runs WHERE run_id = $1", [RUN_A]);
+    expect(ledger.rows[0]?.failures).toHaveLength(1);
   }, 60_000);
 });

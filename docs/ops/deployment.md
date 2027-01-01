@@ -592,9 +592,15 @@ Record the UTC time, artifact ID, commit, Worker versions and counts at each ste
 
 1. Confirm Fly egress approval, complete the [catalog deployment](#catalog-only-production-deployment)
    and verify the migration result and catalog receipt. Keep domains closed.
-2. Check batches A, B and C at 08:17, 10:17 and 12:17 UTC and all 21 works. The first fill allows
-   at most 21 work attempts per UTC day. Stop on refusal, an incomplete batch or a work with
-   no publishable points. Verify the R2 pointer, snapshot and source run IDs, creation time and
+2. Check batches A, B and C at 08:17, 10:17 and 12:17 UTC. The fixed manifest has 21 works
+   (3 × 7). The ceiling is **28 work attempts per UTC day**, including up to seven rerun attempts.
+   With one retry per transient failure, 28 × 2 = 56 data requests fit the shared 70 per hour
+   pool. The 21 distinct works fit the 35 per UTC day limit. Check the
+   [shared limits](anitabi-egress.md#rate-ceiling) before planning any rerun.
+   Record persistent 5xx or 408 failures, empty results and validation failures and continue
+   the batch. A 429 or system refusal (`ceiling`, `auth`, `configuration`, `unmarked` or an
+   operation or method mismatch) stops the slot immediately without retry. Wait for all
+   21/21 works to verify before publication. Verify the R2 pointer, snapshot and source run IDs, creation time and
    the hashes, sizes, counts, references and provenance of `works`, `points`, `aliases`, `series`,
    `provenance` and `media`. First fill fetches no thumbnails. The media object may have zero rows
    and the media bucket may be empty. The first snapshot has no predecessor to restore.

@@ -8,6 +8,7 @@
  */
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import type { CatalogPrisma } from "../src/db/prisma";
+import { isSourceRunId } from "../src/import/import-snapshot";
 import { LAUNCH_WORK_IDS } from "../src/ingest/launch-works";
 import { publishLaunchSnapshot } from "../src/scheduled/launch-catalog";
 import { runImportJob } from "../src/import/schedule";
@@ -107,11 +108,11 @@ async function workIds(): Promise<string[]> {
 }
 
 databaseDescribe("the launch snapshot imports end to end", () => {
-  it("a real published launch snapshot passes runImportJob with all 21 works", async () => {
+  it.each(["", "-r2", "-r10"])("a real published launch snapshot passes runImportJob with all 21 works %s", async (suffix) => {
     await truncateCatalogPool(pool);
     await seedLaunchCatalog();
     const objectStore = inMemoryObjectStore();
-    const published = await publishLaunchSnapshot(query, objectStore.store, "launch-2026-12-28-c", "2026-12-28T12:17:00Z");
+    const published = await publishLaunchSnapshot(query, objectStore.store, "launch-2026-12-28-c" + suffix, "2026-12-28T12:17:00Z");
     expect(published.status === "published" ? "published" : "INVALID: " + String((published as { reason?: unknown }).reason)).toBe("published");
 
     // Capture the snapshot, reset the plane to a staging-shaped baseline, import.
@@ -142,4 +143,8 @@ databaseDescribe("the launch snapshot imports end to end", () => {
       expect(await workIds()).toEqual([]);
     }
   }, 180_000);
+});
+
+it.each(["2026-02-29-c", "2026-12-28-c-r1", "2026-12-28-c-r02", "2026-12-28-a-r2", "2026-12-28-b-r10"])("rejects %s", (tail) => {
+  expect(isSourceRunId("launch-" + tail)).toBe(false);
 });

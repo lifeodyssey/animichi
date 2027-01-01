@@ -7,6 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { LAUNCH_BATCH_A, LAUNCH_BATCH_C, LAUNCH_WORK_IDS } from "../src/ingest/launch-works";
+import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 import { runLaunchSlotPass } from "../src/scheduled/launch-catalog";
 import type { PublishResult } from "../src/publish/snapshot";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
@@ -26,7 +27,7 @@ const PUBLISHED: PublishResult = {
 function scanDeps(overrides: Partial<LaunchSlotDependencies>): LaunchSlotDependencies {
   return {
     verifyWorks: () => Promise.resolve(new Set<string>()),
-    readFinalRun: () => Promise.resolve({ runId: "launch-2026-12-28-c", startedAt: "2026-12-28T12:17:00Z" }),
+    readFinalRun: () => Promise.resolve({ runId: "launch-2026-12-28-c-r2", startedAt: "2026-12-28T12:17:00Z" }),
     runBatch: () => Promise.resolve({ attempted: 0, ingested: 0, skipped: 0, failed: 0, claimed: true }),
     publish: () => Promise.resolve(PUBLISHED),
     gc: () => Promise.resolve(undefined),
@@ -45,16 +46,19 @@ describe("launch slot settlement scans", () => {
 
   it("a partial batch's later-day slot still scans the day+slot run it claims", async () => {
     const verified = new Set([...LAUNCH_BATCH_A.slice(0, 3)]);
-    const deps = scanDeps({ verifyWorks: () => Promise.resolve(verified) });
+    const deps = scanDeps({
+      verifyWorks: () => Promise.resolve(verified),
+      runBatch: () => Promise.resolve({ attempted: 4, ingested: 4, failed: 0, skipped: 0, claimed: true, runId: "launch-2026-12-29-a-r2" }),
+    });
     const result = await runLaunchSlotPass(query, null, {}, deps);
-    expect(result.scan).toMatchObject({ batch: "A", runId: "launch-2026-12-29-a", missing: 4 });
+    expect(result.scan).toMatchObject({ batch: "A", runId: "launch-2026-12-29-a-r2", missing: 4 });
   });
 
   it("a batch C publish retry binds the scan to the committed final run, not the retry day", async () => {
     const all = new Set(LAUNCH_WORK_IDS);
     const deps = scanDeps({ nowMs: () => NEXT_DAY_SLOT_C_MS, verifyWorks: () => Promise.resolve(all) });
-    const result = await runLaunchSlotPass(query, {} as never, {}, deps);
-    expect(result.scan).toMatchObject({ batch: "C", runId: "launch-2026-12-28-c", missing: 0 });
+    const result = await runLaunchSlotPass(query, inMemoryObjectStore().store, {}, deps);
+    expect(result.scan).toMatchObject({ batch: "C", runId: "launch-2026-12-28-c-r2", missing: 0 });
   });
 
   it("batch C filled while another batch is incomplete leaves no scan and no publish", async () => {
@@ -63,7 +67,7 @@ describe("launch slot settlement scans", () => {
     // invents a settlement for a day that ran nothing.
     const verified = new Set(LAUNCH_BATCH_A.concat(LAUNCH_BATCH_C));
     const deps = scanDeps({ nowMs: () => SLOT_C_MS, verifyWorks: () => Promise.resolve(verified) });
-    const result = await runLaunchSlotPass(query, {} as never, {}, deps);
+    const result = await runLaunchSlotPass(query, inMemoryObjectStore().store, {}, deps);
     expect(result.scan).toBeUndefined();
   });
 
@@ -85,7 +89,8 @@ describe("launch slot settlement scans", () => {
       verifyWorks: () => Promise.resolve(all),
       readFinalRun: () => Promise.resolve(null),
     });
-    const result = await runLaunchSlotPass(query, {} as never, {}, deps);
+    const result = await runLaunchSlotPass(query, inMemoryObjectStore().store, {}, deps);
     expect(result.scan).toBeUndefined();
+    expect(result.outcome).toBe("no_final_run");
   });
 });

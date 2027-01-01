@@ -99,7 +99,7 @@ export async function admitBeforeAttempt(
 function upstreamError(url: string, upstream: UpstreamName, err: unknown): never {
   if (!(err instanceof RetryableError)) throw err;
   const suffix = err.status !== undefined ? ` (${String(err.status)})` : "";
-  throw new UpstreamFetchError(`${url}${suffix}`, upstream, err.cause);
+  throw new UpstreamFetchError(`${url}${suffix}`, upstream, err.cause, err.status);
 }
 
 /** One attempt: transient statuses/transport errors signal a retry; others pass through. */

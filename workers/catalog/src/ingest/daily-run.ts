@@ -87,6 +87,8 @@ export interface RunSnapshot {
 
 /** Non-source-code knobs for the run (all caller-supplied). */
 export interface RunPolicy {
+  /** Daily runs only count source outcomes. Launch also records each failure and stops on refusal. */
+  sourceFailures?: "record-and-stop-on-refusal";
   /** A run left `running` this long (ms) is stale and may be reclaimed. */
   staleRunningMs: number;
   /** Per-tier refresh intervals in ms. */
@@ -105,7 +107,7 @@ export type RunSource = "bangumi" | "anitabi";
 export type RunWorkOutcome =
   | { outcome: "ingested" }
   | { outcome: "empty"; source: RunSource; reason: string }
-  | { outcome: "fetchFailed"; source: RunSource; attempted: readonly RunSource[]; reason: string }
+  | { outcome: "fetchFailed"; systemRefusal?: true; source: RunSource; attempted: readonly RunSource[]; reason: string }
   | {
     outcome: "pipelineFailed"; stage: "enrich" | "quality"; reason: string;
     /** The points the upstream listed, when none of them could be stored: what the run's alarm reports. */
