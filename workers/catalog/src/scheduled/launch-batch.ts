@@ -194,10 +194,13 @@ export async function readLatestLaunchRun(
  * so no in-memory filter or sort can disagree with the plan, and a growing
  * launch history is never fetched whole to find it.
  *
- * The predicate is `parseLaunchRunId`'s shape for slot C, restated in the
- * regex dialect Postgres evaluates — the same rows qualify, so which run is
- * the publication key does not change (`launch-run-readback.integration.test.ts`
- * pins the query against the keys that shape rejects).
+ * The predicate is `parseLaunchRunId`'s SHAPE for slot C, restated in the
+ * regex dialect Postgres evaluates, so a growing history is narrowed in the
+ * database rather than in memory (`launch-run-readback.integration.test.ts`
+ * pins the query against the keys that shape rejects). Calendar validity is
+ * not re-checked here: every launch id is minted by `launchAttemptRunId`,
+ * which throws on a key `parseLaunchRunId` rejects, so no row the launch path
+ * can write qualifies differently under the two.
  *
  * Ties on the start stamp break by attempt NUMBER, not by the id's text: the
  * tenth attempt (`-r10`) outranks the ninth (`-r9`), and ordering the ids as
