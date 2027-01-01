@@ -1,8 +1,14 @@
 /**
  * SUT: the batch-C run readback (`readLatestLaunchRun` in
- * `src/scheduled/launch-batch.ts`) and the claimed batch's accounting fold —
- * the publication key's presence/absence is what the publish retry binds to,
- * and a run row with no batch-C history answers null rather than a fabricated key.
+ * `src/scheduled/launch-batch.ts`), the atomic claim gate and the claimed
+ * batch's accounting fold — the publication key's presence/absence is what the
+ * publish retry binds to, and a run row with no batch-C history answers null
+ * rather than a fabricated key.
+ *
+ * The readback's SELECTION and ORDER are the plan's, proven against a real
+ * database in `launch-run-readback.integration.test.ts`; the fake executor
+ * neither filters nor sorts, so what these cases pin is the readback taking
+ * the row the plan answered instead of re-deciding it in memory.
  */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readLatestLaunchRun, runLaunchBatch } from "../src/scheduled/launch-batch";
@@ -15,8 +21,8 @@ describe("the final batch's durable run readback", () => {
   it("answers the newest batch-C run row with its persisted start", async () => {
     const query = fakeCatalogPrisma(
       [
-        { run_id: "launch-2026-12-28-c-r1", started_at: "2026-12-29T12:17:00Z" },
         { run_id: "launch-2026-12-28-c-r10", started_at: "2026-12-28T12:17:00Z" },
+        { run_id: "launch-2026-12-28-c-r9", started_at: "2026-12-28T12:17:00Z" },
       ],
     );
     const found = await readLatestLaunchRun(query);
@@ -52,5 +58,19 @@ describe("the claimed batch's accounting fold", () => {
     const result = await runLaunchBatch(query, "launch-2026-12-28-a", ["100"], {}, Date.UTC(2026, 11, 28, 8, 17));
     expect(calls).toBe(2);
     expect(result).toEqual({ attempted: 1, ingested: 0, skipped: 0, failed: 1, claimed: true });
+  });
+});
+
+describe("the batch's atomic claim gate", () => {
+  it("a delivery whose insert answers no row spends no upstream call and reports no work", async () => {
+    let calls = 0;
+    stubFetch(() => {
+      calls += 1;
+      return new Response("the upstream must not be reached", { status: 500 });
+    });
+    const query = fakeCatalogPrisma([]);
+    const result = await runLaunchBatch(query, "launch-2026-12-28-a", ["100"], {}, Date.UTC(2026, 11, 28, 8, 17));
+    expect(calls).toBe(0);
+    expect(result).toEqual({ attempted: 0, ingested: 0, skipped: 0, failed: 0 });
   });
 });

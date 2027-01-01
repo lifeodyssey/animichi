@@ -11,7 +11,7 @@ import { runDailyIngestWith, type RunClaim, type RunPolicy, type RunPorts } from
 import type { UpstreamAccess } from "../ingest/sources";
 import type { TieredWork } from "../ingest/tiers";
 import { dailyPolicy, utcDateOf } from "../operational-config";
-import { LAUNCH_BATCH_DEADLINE_MS, launchRunId, parseLaunchRunId } from "../ingest/launch-works";
+import { LAUNCH_BATCH_DEADLINE_MS, launchRunId } from "../ingest/launch-works";
 import { claimRunRowExclusive, readRunRow } from "../ingest/run-store";
 import type { LaunchBatch } from "../ingest/launch-works";
 import type { LaunchSlotDependencies, LaunchSlotResult } from "./launch-catalog";
@@ -183,21 +183,38 @@ export async function readLatestLaunchRun(
   query: CatalogPrisma,
 ): Promise<{ runId: string; startedAt: string } | null> {
   const rows = await query.executor.query(latestLaunchRunPlan(query));
-  const first = rows.find((row) => parseLaunchRunId(row.run_id)?.slot === "c");
-  if (first === undefined) return null;
-  return { runId: first.run_id, startedAt: first.started_at ?? "" };
+  const newest = rows[0];
+  if (newest === undefined) return null;
+  return { runId: newest.run_id, startedAt: newest.started_at ?? "" };
 }
 
-/** The newest batch-C launch run row, by the database's own start stamp. */
+/**
+ * The newest genuine batch-C launch run row, selected AND ordered by the
+ * database and answered as at most ONE row: the readback takes that row as-is,
+ * so no in-memory filter or sort can disagree with the plan, and a growing
+ * launch history is never fetched whole to find it.
+ *
+ * The predicate is `parseLaunchRunId`'s shape for slot C, restated in the
+ * regex dialect Postgres evaluates — the same rows qualify, so which run is
+ * the publication key does not change (`launch-run-readback.integration.test.ts`
+ * pins the query against the keys that shape rejects).
+ *
+ * Ties on the start stamp break by attempt NUMBER, not by the id's text: the
+ * tenth attempt (`-r10`) outranks the ninth (`-r9`), and ordering the ids as
+ * strings put the ninth first. The id stays the final tiebreak, so the key is
+ * still total-ordered for any pair of rows.
+ */
 function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
   return query.builder.public.catalog_runs
     .select((fields) => ({
       run_id: fields.run_id,
       started_at: fields.started_at,
     }))
-    .where((fields, fns) => fns.raw`${fields.run_id} like 'launch-%'`.returns("pg/bool@1"))
+    .where((fields, fns) => fns.raw`${fields.run_id} ~ '^launch-[0-9]{4}-[0-9]{2}-[0-9]{2}-c(-r([2-9]|[1-9][0-9]+))?$'`.returns("pg/bool@1"))
     .orderBy("started_at", { direction: "desc", nulls: "last" })
+    .orderBy((fields, fns) => fns.raw`coalesce(substring(${fields.run_id} from '-r([0-9]+)$')::int, 1)`.returns("pg/int4@1"), { direction: "desc" })
     .orderBy("run_id", { direction: "desc" })
+    .limit(1)
     .build();
 }
 

@@ -186,7 +186,8 @@ describe("launch slot publication", () => {
       verifyWorks: () => Promise.resolve(allVerified()),
       publish,
     });
-    await expect(runLaunchSlotPass(query, inMemoryObjectStore().store, {}, deps)).resolves.toBeDefined();
+    const result = await runLaunchSlotPass(query, inMemoryObjectStore().store, {}, deps);
+    expect(result).toMatchObject({ outcome: "publish_only", activated: false });
     expect(publish).toHaveBeenCalledTimes(1);
     const [, , sourceRunId] = publish.mock.calls[0] ?? [];
     expect(sourceRunId).toBe("launch-2026-12-28-c");

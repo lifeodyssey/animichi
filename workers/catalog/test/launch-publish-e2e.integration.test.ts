@@ -146,8 +146,12 @@ databaseDescribe("launch batch ordering and whole-fill publication", () => {
     // A later slot verifies and replays the publication without spending one upstream fetch.
     const beforeReplay = upstream.requested().length;
     const publish = vi.fn(productionLaunchDependencies().publish);
-    await runLaunchSlotPass(query, objectStore.store, key, { ...depsAt(Date.UTC(2026, 11, 29, 10, 17)), publish });
+    const replayGc = vi.fn(productionLaunchDependencies().gc);
+    await runLaunchSlotPass(query, objectStore.store, key, { ...depsAt(Date.UTC(2026, 11, 29, 10, 17)), publish, gc: replayGc });
     expect(publish).not.toHaveBeenCalled();
+    // An already-active replay still reclaims: the pass that activated may have
+    // stopped before its own GC, and nothing else would ever sweep those objects.
+    expect(replayGc).toHaveBeenCalledTimes(1);
     expect(upstream.requested().length).toBe(beforeReplay);
     const afterReplay = await readPointer(objectStore.store);
     expect(afterReplay.current).toBe(pointer.current);

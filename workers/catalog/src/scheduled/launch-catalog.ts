@@ -138,11 +138,15 @@ export interface LaunchSlotDependencies {
   readonly verifyWorks: (query: CatalogPrisma, bangumiIds: readonly string[]) => Promise<ReadonlySet<string>>;
   /** The final batch's most recent run identity (id + persisted start), or null while C never ran. */
   readonly readFinalRun: (query: CatalogPrisma) => Promise<{ runId: string; startedAt: string } | null>;
-  /** Ingest one batch's missing works through the durable run machinery, atomically claimed once per day. */
+  /**
+   * Ingest one batch's missing works through the durable run machinery,
+   * atomically claimed once per RUN ID — a numbered attempt id (`-rN`, see
+   * `launchAttemptRunId`) is a separate claim, not a same-day duplicate.
+   */
   readonly runBatch: (query: CatalogPrisma, runId: string, missing: readonly string[], upstream: UpstreamAccess) => Promise<LaunchSlotResult>;
   /** Publish the launch snapshot through the launch validator. */
   readonly publish: (query: CatalogPrisma, store: ObjectStore, sourceRunId: string, createdAt: string) => Promise<PublishResult>;
-  /** Reclaim recycled snapshot objects after a successful publish. */
+  /** Reclaim recycled snapshot objects after an activation — an already-active replay included; idempotent. */
   readonly gc: (store: ObjectStore) => Promise<unknown>;
   /** The clock the slot arithmetic and run keys are read from. */
   readonly nowMs: () => number;
@@ -249,7 +253,14 @@ async function publishWhenWhole(
     console.error("[launch] all 21 works verified but no batch C run row exists; publication key is unknown");
     return "no_final_run";
   }
-  if ((await readActivation(store, finalRun.runId)).activated) return { ...finalRun, activated: true, alreadyActive: true };
+  if ((await readActivation(store, finalRun.runId)).activated) {
+    // The activating pass may have stopped before its own reclamation (a
+    // cancelled or crashed delivery after the pointer flipped). A replay that
+    // returns here without sweeping would leave those objects forever, so the
+    // replay finishes the cleanup instead of skipping it.
+    await deps.gc(store);
+    return { ...finalRun, activated: true, alreadyActive: true };
+  }
   return publishAndVerify(query, store, deps, finalRun);
 }
 

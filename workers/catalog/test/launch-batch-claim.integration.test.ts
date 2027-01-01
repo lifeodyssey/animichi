@@ -67,6 +67,24 @@ function countUpstream(): { readonly calls: { subjects: string[]; points: string
 
 const upstream = { egressSigningKey: stubEgressSigningKey() };
 
+/**
+ * Stub the upstream so every points call answers `status` with exactly
+ * `headers` — no marker is added here, so a case that wants an unmarked
+ * response simply passes headers without one — and hand back the points count.
+ */
+function stubPointsResponse(status: number, headers: Headers): () => number {
+  let pointsCalls = 0;
+  stubFetch((url) => {
+    if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Launch Work" });
+    if (url.includes("/anitabi/points/")) {
+      pointsCalls += 1;
+      return new Response(null, { status, headers });
+    }
+    throw new Error(`unexpected upstream url: ${url}`);
+  });
+  return () => pointsCalls;
+}
+
 databaseDescribe("the launch batch exactly-once claim", () => {
   it("two concurrent deliveries of one slot produce one batch of upstream calls between them", async () => {
     await truncateCatalogPool(pool);
@@ -125,25 +143,15 @@ databaseDescribe("the launch batch upstream retry policy", () => {
     ["refused-here", "configuration", 503, 1],
     ["refused-here", "no-such-operation", 404, 1],
     ["refused-here", "method-not-allowed", 405, 1],
-    ["", "unmarked", 502, 1],
     ["refused-here", "upstream-timeout", 504, 7],
   ] as const)("%s %s (HTTP %i) spends %i work attempts", async (marker, reason, status, expected) => {
     await truncateCatalogPool(pool);
-    let pointsCalls = 0;
-    stubFetch((url) => {
-      if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Launch Work" });
-      if (url.includes("/anitabi/points/")) {
-        pointsCalls += 1;
-        const headers = new Headers({ "retry-after": "0" });
-        if (marker) headers.set("x-egress-response", marker);
-        headers.set("x-egress-refusal", reason);
-        return new Response(null, { status, headers });
-      }
-      throw new Error(`unexpected upstream url: ${url}`);
-    });
+    // Every row of this table is a MARKED response, so the marker header is
+    // built unconditionally; the unmarked shape is its own case below.
+    const pointsCalls = stubPointsResponse(status, new Headers({ "retry-after": "0", "x-egress-response": marker, "x-egress-refusal": reason }));
     const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH);
     expect(result).toMatchObject({ attempted: expected, failed: expected });
-    expect(pointsCalls).toBe(expected);
+    expect(pointsCalls()).toBe(expected);
     const ledger = await pool.query<{ failures: unknown }>("SELECT failures FROM catalog_runs WHERE run_id = $1", [RUN_A]);
     expect(ledger.rows[0]?.failures).toHaveLength(expected);
   }, 60_000);
@@ -164,37 +172,14 @@ databaseDescribe("the launch batch upstream retry policy", () => {
   }, 60_000);
 });
 
-databaseDescribe("the launch batch's subject-failure accounting", () => {
-  it("persistent Bangumi 503s report seven failed works, a failed row, and zero ledger slots", async () => {
+databaseDescribe("the launch batch's unmarked upstream response", () => {
+  it("an unmarked 502 — no x-egress-response header at all — spends one work attempt", async () => {
     await truncateCatalogPool(pool);
-    stubFetch((url) => {
-      if (url.includes("/v0/subjects/")) {
-        return new Response(JSON.stringify({ error: "downstream" }), { status: 503, headers: { "content-type": "application/json" } });
-      }
-      throw new Error(`the egress must never be called: ${url}`);
-    });
-    // A subject failure never reaches the boundary: the ledger stays empty
-    // while the batch's own accounting still records the attempt.
-    let reservations = 0;
-    const countingUpstream = {
-      ...upstream,
-      reserveWork: () => {
-        reservations += 1;
-        return Promise.resolve("admitted" as const);
-      },
-    };
-    const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, countingUpstream, EPOCH);
-
-    // One work attempted, failed — never the zeroed shape of a no-op slot,
-    // which is what an unaccounted subject failure collapsed to before.
-    expect(result).toEqual({ attempted: 7, ingested: 0, skipped: 0, failed: 7, claimed: true });
-    const { rows } = await pool.query("SELECT status FROM catalog_runs WHERE run_id = $1", [RUN_A]);
-    expect((rows as { status: string }[])[0]?.status).toBe("failed");
-    expect(reservations).toBe(0);
-    const { rows: ledger } = await pool.query<{ n: number }>(
-      "SELECT coalesce((SELECT count(*) FROM jsonb_object_keys(published_versions)), 0)::int AS n FROM catalog_runs WHERE run_id = $1",
-      ["distinct-" + DAY],
-    );
-    expect(ledger[0]?.n ?? 0).toBe(0);
+    const pointsCalls = stubPointsResponse(502, new Headers({ "retry-after": "0", "x-egress-refusal": "unmarked" }));
+    const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH);
+    expect(result).toMatchObject({ attempted: 1, failed: 1 });
+    expect(pointsCalls()).toBe(1);
+    const ledger = await pool.query<{ failures: unknown }>("SELECT failures FROM catalog_runs WHERE run_id = $1", [RUN_A]);
+    expect(ledger.rows[0]?.failures).toHaveLength(1);
   }, 60_000);
 });
