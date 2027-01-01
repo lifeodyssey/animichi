@@ -36,7 +36,7 @@ function seams(): Pick<CronDependencies, "connectPrisma"> {
 function dependencies(overrides: Partial<CronDependencies> = {}): CronDependencies {
   return {
     ...seams(),
-    releaseMode: "normal",
+    nowMs: () => Date.UTC(2027, 0, 2, 7, 17),
     ingestBangumi: vi.fn<CronDependencies["ingestBangumi"]>().mockResolvedValue(INGESTED),
     listDoneBangumiIds: vi.fn<CronDependencies["listDoneBangumiIds"]>().mockResolvedValue(new Set<string>()),
     listDrainableBangumiIds: vi.fn<CronDependencies["listDrainableBangumiIds"]>().mockResolvedValue([]),
@@ -61,7 +61,7 @@ beforeEach(() => {
   logSpy.mockClear();
 });
 
-describe("scheduled handler", () => {
+describe("default production schedule", () => {
   it("routes the daily 04:00 UTC seed cron to the seed job", async () => {
     const deps = dependencies();
     const done = vi.mocked(deps.listDoneBangumiIds).mockResolvedValue(

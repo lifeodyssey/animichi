@@ -31,7 +31,7 @@ export function fixture(overrides: AdminRouteOptions = {}) {
   const settle = vi.fn<typeof emitFirstFillSettlement>();
   const telemetry = { environment: "production" as const, sink: (line: string) => { lines.push(line); } };
   const launchDeps = { ...productionLaunchDependencies(), telemetry, nowMs: () => epoch };
-  mountAdminRoutes(app, { resolveDb, resolveStore: () => store, acquirePrisma, runManual: run, settle, launchDeps, ...overrides });
+  mountAdminRoutes(app, { releaseMode: "launch-first-fill", resolveDb, resolveStore: () => store, acquirePrisma, runManual: run, settle, launchDeps, ...overrides });
   const post = (body: unknown = payload, bindings = env) =>
     app.request(path, { method: "POST", headers, body: JSON.stringify(body) }, bindings);
   return { app, post, run, settle, query, store, dispose, resolveDb, acquirePrisma, telemetry, lines };

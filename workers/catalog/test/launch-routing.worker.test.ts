@@ -44,8 +44,9 @@ const connectPrismaObserved = () => vi.fn<CronDependencies["connectPrisma"]>().m
 const ENV = { DATABASE_URL: "postgresql://u:p@h/db", ENVIRONMENT: "production" };
 
 describe("release mode switch", () => {
-  it("defaults to launch first-fill for the production catalog release", () => {
-    expect(LAUNCH_RELEASE_MODE).toBe("launch-first-fill");
+  it("defaults to normal production scheduling and permits manual ingest", () => {
+    expect(LAUNCH_RELEASE_MODE).toBe("normal");
+    expect(() => { assertIngestEntrypointAllowed("production"); }).not.toThrow();
   });
 
   it("blocks manual ingest only in production launch mode", () => {
@@ -72,7 +73,7 @@ async function expectNoConnection(execMs: number, eventMs: number, expected: rea
   const lines: string[] = [];
   const launch = launchDeps();
   const connectPrisma = connectPrismaObserved();
-  const deps = cronDepsAt(execMs, { launch, connectPrisma, settlementSink: (line) => { lines.push(line); } });
+  const deps = cronDepsAt(execMs, { releaseMode: "launch-first-fill", launch, connectPrisma, settlementSink: (line) => { lines.push(line); } });
   await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON, scheduledTime: eventMs }, ENV);
   expect(connectPrisma).not.toHaveBeenCalled();
   expect(launch.verifyWorks).not.toHaveBeenCalled();
@@ -82,13 +83,14 @@ async function expectNoConnection(execMs: number, eventMs: number, expected: rea
 
 it("keeps staging silent when a launch tick has no database binding", async () => {
   const sink = vi.fn();
-  const handler = createScheduledHandler(cronDepsAt(SLOT_A_MS, { settlementSink: sink }));
+  const handler = createScheduledHandler(cronDepsAt(SLOT_A_MS, { releaseMode: "launch-first-fill", settlementSink: sink }));
   await expect(handler({ cron: TTL_REFRESH_CRON }, { ENVIRONMENT: "staging" })).rejects.toThrow("database not configured");
   expect(sink).not.toHaveBeenCalled();
 });
 it("reports a failed slot even when the database connection fails", async () => {
   const lines: string[] = [];
   const deps = cronDepsAt(SLOT_A_MS, {
+    releaseMode: "launch-first-fill",
     connectPrisma: () => Promise.reject(new Error("postgres://private")),
     settlementSink: (line) => { lines.push(line); },
   });
@@ -142,10 +144,10 @@ describe("launch-mode cron routing", () => {
     await expectNoConnection(SLOT_A_MS + 16 * 60_000, SLOT_A_MS, [{ event: "catalog_launch_slot", reason: "late_delivery" }]);
   });
 
-  it("keeps normal-mode routing untouched when the mode stays normal", async () => {
+  it("drains pending work by default even during a launch slot", async () => {
     const launch = launchDeps();
     const listDrainableBangumiIds = vi.fn<CronDependencies["listDrainableBangumiIds"]>().mockResolvedValue([]);
-    const deps = cronDepsAt(SLOT_B_MS, { releaseMode: "normal", launch, listDrainableBangumiIds });
+    const deps = cronDepsAt(SLOT_B_MS, { launch, listDrainableBangumiIds });
     await createScheduledHandler(deps)({ cron: TTL_REFRESH_CRON, scheduledTime: SLOT_B_MS }, ENV);
     expect(listDrainableBangumiIds).toHaveBeenCalled();
     expect(launch.verifyWorks).not.toHaveBeenCalled();
@@ -156,7 +158,7 @@ describe("launch-mode manual write guard", () => {
   const COMPLETE = { status: "complete", runId: "daily-2026-08-14", createdAt: "2026-08-14T00:00:00Z" } as const;
   const MANUAL_PATHS = ["/catalog/admin/full-ingest", "/catalog/admin/canary"];
 
-  function mountedAdminApp(mode: "normal" | "launch-first-fill") {
+  function mountedAdminApp(mode?: "normal" | "launch-first-fill") {
     const runFull = vi.fn<AdminDeps["runFull"]>().mockResolvedValue(COMPLETE);
     const runCanary = vi.fn<AdminDeps["runCanary"]>().mockResolvedValue(COMPLETE);
     const resolveDb = vi.fn<ResolveDb>().mockResolvedValue({ connStr: "postgresql://catalog.invalid/animichi" });
@@ -190,10 +192,9 @@ describe("launch-mode manual write guard", () => {
     expect(res.status).toBe(200);
   });
 
-  it("leaves production admin commands reachable in normal mode", async () => {
-    const mounted = mountedAdminApp("normal");
-    const res = await postAdmin(mounted.app, "/catalog/admin/full-ingest", "production");
-    expect(res.status).toBe(200);
-    expect(mounted.runFull).toHaveBeenCalledOnce();
+  it.each([["full-ingest", "runFull"], ["canary", "runCanary"]] as const)("runs production %s by default", async (command, runner) => {
+    const mounted = mountedAdminApp();
+    expect((await postAdmin(mounted.app, "/catalog/admin/" + command, "production")).status).toBe(200);
+    expect(mounted[runner]).toHaveBeenCalledOnce();
   });
 });

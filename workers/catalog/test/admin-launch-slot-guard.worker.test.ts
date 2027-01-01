@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { env, fixture, headers, path, payload } from "./admin-launch-slot-fixture";
+import { env, epoch, fixture, headers, path, payload } from "./admin-launch-slot-fixture";
 import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 import { catalogRequest } from "./catalog-request";
 
@@ -26,10 +26,15 @@ describe("launch-slot guard", () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it("uses a Store token through the real mount before oRPC", async () => {
-    const bindings = { ...env, CATALOG_ADMIN_TOKEN: { get: () => Promise.resolve("operator") } };
-    const res = await catalogRequest(path, { method: "POST", headers, body: "{}" }, bindings);
-    expect(res.status).toBe(422);
+  it("forbids a valid launch request with a Store token by default before resolving the database", async ({ onTestFinished }) => {
+    vi.useFakeTimers({ now: epoch, toFake: ["Date"] });
+    onTestFinished(() => { vi.useRealTimers(); });
+    const get = vi.fn(() => Promise.resolve("invalid"));
+    const bindings = { ...env, DATABASE_URL: { get }, CATALOG_ADMIN_TOKEN: { get: () => Promise.resolve("operator") } };
+    const res = await catalogRequest(path, { method: "POST", headers, body: JSON.stringify(payload) }, bindings);
+    expect(res.status).toBe(403);
+    expect(await res.json()).toEqual({ error: "forbidden" });
+    expect(get).not.toHaveBeenCalled();
   });
 
   it.each([["staging", "launch-first-fill"], ["development", "launch-first-fill"], ["production", "normal"]] as const)(
@@ -41,7 +46,7 @@ describe("launch-slot guard", () => {
       expect(f.acquirePrisma).not.toHaveBeenCalled();
     });
 
-  it.each(["canary", "full-ingest"])("keeps %s disabled in production", async (command) => {
+  it.each(["canary", "full-ingest"])("keeps %s disabled in production launch mode", async (command) => {
     const f = fixture();
     expect((await f.app.request("/catalog/admin/" + command, { method: "POST", headers }, env)).status).toBe(403);
     expect(f.acquirePrisma).not.toHaveBeenCalled();
