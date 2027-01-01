@@ -14,7 +14,7 @@ import type { ObjectStore } from "../publish/object-store";
 import { publishSnapshot, type PublishResult } from "../publish/snapshot";
 import { gcSnapshots } from "../publish/snapshot-gc";
 import type { SettlementTelemetry } from "../settlement/emit";
-import { emitLaunchSlot, emitMissedLaunch, type LaunchReason, type LaunchWorkFailure, type SlotObservation } from "../settlement/launch-slot-event";
+import { emitLaunchSlot, emitMissedLaunch, type LaunchAudit, type LaunchReason, type LaunchWorkFailure, type SlotObservation } from "../settlement/launch-slot-event";
 import { readActivation } from "../settlement/settle";
 import { SNAPSHOT_KEEP } from "./cron-jobs";
 import { readLatestLaunchRun, runLaunchBatch, settlementScan } from "./launch-batch";
@@ -115,7 +115,7 @@ export async function runLaunchSlotPass(
   return observePass({ query, store, upstream, deps: timed, slot, execMs: clock.execMs });
 }
 
-export interface ManualCommand {
+export interface ManualCommand extends LaunchAudit {
   readonly utcDay: string;
   readonly slot: LaunchSlot;
   readonly expectedAttempt: number;
@@ -128,17 +128,22 @@ export async function runManualLaunchAttempt(
   query: CatalogPrisma, store: ObjectStore | null, upstream: UpstreamAccess, deps: LaunchSlotDependencies, command: ManualCommand,
 ): Promise<LaunchSlotResult> {
   const execMs = deps.nowMs();
-  const batch = LAUNCH_BATCHES.find((candidate) => candidate.slot === command.slot);
-  if (!batch) throw new RangeError("Invalid launch slot");
-  const slot = { batch, source: "manual" as const, attempt: command.expectedAttempt, utcDay: utcDateOf(execMs) };
+  const slot = manualSlot(command, execMs);
   const telemetry = deps.telemetry === null ? null : {
     environment: command.environment, sink: deps.telemetry?.sink ?? consoleTelemetrySink(),
   };
   const pass = { query, store, upstream, deps: { ...deps, telemetry }, slot, execMs };
-  return observePass(pass, manualRefusal(pass, command));
+  return observePass(pass, manualCommandRefusal(command, slot, execMs));
 }
 
-function manualRefusal({ slot, execMs }: Pass, command: ManualCommand): LaunchReason | undefined {
+export function manualSlot(command: ManualCommand, execMs: number): SlotObservation {
+  const batch = LAUNCH_BATCHES.find((candidate) => candidate.slot === command.slot);
+  if (!batch) throw new RangeError("Invalid launch slot");
+  return { batch, source: "manual", attempt: command.expectedAttempt, utcDay: utcDateOf(execMs),
+    requestedBy: command.requestedBy, workflowRunId: command.workflowRunId };
+}
+
+export function manualCommandRefusal(command: ManualCommand, slot: SlotObservation, execMs: number): LaunchReason | undefined {
   if (command.environment !== "production") return "manual_not_production";
   if ((command.mode ?? LAUNCH_RELEASE_MODE) !== "launch-first-fill") return "manual_not_launch_mode";
   if (command.utcDay !== slot.utcDay) return "utc_day_mismatch";

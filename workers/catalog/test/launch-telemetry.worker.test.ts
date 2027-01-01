@@ -25,7 +25,7 @@ function dependencies(ids: readonly string[] = []): LaunchSlotDependencies {
 function event(expected: Record<string, unknown>) {
   expect(lines).toHaveLength(1);
   expect(JSON.parse(lines[0] ?? "")).toMatchObject({ event: "catalog_launch_slot", env: "production", ...expected });
-  expect(lines.join()).not.toMatch(/private|token|https?:|postgres:|title|userId|requestedBy/);
+  expect(lines.join()).not.toMatch(/private|token|https?:|postgres:|title|userId/);
 }
 
 describe("catalog_launch_slot", () => {
@@ -47,6 +47,16 @@ describe("catalog_launch_slot", () => {
 });
 
 describe("manual launch telemetry", () => {
+  it("drops unsafe identities even for direct commands", async () => {
+    await runManualLaunchAttempt(query, null, {}, dependencies(), { ...command, requestedBy: "private/token", workflowRunId: "x\n" });
+    event({ source: "manual", requestedBy: null, workflowRunId: null });
+  });
+
+  it("records a validated actor without a workflow id", async () => {
+    await runManualLaunchAttempt(query, null, {}, dependencies(), { ...command, requestedBy: "ops" });
+    event({ source: "manual", requestedBy: "ops", workflowRunId: null });
+  });
+
   it("skips a manual delivery that lost the same attempt", async () => {
     const deps = { ...dependencies(), runBatch: () => Promise.resolve({ ...counts, reason: "already_claimed" as const }) };
     await runManualLaunchAttempt(query, null, {}, deps, command);
@@ -113,7 +123,7 @@ describe("launch telemetry delivery and execution", () => {
   it.each(["daily_attempt_budget", "egress_ceiling", "egress_refused", "work_failures", "distinct_admission_denied"] as const)("emits one failed event for %s", async (reason) => {
     const runBatch = () => Promise.resolve({ ...counts, claimed: true, failed: 1, attempted: 1, reason });
     await runLaunchSlotPass(query, null, {}, { ...dependencies(), runBatch });
-    event({ outcome: "failed", source: "cron", failed: 1, reason });
+    event({ requestedBy: null, workflowRunId: null, outcome: "failed", source: "cron", failed: 1, reason });
   });
 
   it("does not invent settlement evidence for a lost race", async () => {

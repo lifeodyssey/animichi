@@ -59,9 +59,13 @@ Root guide: `../../AGENTS.md`.
   now fails the first database request instead of the start. One load serves an isolate, and a
   load that fails stays failed (`test/prisma-first-use.worker.test.ts`); every door answers it as
   it answers a failed acquire (`test/prisma-load-failure.worker.test.ts`).
+- **Launch recovery.** Only production exposes the exact `/catalog/admin/launch-slot` route.
+  Authenticate POST with `CATALOG_ADMIN_TOKEN` before parsing or opening Prisma. Await the
+  shared launch runner and settlement synchronously. Preserve the 28-attempt UTC ledger
+  and the 15-minute stale-claim rule. Keep workers.dev and preview URLs off everywhere.
 - **The gateway's request ID.** The `/catalog/*` boundary puts `X-Request-Id` into the request's
   context through `acceptedRequestId` (`@animichi/contract/internal-binding`), which keeps only the
-  gateway's lowercase-UUID format; catalog has no public host, so the header can only have come
+  gateway's lowercase-UUID format. These oRPC reads receive the header
   over the API Worker's binding. The request lines (`resolve`, `nearby`, `plan-itinerary`) write it
   as `request_id=`, and `-` when none came, which is every SessionAgent catalog call today.
 - **`Server-Timing` on staging's popular read** (`src/server-timing.ts`). Hono's `timing` middleware

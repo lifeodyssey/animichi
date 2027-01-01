@@ -1,5 +1,4 @@
 # SUT: record-catalog-receipt.mjs checks the sealed production bundle before deployment
-# and observes the live catalog through two read-only Wrangler commands afterwards.
 require "minitest/autorun"
 require "fileutils"
 require "json"
@@ -13,13 +12,17 @@ class RecordCatalogReceiptTest < Minitest::Test
   VERSION = "22222222-2222-4222-8222-222222222222"
   DEPLOYMENT = "33333333-3333-4333-8333-333333333333"
   MODE = 'var LAUNCH_RELEASE_MODE = "launch-first-fill";'
+  ROUTE = "animichi.com/catalog/admin/launch-slot"
   BINDINGS = %w[CATALOG_ADMIN_TOKEN DATABASE_URL ENVIRONMENT INGEST_SIGNING_KEY MEDIA_BUCKET SNAPSHOT_BUCKET].freeze
 
   def setup
     @dir = Dir.mktmpdir("catalog-receipt-")
     FileUtils.mkdir_p(path("release/catalog/bundle"))
     @private = { workers_dev: false, preview_urls: false, name: "catalog" }
-    @production = @private.merge(vars: { ENVIRONMENT: "production" })
+    @production = @private.merge(vars: { ENVIRONMENT: "production" }, routes: [ROUTE])
+    @env = { production: @production, staging: @private.dup }
+    FileUtils.mkdir_p(path("release/foundation/infra"))
+    File.write(path("release/foundation/infra/Pulumi.prod.yaml"), "config: {}\n")
     @bundle = MODE
     @tag = "sha-#{SHA}"
     @traffic = [{ version_id: VERSION, percentage: 100 }]
@@ -45,7 +48,7 @@ class RecordCatalogReceiptTest < Minitest::Test
   end
 
   def record(*args)
-    config = @private.merge(main: "bundle/index.js", env: { production: @production })
+    config = @private.merge(main: "bundle/index.js", env: @env)
     File.write(path("release/catalog/wrangler.json"), config.to_json)
     File.write(path("release/catalog/bundle/index.js"), @bundle)
     File.write(path("selection.json"), { source_sha: SHA, artifact_id: "8" }.to_json)
@@ -69,6 +72,7 @@ class RecordCatalogReceiptTest < Minitest::Test
   def test_observes_only_the_latest_deployment_and_records_names_without_values
     output, status = record
     assert status.success?, output
+    assert_includes output, "pre-cutover"
     raw = File.read(path("catalog-receipt.json"))
     refute_includes raw, "private-value"
     receipt = JSON.parse(raw)
@@ -94,10 +98,60 @@ class RecordCatalogReceiptTest < Minitest::Test
     assert_refused("entrypoint", "--check")
   end
 
-  def test_accepts_empty_route_and_service_lists
-    @production.merge!(routes: [], services: [])
+  def test_accepts_empty_top_routes_and_production_services
+    @env[:staging][:services] = [{ binding: "PROD_SNAPSHOT", service: "catalog", entrypoint: "SnapshotReadEntrypoint" }]
+    @private[:routes] = []
+    @production[:services] = []
     output, status = record("--check")
     assert status.success?, output
+  end
+
+  def test_requires_exact_environments
+    @env[:extra] = @private
+    assert_refused("environments", "--check")
+  end
+
+  def test_staging_cannot_publish
+    @env[:staging][:routes] = [ROUTE]
+    assert_refused("private", "--check")
+  end
+
+  def test_production_requires_a_route
+    @production.delete(:routes)
+    assert_refused("private", "--check")
+  end
+
+  [[], [ROUTE, "other"], ["animichi.com/catalog/admin/*"], [{ pattern: ROUTE, custom_domain: true }]].each_with_index do |routes, i|
+    define_method("test_bad_routes_#{i}") do
+      @production[:routes] = routes
+      assert_refused("private", "--check")
+    end
+  end
+  def verify(routes)
+    zone = "a" * 32
+    code = <<~JS
+      import { verifyCatalogRoutes } from "#{SCRIPT}";
+      import assert from 'node:assert/strict';
+      await verifyCatalogRoutes('#{zone}', 'fake', async (url, options) => {
+        assert.equal(url, 'https://api.cloudflare.com/client/v4/zones/#{zone}/workers/routes');
+        assert.equal(options.headers.Authorization, 'Bearer fake');
+        return Response.json({success:true, result:#{routes.to_json}});
+      });
+    JS
+    Open3.capture2e("node", "--input-type=module", "-e", code, chdir: @dir)
+  end
+
+  def test_live_exact_route
+    output, status = verify([{ script: "other", pattern: "*" }, { script: "catalog", pattern: ROUTE }])
+    assert status.success?, output
+  end
+
+  def test_live_mismatch
+    [[], [ROUTE + "*"], [ROUTE, "other"]].each do |patterns|
+      output, status = verify(patterns.map { |pattern| { script: "catalog", pattern: pattern } })
+      refute status.success?
+      assert_includes output, "live catalog routes"
+    end
   end
 
   def test_rejects_split_traffic_before_reading_a_version
@@ -121,7 +175,7 @@ class RecordCatalogReceiptTest < Minitest::Test
     assert_refused("bindings")
   end
 
-  def test_rejects_an_inherited_route_even_when_production_omits_it
+  def test_rejects_an_inherited_route
     @private[:route] = "example.invalid/*"
     assert_refused("private")
   end

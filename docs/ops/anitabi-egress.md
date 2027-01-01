@@ -380,7 +380,10 @@ The catalog rollout must separately enable production batches and staging import
 for each batch. Skip verified works on later passes and wait for earlier batches to verify
 before starting the next batch. A skipped slot can take its first claim after its scheduled
 start. A failed or partial first attempt can take one more claim that day, suffixed `-r2`.
-The manual recovery core has no HTTP route or queue consumer in this release.
+The [production rerun workflow](deployment.md#manual-launch-recovery) waits synchronously
+for one authenticated HTTP call. It shares cron's 28 work attempts per UTC day. A timeout
+can leave a running claim. Inspect the run before retrying. Only the next attempt can
+reclaim a running predecessor older than 15 minutes.
 
 Retry a transient 5xx, 408 or transport failure at most once with jitter through shared
 admission. Record a persistent failure, an empty result, a validation failure or an egress

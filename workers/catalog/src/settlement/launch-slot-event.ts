@@ -17,7 +17,15 @@ export interface LaunchWorkFailure {
   reasonCode: LaunchReason;
 }
 
-export interface SlotObservation {
+export const LAUNCH_ACTOR = /^[A-Za-z0-9_.[\]-]{1,100}$/;
+export const LAUNCH_WORKFLOW_RUN = /^[A-Za-z0-9_.:/#-]{1,200}$/;
+
+export interface LaunchAudit {
+  requestedBy?: string;
+  workflowRunId?: string;
+}
+
+export interface SlotObservation extends LaunchAudit {
   source: "cron" | "manual";
   utcDay: string;
   batch: LaunchBatch;
@@ -54,6 +62,13 @@ function counters(slot: SlotObservation, result: LaunchSlotResult) {
   };
 }
 
+function audit(slot: SlotObservation) {
+  return {
+    requestedBy: slot.requestedBy && LAUNCH_ACTOR.test(slot.requestedBy) ? slot.requestedBy : null,
+    workflowRunId: slot.workflowRunId && LAUNCH_WORKFLOW_RUN.test(slot.workflowRunId) ? slot.workflowRunId : null,
+  };
+}
+
 export function emitLaunchSlot(
   telemetry: SettlementTelemetry | null | undefined, slot: SlotObservation, result: LaunchSlotResult, durationMs: number,
 ): void {
@@ -64,7 +79,7 @@ export function emitLaunchSlot(
   const attempt = Number.isSafeInteger(slot.attempt) && slot.attempt >= 1 ? slot.attempt : null;
   emitLine(telemetry.sink, {
     event: "catalog_launch_slot", env, source: slot.source, utcDay: slot.utcDay, batch: slot.batch.slot.toUpperCase(),
-    attempt, runId: parseLaunchRunId(id) === null ? null : id, durationMs,
+    ...audit(slot), attempt, runId: parseLaunchRunId(id) === null ? null : id, durationMs,
     outcome: outcome(slot.source, result), reason: result.reason ?? null, ...counters(slot, result),
   });
 }

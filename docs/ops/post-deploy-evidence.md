@@ -210,8 +210,8 @@ commit or a snapshot activation (the settlement drivers swallow their own verifi
 than fabricate a line).
 
 **Redaction applies to all five events.** They exclude request headers, URLs, query strings,
-image paths, work titles, prompts, emails, SQL parameters, cookies, tokens, DSNs, user identifiers
-and point IDs. Pipeline identifiers include `daily-YYYY-MM-DD`, `launch-YYYY-MM-DD-<slot>`
+image paths, work titles, prompts, emails, SQL parameters, cookies, tokens, DSNs, application user identifiers
+and point IDs. Only manual launch events identify an operator by GitHub actor and workflow run ID. Pipeline identifiers include `daily-YYYY-MM-DD`, `launch-YYYY-MM-DD-<slot>`
 (slot `a`, `b` or `c`, optional `-rN` for attempts from two onward), `canary-YYYY-MM-DD`,
 `import-YYYY-MM-DD` and `snap-<run>-<nonce>`. Only launch failures can identify a work, using
 a numeric ID from the fixed manifest. The operational warnings `media_origin_photo_refused`,
@@ -241,7 +241,11 @@ collector reads as `upstream_denied` — and every other egress refusal are unex
 
 ### `catalog_launch_slot` — one decision per launch slot
 
-Production emits one line per scheduled slot or manual core invocation. Other hourly ticks
+Production emits one line per scheduled slot or manual command, including pre-database
+day, start-time and attempt-limit refusals. The HTTP handler discards the free-text reason.
+`requestedBy` and `workflowRunId` are null for cron. Manual events carry the validated actor
+and optional workflow run ID (null when absent). Match these to the approved workflow run.
+The event's `reason` is a fixed code. Other hourly ticks
 stay quiet. Filter by `env`, `utcDay`, `batch` (A/B/C), `source` (cron/manual) and `attempt`.
 `attempt` is a positive safe integer, normally 1 or 2. It is null for malformed, non-positive
 or unsafe values rejected as `attempt_invalid`. A valid number above the limit remains visible
@@ -270,7 +274,7 @@ persisted C run. The field is null when no key was available.
 
 ### `catalog_settlement` — one summary per settled run
 
-Emitted by the cron passes and the admin canary/full-ingest when a real candidate scan executed:
+Emitted by cron and admin canary, full-ingest or launch-slot when a real candidate scan executed.
 `scanned: true` is only ever the truth of a genuine scan, so a reused complete row, a lost claim or a
 denied cron emits nothing — and a pass that resolves to no slot at all (`NO_BATCH`) has no settlement
 either, because nothing could have run. The ONE scanless pass that still settles is the fresh-activation
@@ -350,7 +354,7 @@ never passed through `rateLimitedResponse` — however shaped — reads false.
    run-scoped counts matching the scan and its `snapshot*` fields matching the active manifest;
    after the staging import, one `kind: "import"` line carries `imported: true` with its counts and
    `snapshot*` fields equal to the production line's snapshot scope.
-4. Check all five structured events for point IDs, titles, paths, URLs, tokens and user identifiers.
+4. Check all five structured events for point IDs, titles, paths, URLs, tokens and application user identifiers.
    Verify that work IDs appear only in `catalog_launch_slot.failedWorks` and match the fixed manifest.
    Exclude the operational warnings listed in the redaction note above.
 5. A blocked burst on the edge yields `rate_limit_triggered: true`; an upstream quota verdict the

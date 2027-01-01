@@ -5,7 +5,8 @@ import { accountId, docsAssetsBucketName, mediaBucketName, mapTilesBucketName, s
 // catalog Worker uses MEDIA_BUCKET (see workers/catalog/src/media/r2.ts) for
 // lazy-cached pilgrimage point photos. Pulumi owns the bucket; wrangler.toml
 // references it by name (bucket_name = "catalog-media").
-// catalog has NO public route — it is a service-binding target from edge Worker.
+// Edge reads use the service binding. Production's only direct catalog route,
+// /catalog/admin/launch-slot, requires a bearer token and exposes no bucket reads.
 // #487: deleteBeforeReplace avoids account-global name collisions during replacement.
 // protect prevents accidental deletion of unrecoverable bucket data.
 //

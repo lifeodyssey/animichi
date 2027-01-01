@@ -195,17 +195,19 @@ const migratorRole = new neon.Role(
 storeRoleDsnSecret(placement, migratorDef, migratorRole.password);
 
 // ── Catalog admin token (system-health-audit 2026-08-26 §2.4/§3, #1217) ────
-// CATALOG_ADMIN_TOKEN guards POST /catalog/admin/* (full-ingest, canary) but
+// CATALOG_ADMIN_TOKEN guards POST /catalog/admin/* (full-ingest, canary, launch-slot) but
 // had never been provisioned in any environment, so the admin surface was a
 // functional dead end. Generated here — never hand-typed, logged, or
 // committed — and stored in the same shared Secrets Store as the DSN secrets
 // above, under the same staging/prod "_PROD" naming split (secretNameSuffix).
-const catalogAdminToken = new random.RandomPassword("catalog-admin-token", {
+const catalogPassword = new random.RandomPassword("catalog-admin-token", {
   length: 48,
   special: false,
 });
 
-storeCatalogAdminToken(placement, catalogAdminToken.result);
+// ESC reads the same value used by the Worker. The stack output must stay encrypted.
+export const catalogAdminToken = pulumi.secret(catalogPassword.result);
+storeCatalogAdminToken(placement, catalogAdminToken);
 
 // ── Neon Auth declarations (AUTH-2 #950) ────────────────────────────────────
 // The edge verifies JWTs against the branch's JWKS URL (its ONLY identity
