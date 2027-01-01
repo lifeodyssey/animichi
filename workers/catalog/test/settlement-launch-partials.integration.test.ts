@@ -79,16 +79,15 @@ databaseDescribe("a partial launch fill settles the publish-verified truth", () 
     });
     expect(dayOne.points).toBe(6);
 
-    // Day two: the one missing work retries, upstream answers empty — the
-    // run fails with a clean ledger, and the settlement STILL reports the
-    // verified six: never the seven the raw batch list would falsify.
+    // The empty response records one fetch failure. Settlement still counts
+    // the six verified works, including none of the merged-away points.
     sinkLines.length = 0;
     collapsingUpstream(new Set(["259"]));
     await runLaunchSlot(store, sink, DAY2_SLOT_A_MS);
     const retry = onlySettlement(sinkLines);
     expect(retry).toMatchObject({
       kind: "first_fill", batch: "A", runId: "launch-2026-12-29-a",
-      committedWorks: 6, failures: 0, activated: false,
+      committedWorks: 6, failures: 1, activated: false,
     });
     expect(retry.committedWorks).not.toBe(7);
   }, 240_000);
