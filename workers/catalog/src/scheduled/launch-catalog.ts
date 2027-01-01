@@ -115,7 +115,7 @@ export async function runLaunchSlotPass(
   return observePass({ query, store, upstream, deps: timed, slot, execMs: clock.execMs });
 }
 
-interface ManualCommand {
+export interface ManualCommand {
   readonly utcDay: string;
   readonly slot: LaunchSlot;
   readonly expectedAttempt: number;
@@ -131,8 +131,9 @@ export async function runManualLaunchAttempt(
   const batch = LAUNCH_BATCHES.find((candidate) => candidate.slot === command.slot);
   if (!batch) throw new RangeError("Invalid launch slot");
   const slot = { batch, source: "manual" as const, attempt: command.expectedAttempt, utcDay: utcDateOf(execMs) };
-  const sink = deps.telemetry?.sink ?? consoleTelemetrySink();
-  const telemetry = { environment: command.environment, sink };
+  const telemetry = deps.telemetry === null ? null : {
+    environment: command.environment, sink: deps.telemetry?.sink ?? consoleTelemetrySink(),
+  };
   const pass = { query, store, upstream, deps: { ...deps, telemetry }, slot, execMs };
   return observePass(pass, manualRefusal(pass, command));
 }

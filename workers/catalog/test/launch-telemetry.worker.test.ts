@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LAUNCH_BATCH_A, LAUNCH_WORK_IDS } from "../src/ingest/launch-works";
-import { productionLaunchDependencies, runLaunchSlotPass, runManualLaunchAttempt, type LaunchSlotDependencies } from "../src/scheduled/launch-catalog";
+import { productionLaunchDependencies, runLaunchSlotPass, runManualLaunchAttempt, type LaunchSlotDependencies, type ManualCommand } from "../src/scheduled/launch-catalog";
 import { unreachableCatalogPrisma } from "./fakes/fake-catalog-prisma";
 import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 
@@ -44,6 +44,54 @@ describe("catalog_launch_slot", () => {
     expect(verifyWorks).not.toHaveBeenCalled();
   });
 
+});
+
+describe("manual launch telemetry", () => {
+  it("skips a manual delivery that lost the same attempt", async () => {
+    const deps = { ...dependencies(), runBatch: () => Promise.resolve({ ...counts, reason: "already_claimed" as const }) };
+    await runManualLaunchAttempt(query, null, {}, deps, command);
+    event({ source: "manual", outcome: "skipped", reason: "already_claimed", attempted: 0 });
+  });
+
+  it("skips manual recovery when the batch is verified", async () => {
+    await runManualLaunchAttempt(query, null, {}, dependencies(LAUNCH_BATCH_A), command);
+    event({ source: "manual", outcome: "skipped", reason: "nothing_missing", missing: 0, skipped: 7 });
+  });
+
+  it.each(["attempt_not_next", "prior_attempt_running", "already_complete", "daily_attempt_budget_insufficient"] as const)(
+    "refuses a manual claim rejected for %s", async (reason) => {
+      const deps = { ...dependencies(), runBatch: () => Promise.resolve({ ...counts, reason }) };
+      await runManualLaunchAttempt(query, null, {}, deps, { ...command, expectedAttempt: 2 });
+      event({ source: "manual", outcome: "refused", reason, attempt: 2 });
+    },
+  );
+
+  it.each([0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1, "https://private/token"])(
+    "does not echo malformed attempts (%s)", async (expectedAttempt) => {
+      const input = JSON.parse(JSON.stringify({ ...command, expectedAttempt })) as ManualCommand;
+      await runManualLaunchAttempt(query, null, {}, dependencies(), input);
+      event({ outcome: "refused", reason: "attempt_invalid", attempt: null });
+    },
+  );
+
+  it("honors an explicit manual telemetry opt-out in production", async () => {
+    using log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const deps = { ...dependencies(LAUNCH_BATCH_A), telemetry: null };
+    expect(await runManualLaunchAttempt(query, null, {}, deps, command)).toMatchObject({ reason: "nothing_missing" });
+    expect(log).not.toHaveBeenCalled();
+    expect(lines).toEqual([]);
+  });
+
+  it("defaults to the console when manual telemetry is unspecified", async () => {
+    using log = vi.spyOn(console, "log").mockImplementation(() => undefined);
+    const deps = { ...dependencies(LAUNCH_BATCH_A), telemetry: undefined };
+    await runManualLaunchAttempt(query, null, {}, deps, command);
+    expect(log).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("catalog_launch_slot"));
+  });
+
+});
+
+describe("launch telemetry delivery and execution", () => {
   it("refuses development without emission", async () => {
     const result = await runManualLaunchAttempt(query, null, {}, dependencies(), { ...command, environment: "development" });
     expect(result.reason).toBe("manual_not_production");
@@ -76,7 +124,7 @@ describe("catalog_launch_slot", () => {
 
   it("distinguishes an empty batch", async () => {
     await runLaunchSlotPass(query, null, {}, dependencies(LAUNCH_BATCH_A));
-    event({ reason: "nothing_missing", skipped: 7, missing: 0, verifiedWorks: 7 });
+    event({ reason: "nothing_missing", outcome: "skipped", skipped: 7, missing: 0, verifiedWorks: 7 });
   });
 
 });

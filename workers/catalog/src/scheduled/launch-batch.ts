@@ -48,7 +48,7 @@ interface BatchExecution {
  * existing lease to the daily protocol and never tries a second insert. */
 export async function runLaunchBatch(
   query: CatalogPrisma, runId: string, missing: readonly string[], upstream: UpstreamAccess,
-  epochMs: number = Date.now(), nowMs: () => number = () => epochMs,
+  epochMs: number, nowMs: () => number = () => epochMs,
 ): Promise<LaunchSlotResult> {
   const allocation = await claimLaunchAttempt(query, runId, missing.length);
   if ("reason" in allocation) return { attempted: 0, ingested: 0, skipped: 0, failed: 0, ...allocation };

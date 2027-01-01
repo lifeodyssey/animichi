@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { reserveDistinctWork } from "../src/ingest/daily-distinct";
 import { claimLaunchAttempt } from "../src/ingest/launch-attempts";
 import { readLaunchUsage, reserveLaunchWorkAttempt } from "../src/ingest/launch-budget";
 import { runLaunchBatch } from "../src/scheduled/launch-batch";
@@ -28,6 +29,28 @@ describe("claimLaunchAttempt", () => {
     expect(await claimLaunchAttempt(db, runId, 1)).toMatchObject({ reason });
   });
 
+  it("rejects an invalid run key before touching the ledger", async () => {
+    await expect(claimLaunchAttempt(fakeCatalogPrisma(), run + "-r01", 1)).rejects.toThrow("Invalid launch run key");
+  });
+
+  it.each(["partial", "failed"])("admits a retry after a concurrent %s finish", async (status) => {
+    const db = fakeCatalogPrisma([], ledger, prior("running"), usage, [], prior(status), claim);
+    expect(await claimLaunchAttempt(db, retry, 1)).toMatchObject({ reclaimed: false, claim: { lease: { atMs: epoch } } });
+  });
+
+  it("reports a conflict on the final insert as a lost claim", async () => {
+    const db = fakeCatalogPrisma([], ledger, [], usage, []);
+    expect(await claimLaunchAttempt(db, run, 1)).toEqual({ reason: "already_claimed" });
+  });
+
+  it("charges a full batch for a malformed legacy work count", async () => {
+    const rows = ["a", "b", "c", "b-r2"].map((slot) => ({
+      run_id: `launch-${day}-${slot}`, status: "failed", budget_used: { workUsed: "unknown" },
+    }));
+    const db = fakeCatalogPrisma(ledger, ledger, rows, []);
+    expect(await claimLaunchAttempt(db, retry, 1)).toEqual({ reason: "daily_attempt_budget_insufficient", budgetRemaining: 0 });
+  });
+
   it("rejects a concurrent completion discovered after a zero-row stale mark", async () => {
     const db = fakeCatalogPrisma([], ledger, prior("running"), usage, [], prior("complete"));
     expect(await claimLaunchAttempt(db, retry, 1)).toMatchObject({ reason: "already_complete" });
@@ -51,6 +74,12 @@ describe("claimLaunchAttempt", () => {
 });
 
 describe("launch work admission", () => {
+  it("uses the distinct ledger update result for each admission", async () => {
+    const db = fakeCatalogPrisma([], [{ run_id: `distinct-${day}` }], [], []);
+    expect(await reserveDistinctWork(db, day, "259", 0)).toBe("admitted");
+    expect(await reserveDistinctWork(db, day, "260", 0)).toBe("denied");
+  });
+
   it("reads empty and nonempty usage", async () => {
     const db = fakeCatalogPrisma([], [{ published_versions: { a: 1, b: 1 } }]);
     expect(await readLaunchUsage(db, day)).toBe(0);

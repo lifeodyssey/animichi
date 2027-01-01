@@ -26,11 +26,16 @@ export interface SlotObservation {
   verifiedWorks?: number;
 }
 
+const SKIPPED_REASONS = new Set<LaunchReason>(["already_claimed", "nothing_missing", "publish_already_active"]);
+const FAILED_REASONS = new Set<LaunchReason>(["unexpected_error", "no_snapshot_store", "publish_invalid"]);
+
 function outcome(source: SlotObservation["source"], result: LaunchSlotResult) {
   const { reason } = result;
-  if (reason === "publish_already_active") return "skipped";
-  if (reason && ["unexpected_error", "no_snapshot_store", "publish_invalid"].includes(reason)) return "failed";
-  if (reason === "no_final_run") return "refused";
+  if (reason) {
+    if (SKIPPED_REASONS.has(reason)) return "skipped";
+    if (FAILED_REASONS.has(reason)) return "failed";
+    if (reason === "no_final_run") return "refused";
+  }
   if (result.outcome === "publish_only") return "publish_only";
   if (result.claimed) return reason === undefined && result.failed === 0 ? "executed" : "failed";
   return source === "cron" ? "skipped" : "refused";
@@ -56,9 +61,10 @@ export function emitLaunchSlot(
   const env = telemetryEnvironment(telemetry.environment);
   if (env === undefined) return;
   const id = result.runId ?? "";
+  const attempt = Number.isSafeInteger(slot.attempt) && slot.attempt >= 1 ? slot.attempt : null;
   emitLine(telemetry.sink, {
     event: "catalog_launch_slot", env, source: slot.source, utcDay: slot.utcDay, batch: slot.batch.slot.toUpperCase(),
-    attempt: slot.attempt, runId: parseLaunchRunId(id) === null ? null : id, durationMs,
+    attempt, runId: parseLaunchRunId(id) === null ? null : id, durationMs,
     outcome: outcome(slot.source, result), reason: result.reason ?? null, ...counters(slot, result),
   });
 }

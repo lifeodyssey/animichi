@@ -179,7 +179,7 @@ export function createScheduledHandler(
     const clock: LaunchClock = { eventMs: controller.scheduledTime ?? execMs, execMs, nowMs: passClock };
     const failed = (error: unknown): never => {
       const batch = kind === "ttl" && mode === "launch-first-fill" ? resolveLaunchSlot(clock.eventMs, execMs) : null;
-      if (batch) {
+      if (batch && environment === "production") {
         const slot = { batch, utcDay: utcDateOf(clock.eventMs), source: "cron" as const, attempt: 1 };
         emitLaunchSlot(settlementTelemetry({ environment }, dependencies), slot,
           { ...NO_BATCH, reason: "unexpected_error" }, passClock() - execMs);

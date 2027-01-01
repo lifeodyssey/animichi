@@ -1,4 +1,3 @@
-/** SUT: launch routing, release-mode guards, and the pre-connection short circuit. */
 import { describe, expect, it, vi } from "vitest";
 import { TTL_REFRESH_CRON, SEED_CRON, DAILY_DISCOVER_CRON } from "../src/cron-config";
 import { LAUNCH_RELEASE_MODE, launchBlocksManualIngest } from "../src/scheduled/launch-catalog";
@@ -14,7 +13,6 @@ const query = unreachableCatalogPrisma();
 const SLOT_B_MS = Date.UTC(2026, 11, 28, 10, 17);
 const SLOT_A_MS = Date.UTC(2026, 11, 28, 8, 17);
 
-/** Launch pass doubles: verify-driven, no database anywhere. */
 function launchDeps(): LaunchSlotDependencies {
   return {
     verifyWorks: vi.fn<LaunchSlotDependencies["verifyWorks"]>().mockResolvedValue(new Set<string>()),
@@ -25,7 +23,6 @@ function launchDeps(): LaunchSlotDependencies {
   };
 }
 
-/** The cron dependencies as plain fixture functions answering their empty shapes. */
 function cronDeps(overrides: Partial<CronDependencies> = {}): CronDependencies {
   return {
     connectPrisma: connectPrismaFixture,
@@ -83,6 +80,12 @@ async function expectNoConnection(execMs: number, eventMs: number, reason?: stri
   expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual(reason === undefined ? [] : [expect.objectContaining({ event: "catalog_launch_slot", reason })]);
 }
 
+it("keeps staging silent when a launch tick has no database binding", async () => {
+  const sink = vi.fn();
+  const handler = createScheduledHandler(cronDepsAt(SLOT_A_MS, { settlementSink: sink }));
+  await expect(handler({ cron: TTL_REFRESH_CRON }, { ENVIRONMENT: "staging" })).rejects.toThrow("database not configured");
+  expect(sink).not.toHaveBeenCalled();
+});
 it("reports a failed slot even when the database connection fails", async () => {
   const lines: string[] = [];
   const deps = cronDepsAt(SLOT_A_MS, {
@@ -128,13 +131,10 @@ describe("launch-mode cron routing", () => {
   });
 
   it("a non-slot event delayed into a slot hour opens no Prisma connection and runs no batch", async () => {
-    // The r2 gap: the event itself is not a slot, so 07:17 delivered at
     await expectNoConnection(SLOT_A_MS, Date.UTC(2026, 11, 28, 7, 17));
   });
 
   it("a previous-day slot event delivered the next morning opens no Prisma connection and runs no batch", async () => {
-    // Yesterday's 08:17 firing arriving today at 07:59: the UTC dates
-    // differ, so the resolution returns no slot before anything is opened.
     await expectNoConnection(Date.UTC(2026, 11, 29, 7, 59), SLOT_A_MS, "cross_day_delivery");
   });
 

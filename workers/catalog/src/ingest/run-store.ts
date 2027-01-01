@@ -21,7 +21,6 @@ import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { appendJsonbEntries, atServerNow, insertOrIgnore } from "../db/plans";
 import { asJsonValue } from "../db/json";
-import { isUniqueViolation } from "../db/pg-error";
 import type { RunClaim, RunLease, RunLedgerEntry, RunSnapshot } from "./daily-run";
 import { parseFailures, parsePublished, parseStartedAt, snapshotOf, type RunRow } from "./run-decode";
 
@@ -134,13 +133,8 @@ async function insertRun(query: CatalogPrisma, runId: string): Promise<RunClaim 
       .build(),
     ["started_at"],
   );
-  try {
-    const [row] = await query.executor.query(insertOrIgnore(plan));
-    return row === undefined ? false : claimOf(row);
-  } catch (error) {
-    if (isUniqueViolation(error)) return false;
-    throw error;
-  }
+  const [row] = await query.executor.query(insertOrIgnore(plan));
+  return row === undefined ? false : claimOf(row);
 }
 
 /**

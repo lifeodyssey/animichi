@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { beginRunRow, readRunRow, recordRunRow } from "../src/ingest/run-store";
 import type { RunSnapshot } from "../src/ingest/daily-run";
 import { recordingCatalogPrisma } from "./fakes/plan-inspection";
@@ -64,22 +64,11 @@ describe("Run reservation (AC1)", () => {
     await expect(beginRunRow(seam.query, "daily-x")).resolves.toBe(false);
   });
 
-  it("does not acquire when the INSERT loses the unique key to another caller", async () => {
+  it("propagates database errors outside the INSERT conflict clause", async () => {
     const seam = recordingCatalogPrisma([]);
-    // The second statement is the INSERT; a 23505 from it means a lost race.
-    const raced = {
-      ...seam.query,
-      executor: {
-        query: (plan: { ast: unknown }, index = 0) => {
-          void index;
-          const isInsert = (plan.ast as { kind: string }).kind === "insert";
-          if (isInsert) return Promise.reject(uniqueViolation());
-          return Promise.resolve([] as readonly never[]);
-        },
-      },
-    };
-
-    await expect(beginRunRow(raced, "daily-x")).resolves.toBe(false);
+    const error = Object.assign(new Error("unexpected constraint"), { sqlState: "23505" });
+    const query = vi.fn<() => Promise<readonly never[]>>().mockResolvedValueOnce([]).mockRejectedValueOnce(error);
+    await expect(beginRunRow({ ...seam.query, executor: { query } }, "daily-x")).rejects.toBe(error);
   });
 
 });
@@ -162,13 +151,6 @@ describe("Run ledger write-back", () => {
 /** A `catalog_runs` row as the read gate selects it. */
 function runRow(failures: unknown): Record<string, unknown> {
   return { status: "partial", started_at: null, published_versions: {}, failures };
-}
-
-/** The driver failure a lost INSERT race reads as. */
-function uniqueViolation(): Error {
-  const error = new Error("duplicate key value violates unique constraint") as Error & { sqlState: string };
-  error.sqlState = "23505";
-  return error;
 }
 
 /** Parse a JSON string without throwing on non-JSON values. */

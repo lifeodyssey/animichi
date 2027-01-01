@@ -243,18 +243,28 @@ collector reads as `upstream_denied` — and every other egress refusal are unex
 
 Production emits one line per scheduled slot or manual core invocation. Other hourly ticks
 stay quiet. Filter by `env`, `utcDay`, `batch` (A/B/C), `source` (cron/manual) and `attempt`.
+`attempt` is a positive safe integer, normally 1 or 2. It is null for malformed, non-positive
+or unsafe values rejected as `attempt_invalid`. A valid number above the limit remains visible
+on `manual_attempt_limit`. An early first attempt retains 1 on `attempt_invalid`.
 The `runId` can name the requested claim even when it lost. A publication replay names the
 persisted C run. The field is null when no key was available.
 
-- `outcome` is `executed`, `publish_only`, `skipped`, `refused` or `failed`. Inspect `reason`
-  for `late_delivery`, `cross_day_delivery`, `already_claimed`, `prior_batch_incomplete`,
-  `nothing_missing` or `publish_already_active`. A null reason indicates success.
+| `outcome` | `reason` | When to expect it |
+| --- | --- | --- |
+| `executed` or `publish_only` | null | Successful batch or successful publication replay |
+| `skipped` | `already_claimed`, `nothing_missing`, `publish_already_active` | Both cron and manual. These are safe to ignore. |
+| `skipped` | `late_delivery`, `cross_day_delivery` | Cron outside the delivery window |
+| `skipped` for cron, `refused` for manual | `prior_batch_incomplete`, `daily_attempt_budget_insufficient` | A prerequisite or the preflight budget check stopped the batch |
+| `refused` | `utc_day_mismatch`, `attempt_invalid`, `attempt_not_next`, `manual_attempt_limit`, `prior_attempt_running`, `already_complete`, `manual_not_production`, `manual_not_launch_mode` | Manual command rejected |
+| `refused` | `no_final_run` | No persisted C run to publish |
+| `failed` | `deadline`, `daily_attempt_budget`, `distinct_admission_denied`, `egress_ceiling`, `egress_refused`, `work_failures` | Execution stopped or a work failed |
+| `failed` | `no_snapshot_store`, `publish_invalid`, `unexpected_error` | Publication or infrastructure failure |
+
 - `missing`, `skipped` and `verifiedWorks` describe the initial scan. The first and last are
   null before verification. `attempted`, `ingested`, `failed`, `durationMs` and `reclaimed`
   describe execution. Each `failedWorks` entry contains only `bangumiId`, `stage` and `reasonCode`.
-- Check `daily_attempt_budget_insufficient` and `budgetRemaining` for a preflight refusal.
-  `daily_attempt_budget` means a per-work reservation was denied. Investigate `egress_ceiling`,
-  `egress_refused`, `work_failures`, `no_final_run` and `publish_invalid` separately.
+- Check `budgetRemaining` after `daily_attempt_budget_insufficient`. A `daily_attempt_budget`
+  failure means the ledger denied a per-work reservation after the claim.
   Group failures and refusals by UTC day and batch in Logfire. A slot decision alone cannot
   prove a commit or activation. Use the settlement evidence below.
 
