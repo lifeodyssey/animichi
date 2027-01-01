@@ -75,7 +75,7 @@ databaseDescribe("the launch batch's subject-failure accounting", () => {
 
     // One work attempted, failed — never the zeroed shape of a no-op slot,
     // which is what an unaccounted subject failure collapsed to before.
-    expect(result).toEqual({ attempted: 7, ingested: 0, skipped: 0, failed: 7, claimed: true });
+    expect(result).toMatchObject({ reason: "work_failures", attempted: 7, ingested: 0, skipped: 0, failed: 7, claimed: true });
     const { rows } = await pool.query("SELECT status FROM catalog_runs WHERE run_id = $1", [RUN_A]);
     expect((rows as { status: string }[])[0]?.status).toBe("failed");
     expect(reservations).toBe(0);

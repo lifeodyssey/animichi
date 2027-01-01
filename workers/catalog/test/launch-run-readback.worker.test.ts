@@ -51,13 +51,14 @@ describe("the claimed batch's accounting fold", () => {
       return new Response("upstream down", { status: 408 });
     });
     const query = fakeCatalogPrisma(
+      [], [{ run_id: "ledger" }], [], [{ published_versions: {} }],
       [{ run_id: "launch-2026-12-28-a", started_at: "2026-12-28T08:17:00Z", published_versions: {}, failures: [] }],
-      [],
+      [{ run_id: "ledger" }], [],
       [{ run_id: "launch-2026-12-28-a" }],
     );
     const result = await runLaunchBatch(query, "launch-2026-12-28-a", ["100"], {}, Date.UTC(2026, 11, 28, 8, 17));
     expect(calls).toBe(2);
-    expect(result).toEqual({ attempted: 1, ingested: 0, skipped: 0, failed: 1, claimed: true });
+    expect(result).toMatchObject({ reason: "work_failures", attempted: 1, ingested: 0, skipped: 0, failed: 1, claimed: true });
   });
 });
 
@@ -68,9 +69,9 @@ describe("the batch's atomic claim gate", () => {
       calls += 1;
       return new Response("the upstream must not be reached", { status: 500 });
     });
-    const query = fakeCatalogPrisma([]);
+    const query = fakeCatalogPrisma([], [{ run_id: "ledger" }], [], [{ published_versions: {} }], []);
     const result = await runLaunchBatch(query, "launch-2026-12-28-a", ["100"], {}, Date.UTC(2026, 11, 28, 8, 17));
     expect(calls).toBe(0);
-    expect(result).toEqual({ attempted: 0, ingested: 0, skipped: 0, failed: 0 });
+    expect(result).toMatchObject({ reason: "already_claimed", attempted: 0, ingested: 0, skipped: 0, failed: 0 });
   });
 });

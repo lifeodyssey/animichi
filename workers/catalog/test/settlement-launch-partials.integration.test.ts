@@ -94,7 +94,7 @@ databaseDescribe("a partial launch fill settles the publish-verified truth", () 
 });
 
 databaseDescribe("a slot that never executed emits no settlement at all", () => {
-  it("a lost atomic claim over still-missing works emits zero lines — no same-day falsification", async () => {
+  it("a lost atomic claim over still-missing works emits only the slot skip", async () => {
     // The first delivery's row already exists — crashed, partial, whatever
     // status it carries, the insert loses. The replay must not burn upstream
     // and must not write a settlement the winner's line then has to fight.
@@ -105,14 +105,16 @@ databaseDescribe("a slot that never executed emits no settlement at all", () => 
     const store = inMemoryObjectStore();
     const sinkLines: string[] = [];
     await runLaunchSlot(store, (line) => { sinkLines.push(line); }, SLOT_A_MS);
-    expect(sinkLines).toEqual([]);
+    expect(sinkLines).toEqual([expect.stringContaining("catalog_launch_slot")]);
+    expect(sinkLines[0]).toContain("already_claimed");
   }, 240_000);
 
-  it("batch B gated behind an incomplete batch A emits zero lines — the run it would name does not exist", async () => {
+  it("batch B gated behind an incomplete batch A only emits a slot skip", async () => {
     collapsingUpstream();
     const store = inMemoryObjectStore();
     const sinkLines: string[] = [];
     await runLaunchSlot(store, (line) => { sinkLines.push(line); }, SLOT_B_MS);
-    expect(sinkLines).toEqual([]);
+    expect(sinkLines).toEqual([expect.stringContaining("catalog_launch_slot")]);
+    expect(sinkLines[0]).toContain("prior_batch_incomplete");
   }, 240_000);
 });

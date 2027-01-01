@@ -29,11 +29,13 @@ const RUN_A = launchRunId(DAY, "a");
 const EPOCH = Date.UTC(2026, 11, 28, 8, 17);
 
 let seams: PlaneSeams;
+let rival: PlaneSeams;
 let pool: pg.Pool;
 let query: CatalogPrisma;
 
 beforeAll(async () => {
   seams = await openPlaneSeams();
+  rival = await openPlaneSeams();
   pool = seams.pool;
   query = seams.query;
   vi.spyOn(console, "log").mockImplementation(() => undefined);
@@ -41,7 +43,7 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
-  await seams.dispose();
+  await Promise.all([seams.dispose(), rival.dispose()]);
 });
 
 function countUpstream(): { readonly calls: { subjects: string[]; points: string[] } } {
@@ -91,8 +93,9 @@ databaseDescribe("the launch batch exactly-once claim", () => {
     const counter = countUpstream();
     const [first, second] = await Promise.all([
       runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH),
-      runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH),
+      runLaunchBatch(rival.query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH),
     ]);
+    expect([first.reason, second.reason]).toContain("already_claimed");
     const totals = [first, second].map((result) => result.attempted).sort((a, b) => a - b);
     expect(totals).toEqual([0, LAUNCH_BATCH_A.length]);
     // Exactly seven works fetched once each — never fourteen, never twice.
@@ -107,7 +110,7 @@ databaseDescribe("the launch batch exactly-once claim", () => {
       await pool.query("INSERT INTO catalog_runs (run_id, status, started_at) VALUES ($1, $2, now())", [RUN_A, status]);
       const counter = countUpstream();
       const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH);
-      expect(result).toEqual({ attempted: 0, ingested: 0, skipped: 0, failed: 0 });
+      expect(result).toMatchObject({ attempted: 0, ingested: 0, skipped: 0, failed: 0, reason: "already_claimed" });
       expect(counter.calls.points).toHaveLength(0);
     }
   }, 120_000);
@@ -135,6 +138,11 @@ databaseDescribe("the launch batch exactly-once claim", () => {
   }, 60_000);
 });
 
+const refusalReasons = {
+  "rate-limit": "egress_refused", ceiling: "egress_ceiling", auth: "egress_refused", configuration: "egress_refused",
+  "no-such-operation": "egress_refused", "method-not-allowed": "egress_refused", "upstream-timeout": "work_failures",
+};
+
 databaseDescribe("the launch batch upstream retry policy", () => {
   it.each([
     ["relayed-upstream", "rate-limit", 429, 1],
@@ -151,6 +159,7 @@ databaseDescribe("the launch batch upstream retry policy", () => {
     const pointsCalls = stubPointsResponse(status, new Headers({ "retry-after": "0", "x-egress-response": marker, "x-egress-refusal": reason }));
     const result = await runLaunchBatch(query, RUN_A, LAUNCH_BATCH_A, upstream, EPOCH);
     expect(result).toMatchObject({ attempted: expected, failed: expected });
+    expect(result.reason).toBe(refusalReasons[reason]);
     expect(pointsCalls()).toBe(expected);
     const ledger = await pool.query<{ failures: unknown }>("SELECT failures FROM catalog_runs WHERE run_id = $1", [RUN_A]);
     expect(ledger.rows[0]?.failures).toHaveLength(expected);

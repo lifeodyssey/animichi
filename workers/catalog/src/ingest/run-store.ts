@@ -19,7 +19,7 @@
 import type { JsonValue } from "@prisma/orm-postgres/contract/types";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
-import { appendJsonbEntries, atServerNow } from "../db/plans";
+import { appendJsonbEntries, atServerNow, insertOrIgnore } from "../db/plans";
 import { asJsonValue } from "../db/json";
 import { isUniqueViolation } from "../db/pg-error";
 import type { RunClaim, RunLease, RunLedgerEntry, RunSnapshot } from "./daily-run";
@@ -135,7 +135,7 @@ async function insertRun(query: CatalogPrisma, runId: string): Promise<RunClaim 
     ["started_at"],
   );
   try {
-    const [row] = await query.executor.query(plan);
+    const [row] = await query.executor.query(insertOrIgnore(plan));
     return row === undefined ? false : claimOf(row);
   } catch (error) {
     if (isUniqueViolation(error)) return false;
@@ -215,8 +215,9 @@ export async function markRunFailedRow(
   query: CatalogPrisma,
   runId: string,
   staleRunningMs: number,
-): Promise<void> {
-  await query.executor.query(failPlan(query, runId, staleRunningMs));
+): Promise<boolean> {
+  const rows = await query.executor.query(failPlan(query, runId, staleRunningMs));
+  return rows.length === 1;
 }
 
 /**
@@ -239,6 +240,7 @@ function failPlan(query: CatalogPrisma, runId: string, staleRunningMs: number): 
       // A missing start reads as infinitely old, exactly as the protocol's own staleness check reads it.
       match.raw`coalesce(${fields.started_at}, '-infinity') < now() - make_interval(secs => ${staleSeconds})`.returns("pg/bool@1"),
     ))
+    .returning("run_id")
     .build();
   return atServerNow(appendJsonbEntries(update, "failures", RECLAIM_ENTRY), ["finished_at"]);
 }

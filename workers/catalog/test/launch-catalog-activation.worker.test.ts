@@ -100,6 +100,6 @@ describe("the launch slot pass's activated publication", () => {
     const result = await runLaunchSlotPass(query, store, {}, deps);
     expect(publish).not.toHaveBeenCalled();
     expect(deps.gc).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ attempted: 0, ingested: 0, skipped: 0, failed: 0 });
+    expect(result).toMatchObject({ reason: "publish_already_active", attempted: 0, ingested: 0, skipped: 0, failed: 0 });
   });
 });

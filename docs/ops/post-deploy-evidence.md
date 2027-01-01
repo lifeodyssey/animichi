@@ -198,9 +198,9 @@ hand one to the deploy lane.
 | `.github/workflows/verify-deploy-evidence.yml` | the dispatchable lane: started by a dispatcher with Actions write, judged by a read-only job |
 | `.github/test/post-deploy-evidence*.test.rb` | the end-to-end runs, the seat's lookups and scoping, the refusals, and the mutations |
 
-## Structured catalog telemetry (media, origin, settlement, rate-limit)
+## Structured catalog telemetry (media, origin, launch slots, settlement, rate-limit)
 
-The catalog and edge Workers emit four single-line JSON events through `console.log`/`console.warn`,
+The catalog and edge Workers emit five single-line JSON events through `console.log`/`console.warn`,
 which the Cloudflare-native OTLP log export delivers to Logfire as `kind = 'log'` records the sentinel
 collector queries with `json_get_str`/`json_get_int`/`json_get_bool` on the message. The field names
 below ARE the contract: the collector parses them byte-for-byte, so renaming one is a cross-repository
@@ -209,18 +209,14 @@ is failure-isolated — a throwing or dropped transport can never corrupt a medi
 commit or a snapshot activation (the settlement drivers swallow their own verification failures rather
 than fabricate a line).
 
-**Strict redaction — scoped to these four structured telemetry events:** no request headers, URLs,
-query strings, image paths, work titles, prompts, emails, SQL parameters, cookies, tokens, DSNs,
-user identifiers or point ids. The only identifiers any of the four may carry are the ones the
-contract itself declares — the run id and snapshot id of a settlement, whose shapes are the
-pipeline's own keys (`daily-YYYY-MM-DD`, `launch-YYYY-MM-DD-a|b|c`, `canary-YYYY-MM-DD`,
-`import-YYYY-MM-DD`, `snap-<run>-<nonce>`). This guarantee covers exactly these four events and
-nothing else: the pre-existing operational refusal warnings (`media_origin_photo_refused`,
-`media_r2_object_refused`) are operator diagnostics, not telemetry, and still carry a point id by
-design — they are the failure triage surface, and their fields are outside this contract. The same
-holds for the `media_unavailable` warn line `serveImage` logs when an internal failure falls back to
-the placeholder: it carries the point id as triage context, is not one of the four events, and a redaction
-audit never matches it against this guarantee.
+**Redaction applies to all five events.** They exclude request headers, URLs, query strings,
+image paths, work titles, prompts, emails, SQL parameters, cookies, tokens, DSNs, user identifiers
+and point IDs. Pipeline identifiers include `daily-YYYY-MM-DD`, `launch-YYYY-MM-DD-<slot>`
+(slot `a`, `b` or `c`, optional `-rN` for attempts from two onward), `canary-YYYY-MM-DD`,
+`import-YYYY-MM-DD` and `snap-<run>-<nonce>`. Only launch failures can identify a work, using
+a numeric ID from the fixed manifest. The operational warnings `media_origin_photo_refused`,
+`media_r2_object_refused` and `media_unavailable` carry point IDs for triage and fall outside
+this contract.
 
 ### `media_read` — one per valid logical image read in the catalog Worker
 
@@ -242,6 +238,25 @@ marker — a local ceiling refusal never counts as upstream traffic), `status` (
 on network failure), `refused`/`expected` (the thumb pool's `detail: "unavailable"` ceiling
 exhaustion and the upstream's relayed 404/410 are the expected refusals; relayed 403/429 — what the
 collector reads as `upstream_denied` — and every other egress refusal are unexpected).
+
+### `catalog_launch_slot` — one decision per launch slot
+
+Production emits one line per scheduled slot or manual core invocation. Other hourly ticks
+stay quiet. Filter by `env`, `utcDay`, `batch` (A/B/C), `source` (cron/manual) and `attempt`.
+The `runId` can name the requested claim even when it lost. A publication replay names the
+persisted C run. The field is null when no key was available.
+
+- `outcome` is `executed`, `publish_only`, `skipped`, `refused` or `failed`. Inspect `reason`
+  for `late_delivery`, `cross_day_delivery`, `already_claimed`, `prior_batch_incomplete`,
+  `nothing_missing` or `publish_already_active`. A null reason indicates success.
+- `missing`, `skipped` and `verifiedWorks` describe the initial scan. The first and last are
+  null before verification. `attempted`, `ingested`, `failed`, `durationMs` and `reclaimed`
+  describe execution. Each `failedWorks` entry contains only `bangumiId`, `stage` and `reasonCode`.
+- Check `daily_attempt_budget_insufficient` and `budgetRemaining` for a preflight refusal.
+  `daily_attempt_budget` means a per-work reservation was denied. Investigate `egress_ceiling`,
+  `egress_refused`, `work_failures`, `no_final_run` and `publish_invalid` separately.
+  Group failures and refusals by UTC day and batch in Logfire. A slot decision alone cannot
+  prove a commit or activation. Use the settlement evidence below.
 
 ### `catalog_settlement` — one summary per settled run
 
@@ -325,9 +340,8 @@ never passed through `rateLimitedResponse` — however shaped — reads false.
    run-scoped counts matching the scan and its `snapshot*` fields matching the active manifest;
    after the staging import, one `kind: "import"` line carries `imported: true` with its counts and
    `snapshot*` fields equal to the production line's snapshot scope.
-4. Redaction spot-check: none of the four structured telemetry events in any environment contains a
-   point id, work id, title, path, URL, token or user identifier — the worker tests pin this for the
-   media and settlement events, and a manual Logfire query for the same strings must return zero rows
-   (the operational refusal warnings are outside this guarantee, see the redaction note above).
+4. Check all five structured events for point IDs, titles, paths, URLs, tokens and user identifiers.
+   Verify that work IDs appear only in `catalog_launch_slot.failedWorks` and match the fixed manifest.
+   Exclude the operational warnings listed in the redaction note above.
 5. A blocked burst on the edge yields `rate_limit_triggered: true`; an upstream quota verdict the
    gateway forwards (429 with a `quota_*` envelope) yields `rate_limit_triggered: false`.

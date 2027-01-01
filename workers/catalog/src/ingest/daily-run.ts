@@ -107,7 +107,7 @@ export type RunSource = "bangumi" | "anitabi";
 export type RunWorkOutcome =
   | { outcome: "ingested" }
   | { outcome: "empty"; source: RunSource; reason: string }
-  | { outcome: "fetchFailed"; systemRefusal?: true; source: RunSource; attempted: readonly RunSource[]; reason: string }
+  | { outcome: "fetchFailed"; systemRefusal?: true; egressCeiling?: true; source: RunSource; attempted: readonly RunSource[]; reason: string }
   | {
     outcome: "pipelineFailed"; stage: "enrich" | "quality"; reason: string;
     /** The points the upstream listed, when none of them could be stored: what the run's alarm reports. */

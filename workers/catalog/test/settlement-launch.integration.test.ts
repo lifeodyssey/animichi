@@ -7,7 +7,7 @@ import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 import { databaseDescribe } from "./integration-db";
 import { LAUNCH_BATCH_A, LAUNCH_BATCH_B, LAUNCH_BATCH_C } from "../src/ingest/launch-works";
 import {
-  healthyUpstream, launchQuery, openLaunchPlane, onlySettlement, runLaunchSlot,
+  healthyUpstream, launchQuery, openLaunchPlane, onlySettlement, runLaunchSlot, settlements,
   DAY2_SLOT_A_MS, DAY2_SLOT_C_MS, SLOT_A_MS, SLOT_B_MS, SLOT_C_MS, truncateLaunchPlane,
 } from "./settlement-launch-fixture";
 import { emitMirroredImport } from "./settlement-import-mirror";
@@ -108,20 +108,22 @@ databaseDescribe("launch first-fill settlement", () => {
     await assertShadowMirror(store.store, settlement);
   }, 240_000);
 
-  it("day two: an already-filled batch emits nothing, and batch C's publish retry settles against the committed run", async () => {
+  it("day two: an already-filled batch emits no settlement, and batch C's publish retry settles against the committed run", async () => {
     healthyUpstream();
     const store = inMemoryObjectStore();
     const sinkLines: string[] = [];
     const sink = (line: string): void => { sinkLines.push(line); };
     await fillWholeCatalog(store, sink);
     await runLaunchSlot(store, sink, SLOT_C_MS);
-    expect(sinkLines).toHaveLength(3);
+    expect(settlements(sinkLines)).toHaveLength(3);
+    expect(sinkLines.filter((line) => line.includes("catalog_launch_slot"))).toHaveLength(3);
 
     // Day two, batch A's slot: its seven are all committed, nothing runs —
     // and crucially no day-2 line may falsify the batch's settlement.
     sinkLines.length = 0;
     await runLaunchSlot(store, sink, DAY2_SLOT_A_MS);
-    expect(sinkLines).toEqual([]);
+    expect(settlements(sinkLines)).toEqual([]);
+    expect(sinkLines).toEqual([expect.stringContaining("publish_already_active")]);
 
     // Day two, batch C's slot: the publish retry settles against the REAL
     // committed batch-C run — verified evidence, its own seven, whole-fill totals.

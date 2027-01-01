@@ -21,8 +21,9 @@ const EPOCH = Date.UTC(2026, 11, 28, 8, 17);
 /** The claim's answers, in the order the claimed batch's ports read them. */
 function claimedQuery() {
   return fakeCatalogPrisma(
-    [{ run_id: "launch-2026-12-28-a", started_at: "2026-12-28T08:17:00Z", published_versions: {}, failures: [] }],
-    [],
+    [], [{ run_id: "ledger" }], [], [{ published_versions: {} }],
+        [{ run_id: "launch-2026-12-28-a", started_at: "2026-12-28T08:17:00Z", published_versions: {}, failures: [] }],
+    [{ run_id: "ledger" }], [],
     [{ run_id: "launch-2026-12-28-a" }],
   );
 }
@@ -36,7 +37,8 @@ describe("the launch batch's narrowed upstream retry policy", () => {
     });
     const result = await runLaunchBatch(claimedQuery(), "launch-2026-12-28-a", ["100"], {}, EPOCH);
     expect(calls).toBe(2);
-    expect(result).toEqual({ attempted: 1, ingested: 0, skipped: 0, failed: 1, claimed: true });
+    expect(result.reason).toBe("work_failures");
+    expect(result).toMatchObject({ attempted: 1, ingested: 0, skipped: 0, failed: 1, claimed: true });
   });
   it("spends one request on a 429 the batch's policy refuses to retry", async () => {
     let calls = 0;
@@ -46,6 +48,7 @@ describe("the launch batch's narrowed upstream retry policy", () => {
     });
     const result = await runLaunchBatch(claimedQuery(), "launch-2026-12-28-a", ["100"], {}, EPOCH);
     expect(calls).toBe(1);
-    expect(result).toEqual({ attempted: 1, ingested: 0, skipped: 0, failed: 1, claimed: true });
+    expect(result.reason).toBe("egress_refused");
+    expect(result).toMatchObject({ attempted: 1, ingested: 0, skipped: 0, failed: 1, claimed: true });
   });
 });

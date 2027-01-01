@@ -7,14 +7,16 @@
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { catalogPorts } from "../ingest/catalog-daily-run";
-import { runDailyIngestWith, type RunClaim, type RunPolicy, type RunPorts } from "../ingest/daily-run";
+import { runDailyIngestWith, type RunClaim, type RunPolicy, type RunPorts, type RunWorkOutcome } from "../ingest/daily-run";
 import type { UpstreamAccess } from "../ingest/sources";
-import type { TieredWork } from "../ingest/tiers";
+import { claimLaunchAttempt } from "../ingest/launch-attempts";
+import { reserveLaunchWorkAttempt } from "../ingest/launch-budget";
+import type { LaunchReason, LaunchWorkFailure } from "../settlement/launch-slot-event";
 import { dailyPolicy, utcDateOf } from "../operational-config";
-import { LAUNCH_BATCH_DEADLINE_MS, launchRunId } from "../ingest/launch-works";
-import { claimRunRowExclusive, readRunRow } from "../ingest/run-store";
+import { LAUNCH_BATCH_DEADLINE_MS } from "../ingest/launch-works";
+import { readRunRow } from "../ingest/run-store";
 import type { LaunchBatch } from "../ingest/launch-works";
-import type { LaunchSlotDependencies, LaunchSlotResult } from "./launch-catalog";
+import type { LaunchSlotResult } from "./launch-catalog";
 
 /**
  * The launch batch run's policy, derived from the daily run's production
@@ -33,99 +35,70 @@ const LAUNCH_UPSTREAM_RETRY = {
   retryableStatus: (status: number) => status === 408 || (status >= 500 && status < 600),
 };
 
-/** A declined or empty batch reports zeroes — the dispatcher's no-op accounting shape. */
-function noWork(): LaunchSlotResult {
-  return { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
+interface BatchExecution {
+  query: CatalogPrisma;
+  runId: string;
+  upstream: UpstreamAccess;
+  nowMs: () => number;
+  reason?: LaunchReason;
+  failedWorks: LaunchWorkFailure[];
 }
 
-/**
- * Run today's batch for its missing works — once. The exactly-once claim is
- * the atomic first insert inside `runBatch`: no pre-read participates, so two
- * deliveries that both read nothing cannot both proceed — the second insert
- * hits the existing row and the delivery reports a slot already fired with
- * ZERO upstream calls, whatever status the row carries.
- */
-export async function fillBatch(
-  query: CatalogPrisma,
-  batch: LaunchBatch,
-  verified: ReadonlySet<string>,
-  upstream: UpstreamAccess,
-  deps: LaunchSlotDependencies,
-  epochMs: number,
-): Promise<LaunchSlotResult> {
-  const missing = batch.bangumiIds.filter((id) => !verified.has(id));
-  if (missing.length === 0) return noWork();
-  const runId = launchRunId(utcDateOf(epochMs), batch.slot);
-  const result = await deps.runBatch(query, runId, missing, upstream);
-  console.log(
-    `[launch] batch ${batch.slot} run ${result.runId ?? runId}: attempted=${String(result.attempted)} ingested=${String(result.ingested)} failed=${String(result.failed)}`,
-  );
-  if (!result.claimed) return result;
-  return { ...result, runId: result.runId ?? runId };
-}
-
-/**
- * Ingest one batch's missing works through the durable daily-run machinery,
- * claimed once per run ID. Duplicate deliveries lose the atomic insert
- * before spending any upstream requests, regardless of row status.
- *
- * Inside the winner, the run protocol drives with ports adapted to the
- * already-claimed row: the pre-insert means the protocol's own read/resume
- * path must not see it (the row reads as a fresh `running` row owned by no
- * lease it holds), so `readRun` reports nothing and `beginRun` hands back the
- * claim the insert returned; the completion write is the protocol's own
- * fenced `recordRun`, so a displaced lease still cannot clobber the row.
- *
- * A system refusal stops the serial batch after recording the failed work.
- */
+/** The transaction ends before any external call. The winner hands its
+ * existing lease to the daily protocol and never tries a second insert. */
 export async function runLaunchBatch(
-  query: CatalogPrisma,
-  runId: string,
-  missing: readonly string[],
-  upstream: UpstreamAccess,
-  epochMs: number = Date.now(),
+  query: CatalogPrisma, runId: string, missing: readonly string[], upstream: UpstreamAccess,
+  epochMs: number = Date.now(), nowMs: () => number = () => epochMs,
 ): Promise<LaunchSlotResult> {
-  const claim = await claimRunRowExclusive(query, runId);
-  if (claim === false) {
-    console.log(`[launch] attempt already claimed as ${runId}`);
-    return noWork();
-  }
-  const tiered: readonly TieredWork[] = missing.map((bangumiId) => ({ bangumiId, tier: "high" as const, lastIngestedAtMs: null }));
-  const bounded: UpstreamAccess = { ...upstream, signal: launchBatchSignal(upstream.signal), retry: LAUNCH_UPSTREAM_RETRY };
-  const base = catalogPorts(query, runId, LAUNCH_RUN_POLICY.keepHistory, bounded, LAUNCH_RUN_POLICY.staleRunningMs);
-  const ports = preClaimedPorts(base, claim);
-  const snapshot = await runDailyIngestWith(ports, {
-    runId,
-    epochMs,
-    discovery: [],
-    knownIds: new Set<string>(),
-    tiered,
-    policy: LAUNCH_RUN_POLICY,
-  });
-  return tallyOf(snapshot);
+  const allocation = await claimLaunchAttempt(query, runId, missing.length);
+  if ("reason" in allocation) return { attempted: 0, ingested: 0, skipped: 0, failed: 0, ...allocation };
+  const bounded = { ...upstream, signal: launchBatchSignal(upstream.signal), retry: LAUNCH_UPSTREAM_RETRY };
+  const batch: BatchExecution = { query, runId, upstream: bounded, nowMs, failedWorks: [] };
+  const ports = preClaimedPorts(batch, allocation.claim);
+  const tiered = missing.map((bangumiId) => ({ bangumiId, tier: "high" as const, lastIngestedAtMs: null }));
+  const snapshot = await runDailyIngestWith(ports, { runId, epochMs, tiered, discovery: [], knownIds: new Set(), policy: LAUNCH_RUN_POLICY });
+  const ingested = Object.keys(snapshot.published).length;
+  const attempted = snapshot.budgetUsed.workUsed;
+  return { attempted, ingested, skipped: 0, failed: attempted - ingested, claimed: true, reclaimed: allocation.reclaimed,
+    reason: batch.reason, failedWorks: batch.failedWorks, runId };
 }
 
-/**
- * Adapt the durable ports to the already-claimed row: the insert owns the
- * claim, so the protocol's read never sees the fresh `running` row it would
- * misread as another invocation's live run, and its `beginRun` answers with
- * the claim the atomic insert already produced. `readRun` still serves the
- * protocol's post-write re-read — the lease-loss path reads the row's
- * authoritative state through `recordRun`'s fencing, not this port.
- */
-function preClaimedPorts(base: RunPorts, claim: RunClaim): RunPorts {
+function preClaimedPorts(batch: BatchExecution, claim: RunClaim): RunPorts {
+  const { query, runId, upstream } = batch;
+  const base = catalogPorts(query, runId, LAUNCH_RUN_POLICY.keepHistory, upstream, LAUNCH_RUN_POLICY.staleRunningMs);
   return {
     ...base,
     readRun: () => Promise.resolve(null),
     beginRun: () => Promise.resolve(claim),
+    ingestWork: meteredIngest(batch, base.ingestWork),
   };
 }
 
-/** One unit of work is charged per started work regardless of transport retries. */
-function tallyOf(snapshot: { published: Record<string, number>; budgetUsed: { workUsed: number } }): LaunchSlotResult {
-  const ingested = Object.keys(snapshot.published).length;
-  const attempted = snapshot.budgetUsed.workUsed;
-  return { attempted, ingested, skipped: 0, failed: Math.max(attempted - ingested, 0), claimed: true };
+function meteredIngest(batch: BatchExecution, ingest: RunPorts["ingestWork"]): RunPorts["ingestWork"] {
+  return async (id, tier, budget) => {
+    if (batch.upstream.signal?.aborted) return stop(batch, "deadline");
+    const reservation = await reserveLaunchWorkAttempt(batch.query, utcDateOf(batch.nowMs()), id, batch.runId);
+    if (reservation === "denied") return stop(batch, "daily_attempt_budget");
+    const result = await ingest(id, tier, budget);
+    if (result.outcome !== "ingested") recordFailure(batch, id, result);
+    return result;
+  };
+}
+
+function stop(batch: BatchExecution, reason: LaunchReason): RunWorkOutcome {
+  batch.reason = reason;
+  return { outcome: "exhausted" };
+}
+
+function recordFailure(batch: BatchExecution, bangumiId: string, result: Exclude<RunWorkOutcome, { outcome: "ingested" }>): void {
+  if (result.outcome === "exhausted") {
+    batch.reason = batch.upstream.signal?.aborted ? "deadline" : "distinct_admission_denied";
+    return;
+  }
+  const stage = result.outcome === "pipelineFailed" ? result.stage : "fetch";
+  batch.reason = result.outcome === "fetchFailed" && result.systemRefusal
+    ? (result.egressCeiling ? "egress_ceiling" : "egress_refused") : "work_failures";
+  batch.failedWorks.push({ bangumiId, stage, reasonCode: batch.reason });
 }
 
 /**

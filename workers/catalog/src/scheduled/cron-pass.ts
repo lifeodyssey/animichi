@@ -64,12 +64,11 @@ export function logCronCompletion(kind: CronKind, result: CronJobResult): void {
  */
 export async function runCron(
   kind: ScheduledCronKind,
-  connStr: string,
+  seam: CronPrisma,
   dependencies: CronDependencies,
   context: CronContext,
   mode: CatalogReleaseMode,
 ): Promise<CronJobResult> {
-  const seam: CronPrisma = await dependencies.connectPrisma(connStr);
   try {
     return await runCronKind(kind, seam.query, dependencies, context, mode);
   } finally {
@@ -115,8 +114,9 @@ async function runIngestKind(
 ): Promise<CronJobResult> {
   if (kind === "ttl" && mode === "launch-first-fill") {
     const upstream = distinctUpstream(query, dependencies, context, kind, mode);
-    const result = await runLaunchSlotPass(query, context.store, upstream, dependencies.launch ?? productionLaunchDependencies(), context.clock);
     const telemetry = settlementTelemetry(context, dependencies);
+    const launch = { ...(dependencies.launch ?? productionLaunchDependencies()), telemetry };
+    const result = await runLaunchSlotPass(query, context.store, upstream, launch, context.clock);
     if (result.scan !== undefined && telemetry !== null) {
       await emitFirstFillSettlement(query, telemetry, context.store, result.scan,
         result.attempted, elapsedMs(context));
@@ -188,7 +188,7 @@ async function reserveFloorForDay(
  * (`console.log` — the OTLP transport), and an explicit NULL is the caller's
  * deliberate opt-out, honored everywhere with no fallback at all.
  */
-function settlementTelemetry(context: CronContext, dependencies: CronDependencies): SettlementTelemetry | null {
+export function settlementTelemetry(context: Pick<CronContext, "environment">, dependencies: CronDependencies): SettlementTelemetry | null {
   if (dependencies.settlementSink === null) return null;
   return { environment: context.environment, sink: dependencies.settlementSink ?? consoleTelemetrySink() };
 }

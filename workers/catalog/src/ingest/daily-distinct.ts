@@ -32,7 +32,7 @@
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
 import type { CatalogPrisma } from "../db/prisma";
 import { asJsonValue } from "../db/json";
-import { insertOrIgnore, mergeJsonbKey } from "../db/plans";
+import { insertOrIgnore, reserveLedgerKey } from "../db/plans";
 import { utcDateOf } from "../operational-config";
 import { DAILY_WORK_CAP } from "../cron-config";
 
@@ -170,7 +170,7 @@ export async function reserveDistinctWork(
   assertFloor(reserveFloor);
   const runId = distinctLedgerRunId(dayKey);
   await query.executor.query(ledgerRowInsert(query, runId));
-  const rows = await query.executor.query(reservationUpdate(query, runId, workId, reserveFloor));
+  const rows = await query.executor.query(reserveLedgerKey(query, runId, workId, EGRESS_DISTINCT_WORKS_PER_UTC_DAY - reserveFloor));
   return rows.length > 0 ? "admitted" : "denied";
 }
 
@@ -178,43 +178,6 @@ function assertFloor(reserveFloor: number): void {
   if (!Number.isInteger(reserveFloor) || reserveFloor < 0 || reserveFloor > EGRESS_DISTINCT_WORKS_PER_UTC_DAY) {
     throw new Error("reserveFloor must be an integer in [0, " + String(EGRESS_DISTINCT_WORKS_PER_UTC_DAY) + "]");
   }
-}
-
-/**
- * The atomic conditional claim:
- *
- *   UPDATE catalog_runs
- *   SET published_versions = published_versions || jsonb_build_object($id, 1)
- *   WHERE run_id = $run
- *     AND (published_versions ? $id
- *          OR (SELECT count(*) FROM jsonb_object_keys(published_versions)) < $remaining)
- *
- * `remaining` is `35 - reserveFloor`, bound. The two sides of the OR are what
- * make the statement the admission AND the reservation in one: an id already
- * counted re-admits unconditionally (its slot was spent when it was first
- * written), while a new one is written only inside the ceiling the floor
- * leaves. Concurrent reservers serialize on the row lock Postgres takes for
- * the update, so the count they evaluate cannot drift between check and write.
- */
-function reservationUpdate(
-  query: CatalogPrisma,
-  runId: string,
-  workId: string,
-  reserveFloor: number,
-): SqlOrmPlan<{ run_id: string }> {
-  const remaining = EGRESS_DISTINCT_WORKS_PER_UTC_DAY - reserveFloor;
-  const update = query.builder.public.catalog_runs
-    .update({})
-    .where((fields, match) => match.and(
-      match.eq(fields.run_id, runId),
-      match.or(
-        match.raw`${fields.published_versions} ? ${workId}::text`.returns("pg/bool@1"),
-        match.raw`(select count(*) from jsonb_object_keys(${fields.published_versions})) < ${remaining}::int`.returns("pg/bool@1"),
-      ),
-    ))
-    .returning("run_id")
-    .build();
-  return mergeJsonbKey(update, "published_versions", workId);
 }
 
 /**
