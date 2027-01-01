@@ -14,7 +14,11 @@ import {
   LAUNCH_WORK_IDS,
   launchManifestProblems,
   launchRunId,
+  launchAttemptRunId,
+  parseLaunchRunId,
+  LAUNCH_MAX_ATTEMPTS_PER_SLOT_PER_UTC_DAY,
   launchSlotAt,
+  type LaunchSlot,
 } from "../src/ingest/launch-works";
 
 /** Monday 2026-12-28 UTC: the three slot instants and a non-slot one. */
@@ -26,7 +30,9 @@ const OFF_SLOT_MS = Date.UTC(2026, 11, 28, 9, 17);
 describe("launch manifest", () => {
   it("holds 21 unique positive work ids across three batches of seven", () => {
     expect(launchManifestProblems()).toEqual([]);
-    expect(LAUNCH_WORK_IDS).toHaveLength(LAUNCH_MAX_WORK_ATTEMPTS_PER_UTC_DAY);
+    expect(LAUNCH_WORK_IDS).toHaveLength(21);
+    expect(LAUNCH_MAX_WORK_ATTEMPTS_PER_UTC_DAY).toBe(28);
+    expect(LAUNCH_MAX_ATTEMPTS_PER_SLOT_PER_UTC_DAY).toBe(2);
     expect(new Set(LAUNCH_WORK_IDS).size).toBe(LAUNCH_WORK_IDS.length);
     expect(LAUNCH_BATCHES.map((batch) => [batch.slot, batch.hourUtc, batch.bangumiIds.length])).toEqual([
       ["a", 8, 7], ["b", 10, 7], ["c", 12, 7],
@@ -52,5 +58,23 @@ describe("launch slot arithmetic", () => {
   it("keys the run row by UTC date and slot", () => {
     expect(utcDateOf(SLOT_A_MS)).toBe("2026-12-28");
     expect(launchRunId("2026-12-28", "b")).toBe("launch-2026-12-28-b");
+  });
+});
+
+it.each([1, 2, 9, 10, 19, 20, Number.MAX_SAFE_INTEGER])("round trips launch attempt %i", (attempt) => {
+  const id = launchAttemptRunId("2028-02-29", "c", attempt);
+  expect(parseLaunchRunId(id)).toEqual({ utcDay: "2028-02-29", slot: "c", attempt });
+});
+
+it.each(["02-29-c", "02-28-d", "02-28-c-r0", "02-28-c-r1", "02-28-c-r02", "02-28-c-r9007199254740992"])("rejects %s", (tail) => {
+  expect(parseLaunchRunId("launch-2026-" + tail)).toBeNull();
+});
+describe("launch attempt key minting", () => {
+  it.each<[string, LaunchSlot, number]>([
+    ["2026-13-45", "a", 1],
+    ["2026-12-28", "a", 0],
+    ["2026-12-28", "c", 1.5],
+  ])("refuses to mint a key for %s slot %s attempt %s", (utcDay, slot, attempt) => {
+    expect(() => launchAttemptRunId(utcDay, slot, attempt)).toThrow(RangeError);
   });
 });

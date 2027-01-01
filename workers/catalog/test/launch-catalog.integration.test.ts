@@ -1,7 +1,7 @@
 /**
  * Integration suite for the launch first-fill pass (`src/scheduled/launch-catalog.ts`)
  * against the committed Prisma chain's schema: the durable run rows, per-work
- * verification, the batch-stop failure rule, duplicate-delivery convergence,
+ * verification, the per-work failure rule, duplicate-delivery convergence,
  * cross-day missing-work resume, and the whole-fill publication over an
  * in-memory object store. Upstream fetch responses are stubbed at the egress
  * service's own routes — no test reaches a real upstream.
@@ -63,7 +63,7 @@ afterAll(async () => {
   await seams.dispose();
 });
 
-/** Record every fetch; fail the works in `failing` with an upstream refusal shape. */
+/** Record every fetch; fail the works in `failing` with a relayed 503. */
 function trackUpstream(failing: ReadonlySet<string> = new Set()): { requested: () => readonly string[] } {
   const requested: string[] = [];
   // A per-work index, assigned in first-request order: each work's point
@@ -78,7 +78,7 @@ function trackUpstream(failing: ReadonlySet<string> = new Set()): { requested: (
     }
     if (url.includes("/anitabi/points/")) {
       const id = url.split("/anitabi/points/")[1] ?? "";
-      if (failing.has(id)) return jsonResponse({ error: "upstream 403" });
+      if (failing.has(id)) return new Response("", { status: 503, headers: { "x-egress-response": "relayed-upstream", "retry-after": "0" } });
       if (!indices.has(id)) indices.set(id, indices.size);
       const spread = (indices.get(id) ?? 0) / 100;
       return relayedResponse([
@@ -116,17 +116,21 @@ function assertNoThumbnailFetch(requested: readonly string[]): void {
 }
 
 databaseDescribe("launch batch resume across UTC days", () => {
-  it("stops the batch at the first failure, never re-hammers the day, and fills only missing works the next day", async () => {
+  it("continues after one persistent 503, never re-hammers the day, and fills only missing works the next day", async () => {
     await truncateCatalogPool(pool);
     const failing = new Set(LAUNCH_BATCH_A.slice(1, 2));
     const upstream = trackUpstream(failing);
     const dayOne = launchRunId("2026-12-28", "a");
 
     const first = await runLaunchSlotPass(query, null, { egressSigningKey: stubEgressSigningKey() }, depsAt(SLOT_A_MS));
-    expect(first.ingested).toBe(1);
-    expect(await ingestedLaunchWorks(LAUNCH_BATCH_A)).toEqual(LAUNCH_BATCH_A.slice(0, 1));
-    expect(await verifyLaunchWorks(query, LAUNCH_WORK_IDS)).toEqual(new Set(LAUNCH_BATCH_A.slice(0, 1)));
-    expect(["partial", "failed"]).toContain(await runStatus(dayOne));
+    const good = LAUNCH_BATCH_A.filter((id) => !failing.has(id));
+    expect(first).toMatchObject({ attempted: 7, ingested: 6, failed: 1 });
+    expect(upstream.requested().filter((url) => url.endsWith("/points/259"))).toHaveLength(2);
+    expect(await ingestedLaunchWorks(LAUNCH_BATCH_A)).toEqual([...good].sort());
+    expect(await verifyLaunchWorks(query, LAUNCH_WORK_IDS)).toEqual(new Set(good));
+    expect(await runStatus(dayOne)).toBe("partial");
+    const ledger = await pool.query<{ failures: unknown }>("SELECT failures FROM catalog_runs WHERE run_id = $1", [dayOne]);
+    expect(ledger.rows[0]?.failures).toEqual([expect.objectContaining({ bangumiId: "259", stage: "fetch" })]);
     const dayOneRequests = upstream.requested().length;
 
     // The same UTC day never re-runs the slot, however many times cron delivers it.
@@ -139,7 +143,7 @@ databaseDescribe("launch batch resume across UTC days", () => {
     // The next UTC day's slot resumes, filling only the works still missing.
     failing.clear();
     const resumed = await runLaunchSlotPass(query, null, { egressSigningKey: stubEgressSigningKey() }, depsAt(NEXT_SLOT_A_MS));
-    expect(resumed.ingested).toBe(LAUNCH_BATCH_A.length - 1);
+    expect(resumed.ingested).toBe(1);
     expect(await ingestedLaunchWorks(LAUNCH_BATCH_A)).toEqual([...LAUNCH_BATCH_A].sort());
     expect(await verifyLaunchWorks(query, LAUNCH_WORK_IDS)).toEqual(new Set(LAUNCH_BATCH_A));
     assertNoThumbnailFetch(upstream.requested());
@@ -147,7 +151,7 @@ databaseDescribe("launch batch resume across UTC days", () => {
 });
 
 databaseDescribe("launch batch failure modes", () => {
-  it("a work whose upstream answers zero points stops the batch without ingesting", async () => {
+  it("a work whose upstream answers zero points does not stop the batch", async () => {
     await truncateCatalogPool(pool);
     stubFetch((url) => {
       if (url.includes("/v0/subjects/")) return jsonResponse({ name: "Empty Work" });
@@ -156,7 +160,7 @@ databaseDescribe("launch batch failure modes", () => {
     });
 
     const result = await runLaunchSlotPass(query, null, { egressSigningKey: stubEgressSigningKey() }, depsAt(SLOT_A_MS));
-    expect(result.ingested).toBe(0);
+    expect(result).toMatchObject({ attempted: 7, ingested: 0, failed: 7 });
     expect(await ingestedLaunchWorks(LAUNCH_BATCH_A)).toEqual([]);
     expect(await verifyLaunchWorks(query, LAUNCH_WORK_IDS)).toEqual(new Set());
   }, 120_000);
@@ -183,17 +187,13 @@ databaseDescribe("launch batch failure modes", () => {
 databaseDescribe("the final launch run's persisted start stamp", () => {
   it("reads back as strict ISO-8601 UTC through the timestamptz codec, not Postgres display text", async () => {
     await truncateCatalogPool(pool);
-    // The row the publish replay keys on: batch C's durable run.
-    await pool.query(
-      "INSERT INTO catalog_runs (run_id, status, started_at) VALUES ('launch-2026-12-28-c', 'complete', timestamptz '2026-12-28 12:17:03.456+00')",
-    );
-
+    await pool.query(`INSERT INTO catalog_runs (run_id, status, started_at) VALUES
+      ('launch-2026-12-28-c', 'complete', timestamptz '2026-12-28 12:17:03.456+00'),
+      ('launch-2026-12-28-c-r10', 'complete', timestamptz '2026-12-28 12:17:03.456+00'),
+      ('launch-2026-12-29-c-r02', 'complete', timestamptz '2026-12-29 12:17:00+00'),
+      ('launch-2026-12-30-a', 'complete', timestamptz '2026-12-30 08:17:00+00')`);
     const latest = await readLatestLaunchRun(query);
-    expect(latest).not.toBeNull();
-    expect(latest?.runId).toBe("launch-2026-12-28-c");
-    // Strict ISO-8601 with a Z suffix — the shape a replayed publish's
-    // createdAt must carry. The r3 `started_at::text` cast returned
-    // Postgres' display form ("2026-12-28 12:17:03.456+00") instead.
+    expect(latest?.runId).toBe("launch-2026-12-28-c-r10");
     expect(latest?.startedAt).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/);
     expect(latest?.startedAt.startsWith("2026-12-28T12:17:")).toBe(true);
   }, 60_000);

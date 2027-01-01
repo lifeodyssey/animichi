@@ -16,28 +16,9 @@
  * (`../ingest/launch-works`) — and every other `:17` firing is a no-op the
  * dispatcher short-circuits before opening any connection.
  *
- * THE EXACTLY-ONCE DISCIPLINE. A slot batch is claimed strictly by atomic
- * first insert (`../ingest/run-store` `claimRunRowExclusive`): the first
- * delivery inserts the day's row and owns it, and EVERY later delivery —
- * duplicate cron, manual replay, retry after a mid-fill crash — loses the
- * insert because the row exists, in ANY status. A row that exists at all for
- * today's slot means the slot already fired: partial and failed runs do not
- * re-hammer the same UTC day, and a crashed batch's `running` row is never
- * reclaimed in place — its verified works survive in the catalog, and the
- * next UTC day's matching slot mints a fresh run id, verifies which of the
- * batch's works are still missing (committed catalog rows + provenance, not
- * the old run's ledger) and fills only those. This is deliberately NOT the
- * daily run's UPDATE takeover: `daily-*` rows are resumable on the same day,
- * launch slots are not.
- *
- * THE SINGLE-ATTEMPT DISCIPLINE. The batch runs its upstreams with a
- * zero-retry policy — one attempt per request, for the Bangumi subject and
- * the egress points alike. The egress service relays `Retry-After: 0` on an
- * upstream 429 as the retry poisoning alarm, and a launch batch that retried
- * would hammer exactly what the relay is protecting against; a failed work
- * simply waits for the next UTC day's slot, so nothing is lost by backing
- * off. Normal-mode retries are untouched: the policy lives only in this
- * module's run composition.
+ * Cron always claims attempt one. Every attempt owns one durable row,
+ * and only verified catalog works can be skipped across attempts.
+ * Only transient failures get one retry. A system refusal ends the batch.
  *
  * Publication is the final state of the same pass: only when every one of the
  * 21 manifest works verifies does the pass publish, keyed to the FINAL batch
@@ -58,7 +39,8 @@
 import type { CatalogPrisma } from "../db/prisma";
 import { fillBatch, readLatestLaunchRun } from "./launch-batch";
 import type { UpstreamAccess } from "../ingest/sources";
-import { utcDateOf, type RuntimeEnvironment } from "../operational-config";
+import { readActivation } from "../settlement/settle";
+import type { RuntimeEnvironment } from "../operational-config";
 import {
   LAUNCH_WORK_IDS,
   priorBatchesOf,
@@ -125,6 +107,9 @@ export interface LaunchSlotResult {
    * the line between a settlement scan and no settlement at all.
    */
   readonly claimed?: boolean;
+  readonly runId?: string;
+  readonly outcome?: "publish_only" | "no_final_run";
+  readonly activated?: boolean;
 }
 
 /**
@@ -153,11 +138,15 @@ export interface LaunchSlotDependencies {
   readonly verifyWorks: (query: CatalogPrisma, bangumiIds: readonly string[]) => Promise<ReadonlySet<string>>;
   /** The final batch's most recent run identity (id + persisted start), or null while C never ran. */
   readonly readFinalRun: (query: CatalogPrisma) => Promise<{ runId: string; startedAt: string } | null>;
-  /** Ingest one batch's missing works through the durable run machinery, atomically claimed once per day. */
+  /**
+   * Ingest one batch's missing works through the durable run machinery,
+   * atomically claimed once per RUN ID — a numbered attempt id (`-rN`, see
+   * `launchAttemptRunId`) is a separate claim, not a same-day duplicate.
+   */
   readonly runBatch: (query: CatalogPrisma, runId: string, missing: readonly string[], upstream: UpstreamAccess) => Promise<LaunchSlotResult>;
   /** Publish the launch snapshot through the launch validator. */
   readonly publish: (query: CatalogPrisma, store: ObjectStore, sourceRunId: string, createdAt: string) => Promise<PublishResult>;
-  /** Reclaim recycled snapshot objects after a successful publish. */
+  /** Reclaim recycled snapshot objects after an activation — an already-active replay included; idempotent. */
   readonly gc: (store: ObjectStore) => Promise<unknown>;
   /** The clock the slot arithmetic and run keys are read from. */
   readonly nowMs: () => number;
@@ -194,19 +183,31 @@ export async function runLaunchSlotPass(
   const resolved = clock ?? { eventMs: deps.nowMs(), execMs: deps.nowMs() };
   const batch = launchSlotForClock(resolved);
   if (batch === null) return noWork();
-  const epochMs = resolved.eventMs;
   const verified = await deps.verifyWorks(query, LAUNCH_WORK_IDS);
-  let result = noWork();
-  if (verified.size < LAUNCH_WORK_IDS.length && priorsComplete(batch, verified)) {
-    result = await fillBatch(query, batch, verified, upstream, deps, epochMs);
-  }
+  if (verified.size === LAUNCH_WORK_IDS.length) return publishOnly(query, store, deps, batch);
+  if (!priorsComplete(batch, verified)) return noWork();
+  const result = await fillBatch(query, batch, verified, upstream, deps, resolved.eventMs);
+  if (!result.claimed) return result;
   const after = await deps.verifyWorks(query, LAUNCH_WORK_IDS);
-  const publication = after.size === LAUNCH_WORK_IDS.length ? await publishWhenWhole(query, store, deps) : null;
-  const missingCount = batch.bangumiIds.filter((id) => !verified.has(id)).length;
-  const publishVerified = batch.bangumiIds.filter((id) => after.has(id));
-  const scan = settlementScan(batch, utcDateOf(epochMs), missingCount, publication, publishVerified, result.claimed === true);
-  if (scan === undefined) return result;
+  if (after.size === LAUNCH_WORK_IDS.length) await publishWhenWhole(query, store, deps);
+  const missing = batch.bangumiIds.filter((id) => !verified.has(id)).length;
+  const works = batch.bangumiIds.filter((id) => after.has(id));
+  const scan = settlementScan(batch, result.runId, missing, null, works);
   return { ...result, scan };
+}
+
+async function publishOnly(
+  query: CatalogPrisma,
+  store: ObjectStore | null,
+  deps: LaunchSlotDependencies,
+  batch: LaunchBatch,
+): Promise<LaunchSlotResult> {
+  const publication = await publishWhenWhole(query, store, deps);
+  if (publication === null) return noWork();
+  if (publication === "no_final_run") return { ...noWork(), outcome: publication };
+  const scan = settlementScan(batch, undefined, 0, publication, batch.bangumiIds);
+  if (publication.alreadyActive) return scan === undefined ? noWork() : { ...noWork(), scan };
+  return { ...noWork(), outcome: "publish_only", activated: publication.activated, scan };
 }
 
 /**
@@ -230,17 +231,19 @@ function priorsComplete(batch: LaunchBatch, verified: ReadonlySet<string>): bool
   return priorBatchesOf(batch).every((prior) => prior.bangumiIds.every((id) => verified.has(id)));
 }
 
-/**
- * Publish when the fill is whole: keyed to the final batch's durable run so a
- * retry replays. Returns the committed Batch-C run the publication keyed on,
- * or null when publication could not bind (no store, no run row) — the scan
- * logic reads exactly that distinction.
- */
+interface LaunchPublication {
+  readonly runId: string;
+  readonly startedAt: string;
+  readonly activated: boolean;
+  readonly alreadyActive?: true;
+}
+
+/** Preserve C settlement evidence even when the live pointer makes another publication unnecessary. */
 async function publishWhenWhole(
   query: CatalogPrisma,
   store: ObjectStore | null,
   deps: LaunchSlotDependencies,
-): Promise<{ runId: string; startedAt: string } | null> {
+): Promise<LaunchPublication | "no_final_run" | null> {
   if (store === null) {
     console.error("[launch] all 21 works verified but no snapshot store is configured; publication waits");
     return null;
@@ -248,16 +251,35 @@ async function publishWhenWhole(
   const finalRun = await deps.readFinalRun(query);
   if (finalRun === null) {
     console.error("[launch] all 21 works verified but no batch C run row exists; publication key is unknown");
-    return null;
+    return "no_final_run";
   }
+  if ((await readActivation(store, finalRun.runId)).activated) {
+    // The activating pass may have stopped before its own reclamation (a
+    // cancelled or crashed delivery after the pointer flipped). A replay that
+    // returns here without sweeping would leave those objects forever, so the
+    // replay finishes the cleanup instead of skipping it.
+    await deps.gc(store);
+    return { ...finalRun, activated: true, alreadyActive: true };
+  }
+  return publishAndVerify(query, store, deps, finalRun);
+}
+
+async function publishAndVerify(
+  query: CatalogPrisma,
+  store: ObjectStore,
+  deps: LaunchSlotDependencies,
+  finalRun: { runId: string; startedAt: string },
+): Promise<LaunchPublication> {
   const result = await deps.publish(query, store, finalRun.runId, finalRun.startedAt);
   if (result.status !== "published") {
     console.error(`[launch] publication not activated (${result.status}): ${result.reason}`);
-    return finalRun;
+    return { ...finalRun, activated: false };
   }
+  const { activated } = await readActivation(store, finalRun.runId);
+  if (!activated) return { ...finalRun, activated };
   console.log(`[launch] snapshot ${result.snapshot.snapshotId} active (replayed=${String(result.replayed)})`);
   await deps.gc(store);
-  return finalRun;
+  return { ...finalRun, activated };
 }
 
 /** The launch publication: the publish pipeline under the launch validator. */

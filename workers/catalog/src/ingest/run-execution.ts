@@ -56,7 +56,7 @@ export async function runAttempt(
   const due = selectDueWorks(plan.tiered, tiersFromConfig(plan.policy.tierIntervals), plan.epochMs, plan.policy.budget.workLimit);
   const snapshot = freshSnapshot(merged, startedAtMs, published);
   const pending = pendingWithinCap(due, published, plan.policy.budget.workLimit);
-  const tally = await executeDue(ports, pending, snapshot, budget);
+  const tally = await executeDue(ports, pending, snapshot, budget, plan.policy.sourceFailures);
   snapshot.scan = { due: due.length, attempted: tally.attempted };
   snapshot.status = finalStatus(pending.length, tally);
   return snapshot;
@@ -95,6 +95,7 @@ async function executeDue(
   due: readonly DueWork[],
   snapshot: AttemptSnapshot,
   budget: Budget,
+  sourceFailures: RunPlan["policy"]["sourceFailures"],
 ): Promise<AttemptTally> {
   const tally: AttemptTally = { ingested: 0, attempted: 0 };
   for (const work of due) {
@@ -110,9 +111,17 @@ async function executeDue(
     }
     tally.attempted += 1;
     if (applyOutcome(snapshot, budget, work.bangumiId, outcome)) tally.ingested += 1;
+    if (sourceFailures === "record-and-stop-on-refusal" && recordSourceFailure(snapshot, work.bangumiId, outcome)) break;
   }
   if (budget.firstExhausted() !== null) snapshot.firstExhausted = budget.firstExhausted();
   return tally;
+}
+
+/** Record the current work before breaking the loop. Unstarted works have no ledger entry. */
+function recordSourceFailure(snapshot: AttemptSnapshot, bangumiId: string, outcome: RunWorkOutcome): boolean {
+  if (outcome.outcome !== "empty" && outcome.outcome !== "fetchFailed") return false;
+  snapshot.failures.push({ bangumiId, stage: "fetch", reason: outcome.reason });
+  return outcome.outcome === "fetchFailed" && outcome.systemRefusal === true;
 }
 
 /**

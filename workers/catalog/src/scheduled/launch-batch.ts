@@ -1,7 +1,7 @@
 /**
  * The launch batch's durable executor (`./launch-catalog` owns the pass-level
  * orchestration and the release-mode switch): the exactly-once atomic claim,
- * the single-attempt upstream composition over the daily run machinery, and
+ * the bounded upstream retry policy over the daily run machinery, and
  * the batch deadline signal.
  */
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
@@ -19,17 +19,19 @@ import type { LaunchSlotDependencies, LaunchSlotResult } from "./launch-catalog"
 /**
  * The launch batch run's policy, derived from the daily run's production
  * policy with exactly the batch's overrides: only its own works (no discovery
- * growth), one pass of the batch (seven works / two requests each), and the
- * single-attempt upstream discipline — zero retries on either source.
+ * growth), one pass of the batch (seven works / two logical requests each).
  */
 const LAUNCH_RUN_POLICY: RunPolicy = {
   ...dailyPolicy(),
   newWorkCap: 0,
+  sourceFailures: "record-and-stop-on-refusal",
   budget: { workLimit: 7, requestLimit: 14 },
 };
 
-/** The single-attempt upstream discipline: one try per request, on either source — see the module header. */
-const LAUNCH_UPSTREAM_RETRY = { attempts: 1 };
+const LAUNCH_UPSTREAM_RETRY = {
+  attempts: 2,
+  retryableStatus: (status: number) => status === 408 || (status >= 500 && status < 600),
+};
 
 /** A declined or empty batch reports zeroes — the dispatcher's no-op accounting shape. */
 function noWork(): LaunchSlotResult {
@@ -52,28 +54,20 @@ export async function fillBatch(
   epochMs: number,
 ): Promise<LaunchSlotResult> {
   const missing = batch.bangumiIds.filter((id) => !verified.has(id));
-  if (missing.length === 0) return { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
+  if (missing.length === 0) return noWork();
   const runId = launchRunId(utcDateOf(epochMs), batch.slot);
   const result = await deps.runBatch(query, runId, missing, upstream);
   console.log(
-    `[launch] batch ${batch.slot} run ${runId}: attempted=${String(result.attempted)} ingested=${String(result.ingested)} failed=${String(result.failed)}`,
+    `[launch] batch ${batch.slot} run ${result.runId ?? runId}: attempted=${String(result.attempted)} ingested=${String(result.ingested)} failed=${String(result.failed)}`,
   );
-  return result;
+  if (!result.claimed) return result;
+  return { ...result, runId: result.runId ?? runId };
 }
 
 /**
  * Ingest one batch's missing works through the durable daily-run machinery,
- * claimed EXACTLY ONCE per date+slot by atomic first insert.
- *
- * The claim is the run protocol's own row: `claimRunRowExclusive` inserts it
- * as `running` before anything upstream happens, and any later delivery of
- * the same slot — duplicate cron, manual replay, crash recovery — loses the
- * insert because the row already exists, in whatever status the first attempt
- * left it. The loser's answer is zeroes and zero upstream calls; there is no
- * pre-read, so the check-and-act race the module header describes cannot
- * exist. A crashed batch's `running` row is equally final for the day: the
- * slot fired, and the fill resumes tomorrow through verification, not through
- * a same-day retry of spent upstream requests.
+ * claimed once per run ID. Duplicate deliveries lose the atomic insert
+ * before spending any upstream requests, regardless of row status.
  *
  * Inside the winner, the run protocol drives with ports adapted to the
  * already-claimed row: the pre-insert means the protocol's own read/resume
@@ -82,14 +76,7 @@ export async function fillBatch(
  * claim the insert returned; the completion write is the protocol's own
  * fenced `recordRun`, so a displaced lease still cannot clobber the row.
  *
- * The batch is SERIAL per work, bounded by the batch deadline the pass hands
- * in, and it stops cleanly on the first failure: a source refusal, an empty
- * or unverifiable answer, an ownership conflict or the deadline means the
- * fill waits for the next day rather than burning the batch into partial
- * rows. The run protocol's own accounting records what happened; the stop is
- * an `exhausted` outcome for every work after the failure, which the protocol
- * treats exactly like a spent budget — a stop, never a failure of the works
- * that never started.
+ * A system refusal stops the serial batch after recording the failed work.
  */
 export async function runLaunchBatch(
   query: CatalogPrisma,
@@ -100,13 +87,13 @@ export async function runLaunchBatch(
 ): Promise<LaunchSlotResult> {
   const claim = await claimRunRowExclusive(query, runId);
   if (claim === false) {
-    console.log(`[launch] slot already fired today as ${runId}; its works wait for the next UTC day`);
+    console.log(`[launch] attempt already claimed as ${runId}`);
     return noWork();
   }
   const tiered: readonly TieredWork[] = missing.map((bangumiId) => ({ bangumiId, tier: "high" as const, lastIngestedAtMs: null }));
   const bounded: UpstreamAccess = { ...upstream, signal: launchBatchSignal(upstream.signal), retry: LAUNCH_UPSTREAM_RETRY };
   const base = catalogPorts(query, runId, LAUNCH_RUN_POLICY.keepHistory, bounded, LAUNCH_RUN_POLICY.staleRunningMs);
-  const ports = stopAfterFirstFailure(preClaimedPorts(base, claim));
+  const ports = preClaimedPorts(base, claim);
   const snapshot = await runDailyIngestWith(ports, {
     runId,
     epochMs,
@@ -134,28 +121,8 @@ function preClaimedPorts(base: RunPorts, claim: RunClaim): RunPorts {
   };
 }
 
-/** Wrap the run ports so the first failed or empty work stops the batch. */
-function stopAfterFirstFailure(ports: RunPorts): RunPorts {
-  let stopped = false;
-  return {
-    ...ports,
-    ingestWork: async (bangumiId, tier, budget) => {
-      if (stopped) return { outcome: "exhausted" };
-      const outcome = await ports.ingestWork(bangumiId, tier, budget);
-      if (outcome.outcome !== "ingested") stopped = true;
-      return outcome;
-    },
-  };
-}
-
-/**
- * Fold a finished batch snapshot into the dispatcher's accounting shape. The
- * attempt count is the budget the batch spent — the run protocol spends its
- * work dimension once per started work, however the work ended — because a
- * fetch-level failure is not a ledger failure (it is the source's tally, not
- * the pipeline's), and counting ledger entries would undercount the batch.
- */
-function tallyOf(snapshot: { published: Record<string, number>; failures: readonly unknown[]; budgetUsed: { workUsed: number } }): LaunchSlotResult {
+/** One unit of work is charged per started work regardless of transport retries. */
+function tallyOf(snapshot: { published: Record<string, number>; budgetUsed: { workUsed: number } }): LaunchSlotResult {
   const ingested = Object.keys(snapshot.published).length;
   const attempted = snapshot.budgetUsed.workUsed;
   return { attempted, ingested, skipped: 0, failed: Math.max(attempted - ingested, 0), claimed: true };
@@ -175,15 +142,14 @@ function tallyOf(snapshot: { published: Record<string, number>; failures: readon
  */
 export function settlementScan(
   batch: LaunchBatch,
-  date: string,
+  executedRunId: string | undefined,
   missingCount: number,
   publication: { runId: string; startedAt: string } | null,
   publishVerified: readonly string[],
-  claimed: boolean,
 ): NonNullable<LaunchSlotResult["scan"]> | undefined {
   const batchLetter = batch.slot.toUpperCase() as "A" | "B" | "C";
-  if (claimed) {
-    return { batch: batchLetter, runId: launchRunId(date, batch.slot), missing: missingCount, works: publishVerified };
+  if (executedRunId !== undefined) {
+    return { batch: batchLetter, runId: executedRunId, missing: missingCount, works: publishVerified };
   }
   if (missingCount === 0 && batch.slot === "c" && publication !== null) {
     return { batch: batchLetter, runId: publication.runId, missing: 0, works: publishVerified };
@@ -217,20 +183,40 @@ export async function readLatestLaunchRun(
   query: CatalogPrisma,
 ): Promise<{ runId: string; startedAt: string } | null> {
   const rows = await query.executor.query(latestLaunchRunPlan(query));
-  const first = rows[0];
-  if (first === undefined) return null;
-  return { runId: first.run_id, startedAt: first.started_at ?? "" };
+  const newest = rows[0];
+  if (newest === undefined) return null;
+  return { runId: newest.run_id, startedAt: newest.started_at ?? "" };
 }
 
-/** The newest batch-C launch run row, by the database's own start stamp. */
+/**
+ * The newest genuine batch-C launch run row, selected AND ordered by the
+ * database and answered as at most ONE row: the readback takes that row as-is,
+ * so no in-memory filter or sort can disagree with the plan, and a growing
+ * launch history is never fetched whole to find it.
+ *
+ * The predicate is `parseLaunchRunId`'s SHAPE for slot C, restated in the
+ * regex dialect Postgres evaluates, so a growing history is narrowed in the
+ * database rather than in memory (`launch-run-readback.integration.test.ts`
+ * pins the query against the keys that shape rejects). Calendar validity is
+ * not re-checked here: every launch id is minted by `launchAttemptRunId`,
+ * which throws on a key `parseLaunchRunId` rejects, so no row the launch path
+ * can write qualifies differently under the two.
+ *
+ * Ties on the start stamp break by attempt NUMBER, not by the id's text: the
+ * tenth attempt (`-r10`) outranks the ninth (`-r9`), and ordering the ids as
+ * strings put the ninth first. The id stays the final tiebreak, so the key is
+ * still total-ordered for any pair of rows.
+ */
 function latestLaunchRunPlan(query: CatalogPrisma): SqlOrmPlan<{ run_id: string; started_at: string | null }> {
   return query.builder.public.catalog_runs
     .select((fields) => ({
       run_id: fields.run_id,
       started_at: fields.started_at,
     }))
-    .where((fields, fns) => fns.raw`${fields.run_id} like 'launch-%-c'`.returns("pg/bool@1"))
-    .orderBy("started_at", { direction: "desc" })
+    .where((fields, fns) => fns.raw`${fields.run_id} ~ '^launch-[0-9]{4}-[0-9]{2}-[0-9]{2}-c(-r([2-9]|[1-9][0-9]+))?$'`.returns("pg/bool@1"))
+    .orderBy("started_at", { direction: "desc", nulls: "last" })
+    .orderBy((fields, fns) => fns.raw`coalesce(substring(${fields.run_id} from '-r([0-9]+)$')::int, 1)`.returns("pg/int4@1"), { direction: "desc" })
+    .orderBy("run_id", { direction: "desc" })
     .limit(1)
     .build();
 }

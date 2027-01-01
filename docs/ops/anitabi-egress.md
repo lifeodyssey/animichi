@@ -114,6 +114,12 @@ more than it protects. The two-key window exists so rotation is painless when th
 
 ## Rate ceiling
 
+The launch manifest has 21 distinct works (3 × 7), within the shared limit of 35 per UTC day.
+The approved ceiling is **28 work attempts per UTC day** (21 scheduled plus up to seven rerun
+attempts). Each attempt can send one points request and one transient retry. Even if all run
+within one rolling hour, 28 × 2 = 56 data requests fit the 70 data and 100 total request limits.
+Other traffic shares those pools, so admission can still refuse a request.
+
 **100 upstream requests in any 60 minutes**, enforced by the service regardless of what the caller
 asks.
 
@@ -244,7 +250,7 @@ egress call cannot silently exceed the 70-request data pool.
 | refused by | meaning | what to do |
 |---|---|---|
 | upstream | they said no (401/403) | talk to them |
-| upstream | they failed (5xx/408/429) | wait; it retries |
+| upstream | 5xx, 408 or 429 | Normal ingest retries all three. Launch retries 5xx and 408 once and stops the slot on 429. |
 | **this service** | rate ceiling — or the store behind it — or auth | **wait for capacity, fix the caller or restore the store** |
 
 The third is the one that misleads: if our own ceiling looked like an upstream refusal, we would
@@ -357,10 +363,18 @@ Production fetches fresh source data through Fly, validates the complete catalog
 a public snapshot to R2. Staging imports that snapshot with read-only access to the production
 source. Keep staging upstream ingest off. Never seed production from staging or copy old points.
 
-This is the launch sequence. The catalog rollout must separately enable the production batches
-and staging import. Limit the first fill to 21 work attempts per UTC day. Every retry still goes
-through shared admission. Stop on upstream refusal or an incomplete batch, and publish only
-after all works pass validation.
+The catalog rollout must separately enable production batches and staging import. The
+[rate ceiling](#rate-ceiling) includes rerun capacity. Cron schedules only the initial attempt
+for each batch. Skip verified works on later passes and wait for earlier batches to verify
+before starting the next batch.
+
+Retry a transient 5xx, 408 or transport failure at most once with jitter through shared
+admission. Record a persistent failure, an empty result, a validation failure or an egress
+`upstream-timeout` against that work and continue with the remaining works. A 429 or system
+refusal (`ceiling`, `auth`, `configuration`, `unmarked`, `no-such-operation` or
+`method-not-allowed`) stops the slot immediately without retry. Publish only once 21/21 works
+verify. If activation is missing, retry publication from the latest valid batch C run without
+fetching any works again.
 
 ## If ingest starts failing
 
