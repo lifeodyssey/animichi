@@ -74,8 +74,10 @@ describe("the launch slot pass's activated publication", () => {
       await activate(target);
       return PUBLISHED;
     });
-    const deps = launchDeps({ publish });
+    const sink = vi.fn();
+    const deps = launchDeps({ publish, telemetry: { environment: "production", sink } });
     const result = await runLaunchSlotPass(query, store, {}, deps);
+    expect(sink).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"outcome":"publish_only"'));
     expect(publish).toHaveBeenCalledTimes(1);
     expect(deps.gc).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ outcome: "publish_only", activated: true });
@@ -96,10 +98,12 @@ describe("the launch slot pass's activated publication", () => {
     const { store } = inMemoryObjectStore();
     await activate(store);
     const publish = vi.fn<LaunchSlotDependencies["publish"]>().mockResolvedValue(PUBLISHED);
-    const deps = launchDeps({ publish, nowMs: () => SLOT_A_MS });
+    const sink = vi.fn();
+    const deps = launchDeps({ publish, nowMs: () => SLOT_A_MS, telemetry: { environment: "production", sink } });
     const result = await runLaunchSlotPass(query, store, {}, deps);
     expect(publish).not.toHaveBeenCalled();
     expect(deps.gc).toHaveBeenCalledTimes(1);
-    expect(result).toEqual({ attempted: 0, ingested: 0, skipped: 0, failed: 0 });
+    expect(sink).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('"outcome":"skipped"'));
+    expect(result).toMatchObject({ reason: "publish_already_active", attempted: 0, ingested: 0, skipped: 0, failed: 0 });
   });
 });

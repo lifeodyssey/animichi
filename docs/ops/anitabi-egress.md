@@ -120,6 +120,18 @@ attempts). Each attempt can send one points request and one transient retry. Eve
 within one rolling hour, 28 × 2 = 56 data requests fit the 70 data and 100 total request limits.
 Other traffic shares those pools, so admission can still refuse a request.
 
+Cron and manual recovery share one `catalog_runs` ledger per UTC day, keyed by
+`launch-usage-YYYY-MM-DD` with status `ledger`. The first claim locks that row and charges
+each pre-existing launch run for at least seven works, including crashed starts. A larger
+recorded `workUsed` counts in full up to the daily ceiling. Later claims check that the
+remaining allowance covers every missing work before inserting a run.
+
+Each work reserves a key for its run ID and work ID immediately before it starts. A transport
+retry reuses the reservation. A new run spends another attempt even for the same work.
+Reservations follow the actual UTC day across midnight. A competing reservation can still
+exhaust the allowance after preflight. In that case the batch stops before the next fetch
+and keeps earlier commits. The distinct-work ledger and Fly limits still apply.
+
 **100 upstream requests in any 60 minutes**, enforced by the service regardless of what the caller
 asks.
 
@@ -366,7 +378,9 @@ source. Keep staging upstream ingest off. Never seed production from staging or 
 The catalog rollout must separately enable production batches and staging import. The
 [rate ceiling](#rate-ceiling) includes rerun capacity. Cron schedules only the initial attempt
 for each batch. Skip verified works on later passes and wait for earlier batches to verify
-before starting the next batch.
+before starting the next batch. A skipped slot can take its first claim after its scheduled
+start. A failed or partial first attempt can take one more claim that day, suffixed `-r2`.
+The manual recovery core has no HTTP route or queue consumer in this release.
 
 Retry a transient 5xx, 408 or transport failure at most once with jitter through shared
 admission. Record a persistent failure, an empty result, a validation failure or an egress

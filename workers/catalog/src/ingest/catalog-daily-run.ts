@@ -88,6 +88,6 @@ export function catalogPorts(
     recordRun: (id, snapshot, lease) => recordRunRow(query, id, snapshot, lease),
     ingestWork: (bangumiId, tier, budget) => ingestRunWork(query, bangumiId, runId, budget, upstream),
     cleanup: (id) => cleanupRawHistory(query, id, keepHistory),
-    markRunFailed: (id) => markRunFailedRow(query, id, policyStaleMs),
+    markRunFailed: async (id) => { await markRunFailedRow(query, id, policyStaleMs); },
   };
 }

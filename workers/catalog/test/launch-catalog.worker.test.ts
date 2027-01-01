@@ -124,7 +124,7 @@ describe("launch slot resume keys", () => {
     const deps = launchDeps();
     vi.mocked(deps.runBatch).mockResolvedValue(declined);
     const result = await runLaunchSlotPass(query, null, {}, deps);
-    expect(result).toEqual(declined);
+    expect(result).toMatchObject({ ...declined, reason: "already_claimed" });
     expect(result.scan).toBeUndefined();
   });
 
@@ -132,9 +132,11 @@ describe("launch slot resume keys", () => {
     // Batch B fires while batch A is incomplete: nothing ran, nothing may
     // settle — a scan here would read back a run row that does not exist.
     const verified = new Set([...LAUNCH_BATCH_A.slice(0, 3)]);
-    const deps = launchDeps({ nowMs: () => SLOT_B_MS, verifyWorks: () => Promise.resolve(verified) });
+    const sink = vi.fn();
+    const deps = launchDeps({ nowMs: () => SLOT_B_MS, verifyWorks: () => Promise.resolve(verified), telemetry: { environment: "production", sink } });
     const result = await runLaunchSlotPass(query, null, {}, deps);
     expect(deps.runBatch).not.toHaveBeenCalled();
+    expect(sink).toHaveBeenCalledWith(expect.stringContaining("prior_batch_incomplete"));
     expect(result.scan).toBeUndefined();
   });
 

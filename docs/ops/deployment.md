@@ -597,6 +597,12 @@ Record the UTC time, artifact ID, commit, Worker versions and counts at each ste
    With one retry per transient failure, 28 × 2 = 56 data requests fit the shared 70 per hour
    pool. The 21 distinct works fit the 35 per UTC day limit. Check the
    [shared limits](anitabi-egress.md#rate-ceiling) before planning any rerun.
+   Inspect `catalog_launch_slot` by UTC day and batch. A skipped slot leaves its first claim
+   available. Cron and manual attempt one share the same run ID. Attempt two adds `-r2`.
+   A running predecessor must be older than 15 minutes before recovery can mark it failed.
+   Preserve all run rows. Manual recovery has no operator endpoint in this release.
+   On `daily_attempt_budget_insufficient` or `daily_attempt_budget`, wait for the next UTC day
+   before starting more work. A verified 21/21 fill can still replay publication at zero cost.
    Record persistent 5xx or 408 failures, empty results and validation failures and continue
    the batch. A 429 or system refusal (`ceiling`, `auth`, `configuration`, `unmarked` or an
    operation or method mismatch) stops the slot immediately without retry. Wait for all

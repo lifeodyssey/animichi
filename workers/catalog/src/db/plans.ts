@@ -30,6 +30,7 @@ import { ColumnRef, DefaultValueExpr, IdentifierRef, InsertOnConflict, RawExpr, 
 import type { AnyExpression, InsertAst, UpdateAst } from "@prisma/orm-postgres/relational-core";
 import { planFromAst } from "@prisma/orm-postgres/relational-core/plan";
 import type { SqlOrmPlan } from "@prisma/orm-postgres/relational-core/types";
+import type { CatalogPrisma } from "./prisma";
 import { planContract } from "./plan-contract";
 
 /** Which columns a conflict update overwrites with the row that was proposed. */
@@ -193,4 +194,36 @@ export function mergeJsonbKey<Row>(plan: SqlOrmPlan<Row>, column: string, key: s
     returns: { codecId: "pg/jsonb@1", nullable: false },
   });
   return planFromAst<Row>(ast.withSet({ ...ast.set, [column]: merge }), planContract());
+}
+
+/** The builder has no locking clause. Lock only the key here and read usage
+ * in a subsequent statement with a fresh READ COMMITTED snapshot. */
+export function lockLedgerPlan(query: CatalogPrisma, runId: string): SqlOrmPlan<{ run_id: string }> {
+  return query.builder.public.catalog_runs.select("run_id")
+    .where((fields, match) => match.raw`${fields.run_id} = (
+      select run_id from public.catalog_runs where run_id = ${runId} and status = 'ledger' for update
+    )`.returns("pg/bool@1"))
+    .build();
+}
+
+/** Both UTC ledgers reserve a unique key against a fixed capacity atomically. */
+export function reserveLedgerKey(
+  query: CatalogPrisma,
+  runId: string,
+  workId: string,
+  remaining: number,
+): SqlOrmPlan<{ run_id: string }> {
+  const update = query.builder.public.catalog_runs
+    .update({})
+    .where((fields, match) => match.and(
+      match.eq(fields.run_id, runId),
+      match.eq(fields.status, "ledger"),
+      match.or(
+        match.raw`${fields.published_versions} ? ${workId}::text`.returns("pg/bool@1"),
+        match.raw`(select count(*) from jsonb_object_keys(${fields.published_versions})) < ${remaining}::int`.returns("pg/bool@1"),
+      ),
+    ))
+    .returning("run_id")
+    .build();
+  return mergeJsonbKey(update, "published_versions", workId);
 }

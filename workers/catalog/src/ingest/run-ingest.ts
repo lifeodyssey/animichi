@@ -207,6 +207,9 @@ function failedResult(
   attempted: readonly RunSource[],
 ): Extract<FetchResult, { ok: false }> {
   const failure = { outcome: "fetchFailed" as const, source, attempted, reason: message(reason) };
+  if (reason instanceof EgressRefusedError && reason.reason === "ceiling") {
+    return { ok: false, failure: { ...failure, systemRefusal: true, egressCeiling: true } };
+  }
   return { ok: false, failure: isSystemRefusal(reason) ? { ...failure, systemRefusal: true } : failure };
 }
 

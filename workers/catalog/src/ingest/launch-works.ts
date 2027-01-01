@@ -65,11 +65,13 @@ export function launchRunId(utcDay: string, slot: LaunchSlot): string {
 }
 
 /** The batch whose UTC slot the epoch falls into: `:17` of the batch's hour, or null outside every slot. */
+export const LAUNCH_SLOT_MINUTE = 17;
+
 export function launchSlotAt(epochMs: number): LaunchBatch | null {
   const date = new Date(epochMs);
   const hour = date.getUTCHours();
   const minute = date.getUTCMinutes();
-  if (minute !== 17) return null;
+  if (minute !== LAUNCH_SLOT_MINUTE) return null;
   return LAUNCH_BATCHES.find((batch) => batch.hourUtc === hour) ?? null;
 }
 

@@ -39,8 +39,11 @@ function scanDeps(overrides: Partial<LaunchSlotDependencies>): LaunchSlotDepende
 describe("launch slot settlement scans", () => {
   it("an already-filled batch's later-day slot leaves no scan record at all", async () => {
     const verified = new Set([...LAUNCH_BATCH_A]);
-    const deps = scanDeps({ verifyWorks: () => Promise.resolve(verified) });
+    const lines: string[] = [];
+    const telemetry = { environment: "production" as const, sink: (line: string) => { lines.push(line); } };
+    const deps = scanDeps({ verifyWorks: () => Promise.resolve(verified), telemetry });
     const result = await runLaunchSlotPass(query, null, {}, deps);
+    expect(lines).toEqual([expect.stringContaining("nothing_missing")]);
     expect(result.scan).toBeUndefined();
   });
 

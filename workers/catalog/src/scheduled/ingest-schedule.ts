@@ -27,7 +27,7 @@ import type { DailyRunOutcome } from "../publish/daily-snapshot";
 import { snapshotSourceFor, type SnapshotSource } from "../import/snapshot-source";
 import { cronKind, guardCron, runImportJob, type CronKind } from "../import/schedule";
 import type { ImportResult } from "../import/import-snapshot";
-import { runtimeEnvironment } from "../operational-config";
+import { runtimeEnvironment, utcDateOf } from "../operational-config";
 import { CRON_PASS_DEADLINE_MS } from "../cron-config";
 import type { UpstreamAccess } from "../ingest/sources";
 import type { Env } from "../index";
@@ -38,6 +38,7 @@ import {
   type SeedJobDependencies,
   type TtlJobDependencies,
 } from "./cron-jobs";
+import { emitLaunchSlot, emitMissedLaunch } from "../settlement/launch-slot-event";
 import { resolveLaunchSlot } from "../ingest/launch-works";
 import {
   LAUNCH_RELEASE_MODE,
@@ -46,7 +47,7 @@ import {
   type LaunchSlotDependencies,
 } from "./launch-catalog";
 import { readDistinctLedgerState } from "../ingest/ttl-admission";
-import { runCron, logCronCompletion, type CronContext } from "./cron-pass";
+import { runCron, logCronCompletion, settlementTelemetry, type CronContext } from "./cron-pass";
 export { NO_BATCH } from "./cron-pass";
 import { NO_BATCH } from "./cron-pass";
 
@@ -173,28 +174,43 @@ export function createScheduledHandler(
       return;
     }
     const deadline = AbortSignal.timeout(CRON_PASS_DEADLINE_MS);
-    const connStr = await connectionString(env);
-    if (!connStr) throw new Error("catalog database not configured");
+    const passClock = dependencies.nowMs ?? (() => Date.now());
+    const execMs = passClock();
+    const clock: LaunchClock = { eventMs: controller.scheduledTime ?? execMs, execMs, nowMs: passClock };
+    const failed = (error: unknown): never => {
+      const batch = kind === "ttl" && mode === "launch-first-fill" ? resolveLaunchSlot(clock.eventMs, execMs) : null;
+      if (batch && environment === "production") {
+        const slot = { batch, utcDay: utcDateOf(clock.eventMs), source: "cron" as const, attempt: 1 };
+        emitLaunchSlot(settlementTelemetry({ environment }, dependencies), slot,
+          { ...NO_BATCH, reason: "unexpected_error" }, passClock() - execMs);
+      }
+      throw error;
+    };
+    const connStr = await connectionString(env).catch(failed);
+    if (!connStr) return failed(new Error("catalog database not configured"));
     if (guardCron(kind, environment).denied || launchDenies(kind, mode, environment)) {
       logCronCompletion(kind, NO_BATCH);
       return;
     }
-    const passClock = dependencies.nowMs ?? (() => Date.now());
-    const execMs = passClock();
-    const clock: LaunchClock = { eventMs: controller.scheduledTime ?? execMs, execMs, nowMs: passClock };
     if (isNonSlotLaunchFiring(kind, mode, clock)) {
+      emitMissedLaunch(settlementTelemetry({ environment }, dependencies), clock);
       // Twenty-one of the day's twenty-four hourly firings land here: a
       // non-slot hour in launch mode has no work at all, so it must cost no
       // signing key read and no Prisma connection.
       logCronCompletion(kind, NO_BATCH);
       return;
     }
-    const store = dependencies.snapshotStore(env.SNAPSHOT_BUCKET);
-    const upstream = { egressSigningKey: await egressSigningKeyFromEnv(env), signal: deadline };
+    const { seam, store, upstream } = await openPass(dependencies, env, deadline, connStr).catch(failed);
     const context: CronContext = { store, importSource: source, upstream, environment, clock };
-    const result = await runCron(kind, connStr, dependencies, context, mode);
+    const result = await runCron(kind, seam, dependencies, context, mode);
     logCronCompletion(kind, result);
   };
+}
+
+async function openPass(dependencies: CronDependencies, env: ScheduledEnvironment, signal: AbortSignal, connStr: string) {
+  const store = dependencies.snapshotStore(env.SNAPSHOT_BUCKET);
+  const upstream = { egressSigningKey: await egressSigningKeyFromEnv(env), signal };
+  return { seam: await dependencies.connectPrisma(connStr), store, upstream };
 }
 
 /**
