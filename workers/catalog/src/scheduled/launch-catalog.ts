@@ -26,7 +26,7 @@ export { launchBatchSignal, readLaunchSlotStatus, readLatestLaunchRun, runLaunch
 export type CatalogReleaseMode = "normal" | "launch-first-fill";
 
 /** Single production switch for the dispatcher, admin commands and service binding. */
-export const LAUNCH_RELEASE_MODE: CatalogReleaseMode = "launch-first-fill";
+export const LAUNCH_RELEASE_MODE: CatalogReleaseMode = "normal";
 
 export function launchBlocksManualIngest(environment: RuntimeEnvironment, mode: CatalogReleaseMode = LAUNCH_RELEASE_MODE): boolean {
   return mode === "launch-first-fill" && environment === "production";

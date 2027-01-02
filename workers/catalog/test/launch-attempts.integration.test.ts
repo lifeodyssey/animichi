@@ -13,7 +13,7 @@ vi.mock("cloudflare:workers", () => ({ WorkerEntrypoint: class { constructor(rea
 const DAY = "2026-12-28";
 const RUN = launchRunId(DAY, "a");
 const EPOCH = Date.parse(`${DAY}T08:17Z`);
-const command = { utcDay: DAY, slot: "a", environment: "production", expectedAttempt: 1 } as const;
+const command = { mode: "launch-first-fill", utcDay: DAY, slot: "a", environment: "production", expectedAttempt: 1 } as const;
 const deps = { ...productionLaunchDependencies(), nowMs: () => EPOCH, verifyWorks: () => Promise.resolve(new Set<string>()) };
 const fetch = vi.fn(() => new Response(null, { status: 429 }));
 let first: PlaneSeams;

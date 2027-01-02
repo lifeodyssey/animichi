@@ -6,7 +6,7 @@ import { inMemoryObjectStore } from "./fakes/in-memory-object-store";
 
 const query = unreachableCatalogPrisma();
 const epoch = Date.parse("2026-12-28T08:17Z");
-const command = { utcDay: "2026-12-28", slot: "a", expectedAttempt: 1, environment: "production" } as const;
+const command = { mode: "launch-first-fill", utcDay: "2026-12-28", slot: "a", expectedAttempt: 1, environment: "production" } as const;
 const lines: string[] = [];
 const telemetry = { environment: "production" as const, sink: (line: string) => { lines.push(line); } };
 const counts = { attempted: 0, ingested: 0, skipped: 0, failed: 0 };
