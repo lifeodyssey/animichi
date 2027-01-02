@@ -1,6 +1,6 @@
 # Unit-test code quality review — `lifeodyssey/animichi`
 
-Worktree `/Users/lumimamini/orca/workspaces/Seichijunrei-agent/orca-testreview-main` @ `046c5ae90`.
+Worktree `$WORKTREE_ROOT` @ `046c5ae90`.
 Read-only; nothing was run. Judgement is on the **code** of the unit tests.
 
 **Verdict up front.** The owner's framing — "cases crammed together, tests that don't really test

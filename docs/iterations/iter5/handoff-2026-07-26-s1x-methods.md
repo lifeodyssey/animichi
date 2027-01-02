@@ -6,7 +6,7 @@ Repo: `lifeodyssey/animichi`. Integration branch: **`feat/frontend-rebuild`** (N
 Working clone: `/private/tmp/claude-501/-Users-lumimamini-Documents-Seichijunrei-agent/0f5350ba-3042-4bc6-a55f-cbe2e4a860bd/scratchpad/animichi`
 Worktrees live as siblings: `scratchpad/wt-<n>`.
 
-⚠️ `/Users/lumimamini/Documents/Seichijunrei-agent` **is** this same `lifeodyssey/animichi` repo (its `origin` remote points here) — not a separate legacy clone. Its `CLAUDE.md` is the 11-byte `@AGENTS.md` pointer described below; animichi's own `AGENTS.md` is authoritative. (Corrected 2026-08-03/04 — a prior revision of this note claimed the opposite and pointed later agents at a `/private/tmp` clone that had already been cleaned up.)
+⚠️ `$REPO_ROOT` **is** this same `lifeodyssey/animichi` repo (its `origin` remote points here) — not a separate legacy clone. Its `CLAUDE.md` is the 11-byte `@AGENTS.md` pointer described below; animichi's own `AGENTS.md` is authoritative. (Corrected 2026-08-03/04 — a prior revision of this note claimed the opposite and pointed later agents at a `/private/tmp` clone that had already been cleaned up.)
 
 ---
 

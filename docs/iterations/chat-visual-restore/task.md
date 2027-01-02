@@ -204,7 +204,7 @@ V1 仍是 generative UI —— registry(intent→组件)不变,变的只是挂�
 
 ## 7. 环境
 
-- worktree:`/Users/lumimamini/Documents/Seichijunrei-agent/.worktrees/design-restore`
+- worktree:`$WORKTREE_ROOT`
 - 分支:`design/landing-splash-restore`(与 Landing/Splash 同分支)
 - dev server:`pnpm dev --port 5210`(chat 页 `/chat`;本地无后端时顶部有红色
   "Can't reach the server",属正常)

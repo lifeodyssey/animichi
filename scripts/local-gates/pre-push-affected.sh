@@ -259,5 +259,6 @@ if [ -n "$packages" ]; then
   pnpm -r --workspace-concurrency=1 "${filters[@]}" exec ruby "$PWD/test/repo-config/check-coverage-report.rb"
 fi
 [ "$schema" = 0 ] || pnpm --filter @animichi/db-schema exec prisma migration check
+[ "$docs" = 0 ] || python3 scripts/check-rulesync-drift.py
 [ "$docs" = 0 ] || for c in agents-refs docs-paths root-allowlist spec-references; do bash "scripts/local-gates/check-$c.sh"; done
 [ "$contracts" = 0 ] || bash scripts/local-gates/repository-contracts.sh

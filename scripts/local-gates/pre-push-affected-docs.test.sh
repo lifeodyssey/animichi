@@ -2,12 +2,12 @@
 # SUT: scripts/local-gates/pre-push-affected.sh — the docs bucket a README selects
 # Behavioral tests for the docs bucket's README routing: a README is a
 # documentation change wherever it lives, so a push that touches a package's own
-# README must select the docs bucket and run its four checks here rather than
+# README must select the docs bucket and run its checks here rather than
 # wait for CI's `docs` job — the scope check-agents-refs.sh already reads. Those
-# four checks are also what owns a README no package or whitelist entry does,
+# checks are also what owns a README no package or whitelist entry does,
 # so one under an unowned directory passes rather than failing closed — while
 # its unowned neighbor still does. The fixture this file shares with
-# pre-push-affected.test.sh is pre-push-fixture.sh, which stubs those four
+# pre-push-affected.test.sh is pre-push-fixture.sh, which stubs those
 # checks: a case reads the invocation off the record.
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/pre-push-fixture.sh"
@@ -130,7 +130,7 @@ run_gate < /dev/null
 expect_status "rulesync and agents rules" 0 "$STATUS"
 expect "rulesync and agents rules" "packages: (none)" "$OUT"
 expect "rulesync and agents rules" "docs=3" "$OUT"
-for check in agents-refs docs-paths root-allowlist spec-references; do
+for check in rulesync-drift agents-refs docs-paths root-allowlist spec-references; do
   expect "rulesync and agents rules" "check-$check" "$RECORDED"
 done
 refute "rulesync and agents rules" "no gate covers" "$OUT"

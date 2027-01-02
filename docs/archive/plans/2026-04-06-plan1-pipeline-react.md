@@ -146,7 +146,7 @@ def test_observation_from_step_result():
 - [ ] **Step 2: Run test — expect FAIL**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent
+cd $REPO_ROOT
 source .venv/bin/activate
 python -m pytest backend/tests/unit/test_models.py -v -k "react"
 ```

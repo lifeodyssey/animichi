@@ -265,7 +265,7 @@ async def test_sse_stream_emits_events_in_order(client, mock_runtime_api):
 - [ ] **Step 4: Run tests**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && make test-integration
+cd $REPO_ROOT && make test-integration
 ```
 
 Expected: All contract tests pass.
@@ -292,7 +292,7 @@ git commit -m "test(api): add FastAPI contract tests for all endpoints + SSE"
 - [ ] **Step 1: Install test dependencies**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent/frontend && npm install -D vitest @testing-library/react @testing-library/jest-dom @testing-library/user-event jsdom
+cd $REPO_ROOT/frontend && npm install -D vitest @testing-library/react @testing-library/jest-dom @testing-library/user-event jsdom
 ```
 
 - [ ] **Step 2: Create `frontend/vitest.config.ts`**
@@ -398,7 +398,7 @@ Read the actual `useChat.ts` hook before writing tests. The test above is a scaf
 - [ ] **Step 7: Run tests**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent/frontend && npm test
+cd $REPO_ROOT/frontend && npm test
 ```
 
 Expected: Tests pass.
@@ -502,7 +502,7 @@ Note: These tests depend on `data-testid` attributes being present in the compon
 - [ ] **Step 5: Run E2E locally (requires running backend + frontend)**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent/e2e && npx playwright test --reporter=list
+cd $REPO_ROOT/e2e && npx playwright test --reporter=list
 ```
 
 Expected: Tests pass if local stack is running. Mark as optional in CI.
@@ -571,7 +571,7 @@ make test-e2e       # Playwright E2E tests (requires running stack)
 - [ ] **Step 4: Final verification**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && make check && make test-integration
+cd $REPO_ROOT && make check && make test-integration
 cd frontend && npm test
 ```
 

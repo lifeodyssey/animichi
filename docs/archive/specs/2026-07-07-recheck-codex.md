@@ -24,7 +24,7 @@ Reviewed corpus:
 
 Result: no finding.
 
-- Main spec §③ (`/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild-spec.md:192-199`) declares iteration story counts `10/13/10/10/9/10/6/9`, matching the expected chain.
+- Main spec §③ (`$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild-spec.md:192-199`) declares iteration story counts `10/13/10/10/9/10/6/9`, matching the expected chain.
 - Iter file headers declare the same counts:
   - `iter-0.md:3` -> 10
   - `iter-1.md:3` -> 13
@@ -47,8 +47,8 @@ Result: no finding.
   - Command: `defined=$(rg -o '^### S[0-9]+\\.[0-9]+' docs/archive/specs/2026-07-06-frontend-rebuild/iter-*.md | sed -E 's|^.*### ||' | sort -u); refs=$(rg -o 'S[0-9]+\\.[0-9]+' docs/specs/2026-07-06-frontend-rebuild-spec.md docs/archive/specs/2026-07-06-frontend-rebuild/iter-*.md docs/archive/plans/2026-07-07-refactor-backlog.md | sed -E 's|^.*:||' | sort -u); ... comm -13 ...`
   - Result: `defined_count=78`, `referenced_count=78`, `referenced_not_defined_count=0`.
 - New IDs:
-  - `S0.10` has one story heading at `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:218`.
-  - `S1.13` has one story heading at `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:371`.
+  - `S0.10` has one story heading at `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:218`.
+  - `S1.13` has one story heading at `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:371`.
   - No numbering conflict found.
 
 ## Grep Assertion Results
@@ -57,7 +57,7 @@ Result: no finding.
 
 - Full-repo command: `rg -nF '[proposal, pending confirmation]' .`
 - Full-repo hit count: `1`
-- Hit: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/archive/specs/2026-07-06-review-codex.md:15`
+- Hit: `$WORKTREE_ROOT/docs/archive/specs/2026-07-06-review-codex.md:15`
 - Reviewed-corpus command: `rg -nF '[proposal, pending confirmation]' docs/specs/2026-07-06-frontend-rebuild-spec.md docs/archive/specs/2026-07-06-frontend-rebuild/iter-*.md docs/specs/2026-07-06-frontend-rebuild-inputs.md docs/archive/specs/2026-07-06-seo-geo-plan.md docs/archive/plans/2026-07-07-refactor-backlog.md`
 - Reviewed-corpus hit count: `0`
 - Interpretation: the current spec corpus is clean, but the prompt's full-repo mechanical assertion does not pass because the old Codex review file quotes the historical problem text.
@@ -67,9 +67,9 @@ Result: no finding.
 - Command: `rg -n 'route_optimizer' docs/specs/2026-07-06-frontend-rebuild/iter-2.md docs/specs/2026-07-06-frontend-rebuild/iter-3.md docs/specs/2026-07-06-frontend-rebuild/iter-4.md docs/specs/2026-07-06-frontend-rebuild/iter-5.md docs/specs/2026-07-06-frontend-rebuild/iter-6.md docs/specs/2026-07-06-frontend-rebuild/iter-7.md`
 - Hit count: `3`
 - Hits:
-  - `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-2.md:241`
-  - `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-3.md:198`
-  - `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-3.md:210`
+  - `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-2.md:241`
+  - `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-3.md:198`
+  - `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-3.md:210`
 - Interpretation: `iter-3.md:198` is historical/rationale text, but `iter-2.md:241` and `iter-3.md:210` are active changed-file paths that still extend or wire `apps/agent/agent/agents/route_optimizer.py`.
 
 ### `zhenjia`
@@ -79,8 +79,8 @@ Result: no finding.
 - Reviewed-corpus command: `rg -n -i 'zhenjia' docs/specs/2026-07-06-frontend-rebuild-spec.md docs/archive/specs/2026-07-06-frontend-rebuild/iter-*.md docs/specs/2026-07-06-frontend-rebuild-inputs.md docs/archive/specs/2026-07-06-seo-geo-plan.md docs/archive/plans/2026-07-07-refactor-backlog.md`
 - Reviewed-corpus hit count: `2`
 - Reviewed-corpus hits:
-  - `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:184`
-  - `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:185`
+  - `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:184`
+  - `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:185`
 - Interpretation: the reviewed spec corpus only uses `zhenjia` in legacy-domain residue/301 migration ACs. The full repo still contains old implementation and historical docs using `seichijunrei.zhenjia.*`; that is outside this spec-only recheck, but the raw full-repo result is not zero.
 
 ### Baseline-threshold expressions
@@ -93,14 +93,14 @@ Result: no finding.
 
 ### P1 — `route_optimizer.py` still appears as an active implementation path after P3 says it is retired
 
-- Location: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-2.md:241`
-- Location: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-3.md:210`
+- Location: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-2.md:241`
+- Location: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-3.md:210`
 - Evidence: P3 says route ordering is unified onto TS catalog and `route_optimizer.py` is retired (`frontend-rebuild-spec.md:429`; backlog line 11), but iter-2 still extends `route_optimizer.py` with `TransitLeg`, and iter-3 still wires the OSRM/Valhalla polyline query into `route_optimizer.py`.
 - Fix: move these future extension points to the TS catalog route module / catalog dependency path named by P3, or explicitly split a renamed Python non-routing helper if Python remains needed; do not list retired `route_optimizer.py` as a changed file.
 
 ### P2 — Full-repo pending-label grep is not mechanically clean because the old Codex review file quotes the historical label
 
-- Location: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/archive/specs/2026-07-06-review-codex.md:15`
+- Location: `$WORKTREE_ROOT/docs/archive/specs/2026-07-06-review-codex.md:15`
 - Evidence: `rg -nF '[proposal, pending confirmation]' .` returns one hit, although the reviewed current spec corpus returns zero hits.
 - Fix: either narrow the mechanical assertion to the current spec corpus, or reword the old review note so the exact bracketed literal is not present.
 
@@ -110,39 +110,39 @@ Result: no finding.
 
 Result: no finding.
 
-- Main spec consistently says P6 is Finalized after P3: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild-spec.md:9`, `:138`, `:152`, `:370`, `:429`.
-- `iter-1.md` consistently carries the finalized status and the concrete no-resume + `GET /v1/conversations/{id}/messages` fallback ACs: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:9`, `:10`, `:41`, `:81`, `:196`.
-- Inputs §10 last row finalizes the same content: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild-inputs.md:300`.
+- Main spec consistently says P6 is Finalized after P3: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild-spec.md:9`, `:138`, `:152`, `:370`, `:429`.
+- `iter-1.md` consistently carries the finalized status and the concrete no-resume + `GET /v1/conversations/{id}/messages` fallback ACs: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:9`, `:10`, `:41`, `:81`, `:196`.
+- Inputs §10 last row finalizes the same content: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild-inputs.md:300`.
 
 ### Message Length Cap
 
 Result: no finding.
 
-- The value is consistently `MESSAGE_MAX_CHARS`, initial value `4000`, across main spec and S1.12: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild-spec.md:155`, `:244`, `:370`, `:429`; `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:14`, `:344`, `:358`.
-- Inputs §10 last row matches this value: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild-inputs.md:300`.
+- The value is consistently `MESSAGE_MAX_CHARS`, initial value `4000`, across main spec and S1.12: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild-spec.md:155`, `:244`, `:370`, `:429`; `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:14`, `:344`, `:358`.
+- Inputs §10 last row matches this value: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild-inputs.md:300`.
 
 ### `x1.3` Detour Coefficient
 
 Result: one finding already logged under `route_optimizer.py`.
 
-- Correct target stated in main spec/backlog: `workers/catalog/src/lib/route.ts`, not Python `route_optimizer.py`: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild-spec.md:116`, `:429`; `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/archive/plans/2026-07-07-refactor-backlog.md:11`.
-- `iter-1.md` is aligned: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:155`, `:160`, `:166`, `:218`.
+- Correct target stated in main spec/backlog: `workers/catalog/src/lib/route.ts`, not Python `route_optimizer.py`: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild-spec.md:116`, `:429`; `$WORKTREE_ROOT/docs/archive/plans/2026-07-07-refactor-backlog.md:11`.
+- `iter-1.md` is aligned: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:155`, `:160`, `:166`, `:218`.
 - The residual conflict is not the coefficient formula itself; it is that later iterations still extend the retired Python module (`iter-2.md:241`, `iter-3.md:210`).
 
 ### Vision Model / Capability Supply
 
 Result: no finding.
 
-- S1.3 defines the phase-1 standalone vision call and D4 supply decision: BYOK uses the user key only after `vision_capable`; BYOK without vision and no-BYOK fall back to platform Gemini, metered by logged-in/anonymous tier: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:98-105`.
-- S1.11 adds the 1px probe and storage lifecycle for the vision-capability flag: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:322`.
-- S4.8 reuses that same decision tree instead of redefining it: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-4.md:151`, `:157`, `:168`.
+- S1.3 defines the phase-1 standalone vision call and D4 supply decision: BYOK uses the user key only after `vision_capable`; BYOK without vision and no-BYOK fall back to platform Gemini, metered by logged-in/anonymous tier: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:98-105`.
+- S1.11 adds the 1px probe and storage lifecycle for the vision-capability flag: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:322`.
+- S4.8 reuses that same decision tree instead of redefining it: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-4.md:151`, `:157`, `:168`.
 
 ### Worker Test Count
 
 ### P2 — Inputs §7 still says the worker has 15 tests, while the rest of the spec package correctly says 16
 
-- Location: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild-inputs.md:229`
-- Evidence: `frontend-rebuild-inputs.md:229` states `已是 TS + 15 用例`; main spec and iter docs correct the count to 16 (`entry.test.ts` 11 + `auth.test.ts` 5) at `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild-spec.md:84`, `:97`, `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:12`, `:66`, and `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:262`.
+- Location: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild-inputs.md:229`
+- Evidence: `frontend-rebuild-inputs.md:229` states `already TypeScript with 15 cases`; main spec and iter docs correct the count to 16 (`entry.test.ts` 11 + `auth.test.ts` 5) at `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild-spec.md:84`, `:97`, `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:12`, `:66`, and `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:262`.
 - Fix: update the inputs §7 SD-6 row itself to `16 用例` or add an inline correction note there, so every source in the authoritative input range agrees without relying on downstream correction text.
 
 ## New-Content Logic Checks
@@ -151,8 +151,8 @@ Result: no finding.
 
 Result: no finding.
 
-- Backlog rows scheduled into stories are `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/archive/plans/2026-07-07-refactor-backlog.md:9-11`.
-- S0.10 lists 9 ACs at `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:226-235`.
+- Backlog rows scheduled into stories are `$WORKTREE_ROOT/docs/archive/plans/2026-07-07-refactor-backlog.md:9-11`.
+- S0.10 lists 9 ACs at `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-0.md:226-235`.
 - Mapping:
   - F1 contract shape lock -> S0.10 AC line 227.
   - F1 runtime input validation / zod boundary -> S0.10 AC line 228.
@@ -168,7 +168,7 @@ Result: no finding.
 
 Result: measurable, no blocking finding.
 
-- The AC at `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:227` can be implemented as a concrete integration test: seed one fixed `selected_point_ids` selection, run the chat-path `plan_route` and the `selected_route` bypass through `deps.catalog`, and assert the exact ordered route-stop IDs match.
+- The AC at `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-1.md:227` can be implemented as a concrete integration test: seed one fixed `selected_point_ids` selection, run the chat-path `plan_route` and the `selected_route` bypass through `deps.catalog`, and assert the exact ordered route-stop IDs match.
 - Non-blocking wording cleanup: replace "station order" with "route stop order / ordered point IDs" to avoid confusion with S2.10's railway-station topology vocabulary.
 
 ## Additional Sweep
@@ -181,7 +181,7 @@ rg -n -i 'pending confirmation|pending-confirmation|pending Coordinator|proposal
 
 ### P2 - Iter-7 still contains a pending Coordinator confirmation despite the final package removing pending-confirmation items
 
-- Location: `/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/frontend-rebuild/docs/specs/2026-07-06-frontend-rebuild/iter-7.md:135`
+- Location: `$WORKTREE_ROOT/docs/specs/2026-07-06-frontend-rebuild/iter-7.md:135`
 - Evidence: The line says `Relationship (backfilled from SD-25①, pending Coordinator confirmation)`, while the final package says no proposal/pending-confirmation items remain in the current decision flow.
 - Fix: Resolve the default now, for example by saying the SDK source and script remain the same maintained hand-written client unless a future story explicitly splits them, rather than leaving a pending Coordinator confirmation in the final spec set.
 

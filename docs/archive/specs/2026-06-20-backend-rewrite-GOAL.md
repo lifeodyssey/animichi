@@ -1,7 +1,7 @@
 # GOAL · 后端全新重写:数据平台 + 薄 Agent(Python 原地,最严格方案)
 
 > 这是一份自包含的总纲指令。执行者(含自治 loop / sub-agent)必须严格遵守。
-> 工作目录:`/Users/lumimamini/Documents/Seichijunrei-agent/.claude/worktrees/backend-survey`(分支 `backend-survey`)。
+> Use the backend-survey worktree.
 
 ## 0. 使命
 
@@ -13,7 +13,7 @@
 
 ## 1. 权威文档(冲突时优先级从高到低)
 
-1. 系统设计:`/Users/lumimamini/.claude/plans/pure-percolating-wadler.md`(已与用户对齐,最高准绳)
+1. The owner-approved system design governs this historical plan.
 2. ADR 决策一:`docs/specs/2026-06-13-architecture-adr.md`(职责架构,栈无关)
 3. 迁移地图:`docs/archive/specs/2026-06-20-backend-legacy-migration-map.md`
 4. 领域细节:series-aware(`2026-04-27-*`)、route-planning(`2026-04-28-*`)、agent(`2026-04-08-*`)

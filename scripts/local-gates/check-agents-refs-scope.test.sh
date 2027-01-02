@@ -88,6 +88,15 @@ test_rulesync_and_agents_rules_read() {
   echo "PASS: .rulesync/rules and .agents/rules are read"
 }
 
+test_user_home_rejected() {
+  local repo out="${TMPROOT}/agents-ref-home.out" rc
+  repo="$(make_fixture_repo AGENTS.md 'Personal home /Users/example\n')"
+  rc="$(run_check "${repo}" "${out}")"
+  [ "${rc}" -ne 0 ] || fail_test "a personal home must fail without a trailing slash"
+  grep -q 'Machine-specific context in AGENTS.md' "${out}" || fail_test "expected the leaking file to be named"
+}
+
+test_user_home_rejected
 test_readme_missing_reference_fails
 test_dated_history_not_read
 test_dated_iteration_agents_md_read

@@ -528,9 +528,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check AGENTS.md references, docs paths, the root allowlist and docs/specs liveness
+      - name: Check rulesync drift, AGENTS.md references, docs paths, the root allowlist and docs/specs liveness
         run: |
           set -euo pipefail
+          python3 scripts/check-rulesync-drift.py
           bash scripts/local-gates/check-agents-refs.sh
           bash scripts/local-gates/check-docs-paths.sh
           bash scripts/local-gates/check-root-allowlist.sh

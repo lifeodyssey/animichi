@@ -215,7 +215,7 @@ In `backend/tests/unit/test_public_api.py`, the existing import already goes thr
 Run:
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && make check
+cd $REPO_ROOT && make check
 ```
 
 Expected: All checks pass (lint, typecheck, tests).
@@ -939,7 +939,7 @@ Repeat for all methods. Keep the existing method signatures identical — only t
 - [ ] **Step 11: Run checks**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && make check
+cd $REPO_ROOT && make check
 ```
 
 Expected: All checks pass.
@@ -1159,7 +1159,7 @@ Also move `_build_output`, `_infer_primary_tool`, `_rewrite_image_urls`, `_build
 - [ ] **Step 5: Run checks**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && make check
+cd $REPO_ROOT && make check
 ```
 
 Expected: All checks pass.
@@ -1681,7 +1681,7 @@ from backend.interfaces.session_facade import build_context_block
 - [ ] **Step 5: Run checks**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && make check
+cd $REPO_ROOT && make check
 ```
 
 Expected: All checks pass.
@@ -1714,7 +1714,7 @@ In `pyproject.toml`, add to `dependencies`:
 Run:
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && uv sync --extra dev
+cd $REPO_ROOT && uv sync --extra dev
 ```
 
 - [ ] **Step 2: Create `backend/interfaces/dependencies.py`**
@@ -2071,7 +2071,7 @@ if __name__ == "__main__":
 - [ ] **Step 4: Run checks**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && uv run python -c "from backend.interfaces.fastapi_service import app; print('fastapi OK')"
+cd $REPO_ROOT && uv run python -c "from backend.interfaces.fastapi_service import app; print('fastapi OK')"
 ```
 
 Expected: `fastapi OK`
@@ -2155,7 +2155,7 @@ Delete or rename `backend/tests/unit/test_http_service.py` → the new FastAPI t
 - [ ] **Step 7: Verify**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent && make serve
+cd $REPO_ROOT && make serve
 ```
 
 Expected: Server starts on 0.0.0.0:8080 via uvicorn. Ctrl+C to stop.

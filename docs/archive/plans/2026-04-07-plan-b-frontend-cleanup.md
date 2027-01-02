@@ -154,7 +154,7 @@ rm frontend/lib/api.ts
 - [ ] **Step 8: Build check**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent/frontend && npm run build
+cd $REPO_ROOT/frontend && npm run build
 ```
 
 Expected: Build succeeds with no errors.
@@ -246,7 +246,7 @@ Imports like `from "../lib/types"` still resolve to `lib/types/index.ts`.
 - [ ] **Step 5: Build check**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent/frontend && npm run build
+cd $REPO_ROOT/frontend && npm run build
 ```
 
 Expected: Build succeeds.
@@ -311,7 +311,7 @@ Same pattern — export default components from each directory.
 - [ ] **Step 5: Build check**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent/frontend && npm run build
+cd $REPO_ROOT/frontend && npm run build
 ```
 
 Expected: Build succeeds.
@@ -336,7 +336,7 @@ git commit -m "refactor(frontend): add barrel exports to all component directori
 - [ ] **Step 1: Check `japanRegions.ts` usage**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent/frontend && grep -r "japanRegions" --include="*.ts" --include="*.tsx" .
+cd $REPO_ROOT/frontend && grep -r "japanRegions" --include="*.ts" --include="*.tsx" .
 ```
 
 If no imports outside the file itself → delete it.
@@ -364,7 +364,7 @@ Confirm: `useChat.ts`, `useConversationHistory.ts`, `useMediaQuery.ts`, `usePoin
 - [ ] **Step 5: Build check**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent/frontend && npm run build
+cd $REPO_ROOT/frontend && npm run build
 ```
 
 Expected: Build succeeds.

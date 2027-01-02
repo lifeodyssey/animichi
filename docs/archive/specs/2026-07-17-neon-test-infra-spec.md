@@ -228,7 +228,7 @@ Dependency graph: **0 → A → C → D; 0 → B → C(spike job)**; A ∥ B aft
 - [ ] Config: `scripts/e2e-setup.sh:23` seed path fixed to `apps/agent/agent/tests/fixtures/seed.sql`; `make e2e-setup` seeds successfully. -> integration
 - [ ] Config: `.pre-commit-config.yaml:76` DSN → inert placeholder satisfying `settings.py:219-220`; pre-push unit hook passes with no network. -> unit
 - [ ] Docs (in-repo sweep): `docs/testing-strategy.md` (the truth table, three arms, the §3e boundary sentence, the offline recipe + costs); `apps/agent/AGENTS.md:84-88`; `.claude/agents/executor.md:96`; root `AGENTS.md:34`; `.claude/skills/e2e/SKILL.md:62`; a `docs/ops/` runbook (Neon Local usage, `test-base` refresh, quota math + plan semantics, the twin-migration rule, BYO mutation gate, stray cleanup per Phase 0). Closing grep for `postgis/postgis:16-3.4|54322|supabase start` over LIVE doc surfaces (historical `docs/archive/specs/**` + `plans/**` exempt) returns only sanctioned references (the offline Dockerfile + §3e auth surfaces). -> OPERATIONAL (Coordinator; scriptable, may become a lint)
-- [ ] OPERATIONAL (Coordinator): the outer-repo CLAUDE.md "Test Environment" section (`/Users/lumimamini/Documents/Seichijunrei-agent/CLAUDE.md`) is outside this worktree/PR — updated by Coordinator/owner alongside the Phase D merge.
+- [ ] OPERATIONAL (Coordinator): the outer-repo CLAUDE.md "Test Environment" section (`$REPO_ROOT/CLAUDE.md`) is outside this worktree/PR — updated by Coordinator/owner alongside the Phase D merge.
 
 ## 5. Risks + mitigations
 

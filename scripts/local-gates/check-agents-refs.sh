@@ -253,6 +253,13 @@ package_root_of() {
 
 check_file() {
   local file="$1" dir pkg line cand
+  case "$file" in
+    *AGENTS.md|*CLAUDE.md|.rulesync/rules/*|.claude/rules/*|.agents/rules/*)
+      if grep -Eq '(/Users/[^/[:space:]]+|~/\.[[:alnum:]-]+/projects/|--session[-]dir|PI_CODING_AGENT_DIR)' "$file"; then
+        printf 'Machine-specific context in %s\n' "$file" >&2
+        TOTAL_BROKEN=$((TOTAL_BROKEN + 1))
+      fi ;;
+  esac
   dir="$(dirname "${file}")"
   pkg="$(package_root_of "${dir}")"
   while IFS=: read -r line cand; do

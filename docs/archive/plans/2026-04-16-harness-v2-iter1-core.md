@@ -132,7 +132,7 @@ def mock_tool_result():
 - [ ] **Step 5: Verify test setup**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent
+cd $REPO_ROOT
 uv run pytest harness/tests/ -v --co
 ```
 
@@ -907,7 +907,7 @@ if __name__ == "__main__":
 - [ ] **Step 2: Manual test — launch and verify**
 
 ```bash
-cd /Users/lumimamini/Documents/Seichijunrei-agent
+cd $REPO_ROOT
 uv run python harness/app.py
 ```
 

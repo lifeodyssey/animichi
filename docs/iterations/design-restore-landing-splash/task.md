@@ -26,9 +26,9 @@
 
 ## 3. Worktree 信息
 
-- **绝对路径**: `/Users/lumimamini/Documents/Seichijunrei-agent/.worktrees/design-restore`
+- Use the design-restore worktree.
 - **分支**: `design/landing-splash-restore`(tracking `origin/main`)
-- 主工作区路径: `/Users/lumimamini/Documents/Seichijunrei-agent`(分支 codex/issue-992-orm,勿混入)
+- Keep the primary workspace on its original branch, codex/issue-992-orm.
 
 ## 4. 设计稿关键规格(Landing)
 

@@ -1,7 +1,7 @@
 # Integration-test code quality — `lifeodyssey/animichi` @ `046c5ae90`
 
 Read-only review of the **code** of every integration-style test in the repo. Nothing was run.
-Worktree: `/Users/lumimamini/orca/workspaces/Seichijunrei-agent/orca-testreview-main`.
+Worktree: `$WORKTREE_ROOT`.
 
 **Verdict on the standing claim ("many separate cases crammed into a single test"): true, but
 local.** Across 139 files / 12 445 lines / **555 test cases / 1 891 assertions**, 58 % of cases

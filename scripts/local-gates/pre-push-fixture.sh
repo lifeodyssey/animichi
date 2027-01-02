@@ -72,6 +72,8 @@ fi
 STUB
   # `make` is the one non-pnpm tool a routed bucket still shells out to; it records and succeeds.
   printf '#!/usr/bin/env bash\nprintf "make %%s\\n" "$*" >> "$INVOCATIONS"\n' > "$BIN/make"
+  printf '%s\n' 'import os' 'with open(os.environ["INVOCATIONS"], "a") as log:' \
+    '    print("check-rulesync-drift", file=log)' > "$REPO/scripts/check-rulesync-drift.py"
   for check in agents-refs docs-paths root-allowlist spec-references; do
     printf '#!/usr/bin/env bash\nprintf "check-%s\\n" >> "$INVOCATIONS"\n' "$check" \
       > "$REPO/scripts/local-gates/check-$check.sh"
@@ -79,7 +81,7 @@ STUB
   # The contracts bucket's runner reads the registry out of the workflow and runs
   # the 74 tests the fixture has none of. A case asserts the bucket fired and
   # that a diff outside its three families runs nothing, so it is stubbed like
-  # the four documentation checks above it; the runner's own reading of the
+  # the documentation checks above it; the runner's own reading of the
   # registry is repository-contracts.test.sh's subject.
   printf '#!/usr/bin/env bash\nprintf "repository-contracts\\n" >> "$INVOCATIONS"\n' \
     > "$REPO/scripts/local-gates/repository-contracts.sh"
