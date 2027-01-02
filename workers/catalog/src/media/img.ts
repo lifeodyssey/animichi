@@ -6,7 +6,7 @@ import { DEFAULT_ATTEMPT_TIMEOUT_MS } from "../ingest/retry";
 import { originPullUrl } from "./image-origin";
 import { pull, type ImageFetchLike } from "./fly";
 import {
-  acquire, deadline, owns, pauseReason, pauseThumbnails, putPhoto, readPhoto, waitForPhoto,
+  acquire, deadline, owns, pauseGone, pauseReason, pauseThumbnails, putPhoto, readPhoto, waitForPhoto,
   type Lease, type Target,
 } from "./r2";
 import { emitMediaRead, openReadObservation, originObserver, type MediaTelemetry, type ReadObservation } from "./telemetry";
@@ -72,15 +72,20 @@ function segment(value: string): string {
   return encodeURIComponent(value);
 }
 
+function enabledPointPlan(query: CatalogPrisma, id: string) {
+  return query.builder.public.points
+    .outerLeftJoin(query.builder.public.media_assets, (fields, match) =>
+      match.eq(fields.points.id, fields.media_assets.point_id))
+    .select((fields) => ({
+      bangumi_id: fields.points.bangumi_id, image: fields.points.image, tombstoned: fields.media_assets.tombstoned,
+    }))
+    .where((fields, match) => match.eq(fields.points.id, id))
+    .build();
+}
+
 async function enabledPoint(query: CatalogPrisma, id: string) {
-  const points = query.builder.public.points.select("bangumi_id", "image")
-    .where((fields, match) => match.eq(fields.id, id)).build();
-  const [point] = await query.executor.query(points);
-  if (!point?.image) return null;
-  const assets = query.builder.public.media_assets.select("tombstoned")
-    .where((fields, match) => match.eq(fields.point_id, id)).build();
-  const [asset] = await query.executor.query(assets);
-  return asset?.tombstoned ? null : point;
+  const [point] = await query.executor.query(enabledPointPlan(query, id));
+  return !point?.image || point.tombstoned ? null : point;
 }
 
 async function stillCurrent(query: CatalogPrisma, target: Source): Promise<boolean> {
@@ -117,9 +122,7 @@ async function fill(deps: ImgDeps, target: Source, key: string, lease: Lease, tr
   const { bucket, query, fetchImpl, signal } = deps;
   const cached = await readPhoto(bucket, target, deadline(signal));
   if (cached.photo) return cached.photo;
-  const pause = await pauseReason(bucket, target);
-  if (pause !== null) return notePause(track);
-  if (!await stillCurrent(query, target)) return null;
+  if (await pauseReason(bucket, target) !== null) return notePause(track);
   if (!await owns(bucket, lease, DEFAULT_ATTEMPT_TIMEOUT_MS)) return null;
   track.pullStarted = true;
   const photo = await pull(fetchImpl, key, target, signal, originObserver(deps.telemetry, target.plan, track));
@@ -133,7 +136,7 @@ async function commit(deps: ImgDeps, target: Source, lease: Lease, result: Photo
   const hash = result === "gone" ? null : await digest(result.body);
   if (!await owns(bucket, lease)) return null;
   signal?.throwIfAborted();
-  if (result === "gone") await bucket.put(target.negativeKey, "gone", { onlyIf: { etagDoesNotMatch: "*" } });
+  if (result === "gone") await pauseGone(bucket, target);
   else if (!await putPhoto(bucket, target, result, etag)) return null;
   await recordPull(query, target, hash);
   return result === "gone" ? null : result;

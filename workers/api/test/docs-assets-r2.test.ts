@@ -94,16 +94,13 @@ void test("a malformed Range is refused as 416 before the bucket is read", async
   assert.deepEqual(await response.json(), { error: { code: "image_range_not_satisfiable" } });
 });
 
-void test("a well-formed Range past the end of the object is the storage refusal, as on the tile arm", async () => {
-  // `bytes=99-100` on a 20-byte object: R2 (Miniflare and the deployed binding
-  // alike) throws rather than answering an empty slice, so the arm answers the
-  // same retryable 503 a failing read gets. A 416 would need this arm to learn
-  // the object's size before answering — a second read of the object, and a
-  // divergence from the tile arm's contract for the same input.
+void test("a well-formed Range past the end of the object answers 416 with Content-Range", async () => {
   const url = await storedAsset("archive/range/unsatisfiable.png", BYTES, "image/png");
   const response = await edgeAppRequest(url, env, { headers: { Range: "bytes=99-100" } });
-  assert.equal(response.status, 503);
-  assert.deepEqual(await response.json(), { error: { code: "image_storage_unavailable" } });
+  assert.equal(response.status, 416);
+  assert.equal(response.headers.get("Content-Range"), `bytes */${String(BYTES.length)}`);
+  assert.equal(response.headers.get("Cache-Control"), "no-store");
+  assert.deepEqual(await response.json(), { error: { code: "image_range_not_satisfiable" } });
 });
 
 void test("a missing object is a 404 in the shared envelope", async () => {

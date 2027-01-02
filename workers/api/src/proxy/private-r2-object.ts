@@ -22,7 +22,10 @@
 
 import { gatewayRejection } from "../gateway/responses.ts";
 import { cacheWrite, type CacheWriteContext } from "./cache-write.ts";
-import { parseByteRange, type ByteRange, type RangeDecision } from "./byte-range.ts";
+import {
+  contentRangeHeader, parseByteRange, rangeGetOptions, satisfiesRangeDecision, unsatisfiedContentRange,
+  type ByteRange, type RangeDecision,
+} from "./byte-range.ts";
 
 /** One private R2 object, narrowed to what an asset arm reads. */
 export type R2Object = Readonly<{
@@ -34,9 +37,10 @@ export type R2Object = Readonly<{
   httpMetadata?: Readonly<{ contentType?: string; contentEncoding?: string }>;
 }>;
 
-/** Everything R2's `get` offers a private asset arm. */
+/** Everything R2's `get` (and optional `head` for 416 size) offers a private asset arm. */
 export interface R2ObjectBucket {
   get(key: string, options?: Readonly<{ range?: ByteRange }>): Promise<R2Object | null>;
+  head?(key: string): Promise<Readonly<{ size: number }> | null>;
 }
 
 /** What a caller may run the moment a read falls past the edge cache: a meter
@@ -114,6 +118,20 @@ export const errorResponse = (status: number, code: string, request: Request): R
   return rejection;
 };
 
+const discardBody = (body: ReadableStream<Uint8Array> | null): null => {
+  if (body) void body.cancel().catch(() => undefined);
+  return null;
+};
+
+const answerForMethod = (request: Request, body: ReadableStream<Uint8Array> | null, init: ResponseInit): Response =>
+  new Response(request.method === "HEAD" ? discardBody(body) : body, init);
+
+const rangeNotSatisfiable = (code: string, request: Request, size?: number): Response => {
+  const rejection = errorResponse(416, code, request);
+  if (size !== undefined) rejection.headers.set("Content-Range", unsatisfiedContentRange(size));
+  return answerForMethod(request, rejection.body, { status: 416, headers: rejection.headers });
+};
+
 /** The method gate every asset arm answers first: OPTIONS is the preflight,
  * GET and HEAD read the asset, and anything else is the arm's own refusal. The
  * Anitabi origin arm answers through it too (`image-proxy.ts`), so all three
@@ -127,13 +145,6 @@ export const methodGate = (request: Request, cacheControl: string, refusal: () =
 /** A private arm's gate, whose refusal is the arm's own 405 with its CORS surface. */
 export const methodResponse = (request: Request, policy: PrivateR2ArmPolicy): Response | null =>
   methodGate(request, policy.cacheControl, () => errorResponse(405, policy.methodCode, request));
-
-const setRangeHeaders = (headers: Headers, object: R2Object, decision: RangeDecision): void => {
-  if (decision.kind !== "slice" || !object.range) return;
-  const start = String(object.range.offset);
-  const end = String(object.range.offset + object.range.length - 1);
-  headers.set("Content-Range", `bytes ${start}-${end}/${String(object.size)}`);
-};
 
 const setBodyHeaders = (headers: Headers, object: R2Object): void => {
   if (object.body) headers.set("Content-Length", String(object.range?.length ?? object.size));
@@ -157,12 +168,17 @@ const OBJECT_SECURITY_HEADERS: Readonly<Record<string, string>> = {
   "Content-Security-Policy": "sandbox",
 };
 
-const objectHeaders = (read: R2AssetRead, object: R2Object): Headers => {
-  const headers = responseHeaders(read.request, read.policy.cacheControl);
+const withSecurityHeaders = (headers: Headers): Headers => {
   for (const [name, value] of Object.entries(OBJECT_SECURITY_HEADERS)) headers.set(name, value);
+  return headers;
+};
+
+const objectHeaders = (read: R2AssetRead, object: R2Object): Headers => {
+  const headers = withSecurityHeaders(responseHeaders(read.request, read.policy.cacheControl));
   headers.set("Accept-Ranges", "bytes");
   setEntityHeaders(headers, read.asset, object);
-  setRangeHeaders(headers, object, read.decision);
+  const contentRange = contentRangeHeader(read.decision, object.size, object.range);
+  if (contentRange) headers.set("Content-Range", contentRange);
   setBodyHeaders(headers, object);
   return headers;
 };
@@ -174,8 +190,7 @@ const objectResponse = (read: R2AssetRead, object: R2Object): Response => {
   const status = read.decision.kind === "slice" && object.range ? 206 : 200;
   const headers = objectHeaders(read, object);
   if (status === 206) headers.set("Cache-Control", "no-store");
-  const body = read.request.method === "HEAD" ? null : object.body;
-  return new Response(body, { status, headers });
+  return answerForMethod(read.request, object.body, { status, headers });
 };
 
 const edgeCache = (): Cache | null => (typeof caches === "undefined" ? null : caches.default);
@@ -193,20 +208,13 @@ const cachedResponse = async (read: R2AssetRead): Promise<Response | null> => {
   const storage = read.decision.kind === "whole" ? edgeCache() : null;
   const hit = storage === null ? null : await storage.match(cacheKey(read.request));
   if (!hit) return null;
-  const headers = new Headers(hit.headers);
-  for (const [name, value] of Object.entries(OBJECT_SECURITY_HEADERS)) headers.set(name, value);
-  return new Response(read.request.method === "HEAD" ? null : hit.body, { status: hit.status, headers });
+  return answerForMethod(read.request, hit.body, { status: hit.status, headers: withSecurityHeaders(new Headers(hit.headers)) });
 };
 
 const cachePut = (read: R2AssetRead, response: Response): void => {
   const storage = edgeCache();
   if (storage) cacheWrite(read.ctx, storage.put(cacheKey(read.request), response.clone()), read.policy.cacheWriteEvent);
 };
-
-/** What one read asks the bucket for: a sliced read passes the range it decided
- * on, a whole read asks for the object itself. */
-const rangeOptions = (read: R2AssetRead): Readonly<{ range: ByteRange }> | undefined =>
-  read.decision.kind === "slice" ? { range: read.decision.range } : undefined;
 
 /** Whether this answer may be stored: the object was asked for whole by a GET,
  * so the entry it leaves behind is the object itself. A slice's entry would
@@ -216,25 +224,47 @@ const rangeOptions = (read: R2AssetRead): Readonly<{ range: ByteRange }> | undef
 const storableAnswer = (read: R2AssetRead): boolean =>
   read.request.method === "GET" && read.decision.kind === "whole";
 
-const storedResponse = async <Asset extends R2Asset>(
-  read: R2AssetRead<Asset>, missing: PrivateR2Arm<Asset>["missing"],
-): Promise<Response> => {
-  const object = await read.bucket.get(read.asset.key, rangeOptions(read));
-  if (!object) return missing(read.asset, read.request);
+const servedOrRefusedSlice = (read: R2AssetRead, object: R2Object): Response => {
+  if (!satisfiesRangeDecision(read.decision, object.size, object.range)) {
+    discardBody(object.body);
+    return rangeNotSatisfiable(read.policy.rangeCode, read.request, object.size);
+  }
   const response = objectResponse(read, object);
   if (storableAnswer(read)) cachePut(read, response);
   return response;
 };
 
+const headRangeResponse = async <Asset extends R2Asset>(
+  read: R2AssetRead<Asset>, missing?: PrivateR2Arm<Asset>["missing"],
+): Promise<Response | null> => {
+  if (read.decision.kind === "whole" || !read.bucket.head) return null;
+  const head = await read.bucket.head(read.asset.key);
+  if (!head) return missing ? missing(read.asset, read.request) : rangeNotSatisfiable(read.policy.rangeCode, read.request);
+  return satisfiesRangeDecision(read.decision, head.size)
+    ? null
+    : rangeNotSatisfiable(read.policy.rangeCode, read.request, head.size);
+};
+
+const storedResponse = async <Asset extends R2Asset>(
+  read: R2AssetRead<Asset>, missing: PrivateR2Arm<Asset>["missing"],
+): Promise<Response> => {
+  if (read.decision.kind === "unsatisfiable") {
+    return (await headRangeResponse(read).catch(() => null)) ?? rangeNotSatisfiable(read.policy.rangeCode, read.request);
+  }
+  const object = await read.bucket.get(read.asset.key, rangeGetOptions(read.decision));
+  return object ? servedOrRefusedSlice(read, object) : missing(read.asset, read.request);
+};
+
 /** A read that throws is the arm's retryable storage refusal (EG-05), never a
- * fall-through to another origin. */
+ * fall-through to another origin, unless R2 rejected an out-of-bounds range. */
 const guardedStoredResponse = async <Asset extends R2Asset>(
   read: R2AssetRead<Asset>, missing: PrivateR2Arm<Asset>["missing"],
 ): Promise<Response> => {
   try {
     return await storedResponse(read, missing);
   } catch {
-    return errorResponse(503, read.policy.storageCode, read.request);
+    const recovered = await headRangeResponse(read, missing).catch(() => null);
+    return recovered ?? errorResponse(503, read.policy.storageCode, read.request);
   }
 };
 
@@ -248,11 +278,8 @@ const cachedOrStoredResponse = async <Asset extends R2Asset>(
 ): Promise<Response> => {
   const cached = await cachedResponse(read);
   if (cached) return cached;
-  if (onCacheMiss !== undefined) {
-    const refused = await onCacheMiss();
-    if (refused !== null) return refused;
-  }
-  return guardedStoredResponse(read, missing);
+  const refused = await onCacheMiss?.();
+  return refused ?? guardedStoredResponse(read, missing);
 };
 
 /** The answer for one approved asset: the admission both refusal gates grant
@@ -264,7 +291,7 @@ export async function privateR2AssetResponse<Asset extends R2Asset>(
   onCacheMiss?: CacheMissHook,
 ): Promise<Response> {
   const decision = parseByteRange(request.headers.get("Range"));
-  if (decision.kind === "unsatisfiable") return errorResponse(416, arm.rangeCode, request);
+  if (decision.kind === "unsatisfiable" && !bucket?.head) return rangeNotSatisfiable(arm.rangeCode, request);
   if (!bucket) return errorResponse(503, arm.storageCode, request);
   const read: R2AssetRead<Asset> = { asset, request, bucket, decision, ctx, policy: arm };
   return cachedOrStoredResponse(read, arm.missing, onCacheMiss);

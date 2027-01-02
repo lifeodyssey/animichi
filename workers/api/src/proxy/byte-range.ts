@@ -30,19 +30,30 @@ const SUFFIX_RANGE_PATTERN = /^bytes=-(\d+)$/;
 const WHOLE: RangeDecision = { kind: "whole" };
 const UNSATISFIABLE: RangeDecision = { kind: "unsatisfiable" };
 
+function parseSafeUint(digits: string | undefined): number | undefined {
+  if (!digits) return undefined;
+  const value = Number(digits);
+  return Number.isSafeInteger(value) ? value : undefined;
+}
+
+function boundedSlice(offset: number, endDigits: string | undefined): ByteRange | undefined {
+  if (endDigits === "") return { offset };
+  const end = parseSafeUint(endDigits);
+  if (end === undefined || end < offset) return undefined;
+  const length = end - offset + 1;
+  return Number.isSafeInteger(length) ? { offset, length } : undefined;
+}
+
 function parseFirstRange(value: string): ByteRange | undefined {
   const range = RANGE_PATTERN.exec(value);
-  if (!range) return undefined;
-  const offset = Number(range[1]);
-  const end = range[2] === "" ? undefined : Number(range[2]);
-  if (end !== undefined && end < offset) return undefined;
-  return { offset, ...(end === undefined ? {} : { length: end - offset + 1 }) };
+  const offset = parseSafeUint(range?.[1]);
+  return offset === undefined ? undefined : boundedSlice(offset, range?.[2]);
 }
 
 function parseSuffixRange(value: string): ByteRange | undefined {
   const suffix = SUFFIX_RANGE_PATTERN.exec(value);
-  if (suffix && Number(suffix[1]) > 0) return { suffix: Number(suffix[1]) };
-  return undefined;
+  const length = parseSafeUint(suffix?.[1]);
+  return length !== undefined && length > 0 ? { suffix: length } : undefined;
 }
 
 /** No header reads the whole object; a header naming no slice is refused. */
@@ -50,4 +61,38 @@ export function parseByteRange(value: string | null): RangeDecision {
   if (value === null) return WHOLE;
   const range = parseFirstRange(value) ?? parseSuffixRange(value);
   return range === undefined ? UNSATISFIABLE : { kind: "slice", range };
+}
+
+/** Whether a parsed `ByteRange` selects at least one byte from an object of `size` bytes. */
+function isByteRangeSatisfiable(range: ByteRange, size: number): boolean {
+  if (size <= 0) return false;
+  if ("suffix" in range) return range.suffix > 0;
+  return (range.offset ?? 0) < size && (range.length === undefined || range.length > 0);
+}
+
+/** Whether a `RangeDecision` selects a valid non-empty slice of an object of `size` bytes. */
+export function satisfiesRangeDecision(
+  decision: RangeDecision, size: number, resolved?: Readonly<{ offset: number; length: number }>,
+): boolean {
+  if (decision.kind === "whole") return true;
+  if (decision.kind === "unsatisfiable" || !isByteRangeSatisfiable(decision.range, size)) return false;
+  return resolved === undefined || (resolved.length > 0 && resolved.offset < size);
+}
+
+/** RFC 9110 §14.4 `Content-Range` value for a satisfied slice, or undefined for a whole read. */
+export function contentRangeHeader(
+  decision: RangeDecision, size: number, resolved?: Readonly<{ offset: number; length: number }>,
+): string | undefined {
+  if (decision.kind !== "slice" || !resolved) return undefined;
+  return `bytes ${String(resolved.offset)}-${String(resolved.offset + resolved.length - 1)}/${String(size)}`;
+}
+
+/** RFC 9110 §14.4 `Content-Range` value for a 416 answer when the object's size is known. */
+export function unsatisfiedContentRange(size: number): string {
+  return `bytes */${String(size)}`;
+}
+
+/** R2 `get` options for a `RangeDecision`: a slice passes its range, anything else omits it. */
+export function rangeGetOptions(decision: RangeDecision): Readonly<{ range: ByteRange }> | undefined {
+  return decision.kind === "slice" ? { range: decision.range } : undefined;
 }
